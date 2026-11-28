@@ -185,7 +185,7 @@ impl ServerSettings {
         }
         if !(-1..=1048576).contains(&self.network_compression_threshold) || !(10..=1000).contains(&self.entity_broadcast_range_percentage) || !(-1..=600000).contains(&self.max_tick_time) || self.op_permission_level>4 {return Err(invalid("Ajustes avançados fora do limite permitido."));}
 
-        if self.spawn_protection>64 || self.idle_timeout>120 {return Err(invalid("Use proteção de spawn de 0 a 64 blocos e inatividade de 0 a 120 minutos."));}
+        if self.spawn_protection>64 || self.idle_timeout>1440 {return Err(invalid("Use proteção de spawn de 0 a 64 blocos e inatividade de 0 a 1440 minutos."));}
         if !self.resource_pack_file.is_empty() && (self.resource_pack_file.len()>180 || self.resource_pack_file.contains(['/', '\\', ':']) || self.resource_pack_file.starts_with('.') || !self.resource_pack_file.to_ascii_lowercase().ends_with(".zip") || self.resource_pack_file.chars().any(char::is_control)) { return Err(invalid("Arquivo de texturas inválido.")); }
         if self.seed.as_ref().is_some_and(|seed| seed.len() > 128 || seed.chars().any(char::is_control)) { return Err(invalid("Seed inválida: use até 128 caracteres sem quebras de linha.")); }
         if self.motd.chars().count() > 256
@@ -205,10 +205,10 @@ impl ServerSettings {
         }
         if !(2..=32).contains(&self.view_distance)
             || !(2..=32).contains(&self.simulation_distance)
-            || self.autosave_minutes > 60
+            || self.autosave_minutes > 120
         {
             return Err(invalid(
-                "Use distância de 2 a 32 chunks e salvamento de 0 a 60 minutos.",
+                "Use distância de 2 a 32 chunks e salvamento de 0 a 120 minutos.",
             ));
         }
         if !self.resource_pack_url.is_empty() {
@@ -226,19 +226,20 @@ impl ServerSettings {
                     "Informe uma URL HTTPS válida, sem credenciais, para o pacote de recursos.",
                 ));
             }
-            if self.resource_pack_sha1.len() != 40
-                || !self
-                    .resource_pack_sha1
-                    .bytes()
-                    .all(|value| value.is_ascii_hexdigit())
+            if !self.resource_pack_sha1.is_empty()
+                && (self.resource_pack_sha1.len() != 40
+                    || !self
+                        .resource_pack_sha1
+                        .bytes()
+                        .all(|value| value.is_ascii_hexdigit()))
             {
                 return Err(invalid(
-                    "Informe o SHA-1 de 40 caracteres do pacote de recursos.",
+                    "Informe um SHA-1 válido de 40 caracteres para o pacote de recursos (ou deixe vazio).",
                 ));
             }
         } else if self.resource_pack_file.is_empty() && (self.require_resource_pack || !self.resource_pack_sha1.is_empty()) {
             return Err(invalid(
-                "Defina a URL e o hash antes de exigir um pacote de recursos.",
+                "Defina a URL do pacote de recursos antes de exigir seu uso.",
             ));
         }
         Ok(())

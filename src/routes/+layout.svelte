@@ -57,7 +57,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { friendsState } from "$lib/stores/friends.svelte";
     import { voiceChat } from "$lib/stores/voiceChat.svelte";
     import VoiceCallBanner from "$lib/components/friends/VoiceCallBanner.svelte";
-    import ActiveGameMonitor from "$lib/components/ui/ActiveGameMonitor.svelte";
 	const socialAccountId = $derived(account.value?.id);
 	const cloudAccountId = $derived(account.value && (account.value.id.startsWith('luxmc:') || account.value.minecraftToken.length > 64) ? account.value.id : null);
 	$effect(() => {
@@ -1106,7 +1105,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     {/await}
 {/if}
 <VoiceCallBanner />
-<ActiveGameMonitor />
 
 </ErrorBoundary>
 

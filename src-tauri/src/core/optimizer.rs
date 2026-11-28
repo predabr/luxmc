@@ -219,7 +219,6 @@ pub fn generate_aikar_flags(ram_mb: u64) -> Vec<String> {
     flags.push("-XX:G1RSetUpdatingPauseTimePercent=5".into());
     flags.push("-XX:SurvivorRatio=32".into());
     flags.push("-XX:+PerfDisableSharedMem".into());
-    flags.push("-XX:+AlwaysPreTouch".into());
     flags.push("-XX:+OptimizeStringConcat".into());
     flags.push("-XX:+UseStringDeduplication".into());
 
@@ -244,7 +243,6 @@ pub fn generate_optimized_flags(ram_mb: u64, java_major: u32, heavy_modpack: boo
         flags.push("-XX:+UnlockExperimentalVMOptions".into());
         flags.push("-XX:+UseZGC".into());
         if java_major < 23 { flags.push("-XX:+ZGenerational".into()); }
-        flags.push("-XX:+AlwaysPreTouch".into());
         flags.push("-XX:+OptimizeStringConcat".into());
         flags.push("-XX:+UseStringDeduplication".into());
         flags

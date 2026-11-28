@@ -275,13 +275,78 @@ function openCheckout() {
 }
 function pagination() { if (!ownerPage) return; element<HTMLButtonElement>('previous').disabled = busy || offset === 0; element<HTMLButtonElement>('next').disabled = busy || offset + 50 >= queueTotal; element('pagination').textContent = `${queueTotal ? offset + 1 : 0}–${Math.min(offset + 50, queueTotal)} de ${queueTotal}`; }
 function showOwnerTab(tab: string) {
-    const titles: Record<string, [string, string]> = { orders: ['Pedidos', 'Confira os comprovantes e libere os planos em um só lugar.'], plans: ['Planos', 'Encontre a conta certa e ajuste o plano com segurança.'], history: ['Histórico', 'Veja o que mudou, quando e em qual conta.'], security: ['Segurança', 'Proteja seu acesso e controle o recebimento.'] };
+    const titles: Record<string, [string, string]> = {
+        orders: ['Pedidos', 'Confira os comprovantes e libere os planos em um só lugar.'],
+        plans: ['Planos', 'Encontre a conta certa e ajuste o plano com segurança.'],
+        tunnels: ['Servidores & Túneis', 'Monitore servidores dedicados, túneis ativos e o histórico completo de conexões.'],
+        history: ['Histórico', 'Veja o que mudou, quando e em qual conta.'],
+        security: ['Segurança', 'Proteja seu acesso e controle o recebimento.']
+    };
     if (!titles[tab]) return;
     if (ownerTab !== tab) element('message').replaceChildren();
     ownerTab = tab; element('section-title').textContent = titles[tab][0]; element('section-description').textContent = titles[tab][1];
     for (const panel of document.querySelectorAll<HTMLElement>('[data-owner-panel]')) panel.hidden = panel.dataset.ownerPanel !== tab;
     for (const control of document.querySelectorAll<HTMLButtonElement>('[data-owner-tab]')) { if (control.dataset.ownerTab === tab) control.setAttribute('aria-current', 'page'); else control.removeAttribute('aria-current'); }
     if (tab !== 'orders' && selectedReceipt) { clearReceipt(selectedReceipt); selectedReceipt = ''; syncOrders(visibleOrders, true); }
+    if (tab === 'tunnels') void loadTunnelsDashboard();
+}
+async function loadTunnelsDashboard() {
+    const statsEl = document.getElementById('tunnels-stats');
+    const serversEl = document.getElementById('tunnels-servers-list');
+    const connEl = document.getElementById('tunnels-connections-list');
+    const badgeEl = document.getElementById('online-servers-count');
+    if (!statsEl || !serversEl || !connEl) return;
+    try {
+        const res = await fetch('/api/tunnels/admin_dashboard', { method: 'POST', credentials: 'same-origin', headers: headers(), body: '{}', signal: AbortSignal.timeout(15000) });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Falha ao carregar túneis.');
+        if (badgeEl) badgeEl.textContent = String(data.stats?.onlineServers || 0);
+        statsEl.replaceChildren(...[
+            ['Servidores Online', data.stats?.onlineServers || 0],
+            ['Servidores Registrados', data.stats?.totalServers || 0],
+            ['Jogadores Online', data.stats?.activePlayers || 0],
+            ['Conexões Ativas', data.stats?.activeConnections || 0],
+            ['Histórico Total', data.stats?.totalConnections || 0]
+        ].map(([label, val]) => {
+            const card = node('div', '', 'stat-card');
+            card.append(node('span', String(label)), node('strong', String(val)));
+            return card;
+        }));
+        serversEl.replaceChildren();
+        if (!data.servers?.length) {
+            serversEl.append(node('p', 'Nenhum servidor dedicado registrado ainda.'));
+        } else {
+            for (const srv of data.servers) {
+                const card = node('article', '', 'order-card');
+                card.append(
+                    node('strong', `${srv.name} · ${srv.mcVersion} (${srv.loader})`),
+                    node('span', srv.status === 'online' ? 'ONLINE' : 'OFFLINE', `status-chip ${srv.status === 'online' ? 'approved' : 'cancelled'}`),
+                    node('p', `Endereço exclusivo: ${srv.address}`, 'order-code'),
+                    node('p', `Anfitrião: ${srv.ownerUsername} · Jogadores: ${srv.playersOnline}/${srv.maxPlayers} · RAM: ${Math.round((srv.ramMb || 4096) / 1024 * 10) / 10} GB${srv.modpackName ? ` · Modpack: ${srv.modpackName}` : ''}`),
+                    node('time', `Último sinal: ${date(srv.lastHeartbeatAt || srv.updatedAt)}`)
+                );
+                serversEl.append(card);
+            }
+        }
+        connEl.replaceChildren();
+        if (!data.connections?.length) {
+            connEl.append(node('p', 'Nenhuma conexão registrada no histórico ainda.'));
+        } else {
+            for (const conn of data.connections) {
+                const row = node('article', '', 'owner-audit');
+                const label = conn.eventType === 'tunnel_open' ? 'TÚNEL' : conn.eventType === 'player_join' ? 'CONEXÃO' : conn.eventType.toUpperCase();
+                row.append(
+                    node('span', conn.active ? `${label} · ATIVA` : label, 'audit-kind'),
+                    node('strong', `${conn.serverName} (${conn.serverSlug}.luxmc.play)`),
+                    node('p', `Host: ${conn.hostUsername}${conn.guestUsername ? ` · Jogador: ${conn.guestUsername}` : ''} · Transporte: ${conn.transport}`),
+                    node('time', conn.disconnectedAt ? `${date(conn.connectedAt)} → ${date(conn.disconnectedAt)}` : `Iniciada em ${date(conn.connectedAt)}`)
+                );
+                connEl.append(row);
+            }
+        }
+    } catch (error) {
+        serversEl.replaceChildren(node('p', (error as Error).message, 'notice error'));
+    }
 }
 function renderSecurity(passwordConfigured: boolean) {
     const section = element('owner-security');
@@ -436,7 +501,11 @@ async function start() {
     const ticket = new URLSearchParams(location.hash.slice(1)).get('ticket');
     if (location.hash) history.replaceState(null, '', location.pathname);
     try { if (ticket) {await request('exchange', { ticket });window.dispatchEvent(new Event('luxmc-session-changed'));} await refresh(); } catch (error) { if (!ownerPage && !ticket && accountResolved && !snapshot) message(); else message((error as Error).message, true); }
-    if (ownerPage) element('refresh').onclick = () => void perform(refresh);
+    if (ownerPage) {
+        element('refresh').onclick = () => void perform(refresh);
+        const refreshTunnelsBtn = document.getElementById('refresh-tunnels');
+        if (refreshTunnelsBtn) refreshTunnelsBtn.onclick = () => void loadTunnelsDashboard();
+    }
     if (ownerPage) {
         for (const control of document.querySelectorAll<HTMLButtonElement>('[data-owner-tab]')) control.onclick = () => { lastInteraction = Date.now(); showOwnerTab(control.dataset.ownerTab!); };
         element<HTMLSelectElement>('filter').onchange = () => { offset = 0; selectedReceipt = ''; void perform(refresh); };

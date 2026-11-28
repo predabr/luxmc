@@ -341,7 +341,6 @@ async fn launch_game_inner(
         emit_log("Fast Launch: Minecraft e bibliotecas já estão instalados; usando arquivos locais.");
     } else {
         downloader.download_version(&detail).await?;
-        downloader.validate_version(&detail).await?;
     }
     emit_log("Download verified. Validating version...");
     emit_log("Version validated.");

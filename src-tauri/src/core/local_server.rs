@@ -227,8 +227,8 @@ fn unavailable(message: impl Into<String>) -> AppError {
 }
 
 fn validate_memory(ram_mb: u32) -> AppResult<()> {
-    if !(512..=8192).contains(&ram_mb) {
-        return Err(invalid("Configure de 512 MiB a 8 GiB de RAM para o servidor. Configurações antigas acima desse limite precisam ser ajustadas antes de iniciar."));
+    if !(512..=32768).contains(&ram_mb) {
+        return Err(invalid("Configure de 512 MiB a 32 GiB de RAM para o servidor."));
     }
     Ok(())
 }
@@ -269,9 +269,9 @@ fn validate_config(config: &LocalServerConfig) -> AppResult<()> {
     {
         return Err(invalid("Versão do servidor inválida."));
     }
-    if !(512..=65536).contains(&config.ram_mb) || !(1..=20).contains(&config.max_players) {
+    if !(512..=65536).contains(&config.ram_mb) || !(1..=1000).contains(&config.max_players) {
         return Err(invalid(
-            "Configure de 512 MB a 64 GB de RAM e de 1 a 20 jogadores.",
+            "Configure de 512 MB a 64 GB de RAM e de 1 a 1000 jogadores.",
         ));
     }
     if !config.eula_accepted {
@@ -697,7 +697,7 @@ impl LocalServerManager {
                 phase: "preparing".into(),
                 port: None,
                 pid: None,
-                max_players: config.max_players.min(capacity.clamp(1, 20)),
+                max_players: config.max_players.clamp(1, capacity.max(1000)),
                 players_online: 0,
                 error: None,
                 exit_code: None,
@@ -826,9 +826,9 @@ impl LocalServerManager {
     ) -> AppResult<LocalServerConfig> {
         validate_memory(ram_mb)?;
         let _guard = self.change()?;
-        if self.shutting_down.load(Ordering::Acquire) || self.current(id).is_ok() {
+        if self.shutting_down.load(Ordering::Acquire) {
             return Err(unavailable(
-                "Pare o servidor antes de alterar suas configurações.",
+                "O Luxmc está encerrando.",
             ));
         }
         let mut config = self.config(id).await?;

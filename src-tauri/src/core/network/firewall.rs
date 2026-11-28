@@ -23,7 +23,7 @@ pub async fn set_minecraft_rule(port: u16, allow: bool) -> AppResult<()> {
         )
     };
     let script = format!(
-        "$arguments = {arguments}; try {{ $process = Start-Process -FilePath \"$env:SystemRoot\\System32\\netsh.exe\" -ArgumentList $arguments -Verb RunAs -Wait -PassThru; exit $process.ExitCode }} catch {{ [Console]::Error.WriteLine($_.Exception.Message); exit 1 }}"
+        "$arguments = {arguments}; try {{ $process = Start-Process -FilePath \"$env:SystemRoot\\System32\\netsh.exe\" -ArgumentList $arguments -WindowStyle Hidden -Verb RunAs -Wait -PassThru; exit $process.ExitCode }} catch {{ [Console]::Error.WriteLine($_.Exception.Message); exit 1 }}"
     );
     let mut command = Command::new("powershell.exe");
     command.args(["-NoProfile", "-NonInteractive", "-Command", &script]);

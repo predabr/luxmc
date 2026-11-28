@@ -1367,7 +1367,7 @@ pub fn instance_import_modpack_core<'a>(
         }
     });
 
-    files_stream.buffer_unordered(crate::core::downloader::max_concurrent_downloads().min(24)).for_each(|_| async {}).await;
+    files_stream.buffer_unordered(crate::core::downloader::max_concurrent_downloads().min(32)).for_each(|_| async {}).await;
     if !cfg!(windows) { crate::commands::optimizer::optimizer_trim_memory(); }
 
     crate::core::mods::pack_download::cancelled(Some(&state.import_cancel))?;
@@ -1485,7 +1485,7 @@ pub fn instance_import_ftb_core<'a>(
     let cancel = state.import_cancel.clone();
     let app_stream = app.clone();
     let owned = std::sync::Arc::new(tokio::sync::Mutex::new(Vec::<(String, String)>::new()));
-    let concurrency = crate::core::downloader::max_concurrent_downloads().clamp(2, 8);
+    let concurrency = crate::core::downloader::max_concurrent_downloads().clamp(4, 24);
     futures_util::stream::iter(files).map(|file| {
         let root = root.clone();
         let http = http.clone();
@@ -2486,7 +2486,7 @@ pub(crate) fn heal_modpack<'a>(state: &'a AppState, profile: &'a ProfileRow) -> 
                 let root = root.to_path_buf();
                 async move { ensure_mrpack_file(&client, &root, &file, None).await }
             })
-            .buffer_unordered(crate::core::downloader::max_concurrent_downloads().min(24)).collect::<Vec<_>>().await;
+            .buffer_unordered(crate::core::downloader::max_concurrent_downloads().min(32)).collect::<Vec<_>>().await;
         for result in results { result?; }
         let storage = root.join(".luxmc/mods");
         let db = crate::db::shared_db().await?;
@@ -2546,7 +2546,7 @@ pub(crate) fn heal_modpack<'a>(state: &'a AppState, profile: &'a ProfileRow) -> 
                     }
                 }
             })
-            .buffer_unordered(crate::core::downloader::max_concurrent_downloads().min(24))
+            .buffer_unordered(crate::core::downloader::max_concurrent_downloads().min(32))
             .collect::<Vec<_>>()
             .await;
         for result in results {
@@ -2820,7 +2820,7 @@ pub fn instance_import_mrpack_core<'a>(
             }
             result
         }
-    }).buffer_unordered(crate::core::downloader::max_concurrent_downloads().min(24)).collect::<Vec<_>>().await;
+    }).buffer_unordered(crate::core::downloader::max_concurrent_downloads().min(32)).collect::<Vec<_>>().await;
     pack::cancelled(Some(&state.import_cancel))?;
     for result in results { result?; }
 

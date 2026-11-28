@@ -10,7 +10,7 @@ use crate::error::{AppError, AppResult};
 
 async fn verification_permit() -> Option<tokio::sync::OwnedSemaphorePermit> {
     static WORKERS: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> = std::sync::LazyLock::new(|| {
-        let count = std::thread::available_parallelism().map_or(1, |count| count.get()).min(4);
+        let count = std::thread::available_parallelism().map_or(1, |count| count.get()).min(8);
         std::sync::Arc::new(tokio::sync::Semaphore::new(count))
     });
     WORKERS.clone().acquire_owned().await.ok()

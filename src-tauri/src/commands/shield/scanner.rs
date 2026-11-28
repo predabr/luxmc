@@ -187,6 +187,30 @@ fn inspect_archive<R: Read + Seek>(archive: &mut zip::ZipArchive<R>, evidence: &
     Ok(())
 }
 
+fn file_stamp(meta: &std::fs::Metadata) -> Option<String> {
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis())?;
+    Some(format!("{}:{}", meta.len(), mtime))
+}
+
+fn cache_entry_matches_stamp(entry: &str, stamp: &str) -> bool {
+    entry.strip_prefix(stamp).is_some_and(|rest| rest.starts_with(':'))
+}
+
+fn cache_entry_hash(entry: &str) -> &str {
+    entry.rsplit(':').next().unwrap_or(entry)
+}
+
+fn format_cache_entry(stamp: Option<&str>, hash: &str) -> String {
+    match stamp {
+        Some(s) => format!("{s}:{hash}"),
+        None => hash.to_owned(),
+    }
+}
+
 fn scan_file(
     path: &Path,
     persisted: &Mutex<HashMap<String, String>>,
@@ -195,12 +219,9 @@ fn scan_file(
     let mut file = std::fs::File::open(path).map_err(|error| error.to_string())?;
     let before = file.metadata().map_err(|error| error.to_string())?;
     if before.len() > MAX_JAR_BYTES { return Err("O arquivo excede o limite de 8 GiB da verificação.".into()); }
-    let mut sha256 = Sha256::new();
-    let mut sha1 = Sha1::new();
-    let mut chunk = [0u8; 64 * 1024];
-    let mut hashed = 0u64;
+    let stamp = file_stamp(&before);
     let path_key = path.to_string_lossy().to_string();
-    let previous_hash = CLEAN_CACHE
+    let previous_entry = CLEAN_CACHE
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .as_ref()
@@ -213,7 +234,17 @@ fn scan_file(
                 .get(&path_key)
                 .cloned()
         });
-    let mut buffered = (previous_hash.is_none() && before.len() <= BUFFER_BYTES).then(|| Vec::with_capacity(before.len() as usize));
+    if let (Some(ref stamp_val), Some(ref entry)) = (&stamp, &previous_entry) {
+        if cache_entry_matches_stamp(entry, stamp_val) {
+            cache_update(path, Some(entry.clone()));
+            return Ok(Vec::new());
+        }
+    }
+    let mut sha256 = Sha256::new();
+    let mut sha1 = Sha1::new();
+    let mut chunk = [0u8; 64 * 1024];
+    let mut hashed = 0u64;
+    let mut buffered = (previous_entry.is_none() && before.len() <= BUFFER_BYTES).then(|| Vec::with_capacity(before.len() as usize));
     loop {
         let length = file.read(&mut chunk).map_err(|error| error.to_string())?;
         if length == 0 { break; }
@@ -234,10 +265,12 @@ fn scan_file(
         persisted_forget(persisted, persisted_dirty, path);
         return Ok(vec![("critical", "Malware conhecido", "O hash corresponde a um arquivo malicioso documentado pela investigação do Fractureiser.")]);
     }
-    let cached = previous_hash.as_ref().is_some_and(|value|value == &hash);
-    let persisted_hit = !cached && persisted.lock().unwrap_or_else(|error| error.into_inner()).get(&path.to_string_lossy().to_string()).is_some_and(|known| known == &hash);
+    let entry_value = format_cache_entry(stamp.as_deref(), &hash);
+    let cached = previous_entry.as_ref().is_some_and(|value| cache_entry_hash(value) == hash);
+    let persisted_hit = !cached && persisted.lock().unwrap_or_else(|error| error.into_inner()).get(&path_key).is_some_and(|known| cache_entry_hash(known) == hash);
     if cached || persisted_hit {
-        persisted_remember(persisted, persisted_dirty, path, &hash);
+        cache_update(path, Some(entry_value.clone()));
+        persisted_remember(persisted, persisted_dirty, path, &entry_value);
         return Ok(Vec::new());
     }
     file.rewind().map_err(|error| error.to_string())?;
@@ -259,8 +292,8 @@ fn scan_file(
     if evidence.suspicious_name { findings.push(("warning", "Estrutura suspeita", "O JAR contém L10.class, updater.jar, lib.jar ou libWebGL64.jar, nomes usados pelo SkyRage. O nome isolado não comprova malware; confira a origem do mod.")); }
     if evidence.webhook { findings.push(("warning", "Webhook Discord embutido", "O bytecode embute uma URL completa de webhook do Discord (id e token), capaz de enviar dados para um canal externo. Mods de integração normalmente pedem essa URL na configuração, em vez de trazê-la no código.")); }
     if findings.is_empty() {
-        cache_update(path, Some(hash.clone()));
-        persisted_remember(persisted, persisted_dirty, path, &hash);
+        cache_update(path, Some(entry_value.clone()));
+        persisted_remember(persisted, persisted_dirty, path, &entry_value);
     } else {
         persisted_forget(persisted, persisted_dirty, path);
     }

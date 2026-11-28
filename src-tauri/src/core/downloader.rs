@@ -13,7 +13,7 @@ use crate::error::{AppError, AppResult};
 
 const MAX_RETRIES: u32 = 5;
 const RETRY_BASE_DELAY_MS: u64 = 1000;
-const DEFAULT_CONCURRENT_DOWNLOADS: usize = 24;
+const DEFAULT_CONCURRENT_DOWNLOADS: usize = 36;
 static MAX_CONCURRENT_DOWNLOADS: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(DEFAULT_CONCURRENT_DOWNLOADS);
 
@@ -283,7 +283,7 @@ impl DownloadManager {
         }
 
         use futures_util::StreamExt;
-        const ASSET_CHECK_CONCURRENCY: usize = 48;
+        const ASSET_CHECK_CONCURRENCY: usize = 64;
         let checks = futures_util::stream::iter(candidates)
             .map(|(size, hash)| {
                 let objects_dir = objects_dir.clone();

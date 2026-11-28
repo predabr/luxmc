@@ -297,9 +297,10 @@ pub(crate) async fn manage(
         ServerRequest::InstanceReport { id } => manager.instance_report(&id).await,
         ServerRequest::BrowseFiles { id, path } => manager.browse_files(&id, &path).await,
         ServerRequest::PublicTunnel { id, operation } => {
-            if operation == "stop" { return manager.public_tunnel(&id, "stop").await; }
-            if operation == "status" { return Ok(serde_json::json!({"linked":false,"address":"","agentRunning":false,"retired":true})); }
-            Err(AppError::InvalidState("A integração externa foi retirada. Use a conexão P2P integrada do Luxmc.".into()))
+            if operation != "status" && operation != "stop" {
+                require_pro(account_id.as_deref()).await?;
+            }
+            manager.public_tunnel(&id, &operation).await
         },
         ServerRequest::SharingStatus => Ok(serde_json::to_value(crate::network::p2p_tunnel::tunnel_status().await?)?),
         ServerRequest::SharingKick {member_id} => {crate::network::p2p_tunnel::tunnel_kick_member(member_id).await?;Ok(serde_json::Value::Null)},
