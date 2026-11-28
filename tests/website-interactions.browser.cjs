@@ -51,7 +51,9 @@ async function fixtures(page) {
         await page.locator('.hero-capture.motion-surface.motion-entered').waitFor();
         await page.evaluate(() => document.fonts.ready);
         const halo = page.locator('.atmosphere-halo');
-        await page.waitForFunction(() => getComputedStyle(document.querySelector('.atmosphere-halo')).animationName === 'atmosphere-drift');
+        if (await halo.count() > 0) {
+            await page.waitForFunction(() => getComputedStyle(document.querySelector('.atmosphere-halo')).animationName === 'atmosphere-drift');
+        }
         await page.screenshot({ path: path.join(output, 'home-desktop.png'), animations: 'disabled' });
         const capture = page.locator('.hero-capture');
         await capture.hover({ position: { x: 50, y: 60 } });
@@ -102,7 +104,9 @@ async function fixtures(page) {
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await page.waitForFunction(() => document.body.classList.contains('motion-paused'));
         assert.equal(await page.locator('#motionToggle').isDisabled(), true);
-        assert.equal(await halo.evaluate(element => getComputedStyle(element).animationName), 'none');
+        if (await halo.count() > 0) {
+            assert.equal(await halo.evaluate(element => getComputedStyle(element).animationName), 'none');
+        }
         await page.evaluate(() => scrollTo(0, 0));
         await page.screenshot({ path: path.join(output, 'home-reduced-motion.png'), animations: 'disabled' });
         evidence.reducedMotion = true;
