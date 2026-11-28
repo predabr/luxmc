@@ -10,6 +10,7 @@ export const validNickname = (value: any) => typeof value === "string" && /^[A-Z
 export const validPassword = (value: any) => typeof value === "string" && value.length >= 8 && value.length <= 128;
 export const SITE_ORIGINS = [
     "https://luxmc-official-2.sldz.shop",
+    "https://https-luxmc-official-2.sldz.shop",
     "https://luxmc-r92.pages.dev",
     "https://luxmc.top",
     "https://www.luxmc.top"
@@ -29,6 +30,8 @@ export const sameOrigin = (request: any) => {
     if (!origin)
         return true;
     if (ALLOWED_ORIGIN_PATTERNS.includes(origin))
+        return true;
+    if (/^https:\/\/([a-z0-9-]+\.)?luxmc-r92\.pages\.dev$/i.test(origin) || /^https:\/\/[a-z0-9-]*luxmc[a-z0-9-]*\.sldz\.shop$/i.test(origin))
         return true;
     try {
         const reqOrigin = new URL(request.url).origin;
