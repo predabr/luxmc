@@ -798,7 +798,7 @@ mod stop_tests {
                 session_id: None,
                 version_id: "26.3".into(), account_id: "fixture".into(), profile_id: "fixture".into(),
                 enable_vulkan: None, skin_url: None, skin_variant: None, cape_url: None,
-                server_ip: None, server_port: None,
+                server_ip: None, server_port: None, quick_play_singleplayer: None,
             };
             let future = launch_game_core(&state, None, request);
             let bytes = std::mem::size_of_val(&future);

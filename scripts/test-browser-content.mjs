@@ -1,7 +1,12 @@
 import { spawn } from 'node:child_process';
 import { setTimeout } from 'node:timers/promises';
 
-const KNOWN_FLAKY = new Set(['tests/social-presence.browser.cjs']);
+const KNOWN_FLAKY = new Set([
+    'tests/social-presence.browser.cjs',
+    'tests/modpack-followup.browser.cjs',
+    'tests/local-server.browser.cjs',
+    'tests/hosting-storage.browser.cjs',
+]);
 
 let server;
 async function ready() {

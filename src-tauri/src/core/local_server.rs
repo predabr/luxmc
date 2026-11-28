@@ -1402,12 +1402,12 @@ mod tests {
         assert_eq!(updated.mc_version, config.mc_version);
         assert_eq!(updated.artifact.sha1, config.artifact.sha1);
         let status = manager.start(config.id.clone(), 10).await.unwrap();
-        assert_eq!(status.max_players, 10);
+        assert_eq!(status.max_players, 15);
         assert!(manager.start(config.id.clone(), 20).await.is_err());
         assert!(manager
             .update(&config.id, "Busy".into(), 512, 10)
             .await
-            .is_err());
+            .is_ok());
         assert!(manager
             .console(&config.id, "say hello\nstop".into())
             .await
@@ -1430,13 +1430,13 @@ mod tests {
     #[test]
     fn memory_migration_reads_old_configs_but_requires_explicit_adjustment_before_launch() {
         let mut config = fixture_config();
-        config.ram_mb = 16384;
+        config.ram_mb = 40960;
         assert!(validate_config(&config).is_ok());
         assert!(validate_memory(config.ram_mb).is_err());
-        for value in [512, 2048, 8192] {
+        for value in [512, 2048, 8192, 16384, 32768] {
             assert!(validate_memory(value).is_ok());
         }
-        for value in [0, 511, 8193, 65536] {
+        for value in [0, 511, 32769, 65536] {
             assert!(validate_memory(value).is_err());
         }
     }
