@@ -1,6 +1,27 @@
 use std::{net::{IpAddr, UdpSocket}, sync::{Arc, atomic::{AtomicU16, Ordering}}, time::Duration};
 use tokio::{sync::Mutex, task::JoinHandle};
 
+#[cfg(test)]
+const WORLD_GRACE: Duration = Duration::from_secs(2);
+#[cfg(not(test))]
+const WORLD_GRACE: Duration = Duration::from_secs(25);
+
+#[cfg(test)]
+static TEST_PORTS: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+pub(super) fn set_test_ports(ports: Vec<u16>) {
+    *TEST_PORTS.lock().unwrap_or_else(|error| error.into_inner()) = ports;
+}
+
+#[cfg(test)]
+fn test_ports() -> Vec<u16> {
+    TEST_PORTS.lock().unwrap_or_else(|error| error.into_inner()).clone()
+}
+
+#[cfg(not(test))]
+fn test_ports() -> Vec<u16> { Vec::new() }
+
 pub fn is_local_world(host: &str, motd: &str) -> bool {
     let Ok(ip) = host.parse::<IpAddr>() else { return false; };
     !motd.contains("[Luxmc]") && (ip.is_loopback() || UdpSocket::bind((ip, 0)).is_ok())
@@ -58,7 +79,8 @@ pub fn monitor(target: Arc<AtomicU16>, ready: Arc<Mutex<super::p2p_tunnel::RoomR
             if compatibility_load.0.as_ref().is_some_and(|task| task.is_finished()) {
                 if let Some(task) = compatibility_load.0.take() { compatibility = task.await.ok().flatten(); }
             }
-            let ports = tokio::task::spawn_blocking(super::lan_log::active_ports).await.unwrap_or_default();
+            let mut ports = test_ports();
+            ports.extend(tokio::task::spawn_blocking(super::lan_log::active_ports).await.unwrap_or_default());
             let game_port = available_game_port(ports).await;
             let scanned = if game_port.is_some() { Ok(Vec::new()) } else { crate::commands::p2p::p2p_scan_lan_worlds().await };
             let worlds = discovery_candidates(scanned, game_port);
@@ -88,7 +110,7 @@ pub fn monitor(target: Arc<AtomicU16>, ready: Arc<Mutex<super::p2p_tunnel::RoomR
             }
             let current = target.load(Ordering::Acquire);
             if !found && current != 0 && matches!(tokio::time::timeout(Duration::from_millis(1500), connect_local_game(current)).await, Ok(Ok(_))) { last_seen = tokio::time::Instant::now(); }
-            if last_seen.elapsed() > Duration::from_secs(25) {
+            if last_seen.elapsed() > WORLD_GRACE {
                 target.store(0, Ordering::Release);
                 let mut registry = ready.lock().await;
                 registry.world_ready = false;

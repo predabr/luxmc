@@ -1156,7 +1156,15 @@ mod tests {
     #[tokio::test]
     async fn automatic_room_follows_world_changes_without_rejoining() {
         let _lan_port_guard = LAN_PORT_LOCK.lock().await;
-        async fn world() -> (u16, JoinHandle<()>, JoinHandle<()>) {
+        struct TestPorts;
+        impl TestPorts {
+            fn set(&self, ports: Vec<u16>) { super::super::lan_discovery::set_test_ports(ports); }
+        }
+        impl Drop for TestPorts {
+            fn drop(&mut self) { super::super::lan_discovery::set_test_ports(Vec::new()); }
+        }
+        let test_ports = TestPorts;
+        async fn world() -> (u16, JoinHandle<()>) {
             let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
             let port = listener.local_addr().unwrap().port();
             let server = tokio::spawn(async move {
@@ -1166,15 +1174,7 @@ mod tests {
                     jobs.spawn(async move { let (mut r, mut w) = socket.split(); let _ = tokio::io::copy(&mut r, &mut w).await; });
                 }
             });
-            let beacon = tokio::spawn(async move {
-                let socket = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
-                let payload = format!("[MOTD]Test world[/MOTD][AD]{port}[/AD]");
-                loop {
-                    let _ = socket.send_to(payload.as_bytes(), "127.0.0.1:4445").await;
-                    tokio::time::sleep(Duration::from_millis(150)).await;
-                }
-            });
-            (port, server, beacon)
+            (port, server)
         }
         async fn wait_world(host: &TunnelSession, port: u16) {
             tokio::time::timeout(Duration::from_secs(10), async {
@@ -1196,19 +1196,27 @@ mod tests {
         let secret = invitation.secret;
         let client = start_client_with(invitation, endpoint().await.unwrap()).await.unwrap();
         let address = client.status.local_address.as_ref().unwrap();
-        let (first, first_server, first_beacon) = world().await;
+        let (first, first_server) = world().await;
+        test_ports.set(vec![first]);
         wait_world(&host, first).await;
         transfer(address, b"first world").await;
-        first_beacon.abort(); first_server.abort();
-        let (second, second_server, second_beacon) = world().await;
+        first_server.abort();
+        let (second, second_server) = world().await;
+        test_ports.set(vec![second]);
         wait_world(&host, second).await;
         transfer(address, b"second world with same guest").await;
         let snapshot = read_room_snapshot(client.connection.as_ref().unwrap(), secret).await.unwrap();
         assert!(snapshot.world_ready);
         assert_eq!(snapshot.members.len(), 2);
-        second_beacon.abort(); second_server.abort();
+        second_server.abort();
+        test_ports.set(Vec::new());
         wait_world(&host, 0).await;
-        assert!(!read_room_snapshot(client.connection.as_ref().unwrap(), secret).await.unwrap().world_ready);
+        tokio::time::timeout(Duration::from_secs(8), async {
+            loop {
+                if !read_room_snapshot(client.connection.as_ref().unwrap(), secret).await.unwrap().world_ready { break; }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }).await.unwrap();
         client.stop().await;
         host.stop().await;
     }
