@@ -1,6 +1,52 @@
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+use std::time::SystemTime;
+
+static RE_OPTIFINE_CREATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(com\.simibubi\.create[^\n\r]*optifine|optifine[^\n\r]*com\.simibubi\.create|dev\.engine_room\.flywheel[^\n\r]*optifine|com\.jozufozu\.flywheel[^\n\r]*optifine|\bflywheel\b[^\n\r]*\boptifine\b|net\.coderbot\.iris[^\n\r]*\boptifine\b|\bcreate\s+and\s+optifine\b|\boptifine\s+and\s+create\b)").unwrap()
+});
+static RE_OPTIFINE_SODIUM: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(\bsodium\b[^\n\r]*\boptifine\b|\boptifine\b[^\n\r]*\bsodium\b)").unwrap()
+});
+static RE_EMBEDDIUM_RUBIDIUM: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(\brubidium\b[^\n\r]*\bembeddium\b|\bembeddium\b[^\n\r]*\brubidium\b)").unwrap()
+});
+static RE_OOM: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(java\.lang\.OutOfMemoryError|GC overhead limit exceeded|insufficient memory for the Java Runtime)").unwrap()
+});
+static RE_JVM_OPT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)Unrecognized VM option '([^']+)'").unwrap()
+});
+static RE_JAVA_VER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)UnsupportedClassVersionError: .* has been compiled by a more recent version of the Java Runtime \(class file version (\d+)").unwrap()
+});
+static RE_JPMS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)java\.lang\.module\.ResolutionException: Modules ([^\s]+) and ([^\s]+) export package ([^\s]+)").unwrap()
+});
+static RE_FORGE_DEP: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)Mod ID: '([^']+)', Requested by: '([^']+)', Expected range: '[^']*', Actual version: '\[MISSING\]'").unwrap()
+});
+static RE_DEP: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:ModResolutionException|Missing or unsupported mandatory dependencies:).*?requires (?:mod |version )?([a-zA-Z0-9_\-]+)").unwrap()
+});
+static RE_MIXIN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)MixinApplyError:.*?from mod ([a-zA-Z0-9_\-]+)").unwrap()
+});
+static RE_GPU: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(GLFW error 65542|WGL: The driver does not appear to support OpenGL|org\.lwjgl\.opengl|vkCreateInstance failed|Mesa:.*error)").unwrap()
+});
+static RE_BAD_CTOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)Invalid class .+ no constructor taking").unwrap()
+});
+static RE_CAUGHT_FROM: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)Caught exception from (.+?) \(").unwrap()
+});
+static RE_CAUSE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)^Caused by: ([^\n\r]+)").unwrap()
+});
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,8 +106,7 @@ pub fn analyze_crash_text(log: &str) -> CrashDiagnosis {
         }
     }
 
-    let re_optifine_create = Regex::new(r"(?i)(create.*optifine|optifine.*create|Flywheel.*OptiFine|net\.coderbot\.iris.*optifine|com\.simibubi\.create.*optifine)").unwrap();
-    if re_optifine_create.is_match(trimmed) {
+    if RE_OPTIFINE_CREATE.is_match(trimmed) {
         return CrashDiagnosis {
             has_error: true,
             title: "Incompatibilidade: Create & OptiFine".to_string(),
@@ -74,8 +119,7 @@ pub fn analyze_crash_text(log: &str) -> CrashDiagnosis {
         };
     }
 
-    let re_optifine_sodium = Regex::new(r"(?i)(sodium.*optifine|optifine.*sodium)").unwrap();
-    if re_optifine_sodium.is_match(trimmed) {
+    if RE_OPTIFINE_SODIUM.is_match(trimmed) {
         return CrashDiagnosis {
             has_error: true,
             title: "Conflito: Sodium & OptiFine".to_string(),
@@ -88,8 +132,7 @@ pub fn analyze_crash_text(log: &str) -> CrashDiagnosis {
         };
     }
 
-    let re_embeddium_rubidium = Regex::new(r"(?i)(rubidium.*embeddium|embeddium.*rubidium)").unwrap();
-    if re_embeddium_rubidium.is_match(trimmed) {
+    if RE_EMBEDDIUM_RUBIDIUM.is_match(trimmed) {
         return CrashDiagnosis {
             has_error: true,
             title: "Mods Duplicados: Rubidium & Embeddium".to_string(),
@@ -102,8 +145,7 @@ pub fn analyze_crash_text(log: &str) -> CrashDiagnosis {
         };
     }
 
-    let re_oom = Regex::new(r"(?i)(java\.lang\.OutOfMemoryError|GC overhead limit exceeded|insufficient memory for the Java Runtime)").unwrap();
-    if re_oom.is_match(trimmed) {
+    if RE_OOM.is_match(trimmed) {
         return CrashDiagnosis {
             has_error: true,
             title: "Memória RAM Esgotada (Out of Memory)".to_string(),
@@ -116,8 +158,7 @@ pub fn analyze_crash_text(log: &str) -> CrashDiagnosis {
         };
     }
 
-    let re_jvm_opt = Regex::new(r"(?i)Unrecognized VM option '([^']+)'").unwrap();
-    if let Some(caps) = re_jvm_opt.captures(trimmed) {
+    if let Some(caps) = RE_JVM_OPT.captures(trimmed) {
         let opt = caps.get(1).map(|m| m.as_str()).unwrap_or("desconhecida");
         return CrashDiagnosis {
             has_error: true,
@@ -131,12 +172,16 @@ pub fn analyze_crash_text(log: &str) -> CrashDiagnosis {
         };
     }
 
-    let re_java_ver = Regex::new(r"(?i)UnsupportedClassVersionError: .* has been compiled by a more recent version of the Java Runtime \(class file version (\d+)").unwrap();
-    if let Some(caps) = re_java_ver.captures(trimmed) {
+    if let Some(caps) = RE_JAVA_VER.captures(trimmed) {
         let version_code = caps.get(1).map(|m| m.as_str()).unwrap_or("65");
         let (needed, current) = match version_code {
+            "69" => ("Java 25", "Java 21 ou inferior"),
+            "68" => ("Java 24", "Java 21 ou inferior"),
+            "66" | "67" => ("Java 22/23", "Java 21 ou inferior"),
             "65" => ("Java 21", "Java 17 ou inferior"),
             "61" => ("Java 17", "Java 8 ou 11"),
+            "60" => ("Java 16", "Java 8 ou 11"),
+            "55" => ("Java 11", "Java 8"),
             "52" => ("Java 8", "Java 7 ou inferior"),
             _ => ("Java mais recente", "versão antiga do Java"),
         };
@@ -152,8 +197,7 @@ pub fn analyze_crash_text(log: &str) -> CrashDiagnosis {
         };
     }
 
-    let re_jpms = Regex::new(r"(?i)java\.lang\.module\.ResolutionException: Modules ([^\s]+) and ([^\s]+) export package ([^\s]+)").unwrap();
-    if let Some(caps) = re_jpms.captures(trimmed) {
+    if let Some(caps) = RE_JPMS.captures(trimmed) {
         let m1 = caps.get(1).map(|m| m.as_str()).unwrap_or("A");
         let m2 = caps.get(2).map(|m| m.as_str()).unwrap_or("B");
         let pkg = caps.get(3).map(|m| m.as_str()).unwrap_or("net.minecraft");
@@ -169,8 +213,7 @@ pub fn analyze_crash_text(log: &str) -> CrashDiagnosis {
         };
     }
 
-    let re_forge_dep = Regex::new(r"(?i)Mod ID: '([^']+)', Requested by: '([^']+)', Expected range: '[^']*', Actual version: '\[MISSING\]'").unwrap();
-    if let Some(caps) = re_forge_dep.captures(trimmed) {
+    if let Some(caps) = RE_FORGE_DEP.captures(trimmed) {
         let missing_mod = caps.get(1).map(|m| m.as_str()).unwrap_or("desconhecido");
         let requested_by = caps.get(2).map(|m| m.as_str()).unwrap_or("um mod");
         return CrashDiagnosis {
@@ -185,8 +228,7 @@ pub fn analyze_crash_text(log: &str) -> CrashDiagnosis {
         };
     }
 
-    let re_dep = Regex::new(r"(?i)(?:ModResolutionException|Missing or unsupported mandatory dependencies:).*?requires (?:mod |version )?([a-zA-Z0-9_\-]+)").unwrap();
-    if let Some(caps) = re_dep.captures(trimmed) {
+    if let Some(caps) = RE_DEP.captures(trimmed) {
         let dep = caps.get(1).map(|m| m.as_str()).unwrap_or("dependência");
         return CrashDiagnosis {
             has_error: true,
@@ -200,8 +242,7 @@ pub fn analyze_crash_text(log: &str) -> CrashDiagnosis {
         };
     }
 
-    let re_mixin = Regex::new(r"(?i)MixinApplyError:.*?from mod ([a-zA-Z0-9_\-]+)").unwrap();
-    if let Some(caps) = re_mixin.captures(trimmed) {
+    if let Some(caps) = RE_MIXIN.captures(trimmed) {
         let mod_name = caps.get(1).map(|m| m.as_str()).unwrap_or("desconhecido");
         return CrashDiagnosis {
             has_error: true,
@@ -215,8 +256,7 @@ pub fn analyze_crash_text(log: &str) -> CrashDiagnosis {
         };
     }
 
-    let re_gpu = Regex::new(r"(?i)(GLFW error 65542|WGL: The driver does not appear to support OpenGL|org\.lwjgl\.opengl|vkCreateInstance failed|Mesa:.*error)").unwrap();
-    if re_gpu.is_match(trimmed) {
+    if RE_GPU.is_match(trimmed) {
         return CrashDiagnosis {
             has_error: true,
             title: "Falha de Driver Gráfico (OpenGL / Vulkan)".to_string(),
@@ -229,10 +269,8 @@ pub fn analyze_crash_text(log: &str) -> CrashDiagnosis {
         };
     }
 
-    let re_bad_ctor = Regex::new(r"(?i)Invalid class .+ no constructor taking").unwrap();
-    if re_bad_ctor.is_match(trimmed) {
-        let re_from = Regex::new(r"(?i)Caught exception from (.+?) \(").unwrap();
-        let mod_label = re_from
+    if RE_BAD_CTOR.is_match(trimmed) {
+        let mod_label = RE_CAUGHT_FROM
             .captures(trimmed)
             .and_then(|c| c.get(1).map(|m| m.as_str().trim().to_string()))
             .unwrap_or_else(|| "um dos mods instalados".to_string());
@@ -251,8 +289,7 @@ pub fn analyze_crash_text(log: &str) -> CrashDiagnosis {
     }
 
     if trimmed.contains("Exception") || trimmed.contains("Error") || trimmed.contains("FATAL") {
-        let re_cause = Regex::new(r"(?m)^Caused by: ([^\n\r]+)").unwrap();
-        let cause = re_cause
+        let cause = RE_CAUSE
             .captures(trimmed)
             .and_then(|c| c.get(1).map(|m| m.as_str()))
             .unwrap_or("O processo do Minecraft encerrou com código de erro não especificado.");
@@ -281,39 +318,52 @@ fn extract_snippet(log: &str, target: &str) -> Option<String> {
     Some(lines[start..end].join("\n"))
 }
 
+fn read_log_tail(path: &Path, max_bytes: u64) -> Option<String> {
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    if len > max_bytes {
+        file.seek(SeekFrom::End(-(max_bytes as i64))).ok()?;
+    }
+    let mut buf = Vec::with_capacity(len.min(max_bytes) as usize);
+    file.read_to_end(&mut buf).ok()?;
+    Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
 pub fn diagnose_instance(game_dir: &Path) -> CrashDiagnosis {
+    const MAX_TAIL_BYTES: u64 = 512 * 1024;
+    let mut candidates: Vec<(SystemTime, PathBuf)> = Vec::new();
+
     let crash_dir = game_dir.join("crash-reports");
     if crash_dir.is_dir() {
         if let Ok(entries) = std::fs::read_dir(&crash_dir) {
             let mut reports: Vec<_> = entries
                 .flatten()
-                .filter(|e| e.path().extension().map_or(false, |ext| ext == "txt"))
+                .filter(|e| e.path().extension().is_some_and(|ext| ext == "txt"))
                 .collect();
             reports.sort_by_key(|e| e.metadata().and_then(|m| m.modified()).ok());
             if let Some(latest) = reports.last() {
-                if let Ok(content) = std::fs::read_to_string(latest.path()) {
-                    let d = analyze_crash_text(&content);
-                    if d.has_error {
-                        return d;
-                    }
-                }
+                let mtime = latest
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .unwrap_or(SystemTime::UNIX_EPOCH);
+                candidates.push((mtime, latest.path()));
             }
         }
     }
 
-    let stderr_file = game_dir.join("logs").join("stderr_stream.log");
-    if stderr_file.exists() {
-        if let Ok(content) = std::fs::read_to_string(&stderr_file) {
-            let d = analyze_crash_text(&content);
-            if d.has_error {
-                return d;
+    for rel in ["luxmc_game.log", "stderr_stream.log", "latest.log"] {
+        let path = game_dir.join("logs").join(rel);
+        if let Ok(meta) = std::fs::metadata(&path) {
+            if meta.is_file() {
+                let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+                candidates.push((mtime, path));
             }
         }
     }
 
-    let latest_log = game_dir.join("logs").join("latest.log");
-    if latest_log.exists() {
-        if let Ok(content) = std::fs::read_to_string(&latest_log) {
+    candidates.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, path) in candidates {
+        if let Some(content) = read_log_tail(&path, MAX_TAIL_BYTES) {
             let d = analyze_crash_text(&content);
             if d.has_error {
                 return d;

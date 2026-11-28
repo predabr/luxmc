@@ -59,6 +59,25 @@ pub fn hold_owned_process(pid: u32, creation: u64) -> std::io::Result<std::os::w
 }
 
 pub fn sanitize_diagnostic(text: &str) -> String {
+    let lower = text.as_bytes();
+    let needs_regex = lower.windows(3).any(|w| {
+        matches!(
+            (w[0].to_ascii_lowercase(), w[1].to_ascii_lowercase(), w[2].to_ascii_lowercase()),
+            (b'b', b'e', b'a')
+                | (b't', b'o', b'k')
+                | (b'p', b'a', b's')
+                | (b'a', b'u', b't')
+                | (b's', b'e', b's')
+                | (b'e', b'y', b'j')
+        )
+    });
+    if !needs_regex {
+        return if text.len() <= 4096 {
+            text.to_string()
+        } else {
+            text.chars().take(4096).collect()
+        };
+    }
     static SECRET: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let pattern = SECRET.get_or_init(|| regex::Regex::new(r"(?i)(authorization[\s:=\x22]+(?:bearer\s+)?|bearer\s+|(?:access[_-]?token|refresh[_-]?token|session[_-]?id|password)[\s:=\x22]+)[^\s\x22,;]+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+").unwrap());
     pattern.replace_all(text, "[redacted]").chars().take(4096).collect()

@@ -23,8 +23,13 @@ pub(crate) async fn membership_request_core(account_id: String, request: Members
     let body = serde_json::to_value(request)?;
     let action = body.get("action").and_then(|value| value.as_str()).ok_or_else(|| AppError::InvalidInput("Pedido inválido.".into()))?;
     if serde_json::to_vec(&body)?.len() > 24576 { return Err(AppError::InvalidInput("Preferências muito grandes.".into())); }
-    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(15)).build()?;
-    let response = client.post(format!("{}/api/commerce/{action}", super::lux_account::portal_base())).bearer_auth(token).json(&body).send().await?;
+    let response = crate::state::shared_no_redirect_http()
+        .post(format!("{}/api/commerce/{action}", super::lux_account::portal_base()))
+        .timeout(std::time::Duration::from_secs(15))
+        .bearer_auth(token)
+        .json(&body)
+        .send()
+        .await?;
     let status = response.status();
     if response.content_length().unwrap_or(0) > 262144 { return Err(AppError::InvalidState("Resposta de planos muito grande.".into())); }
     let bytes = response.bytes().await?;

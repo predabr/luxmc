@@ -30,6 +30,7 @@ pub struct MicrosoftTokenResponse {
     pub refresh_token: String,
 }
 
+#[derive(Clone)]
 pub struct MicrosoftOAuth {
     pub client_id: String,
     pub tenant_id: String,

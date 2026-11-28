@@ -20,7 +20,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
     import { settings } from '$lib/stores/settings.svelte';
 	import { modpackInstallation } from "$lib/stores/modpackInstallation.svelte";
 	import {
-		modsSearch, modsVersions, modsVersionHistory, modsInstall, modsProjectDetails, modsChangelog,
+		modsSearch, modsVersions, modsVersionHistory, modsInstall, modsList, modsProjectDetails, modsChangelog,
 		modsDownloadToTemp, instanceImportMrpack, instanceImportModpack, instanceCancelImport,
 		curseforgeStatus,
 		type ModProjectDetails, type ModVersion, type ModSearchResultItem
@@ -29,6 +29,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	import { marked } from "marked";
 	import CatalogResults from "$lib/components/mods/CatalogResults.svelte";
 	import ModCard from "$lib/components/mods/ModCard.svelte";
+	import ModCardList from "$lib/components/mods/ModCardList.svelte";
 	import ModSearchBar from "$lib/components/mods/ModSearchBar.svelte";
 	import ModDetailView from "$lib/components/mods/ModDetailView.svelte";
     import ModChangelog from '$lib/components/mods/ModChangelog.svelte';
@@ -44,6 +45,21 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
     import { pageMotion } from '$lib/actions/pageMotion';
 
 	let targetInstanceId = $state<string>(profiles.activeId ?? profiles.list[0]?.id ?? "default");
+	let catalogSearchInput = $state<HTMLInputElement | null>(null);
+	const activeTargetProfile = $derived(profiles.list.find((p) => p.id === targetInstanceId) ?? null);
+
+	onMount(() => {
+		function handleCatalogShortcut(event: KeyboardEvent) {
+			if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+			const el = event.target as HTMLElement | null;
+			if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
+			if (!catalogSearchInput) return;
+			event.preventDefault();
+			catalogSearchInput.focus();
+		}
+		window.addEventListener("keydown", handleCatalogShortcut);
+		return () => window.removeEventListener("keydown", handleCatalogShortcut);
+	});
 
 	$effect(() => {
 		if ((!targetInstanceId || targetInstanceId === "default") && profiles.list.length > 0) {
@@ -173,6 +189,27 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 	let installedIds = $state<Set<string>>(new Set());
 	let hasSearched = $state(false);
 
+	$effect(() => {
+		const pid = targetInstanceId;
+		if (!pid || pid === "default") return;
+		let cancelled = false;
+		void modsList(pid)
+			.then((installed) => {
+				if (cancelled) return;
+				const next = new Set(untrack(() => installedIds));
+				for (const m of installed) {
+					if (m.projectId && m.source) {
+						next.add(`${pid}:${m.source}:${m.projectId}`);
+					}
+				}
+				installedIds = next;
+			})
+			.catch(() => {});
+		return () => {
+			cancelled = true;
+		};
+	});
+
 	const favoriteItems = $derived(favorites.forType(selectedType));
 	const displayResults = $derived(favoritesOnly ? favoriteItems : results);
 	const catalogItems = $derived.by(() => {
@@ -277,7 +314,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		if (!container || !vid || !YOUTUBE_ID_PATTERN.test(vid)) return false;
 
 		const iframe = document.createElement("iframe");
-		iframe.src = `https://luxmc-r92.pages.dev/api/player?video=${encodeURIComponent(vid)}`;
+		iframe.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(vid)}?autoplay=1&rel=0&modestbranding=1`;
 		iframe.referrerPolicy = "strict-origin-when-cross-origin";
 		iframe.title = "YouTube video player";
 		iframe.className = "w-full h-full border-0";
@@ -285,7 +322,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			"allow",
 			"accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
 		);
-		iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation");
+		iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation allow-popups");
 		iframe.setAttribute("allowfullscreen", "");
 		container.replaceChildren(iframe);
 		return true;
@@ -494,6 +531,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		const { item, versionId } = itemToInstall;
 		showInstancePickerModal = false;
 		await executeInstallItem(item, chosenInstanceId, versionId);
+		chosenWorldName = "";
 		itemToInstall = null;
 	}
 
@@ -510,9 +548,14 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			const incompatibility = catalogCompatibility(item, prof, installType, false);
 			if (incompatibility) throw new Error(incompatibility);
             const tv = prof.mcVersion;
-            const vs = await modsVersions(item.sourceId, tv, item.source);
-            const candidates = vs.filter(version => installType !== "Mod" || !version.loaders?.length || matchesContentLoader(version.loaders, prof.loader, true));
-            const chosenVersion = versionId ? candidates.find(version => version.id === versionId) : candidates[0];
+            let chosenVersion = versionId
+                ? modVersionsList.find(version => version.id === versionId)
+                : undefined;
+            if (!chosenVersion) {
+                const vs = await modsVersions(item.sourceId, tv, item.source);
+                const candidates = vs.filter(version => installType !== "Mod" || !version.loaders?.length || matchesContentLoader(version.loaders, prof.loader, true));
+                chosenVersion = versionId ? candidates.find(version => version.id === versionId) : candidates[0];
+            }
             if (!chosenVersion) throw new Error(uiText("ui.6c519ffd1be4eabf", {arg0: (item.title), arg1: (tv), arg2: (installType === "Mod" ? ` / ${prof.loader}` : "")}));
             const vid = chosenVersion.id;
 
@@ -640,9 +683,41 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		</ModDetailView>
 
 	{:else}
-        <header use:pageMotion={'catalog-header'} class="catalog-hero" data-motion-surface>
+        <header use:pageMotion={'catalog-header'} class="catalog-hero flex flex-wrap items-center justify-between gap-3" data-motion-surface>
             <div><p class="page-eyebrow">Luxmc / Discover</p><h1 class="page-title mt-2">{uiText('catalogDesign.title')}</h1></div>
-            <button type="button" class="catalog-library" aria-label={uiText('catalogDesign.openLibrary')} onclick={() => { void goto('/instances'); }}><Package class="h-4 w-4" /><span>{uiText('catalogDesign.library')} · {profiles.list.length}</span><ArrowUpRight class="h-4 w-4" /></button>
+            <div class="flex flex-wrap items-center gap-2">
+                {#if selectedType !== "Modpack" && profiles.list.length > 0}
+                    <div class="flex items-center gap-1.5 rounded-sm border border-fg/12 bg-bg-elevated/80 px-2.5 py-1.5 text-xs">
+                        <span class="text-[11px] font-semibold text-fg-muted">Instância:</span>
+                        <select
+                            bind:value={targetInstanceId}
+                            aria-label="Instância de destino"
+                            class="max-w-[180px] cursor-pointer truncate bg-transparent font-bold text-fg outline-none"
+                        >
+                            {#each profiles.list as p (p.id)}
+                                <option value={p.id} class="bg-bg-elevated text-fg">{p.name} ({p.mcVersion})</option>
+                            {/each}
+                        </select>
+                        {#if activeTargetProfile && (selectedVersion !== activeTargetProfile.mcVersion || (selectedType === "Mod" && activeTargetProfile.loader !== "vanilla" && selectedLoader !== activeTargetProfile.loader))}
+                            <button
+                                type="button"
+                                onclick={() => {
+                                    if (!activeTargetProfile) return;
+                                    selectedVersion = activeTargetProfile.mcVersion;
+                                    if (selectedType === "Mod" && activeTargetProfile.loader !== "vanilla") {
+                                        selectedLoader = activeTargetProfile.loader;
+                                    }
+                                    toast(`Filtros sincronizados com ${activeTargetProfile.name}`, "info");
+                                }}
+                                class="ml-1 cursor-pointer rounded-xs bg-brand-500/15 px-2 py-0.5 text-[10px] font-bold text-brand-300 transition-colors hover:bg-brand-500/25"
+                            >
+                                Filtrar {activeTargetProfile.mcVersion}
+                            </button>
+                        {/if}
+                    </div>
+                {/if}
+                <button type="button" class="catalog-library" aria-label={uiText('catalogDesign.openLibrary')} onclick={() => { void goto('/instances'); }}><Package class="h-4 w-4" /><span>{uiText('catalogDesign.library')} · {profiles.list.length}</span><ArrowUpRight class="h-4 w-4" /></button>
+            </div>
         </header>
         <div class="catalog-layout">
         <div class="catalog-content">
@@ -658,7 +733,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 						<X class="h-3.5 w-3.5" />
 					</button>
 				{/if}
-				<input type="search" aria-label={uiText("ui.659ee868fc163d0e")} bind:value={searchQuery} placeholder={uiText("ui.859c2b032a83e5c7", {arg0: (selectedType.toLowerCase())})}
+				<input bind:this={catalogSearchInput} type="search" aria-label={uiText("ui.659ee868fc163d0e")} bind:value={searchQuery} placeholder={uiText("ui.859c2b032a83e5c7", {arg0: (selectedType.toLowerCase())})}
 					class="w-full h-10 bg-fg/[0.07] border border-fg/[0.08] focus:border-brand-400/60 rounded-sm py-2.5 pl-11 pr-11 text-sm text-fg placeholder-fg/30 focus:outline-none transition-[color,background-color,border-color,box-shadow]" />
 			</div>
             </div>
@@ -761,23 +836,42 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
                     <CatalogResults items={catalogItems} columns={resultColumns} layout={viewShape === "row" ? "rows" : "grid"} rowHeight={viewMode === "compact" ? 400 : viewMode === "large" ? 520 : 480}>
                         {#snippet children(item)}
                             {@const id = `${item.source}:${item.sourceId}`}
-                            <ModCard
-                                {item}
-                                isInstalling={installingIds.has(id)}
-                                isInstalled={installedIds.has(`${targetInstanceId}:${id}`)}
-                                contentType={selectedType}
-								presentation={viewShape}
-								cardSize={viewMode}
-                                onOpenDetails={openDetails}
-                                onInstall={promptInstall}
-                                interactive={viewMode === "interactive"}
-                                isDragging={draggedCatalogItemId === id}
-                                onCatalogDragStart={(event) => startCatalogItemDrag(event, id)}
-                                onCatalogDragOver={(event) => { if (viewMode === "interactive") event.preventDefault(); }}
-                                onCatalogDrop={(event) => dropCatalogItem(event, id)}
-                                onCatalogDragEnd={() => draggedCatalogItemId = null}
-                                onCatalogReorderKeydown={(event) => handleCatalogItemKeydown(event, id)}
-                            />
+                            {#if viewShape === "row"}
+                                <ModCardList
+                                    {item}
+                                    isInstalling={installingIds.has(id)}
+                                    isInstalled={installedIds.has(`${targetInstanceId}:${id}`)}
+                                    contentType={selectedType}
+                                    cardSize={viewMode}
+                                    onOpenDetails={openDetails}
+                                    onInstall={promptInstall}
+                                    interactive={viewMode === "interactive"}
+                                    isDragging={draggedCatalogItemId === id}
+                                    onCatalogDragStart={(event) => startCatalogItemDrag(event, id)}
+                                    onCatalogDragOver={(event) => { if (viewMode === "interactive") event.preventDefault(); }}
+                                    onCatalogDrop={(event) => dropCatalogItem(event, id)}
+                                    onCatalogDragEnd={() => draggedCatalogItemId = null}
+                                    onCatalogReorderKeydown={(event) => handleCatalogItemKeydown(event, id)}
+                                />
+                            {:else}
+                                <ModCard
+                                    {item}
+                                    isInstalling={installingIds.has(id)}
+                                    isInstalled={installedIds.has(`${targetInstanceId}:${id}`)}
+                                    contentType={selectedType}
+									presentation={viewShape}
+									cardSize={viewMode}
+                                    onOpenDetails={openDetails}
+                                    onInstall={promptInstall}
+                                    interactive={viewMode === "interactive"}
+                                    isDragging={draggedCatalogItemId === id}
+                                    onCatalogDragStart={(event) => startCatalogItemDrag(event, id)}
+                                    onCatalogDragOver={(event) => { if (viewMode === "interactive") event.preventDefault(); }}
+                                    onCatalogDrop={(event) => dropCatalogItem(event, id)}
+                                    onCatalogDragEnd={() => draggedCatalogItemId = null}
+                                    onCatalogReorderKeydown={(event) => handleCatalogItemKeydown(event, id)}
+                                />
+                            {/if}
                         {/snippet}
                     </CatalogResults>
                 </div>
@@ -803,13 +897,13 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 							{/if}
 						{/if}
 						{#each pageNumbers as p}
-							<button type="button" class="h-8 w-8 rounded-xl font-semibold transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {currentPage === p ? 'bg-bg-subtle text-fg border border-fg/[0.06] shadow-sm' : 'text-fg/60 hover:text-fg hover:bg-fg/5'}" onclick={() => goToPage(p)}>{p}</button>
+							<button type="button" class="h-8 w-8 rounded-sm font-semibold transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {currentPage === p ? 'bg-bg-subtle text-fg border border-fg/[0.1] shadow-sm' : 'text-fg/60 hover:text-fg hover:bg-fg/5'}" onclick={() => goToPage(p)}>{p}</button>
 						{/each}
 						{#if pageNumbers[pageNumbers.length - 1] < totalPages}
 							{#if pageNumbers[pageNumbers.length - 1] < totalPages - 1}
 								<span class="px-1 text-fg/35">...</span>
 							{/if}
-							<button type="button" class="h-8 w-8 rounded-xl font-semibold transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {currentPage === totalPages ? 'bg-bg-subtle text-fg border border-fg/[0.06] shadow-sm' : 'text-fg/60 hover:text-fg hover:bg-fg/5'}" onclick={() => goToPage(totalPages)}>{totalPages}</button>
+							<button type="button" class="h-8 w-8 rounded-sm font-semibold transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {currentPage === totalPages ? 'bg-bg-subtle text-fg border border-fg/[0.1] shadow-sm' : 'text-fg/60 hover:text-fg hover:bg-fg/5'}" onclick={() => goToPage(totalPages)}>{totalPages}</button>
 						{/if}
 						<button type="button" aria-label={uiText("ui.d537f9b442ea6fa2")} class={button({ variant: "secondary", size: "icon" })} onclick={() => goToPage(currentPage + 1)} disabled={currentPage >= totalPages || loading}><ChevronRight class="w-4 h-4" /></button>
 					</div>
@@ -835,6 +929,10 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 	<InstancePickerModal item={itemToInstall.item} {selectedType} bind:chosenInstanceId bind:chosenWorldName onConfirm={confirmInstanceInstall} onClose={() => showInstancePickerModal = false} />
 {/if}
 
+{#if lightboxImage}
+	<LightboxModal imageUrl={lightboxImage.url} title={lightboxImage.title} description={lightboxImage.description} onClose={() => (lightboxImage = null)} />
+{/if}
+
 <style>
     .catalog-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; min-width: 0; }
     .catalog-content { position: relative; min-width: 0; }
@@ -847,8 +945,8 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
     }
     .catalog-main { margin-top: 22px; }
     :global(.catalog-item-dragging) { opacity: .42; }
-    .catalog-compact :global(.catalog-card:not(.catalog-card--row) .catalog-cover) { height:156px; }
-    .catalog-compact :global(.catalog-card:not(.catalog-card--row) .catalog-logo) { top:128px; height:48px; width:48px; }
+    .catalog-compact :global(.catalog-card:not(.catalog-list-card) .catalog-cover) { height:156px; }
+    .catalog-compact :global(.catalog-card:not(.catalog-list-card) .catalog-logo) { top:128px; height:48px; width:48px; }
     .catalog-search-clear { position: absolute; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 12px; border: 1px solid rgb(var(--border)); background: rgb(var(--fg) / .04); color: rgb(var(--fg-muted)); right: 12px; top: 50%; translate: 0 -50%; }
     .catalog-filter-toggle { display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; margin: 2px 0 10px; padding: 8px 13px; border: 1px solid rgb(var(--border)); border-radius: 14px; background: rgb(var(--bg-elevated) / .9); color: rgb(var(--fg-muted)); font-size: 12px; font-weight: 650; transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease; }
     .catalog-filter-toggle:hover { color: rgb(var(--fg)); border-color: rgb(var(--brand-400) / .4); box-shadow: 0 4px 14px rgb(0 0 0 / .18); }

@@ -349,30 +349,42 @@ pub async fn modpack_update_atomic_core(app:Option<tauri::AppHandle>,state:&AppS
     use crate::core::mods::pack_download as pack;
     use crate::commands::instances::{instance_import_modpack_core, instance_import_mrpack_core};
     use tauri::Emitter;
-    let _launch_guard = state.launch_lock.try_lock().map_err(|_|AppError::InvalidState("Aguarde o lanÃ§amento do Minecraft terminar".into()))?;
+    let _launch_guard = state.launch_lock.try_lock().map_err(|_|AppError::InvalidState("Aguarde o lançamento do Minecraft terminar".into()))?;
     if crate::core::launcher::get_active_game_pid()!=0 {return Err(AppError::InvalidState("Feche o Minecraft antes de atualizar o modpack".into()));}
-    let _guard = UPDATE_LOCK.try_lock().map_err(|_| AppError::InvalidState("Uma atualizaÃ§Ã£o jÃ¡ estÃ¡ em andamento".into()))?;
+    let _guard = UPDATE_LOCK.try_lock().map_err(|_| AppError::InvalidState("Uma atualização já está em andamento".into()))?;
     let operation_id = super::instances::instance_begin_import_core(state).await?;
     let result: AppResult<()> = async {
     if !["modrinth", "curseforge", "ftb"].contains(&source.as_str()) ||
         [&versionId, &projectId].iter().any(|id| id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')) {
-        return Err(AppError::InvalidInput("Identificador de atualizaÃ§Ã£o invÃ¡lido".into()));
+        return Err(AppError::InvalidInput("Identificador de atualização inválido".into()));
     }
     let db = crate::db::shared_db().await?;
     let row = sqlx::query_as::<_, crate::db::models::ProfileRow>("SELECT * FROM profiles WHERE id = ?")
         .bind(&profileId).fetch_optional(db.pool()).await?
         .ok_or_else(|| AppError::NotFound(format!("profile {profileId} not found")))?;
     let original = std::path::PathBuf::from(&row.game_dir);
-    if linked_project(&row.game_dir,&source).await? != projectId { return Err(AppError::InvalidInput("A atualizaÃ§Ã£o pertence a outro modpack. A instÃ¢ncia atual foi mantida.".into())); }
+    if linked_project(&row.game_dir,&source).await? != projectId { return Err(AppError::InvalidInput("A atualização pertence a outro modpack. A instância atual foi mantida.".into())); }
     let saves_dir = original.join("saves");
     if saves_dir.is_dir() {
-        if let Some(app)=&app {let _ = app.emit("modpack-progress", serde_json::json!({"phase":"backup","current":0,"total":0,"percent":2,"status":"Criando backups versionados dos mundos antes da atualizaÃ§Ã£o..."}));}
+        if let Some(app)=&app {let _ = app.emit("modpack-progress", serde_json::json!({"phase":"backup","current":0,"total":0,"percent":2,"status":"Criando backups versionados dos mundos antes da atualização..."}));}
+        let mut worlds = Vec::new();
         for entry in std::fs::read_dir(&saves_dir)? {
             let entry = entry?;
             if entry.file_type()?.is_dir() {
-                let world = entry.file_name().to_string_lossy().to_string();
-                crate::commands::world_backup::instance_backup_world_core(profileId.clone(), world).await?;
+                worlds.push(entry.file_name().to_string_lossy().to_string());
             }
+        }
+        use futures_util::StreamExt;
+        let backup_results: Vec<AppResult<_>> = futures_util::stream::iter(worlds)
+            .map(|world| {
+                let pid = profileId.clone();
+                async move { crate::commands::world_backup::instance_backup_world_core(pid, world).await }
+            })
+            .buffer_unordered(3)
+            .collect()
+            .await;
+        for res in backup_results {
+            res?;
         }
     }
     let managed = owned_pack_paths(&original).await?;
@@ -380,14 +392,14 @@ pub async fn modpack_update_atomic_core(app:Option<tauri::AppHandle>,state:&AppS
         super::instances::instance_import_ftb_core(app.clone(), state, projectId.clone(), versionId.clone(), row.name.clone(), Some(row.icon.clone()), row.ram_mb).await?
     } else {
         let client = pack::client()?;
-        if let Some(app)=&app {let _ = app.emit("modpack-progress", serde_json::json!({"phase":"downloading","current":0,"total":0,"percent":5,"status":"Preparando nova versÃ£o sem alterar a instÃ¢ncia atual..."}));}
+        if let Some(app)=&app {let _ = app.emit("modpack-progress", serde_json::json!({"phase":"downloading","current":0,"total":0,"percent":5,"status":"Preparando nova versão sem alterar a instância atual..."}));}
         let (urls, size, sha1, sha512) = if source == "modrinth" {
             let version: serde_json::Value = client.get(format!("https://api.modrinth.com/v2/version/{versionId}"))
                 .send().await?.error_for_status()?.json().await?;
             if version.get("project_id").and_then(|v| v.as_str()) != Some(projectId.as_str()) {
-                return Err(AppError::InvalidInput("A versÃ£o nÃ£o pertence ao modpack selecionado".into()));
+                return Err(AppError::InvalidInput("A versão não pertence ao modpack selecionado".into()));
             }
-            let files = version.get("files").and_then(|v| v.as_array()).ok_or_else(|| AppError::NotFound("Arquivos da versÃ£o ausentes".into()))?;
+            let files = version.get("files").and_then(|v| v.as_array()).ok_or_else(|| AppError::NotFound("Arquivos da versão ausentes".into()))?;
             let file = files.iter().find(|v| v.get("primary").and_then(|v| v.as_bool()) == Some(true)).or_else(|| files.first())
                 .ok_or_else(|| AppError::NotFound("Arquivo mrpack ausente".into()))?;
             let url = file.get("url").and_then(|v| v.as_str()).ok_or_else(|| AppError::NotFound("URL do modpack ausente".into()))?;
@@ -395,9 +407,9 @@ pub async fn modpack_update_atomic_core(app:Option<tauri::AppHandle>,state:&AppS
              file.pointer("/hashes/sha1").and_then(|v| v.as_str()).map(str::to_owned),
              file.pointer("/hashes/sha512").and_then(|v| v.as_str()).map(str::to_owned))
         } else {
-            let file_id = versionId.parse::<u64>().map_err(|_| AppError::InvalidInput("ID CurseForge invÃ¡lido".into()))?;
+            let file_id = versionId.parse::<u64>().map_err(|_| AppError::InvalidInput("ID CurseForge inválido".into()))?;
             let info = crate::core::mods::curseforge::get_files_batch(&client, &[file_id]).await.remove(&file_id)
-                .ok_or_else(|| AppError::NotFound("Metadados CurseForge indisponÃ­veis; verifique a chave API".into()))?;
+                .ok_or_else(|| AppError::NotFound("Metadados CurseForge indisponíveis; verifique a chave API".into()))?;
             if info.mod_id.to_string() != projectId { return Err(AppError::InvalidInput("Projeto CurseForge incorreto".into())); }
             let mut urls = info.download_url.as_deref().map(pack::mirrors).transpose()?.unwrap_or_default();
             for host in ["edge.forgecdn.net", "mediafilez.forgecdn.net", "media.forgecdn.net"] {
@@ -418,7 +430,7 @@ pub async fn modpack_update_atomic_core(app:Option<tauri::AppHandle>,state:&AppS
             }
             if archive.is_some() { break; }
         }
-        let bytes = archive.ok_or_else(|| AppError::InvalidState("NÃ£o foi possÃ­vel baixar e validar a atualizaÃ§Ã£o".into()))?;
+        let bytes = archive.ok_or_else(|| AppError::InvalidState("Não foi possível baixar e validar a atualização".into()))?;
         let archive_path = std::env::temp_dir().join(format!("luxmc-update-{}.zip", uuid::Uuid::new_v4()));
         pack::atomic_write(&archive_path, &bytes).await?;
         let imported = if source == "modrinth" {

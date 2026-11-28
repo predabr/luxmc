@@ -5,7 +5,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { Play, Square, Loader2, Settings2, Share2, ImagePlus } from "lucide-svelte";
     import type { Profile } from "$lib/stores/profiles.svelte";
     import { button } from "$lib/components/ui/button";
-    import LoaderBadge from "./LoaderBadge.svelte";
+
     import { getIconSrc } from "$lib/utils/icons";
     import { scenery } from "$lib/visuals/scenery";
     import { settings } from "$lib/stores/settings.svelte";
@@ -16,31 +16,34 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         javaLabel?: string; onPlay: () => void; onStop?: () => void; onSettings: () => void; onHost: () => void; actions?: Snippet;
     } = $props();
     const icon = $derived(getIconSrc(profile?.icon));
-    let bannerIsLogo = $state(false);
-    $effect(() => { banner; bannerIsLogo = false; });
+    const pixelatedIcon = $derived(
+        icon === "/grass_block.png" ||
+            icon === "/bedrock_block.png" ||
+            icon === "/branding/loaders/fabric.png" ||
+            icon === "/branding/loaders/neoforge.png"
+    );
 </script>
 
 <section class="instance-hero surface-glass relative overflow-hidden" use:scenery={settings.value.animations !== false && !appState.performanceMode && !running && !launching}>
-    <div class="instance-photo relative h-44 overflow-hidden sm:h-52" class:logo-cover={bannerIsLogo || banner === icon}>
-        <img loading="lazy" decoding="async"
+    <div class="instance-photo relative h-44 overflow-hidden sm:h-52" class:logo-cover={banner === icon}>
+        <img loading="eager" decoding="async"
             src={banner}
             alt=""
-            class="h-full w-full object-cover"
-            style:opacity={bannerIsLogo || banner === icon ? .4 : 1}
-            onload={event => { const image = event.currentTarget as HTMLImageElement; bannerIsLogo = image.naturalWidth / Math.max(1,image.naturalHeight) <= 1.2; }}
+            class="h-full w-full {banner === icon ? 'bg-bg-subtle/80 object-contain p-4' : 'object-cover'}"
+            style:opacity={1}
             onerror={(e) => { const image = e.currentTarget as HTMLImageElement; if (!image.src.endsWith('/cinema/forest.webp')) image.src = '/cinema/forest.webp'; }}
         />
         <div class="absolute inset-0 bg-gradient-to-t from-bg-elevated via-bg-elevated/30 to-bg-overlay/10"></div>
-        <div class="absolute left-6 top-5 flex items-center gap-2"><LoaderBadge loader={profile?.loader || 'vanilla'} /><span class="rounded-full border border-fg/10 bg-bg-overlay/60 px-3 py-1 text-xs text-fg">Minecraft {profile?.mcVersion || '—'}</span></div>
+        <div class="absolute left-6 top-5 flex items-center gap-2"><span class="rounded-full border border-fg/10 bg-bg-overlay/60 px-3 py-1 text-xs text-fg">Minecraft {profile?.mcVersion || '—'}</span></div>
         <button type="button" class={button({ variant: 'secondary', size: 'sm', class: 'absolute right-5 top-5 bg-bg-overlay/50' })} onclick={onSettings}><ImagePlus class="h-3.5 w-3.5" />{uiText("ui.af283098bccceacd")}</button>
     </div>
     <div class="relative -mt-12 px-6 pb-6 sm:px-7">
         <div class="flex flex-wrap items-end justify-between gap-5">
             <div class="flex min-w-0 items-end gap-4">
-                <img loading="lazy" decoding="async"
+                <img loading="eager" decoding="async"
                     src={icon}
                     alt={profile?.name || uiText("ui.e76907efa549eca8")}
-                    class="h-24 w-24 shrink-0 rounded-2xl border border-fg/15 bg-bg-elevated p-2 object-contain shadow-elevated"
+                    class="h-24 w-24 shrink-0 rounded-[22px] border border-fg/15 bg-bg-elevated shadow-elevated {pixelatedIcon ? 'p-2 object-contain [image-rendering:pixelated]' : 'object-cover'}"
                     onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; }}
                 />
                 <div class="min-w-0 pb-1"><p class="page-eyebrow mb-2">{uiText("ui.f1f48d358ae21b3c")}</p><h1 class="text-3xl font-bold tracking-tight text-fg sm:text-4xl">{profile?.name || 'Minecraft'}</h1></div>

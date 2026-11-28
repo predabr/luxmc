@@ -102,3 +102,60 @@ export async function socialPublicProfile(accountId: string, targetId?: string):
 export async function socialSaveProfile(accountId: string, profile: Pick<PublicProfile, 'description' | 'banner' | 'portrait' | 'packs' | 'displayName' | 'status'> & {collections?:PackCollection[];packArtwork?:PackArtwork[];profileStyle?:PublicProfile['profileStyle']}): Promise<void> {
     z.object({ok:z.literal(true)}).parse(await api.invoke('social_request', {accountId, request:{action:'profile_save',collectionsLimit:24,...profile}}));
 }
+
+export type VoiceSignalKind = "invite" | "accept" | "decline" | "offer" | "answer" | "ice" | "leave" | "screen_state";
+
+export interface VoiceSignalEvent {
+	id: string;
+	roomId: string;
+	senderId: string;
+	senderName: string;
+	senderAvatar: string | null;
+	kind: VoiceSignalKind;
+	payload: Record<string, unknown>;
+	createdAt: number;
+}
+
+const voiceEventSchema = z.object({
+	id: z.string(),
+	roomId: z.string(),
+	senderId: z.string(),
+	senderName: z.string(),
+	senderAvatar: z.string().nullable().optional().transform((v) => v ?? null),
+	kind: z.enum(["invite", "accept", "decline", "offer", "answer", "ice", "leave", "screen_state"]),
+	payload: z.record(z.unknown()).default({}),
+	createdAt: z.number()
+});
+
+export async function socialVoiceInvite(accountId: string, targetId: string, roomId: string): Promise<void> {
+	z.object({ ok: z.literal(true) }).parse(
+		await api.invoke("social_request", { accountId, request: { action: "voice_invite", targetId, roomId } })
+	);
+}
+
+export async function socialVoiceSignal(
+	accountId: string,
+	targetId: string,
+	roomId: string,
+	kind: VoiceSignalKind,
+	payload: Record<string, unknown> = {}
+): Promise<void> {
+	z.object({ ok: z.literal(true) }).parse(
+		await api.invoke("social_request", {
+			accountId,
+			request: { action: "voice_signal", targetId, roomId, kind, payload }
+		})
+	);
+}
+
+export async function socialVoicePoll(accountId: string, roomId?: string): Promise<VoiceSignalEvent[]> {
+	const result = await api.invoke<unknown>("social_request", {
+		accountId,
+		request: { action: "voice_poll", roomId }
+	});
+	return z.object({ events: z.array(voiceEventSchema) }).parse(result).events;
+}
+
+export async function socialVoiceLeave(accountId: string, roomId: string): Promise<void> {
+	await api.invoke("social_request", { accountId, request: { action: "voice_leave", roomId } });
+}

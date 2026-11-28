@@ -102,12 +102,12 @@ pub async fn p2p_get_host_link(port: Option<u16>) -> AppResult<HostLinkInfo> {
 
     let direct_address = format!("{}:{}", local_ip, target_port);
 
-    let client = reqwest::Client::builder()
+    let public_ip = match crate::state::shared_http()
+        .get("https://api.ipify.org")
         .timeout(std::time::Duration::from_secs(2))
-        .build()
-        .unwrap_or_default();
-
-    let public_ip = match client.get("https://api.ipify.org").send().await {
+        .send()
+        .await
+    {
         Ok(resp) if resp.status().is_success() => {
             resp.text().await.ok().map(|s| s.trim().to_string())
         }
@@ -154,6 +154,22 @@ pub fn p2p_get_local_info() -> AppResult<P2PConnectionInfo> {
 static LISTENER_INITIALIZED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+fn is_allowed_lan_peer(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 0b0100_0000)
+        }
+        std::net::IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+                || (v6.segments()[0] & 0xffc0) == 0xfe80
+        }
+    }
+}
+
 pub async fn p2p_start_listener_core(app: Option<tauri::AppHandle>) -> AppResult<bool> {
     if LISTENER_INITIALIZED.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return Ok(true);
@@ -174,6 +190,9 @@ pub async fn p2p_start_listener_core(app: Option<tauri::AppHandle>) -> AppResult
     tokio::spawn(async move {
         let connections = std::sync::Arc::new(tokio::sync::Semaphore::new(16));
         while let Ok((stream, peer)) = listener.accept().await {
+            if !is_allowed_lan_peer(peer.ip()) {
+                continue;
+            }
             let Ok(permit) = connections.clone().try_acquire_owned() else { continue; };
             tracing::debug!(peer = %peer, "P2P connection accepted");
             let app_clone = app.clone();
@@ -189,8 +208,12 @@ pub async fn p2p_start_listener_core(app: Option<tauri::AppHandle>) -> AppResult
                             return;
                         }
                         if let Ok(payload) = serde_json::from_str::<P2PMessagePayload>(&line) {
-                            if payload.sender.len() > 64 || payload.text.len() > 2048 {
-                                tracing::warn!("P2P payload fields too large");
+                            if payload.sender.len() > 64
+                                || payload.text.len() > 2048
+                                || payload.timestamp.len() > 32
+                                || payload.sender.chars().any(char::is_control)
+                            {
+                                tracing::warn!("P2P payload fields invalid");
                                 return;
                             }
                             if let Some(ref a) = app_clone {
@@ -218,11 +241,17 @@ pub async fn p2p_send_message(
     sender: String,
     text: String,
 ) -> AppResult<bool> {
-    let addr = if target_address.contains(':') {
-        target_address
+    let trimmed = target_address.trim();
+    let addr = if trimmed.contains(':') {
+        trimmed.to_string()
     } else {
-        format!("{}:{}", target_address, DEFAULT_P2P_PORT)
+        format!("{}:{}", trimmed, DEFAULT_P2P_PORT)
     };
+    let resolved = tokio::net::lookup_host(&addr)
+        .await
+        .map_err(|e| AppError::InvalidInput(format!("Endereço P2P inválido ({addr}): {e}")))?
+        .find(|sock| is_allowed_lan_peer(sock.ip()) && sock.port() >= 1024)
+        .ok_or_else(|| AppError::InvalidInput("Mensagens diretas só são permitidas para endereços da rede local/LAN.".into()))?;
 
     let payload = P2PMessagePayload {
         sender,
@@ -233,7 +262,7 @@ pub async fn p2p_send_message(
     let serialized =
         serde_json::to_string(&payload).map_err(|e| AppError::Internal(e.to_string()))? + "\n";
 
-    let connect_future = TcpStream::connect(&addr);
+    let connect_future = TcpStream::connect(resolved);
     let mut stream = tokio::time::timeout(std::time::Duration::from_secs(3), connect_future)
         .await
         .map_err(|_| AppError::Internal(format!("Tempo limite esgotado ao conectar a {}", addr)))?

@@ -33,19 +33,14 @@ fn thumbnail(bytes: &[u8]) -> Option<String> {
     Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png.into_inner())))
 }
 
-async fn cached_image(db: &crate::db::Db, source: &str) -> Option<String> {
+fn thumbnail_key(source: &str) -> String {
     use sha2::Digest;
+    format!("thumbnail:v1:{:x}", sha2::Sha256::digest(source.as_bytes()))
+}
+
+async fn download_thumbnail(source: &str) -> Option<String> {
     let url = image_url(source)?;
-    let key = format!("thumbnail:v1:{:x}", sha2::Sha256::digest(source.as_bytes()));
-    if let Some(image) = sqlx::query_scalar::<_, String>("SELECT icon_url FROM mod_icons WHERE key = ?")
-        .bind(&key).fetch_optional(db.pool()).await.ok().flatten() {
-        return Some(image);
-    }
     let _permit = IMAGE_WORK.acquire().await.ok()?;
-    if let Some(image) = sqlx::query_scalar::<_, String>("SELECT icon_url FROM mod_icons WHERE key = ?")
-        .bind(&key).fetch_optional(db.pool()).await.ok().flatten() {
-        return Some(image);
-    }
     let mut response = IMAGE_HTTP.get(url).send().await.ok()?.error_for_status().ok()?;
     if response.content_length().is_some_and(|size| size > 2 * 1024 * 1024) { return None; }
     let mut bytes = Vec::new();
@@ -53,10 +48,7 @@ async fn cached_image(db: &crate::db::Db, source: &str) -> Option<String> {
         if bytes.len() + chunk.len() > 2 * 1024 * 1024 { return None; }
         bytes.extend_from_slice(&chunk);
     }
-    let image = tokio::task::spawn_blocking(move || thumbnail(&bytes)).await.ok()??;
-    let _ = sqlx::query("INSERT INTO mod_icons(key, icon_url) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET icon_url = excluded.icon_url")
-        .bind(key).bind(&image).execute(db.pool()).await;
-    Some(image)
+    tokio::task::spawn_blocking(move || thumbnail(&bytes)).await.ok()?
 }
 
 #[derive(Serialize)]
@@ -146,95 +138,308 @@ async fn save_icon_updates(pool:&sqlx::SqlitePool,updates:&mut CacheUpdates)->Ap
     Ok(())
 }
 
+async fn fetch_cached_icons_batch(
+    pool: &sqlx::SqlitePool,
+    keys: &[String],
+) -> AppResult<HashMap<String, String>> {
+    let mut map = HashMap::new();
+    if keys.is_empty() {
+        return Ok(map);
+    }
+    for chunk in keys.chunks(200) {
+        let mut builder = sqlx::QueryBuilder::new("SELECT key, icon_url FROM mod_icons WHERE key IN (");
+        let mut separated = builder.separated(", ");
+        for key in chunk {
+            separated.push_bind(key);
+        }
+        separated.push_unseparated(")");
+        let rows: Vec<(String, String)> = builder.build_query_as().fetch_all(pool).await?;
+        for (key, icon_url) in rows {
+            map.insert(key, icon_url);
+        }
+    }
+    Ok(map)
+}
+
+struct ContentFileInput {
+    name: String,
+    path: std::path::PathBuf,
+    is_dir: bool,
+    len: u64,
+    key: String,
+}
+
+struct WorkOutcome {
+    index: usize,
+    key: String,
+    icon: Option<String>,
+    resolved: bool,
+    cache_resolved: bool,
+    known_project: Option<(String, String)>,
+    hash: Option<String>,
+}
+
+fn sha1_file(path: &std::path::Path) -> std::io::Result<String> {
+    use sha1::{Digest, Sha1};
+    use std::io::Read;
+    let mut file = std::fs::File::open(path)?;
+    let mut digest = Sha1::new();
+    let mut buffer = [0u8; 65536];
+    loop {
+        let count = file.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        digest.update(&buffer[..count]);
+    }
+    Ok(format!("{:x}", digest.finalize()))
+}
+
 pub async fn instance_content_icons_core(state: &AppState, profile_id: String, sub_path: String, names: Vec<String>, lookup: bool, cache_images: bool) -> AppResult<Vec<ContentIcon>> {
     if names.len() > 32 || !allowed(&sub_path) { return Err(AppError::InvalidInput("Invalid content thumbnail request".into())); }
-    let db = crate::db::shared_db().await?;
-    let row = sqlx::query_as::<_, ProfileRow>("SELECT * FROM profiles WHERE id = ?").bind(&profile_id).fetch_optional(db.pool()).await?.ok_or_else(|| AppError::NotFound("Instance not found".into()))?;
-    let base = crate::core::instance_paths::resolve_within(std::path::Path::new(&row.game_dir), &sub_path)?;
-    let records = if sub_path == "mods" { crate::db::schema::mods::list_by_profile(&db, &profile_id).await? } else { Vec::new() };
-    let mut known = HashMap::<(String, String), Vec<usize>>::new();
-    let mut results = Vec::new();
-    let mut cache_updates=CacheUpdates::new();
-    let mut hashes = HashMap::<String, Vec<usize>>::new();
-    for name in names {
-        if name.is_empty() || name.contains(['/', '\\']) || name == "." || name == ".." { return Err(AppError::InvalidInput("Invalid content filename".into())); }
-        let path = crate::core::instance_paths::resolve_within(&base, &name)?;
-        let Ok(metadata) = tokio::fs::metadata(&path).await else { continue; };
-        let key = super::mods::content_icon_key(&path, &metadata);
-        let mut cached = sqlx::query_scalar::<_, String>("SELECT icon_url FROM mod_icons WHERE key = ?").bind(&key).fetch_optional(db.pool()).await?;
-        if cached.is_none() {
-            cached = sqlx::query_scalar::<_, String>("SELECT icon_url FROM mod_icons WHERE key = ?").bind(key.replacen("content:v3:", "content:v2:", 1)).fetch_optional(db.pool()).await?.filter(|value| value.starts_with("https://") || value.starts_with("data:image/"));
+    for name in &names {
+        if name.is_empty() || name.contains(['/', '\\']) || name == "." || name == ".." {
+            return Err(AppError::InvalidInput("Invalid content filename".into()));
         }
-        if cached.is_none() {
-            if let Some(record) = records.iter().find(|record| record.file_name.trim_end_matches(".disabled") == name.trim_end_matches(".disabled")) {
-                cached = sqlx::query_scalar::<_, String>("SELECT icon_url FROM mod_icons WHERE key = ?").bind(&record.project_id).fetch_optional(db.pool()).await?.filter(|value| value.starts_with("https://"));
+    }
+    let db = crate::db::shared_db().await?;
+    let (row, records) = tokio::try_join!(
+        async {
+            sqlx::query_as::<_, ProfileRow>("SELECT * FROM profiles WHERE id = ?")
+                .bind(&profile_id)
+                .fetch_optional(db.pool())
+                .await
+                .map_err(AppError::from)?
+                .ok_or_else(|| AppError::NotFound("Instance not found".into()))
+        },
+        async {
+            if sub_path == "mods" {
+                crate::db::schema::mods::list_by_profile(&db, &profile_id).await
+            } else {
+                Ok(Vec::new())
             }
         }
-        if cached.is_none() && sub_path != "mods" && !metadata.is_dir() {
-            let legacy_key = key.replacen("content:v3:", "content:", 1);
-            if let Some(url) = sqlx::query_scalar::<_, String>("SELECT icon_url FROM mod_icons WHERE key = ?").bind(legacy_key).fetch_optional(db.pool()).await?.filter(|value| value.starts_with("https://")) {
-                cache_updates.push((key.clone(),url.clone(),true));
+    )?;
+    let base = crate::core::instance_paths::resolve_within(std::path::Path::new(&row.game_dir), &sub_path)?;
+    let mut targets = Vec::with_capacity(names.len());
+    for name in names {
+        let path = crate::core::instance_paths::resolve_within(&base, &name)?;
+        targets.push((name, path));
+    }
+    let inputs = tokio::task::spawn_blocking(move || {
+        let mut items = Vec::with_capacity(targets.len());
+        for (name, path) in targets {
+            let Ok(metadata) = std::fs::metadata(&path) else {
+                continue;
+            };
+            let key = super::mods::content_icon_key(&path, &metadata);
+            items.push(ContentFileInput {
+                name,
+                path,
+                is_dir: metadata.is_dir(),
+                len: metadata.len(),
+                key,
+            });
+        }
+        items
+    })
+    .await
+    .map_err(|error| AppError::Internal(error.to_string()))?;
+
+    let mut candidate_keys = Vec::with_capacity(inputs.len() * 4);
+    let mut seen_keys = std::collections::HashSet::with_capacity(inputs.len() * 4);
+    let mut matched_records = Vec::with_capacity(inputs.len());
+    for item in &inputs {
+        let trimmed = item.name.trim_end_matches(".disabled");
+        let record = records.iter().find(|record| record.file_name.trim_end_matches(".disabled") == trimmed);
+        matched_records.push(record);
+        if seen_keys.insert(item.key.clone()) {
+            candidate_keys.push(item.key.clone());
+        }
+        let v2_key = item.key.replacen("content:v3:", "content:v2:", 1);
+        if seen_keys.insert(v2_key.clone()) {
+            candidate_keys.push(v2_key);
+        }
+        if let Some(record) = record {
+            if seen_keys.insert(record.project_id.clone()) {
+                candidate_keys.push(record.project_id.clone());
+            }
+        }
+        if sub_path != "mods" && !item.is_dir {
+            let legacy_key = item.key.replacen("content:v3:", "content:", 1);
+            if seen_keys.insert(legacy_key.clone()) {
+                candidate_keys.push(legacy_key);
+            }
+        }
+    }
+    let cached_map = fetch_cached_icons_batch(db.pool(), &candidate_keys).await?;
+
+    let mut known = HashMap::<(String, String), Vec<usize>>::new();
+    let mut results = Vec::with_capacity(inputs.len());
+    let mut cache_updates = CacheUpdates::new();
+    let mut hashes = HashMap::<String, Vec<usize>>::new();
+    let mut uncached_items = Vec::new();
+
+    for (item, record) in inputs.into_iter().zip(matched_records.into_iter()) {
+        let mut cached = cached_map.get(&item.key).cloned();
+        if cached.is_none() {
+            let v2_key = item.key.replacen("content:v3:", "content:v2:", 1);
+            cached = cached_map
+                .get(&v2_key)
+                .filter(|value| value.starts_with("https://") || value.starts_with("data:image/"))
+                .cloned();
+        }
+        if cached.is_none() {
+            if let Some(record) = record {
+                cached = cached_map
+                    .get(&record.project_id)
+                    .filter(|value| value.starts_with("https://"))
+                    .cloned();
+            }
+        }
+        if cached.is_none() && sub_path != "mods" && !item.is_dir {
+            let legacy_key = item.key.replacen("content:v3:", "content:", 1);
+            if let Some(url) = cached_map
+                .get(&legacy_key)
+                .filter(|value| value.starts_with("https://"))
+                .cloned()
+            {
+                cache_updates.push((item.key.clone(), url.clone(), true));
                 cached = Some(url);
             }
         }
-        if let Some(value) = cached.filter(|value| cache_is_resolved(value) && !(sub_path == "shaderpacks" && metadata.is_dir() && value.starts_with("missing:"))) {
-            cache_updates.push((key.clone(),value.clone(),false));
-            results.push(ContentIcon { name, icon: (!value.starts_with("missing:")).then_some(value), icon_key: key, resolved: true });
+        if let Some(value) = cached.filter(|value| cache_is_resolved(value) && !(sub_path == "shaderpacks" && item.is_dir && value.starts_with("missing:"))) {
+            cache_updates.push((item.key.clone(), value.clone(), false));
+            results.push(ContentIcon { name: item.name, icon: (!value.starts_with("missing:")).then_some(value), icon_key: item.key, resolved: true });
             continue;
         }
-        if let Some(record)=records.iter().find(|record|record.file_name.trim_end_matches(".disabled")==name.trim_end_matches(".disabled") && matches!(record.source.as_str(),"curseforge"|"modrinth"|"modrinth_fallback")) {
-            if lookup {known.entry((record.source.clone(),record.project_id.clone())).or_default().push(results.len());}
-            results.push(ContentIcon{name,icon:None,icon_key:key,resolved:false});continue;
-        }
-        let file = path.clone();
-        let icon = {
-            let _permit = WORK.acquire().await.map_err(|error| AppError::Internal(error.to_string()))?;
-            tokio::task::spawn_blocking(move || super::mods::extract_mod_icon_from_jar(&file)).await.map_err(|error| AppError::Internal(error.to_string()))?
-        };
-        let shader_directory = sub_path == "shaderpacks" && metadata.is_dir();
-        let resolved = icon.is_some() || metadata.is_dir() && !shader_directory;
-        if resolved {
-            let value = icon.clone().unwrap_or_else(|| format!("missing:{}", now()));
-            cache_updates.push((key.clone(),value,true));
-        } else if lookup && metadata.len() <= 256 * 1024 * 1024 {
-            let path = if shader_directory {
-                let directory = path.clone();
-                let _permit = WORK.acquire().await.map_err(|error| AppError::Internal(error.to_string()))?;
-                let (project, archive) = tokio::task::spawn_blocking(move || {
-                    let project = declared_shader_project(&directory);
-                    let archive = if project.is_none() { matching_shader_archive(&directory) } else { None };
-                    (project,archive)
-                }).await.map_err(|error| AppError::Internal(error.to_string()))?;
-                if let Some(project) = project {
-                    known.entry(("modrinth".into(),project)).or_default().push(results.len());
-                    results.push(ContentIcon { name, icon, icon_key: key, resolved });
-                    continue;
-                }
-                match archive {
-                    Some(archive) => archive,
-                    None => { results.push(ContentIcon { name, icon, icon_key: key, resolved: true }); continue; }
-                }
-            } else { path };
-            if let Some(record) = records.iter().find(|record| record.file_name.trim_end_matches(".disabled") == name.trim_end_matches(".disabled") && matches!(record.source.as_str(), "curseforge" | "modrinth" | "modrinth_fallback")) {
+        if let Some(record) = record.filter(|record| matches!(record.source.as_str(), "curseforge" | "modrinth" | "modrinth_fallback")) {
+            if lookup {
                 known.entry((record.source.clone(), record.project_id.clone())).or_default().push(results.len());
-                results.push(ContentIcon { name, icon, icon_key: key, resolved });
-                continue;
             }
-            let _permit = WORK.acquire().await.map_err(|error| AppError::Internal(error.to_string()))?;
-            let hash = tokio::task::spawn_blocking(move || -> std::io::Result<String> {
-                use sha1::{Digest, Sha1};
-                use std::io::Read;
-                let mut file = std::fs::File::open(path)?;
-                let mut digest = Sha1::new();
-                let mut buffer = [0u8; 65536];
-                loop { let count = file.read(&mut buffer)?; if count == 0 { break; } digest.update(&buffer[..count]); }
-                Ok(format!("{:x}", digest.finalize()))
-            }).await.map_err(|error| AppError::Internal(error.to_string()))??;
-            hashes.entry(hash).or_default().push(results.len());
+            results.push(ContentIcon { name: item.name, icon: None, icon_key: item.key, resolved: false });
+            continue;
         }
-        results.push(ContentIcon { name, icon, icon_key: key, resolved });
+        let result_index = results.len();
+        results.push(ContentIcon { name: item.name.clone(), icon: None, icon_key: item.key.clone(), resolved: false });
+        uncached_items.push((result_index, item));
     }
-    save_icon_updates(db.pool(),&mut cache_updates).await?;
+
+    if !uncached_items.is_empty() {
+        use futures_util::{StreamExt, stream};
+        let mut chunks: Vec<Vec<(usize, ContentFileInput)>> = Vec::new();
+        for (idx, item) in uncached_items {
+            if chunks.last().is_none_or(|chunk| chunk.len() >= 8) {
+                chunks.push(Vec::with_capacity(8));
+            }
+            chunks.last_mut().unwrap().push((idx, item));
+        }
+        let sub_path_ref = &sub_path;
+        let chunk_outcomes = stream::iter(chunks)
+            .map(|chunk| {
+                let sub_path_owned = sub_path_ref.clone();
+                async move {
+                    let _permit = WORK.acquire().await.map_err(|error| AppError::Internal(error.to_string()))?;
+                    tokio::task::spawn_blocking(move || -> AppResult<Vec<WorkOutcome>> {
+                        let mut outcomes = Vec::with_capacity(chunk.len());
+                        for (index, item) in chunk {
+                            let icon = super::mods::extract_mod_icon_from_jar(&item.path);
+                            let shader_directory = sub_path_owned == "shaderpacks" && item.is_dir;
+                            let resolved = icon.is_some() || (item.is_dir && !shader_directory);
+                            if resolved {
+                                outcomes.push(WorkOutcome {
+                                    index,
+                                    key: item.key,
+                                    icon,
+                                    resolved: true,
+                                    cache_resolved: true,
+                                    known_project: None,
+                                    hash: None,
+                                });
+                            } else if lookup && item.len <= 256 * 1024 * 1024 {
+                                let hash_target = if shader_directory {
+                                    if let Some(project) = declared_shader_project(&item.path) {
+                                        outcomes.push(WorkOutcome {
+                                            index,
+                                            key: item.key,
+                                            icon,
+                                            resolved: false,
+                                            cache_resolved: false,
+                                            known_project: Some(("modrinth".into(), project)),
+                                            hash: None,
+                                        });
+                                        continue;
+                                    }
+                                    match matching_shader_archive(&item.path) {
+                                        Some(archive) => archive,
+                                        None => {
+                                            outcomes.push(WorkOutcome {
+                                                index,
+                                                key: item.key,
+                                                icon,
+                                                resolved: true,
+                                                cache_resolved: false,
+                                                known_project: None,
+                                                hash: None,
+                                            });
+                                            continue;
+                                        }
+                                    }
+                                } else {
+                                    item.path
+                                };
+                                let hash = sha1_file(&hash_target)?;
+                                outcomes.push(WorkOutcome {
+                                    index,
+                                    key: item.key,
+                                    icon,
+                                    resolved: false,
+                                    cache_resolved: false,
+                                    known_project: None,
+                                    hash: Some(hash),
+                                });
+                            } else {
+                                outcomes.push(WorkOutcome {
+                                    index,
+                                    key: item.key,
+                                    icon,
+                                    resolved,
+                                    cache_resolved: false,
+                                    known_project: None,
+                                    hash: None,
+                                });
+                            }
+                        }
+                        Ok(outcomes)
+                    })
+                    .await
+                    .map_err(|error| AppError::Internal(error.to_string()))?
+                }
+            })
+            .buffer_unordered(3)
+            .collect::<Vec<_>>()
+            .await;
+
+        let timestamp = now();
+        for batch in chunk_outcomes {
+            for outcome in batch? {
+                if outcome.cache_resolved {
+                    let value = outcome.icon.clone().unwrap_or_else(|| format!("missing:{timestamp}"));
+                    cache_updates.push((outcome.key, value, true));
+                }
+                if let Some((source, project)) = outcome.known_project {
+                    known.entry((source, project)).or_default().push(outcome.index);
+                }
+                if let Some(hash) = outcome.hash {
+                    hashes.entry(hash).or_default().push(outcome.index);
+                }
+                results[outcome.index].icon = outcome.icon;
+                results[outcome.index].resolved = outcome.resolved;
+            }
+        }
+    }
+
+    save_icon_updates(db.pool(), &mut cache_updates).await?;
     if !known.is_empty() {
         let cf_ids: Vec<_> = known.keys().filter(|(source, _)| source == "curseforge").filter_map(|(_, id)| id.parse::<u64>().ok()).collect();
         let mr_ids: Vec<_> = known.keys().filter(|(source, _)| source != "curseforge").map(|(_, id)| id.clone()).collect();
@@ -257,7 +462,7 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
             if let Some(url) = url.filter(|url| url.starts_with("https://")) {
                 for index in indices {
                     let entry = &mut results[index]; entry.icon = Some(url.clone()); entry.resolved = true;
-                    cache_updates.push((entry.icon_key.clone(),url.clone(),true));
+                    cache_updates.push((entry.icon_key.clone(), url.clone(), true));
                 }
             } else if source == "curseforge" {
                 for index in indices {
@@ -269,18 +474,17 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
         }
     }
     if lookup && sub_path == "mods" && !hashes.is_empty() {
-        let records = crate::db::schema::mods::list_by_profile(&db, &profile_id).await?;
         let exact: Vec<_> = records.iter().filter(|row| row.source == "curseforge" && hashes.contains_key(&row.sha1)).filter_map(|row| row.project_id.parse::<u64>().ok().map(|id| (id, row.sha1.clone()))).collect();
-        let ids: Vec<_> = exact.iter().map(|(id,_)| *id).collect();
+        let ids: Vec<_> = exact.iter().map(|(id, _)| *id).collect();
         if !ids.is_empty() {
             if let Ok(logos) = tokio::time::timeout(Duration::from_secs(10), crate::core::mods::curseforge::get_mod_logos_batch(&state.http, &ids)).await {
-                for (id,hash) in exact {
+                for (id, hash) in exact {
                     if let Some(url) = logos.get(&id).filter(|url| url.starts_with("https://")) {
                         if let Some(indices) = hashes.remove(&hash) {
-                          for index in indices {
-                            let entry = &mut results[index]; entry.icon = Some(url.clone()); entry.resolved = true;
-                            cache_updates.push((entry.icon_key.clone(),url.clone(),true));
-                          }
+                            for index in indices {
+                                let entry = &mut results[index]; entry.icon = Some(url.clone()); entry.resolved = true;
+                                cache_updates.push((entry.icon_key.clone(), url.clone(), true));
+                            }
                         }
                     }
                 }
@@ -305,10 +509,10 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
                             let icon = projects.iter().find(|entry| entry["id"].as_str() == project).and_then(|entry| entry["icon_url"].as_str()).filter(|url| url.starts_with("https://")).map(String::from);
                             if project.is_some() && icon.is_none() { continue; }
                             for index in indices {
-                            let entry = &mut results[index];
-                            entry.icon = icon.clone();
-                            entry.resolved = true;
-                            cache_updates.push((entry.icon_key.clone(),entry.icon.clone().unwrap_or_else(||format!("missing:{}",now())),true));
+                                let entry = &mut results[index];
+                                entry.icon = icon.clone();
+                                entry.resolved = true;
+                                cache_updates.push((entry.icon_key.clone(), entry.icon.clone().unwrap_or_else(|| format!("missing:{}", now())), true));
                             }
                         }
                     }
@@ -316,22 +520,49 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
             }
         }
     }
-    save_icon_updates(db.pool(),&mut cache_updates).await?;
+    save_icon_updates(db.pool(), &mut cache_updates).await?;
     if cache_images {
         use futures_util::{StreamExt, stream};
-        let sources = results.iter().enumerate().filter_map(|(index, entry)| entry.icon.as_ref().filter(|source| source.starts_with("https://")).map(|source| (index, source.clone()))).collect::<Vec<_>>();
-        let images = stream::iter(sources)
-            .map(|(index, source)| { let db = &db; async move { (index, cached_image(db, &source).await) } })
-            .buffer_unordered(2).collect::<Vec<_>>().await;
-        for (index, image) in images {
-            let entry = &mut results[index];
-                if let Some(image) = image {
-                    cache_updates.push((entry.icon_key.clone(),image.clone(),true));
-                    entry.icon = Some(image);
-                }
+        let sources = results
+            .iter()
+            .enumerate()
+            .filter_map(|(index, entry)| {
+                entry
+                    .icon
+                    .as_ref()
+                    .filter(|source| source.starts_with("https://"))
+                    .map(|source| (index, source.clone(), thumbnail_key(source)))
+            })
+            .collect::<Vec<_>>();
+        let thumb_keys: Vec<String> = sources.iter().map(|(_, _, key)| key.clone()).collect();
+        let cached_thumbs = fetch_cached_icons_batch(db.pool(), &thumb_keys).await.unwrap_or_default();
+        let mut to_download = Vec::new();
+        for (index, source, thumb_key) in sources {
+            if let Some(image) = cached_thumbs.get(&thumb_key) {
+                let entry = &mut results[index];
+                cache_updates.push((entry.icon_key.clone(), image.clone(), true));
+                entry.icon = Some(image.clone());
+            } else {
+                to_download.push((index, source, thumb_key));
+            }
+        }
+        let downloaded = stream::iter(to_download)
+            .map(|(index, source, thumb_key)| async move {
+                (index, thumb_key, download_thumbnail(&source).await)
+            })
+            .buffer_unordered(2)
+            .collect::<Vec<_>>()
+            .await;
+        for (index, thumb_key, image) in downloaded {
+            if let Some(image) = image {
+                let entry = &mut results[index];
+                cache_updates.push((thumb_key, image.clone(), true));
+                cache_updates.push((entry.icon_key.clone(), image.clone(), true));
+                entry.icon = Some(image);
+            }
         }
     }
-    let _=save_icon_updates(db.pool(),&mut cache_updates).await;
+    let _ = save_icon_updates(db.pool(), &mut cache_updates).await;
     Ok(results)
 }
 
@@ -438,5 +669,24 @@ mod tests {
         assert!(!allowed("saves/../datapacks")); assert!(!allowed("config"));
         assert!(cache_is_resolved(&format!("missing:{}", now())));
         assert!(!cache_is_resolved("missing:0")); assert!(!cache_is_resolved(""));
+    }
+
+    #[tokio::test]
+    async fn fetch_cached_icons_batch_chunks_and_resolves_keys() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::query("CREATE TABLE mod_icons(key TEXT PRIMARY KEY, icon_url TEXT NOT NULL)").execute(&pool).await.unwrap();
+        assert!(fetch_cached_icons_batch(&pool, &[]).await.unwrap().is_empty());
+        let mut updates: CacheUpdates = (0..250)
+            .map(|i| (format!("key:{i}"), format!("https://cdn.modrinth.com/{i}.png"), true))
+            .collect();
+        save_icon_updates(&pool, &mut updates).await.unwrap();
+        let mut query_keys: Vec<String> = (0..250).map(|i| format!("key:{i}")).collect();
+        query_keys.push("missing-key".into());
+        let resolved = fetch_cached_icons_batch(&pool, &query_keys).await.unwrap();
+        assert_eq!(resolved.len(), 250);
+        assert_eq!(resolved.get("key:0").map(String::as_str), Some("https://cdn.modrinth.com/0.png"));
+        assert_eq!(resolved.get("key:249").map(String::as_str), Some("https://cdn.modrinth.com/249.png"));
+        assert!(!resolved.contains_key("missing-key"));
+        pool.close().await;
     }
 }

@@ -43,7 +43,15 @@ import { javaScan, javaInstall } from '$lib/api/java';
 	import { gamerulesForVersion, GAMERULE_CATEGORIES, type ResolvedGamerule } from '$lib/mcserver/gamerules';
 	import InstallTimeline, { type TimelineStep } from './InstallTimeline.svelte';
 
-	let { onclose, oncreated }: { onclose: () => void; oncreated: (server: LocalServerConfig) => void } = $props();
+	let {
+		onclose,
+		oncreated,
+		initialProfile = null
+	}: {
+		onclose: () => void;
+		oncreated: (server: LocalServerConfig) => void;
+		initialProfile?: { name: string; mcVersion: string; loader: string; loaderVersion?: string | null } | null;
+	} = $props();
 
 	const TOTAL_STEPS = 5;
 	const STEP_TITLES = ['Identidade do servidor', 'Software do servidor', 'Java', 'Mundo e rede', 'Regras e confirmação'];
@@ -185,12 +193,21 @@ import { javaScan, javaInstall } from '$lib/api/java';
 	];
 
 	onMount(() => {
+		if (initialProfile) {
+			if (initialProfile.name) name = `${initialProfile.name} Server`;
+			if (initialProfile.mcVersion) mcVersion = initialProfile.mcVersion;
+			const raw = initialProfile.loader?.toLowerCase() ?? '';
+			if (raw === 'fabric' || raw === 'forge' || raw === 'neoforge' || raw === 'quilt' || raw === 'paper' || raw === 'vanilla') {
+				kind = raw;
+			}
+			if (initialProfile.loaderVersion) loaderVersion = initialProfile.loaderVersion;
+		}
 		void versionsList()
 			.then((result) => {
 				versions = result.versions;
 				latestRelease = result.latestRelease;
 				latestSnapshot = result.latestSnapshot;
-				mcVersion = result.latestRelease;
+				if (!mcVersion) mcVersion = result.latestRelease;
 			})
 			.catch((cause) => (error = serverMessage(cause)));
 		void javaScan()

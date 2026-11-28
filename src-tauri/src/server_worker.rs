@@ -82,28 +82,54 @@ async fn connect() -> AppResult<(TcpStream, Endpoint)> {
         return Err(failure("O serviço de servidores está ativo, mas seus dados locais ficaram inconsistentes. Encerre o processo luxmc-server.exe pelo Gerenciador de Tarefas e reabra o LUXMC."));
     }
     let source = std::env::current_exe()?;
-    let runtime = directory.join(env!("LUXMC_BUILD_REVISION"));
-    tokio::fs::create_dir_all(&runtime).await?;
-    let executable = runtime.join(if cfg!(windows) { "luxmc-server.exe" } else { "luxmc-server" });
-    let stale = match (std::fs::metadata(&source), std::fs::metadata(&executable)) {
-        (Ok(from), Ok(to)) => from
-            .modified()
-            .ok()
-            .zip(to.modified().ok())
-            .is_some_and(|(from, to)| from > to),
-        _ => true,
-    };
-    if stale {
-        let staged = runtime.join(format!("{}.new", executable.file_name().unwrap_or_default().to_string_lossy()));
-        let _ = tokio::fs::copy(&source, &staged).await;
-        if tokio::fs::metadata(&executable).await.is_ok() {
-            let _ = tokio::fs::remove_file(&executable).await;
-        }
-        let _ = tokio::fs::rename(&staged, &executable).await;
-        if !executable.exists() {
-            let _ = tokio::fs::copy(&source, &executable).await;
+    let current_rev = env!("LUXMC_BUILD_REVISION");
+    if let Ok(mut entries) = tokio::fs::read_dir(&directory).await {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if name_str != current_rev && name_str != "endpoint.json" && name_str != "worker.lock" {
+                let path = entry.path();
+                if path.is_dir() {
+                    let _ = tokio::fs::remove_dir_all(&path).await;
+                }
+            }
         }
     }
+    let source_size = tokio::fs::metadata(&source).await.map(|m| m.len()).unwrap_or(0);
+    let executable = if current_rev == "0" || source_size > 150 * 1024 * 1024 {
+        let dev_dir = directory.join("0");
+        if dev_dir.is_dir() {
+            let _ = tokio::fs::remove_dir_all(&dev_dir).await;
+        }
+        source.clone()
+    } else {
+        let runtime = directory.join(current_rev);
+        tokio::fs::create_dir_all(&runtime).await?;
+        let target = runtime.join(if cfg!(windows) { "luxmc-server.exe" } else { "luxmc-server" });
+        let stale = match (std::fs::metadata(&source), std::fs::metadata(&target)) {
+            (Ok(from), Ok(to)) => from
+                .modified()
+                .ok()
+                .zip(to.modified().ok())
+                .is_some_and(|(from, to)| from > to),
+            _ => true,
+        };
+        if stale {
+            let staged = runtime.join(format!("{}.new", target.file_name().unwrap_or_default().to_string_lossy()));
+            let _ = tokio::fs::remove_file(&staged).await;
+            if tokio::fs::hard_link(&source, &staged).await.is_err() {
+                let _ = tokio::fs::copy(&source, &staged).await;
+            }
+            if tokio::fs::metadata(&target).await.is_ok() {
+                let _ = tokio::fs::remove_file(&target).await;
+            }
+            let _ = tokio::fs::rename(&staged, &target).await;
+            if !target.exists() {
+                let _ = tokio::fs::copy(&source, &target).await;
+            }
+        }
+        target
+    };
     let mut command = std::process::Command::new(executable);
     command.arg("--server-worker").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     #[cfg(windows)]

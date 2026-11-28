@@ -285,12 +285,21 @@ pub async fn app_perform_update(
     let update_dir = base.cache_dir().join("updates");
     tokio::fs::create_dir_all(&update_dir).await?;
     let temp_file_path = update_dir.join(format!("{:x}-{file_name}",sha2::Sha256::digest(source_url.as_str().as_bytes())));
+    let last_progress_ms = std::sync::atomic::AtomicU64::new(0);
     let (downloaded, total_bytes) = super::updater_download::download(&client, &source_url, &temp_file_path, is_allowed_redirect_url, |downloaded, total| {
-        let _ = app.emit("update-progress", UpdateProgress {
-            percent: if total > 0 { ((downloaded as f64 / total as f64) * 100.0).min(99.0) as u32 } else { 0 },
-            transferred: downloaded, total,
-            status: "Baixando e verificando atualização...".into(),
-        });
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let prev_ms = last_progress_ms.load(std::sync::atomic::Ordering::Relaxed);
+        if now_ms.saturating_sub(prev_ms) >= 120 || (total > 0 && downloaded >= total) {
+            last_progress_ms.store(now_ms, std::sync::atomic::Ordering::Relaxed);
+            let _ = app.emit("update-progress", UpdateProgress {
+                percent: if total > 0 { ((downloaded as f64 / total as f64) * 100.0).min(99.0) as u32 } else { 0 },
+                transferred: downloaded, total,
+                status: "Baixando e verificando atualização...".into(),
+            });
+        }
     }).await?;
     let sums_url = source_url.join("SHA256SUMS").map_err(|e| AppError::InvalidInput(e.to_string()))?;
     let response = client.get(sums_url).send().await?.error_for_status()?;
@@ -384,7 +393,11 @@ pub async fn app_perform_update(
                         return Err(error);
                     }
                     let _ = std::fs::remove_file(&temp_file_path);
-                    std::process::exit(0);
+                    app.exit(0);
+                    return Ok(UpdateOutcome {
+                        action: "restarting".into(),
+                        terminal_command: None,
+                    });
                 }
             }
 
@@ -453,8 +466,9 @@ pub async fn app_perform_update(
 
     #[cfg(target_os = "macos")]
     {
-        let _ = open::that(&temp_file_path);
-        std::process::exit(0);
+        open::that(&temp_file_path)
+            .map_err(|e| AppError::Internal(format!("Não foi possível abrir o instalador macOS: {e}")))?;
+        app.exit(0);
     }
 
     #[cfg(not(target_os = "linux"))]

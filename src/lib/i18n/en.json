@@ -4329,5 +4329,9 @@
     "required": "Fill in the name and the code.",
     "cover": "Cover",
     "publish": "Publish to community"
+  },
+  "commandPalette": {
+    "triggerTitle": "Quick search and launch (Ctrl+K)",
+    "triggerPlaceholder": "Search or play..."
   }
 }

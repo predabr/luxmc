@@ -1024,6 +1024,7 @@ async fn dispatch_command(
             args.get("csvPath").and_then(Value::as_str).ok_or("CSV ausente")?.to_owned()
         ).await.map_err(|e| e.to_string())?)),
         "auth_read_local_texture" => Ok(serde_json::json!(crate::commands::auth::auth_read_local_texture(args.get("path").and_then(Value::as_str).ok_or("Caminho ausente")?.to_owned()).await.map_err(|e| e.to_string())?)),
+        "auth_read_local_image" => Ok(serde_json::json!(crate::commands::auth::auth_read_local_image(args.get("path").and_then(Value::as_str).ok_or("Caminho ausente")?.to_owned()).await.map_err(|e| e.to_string())?)),
         "auth_resolve_texture" => Ok(serde_json::json!(crate::commands::auth::auth_resolve_texture(args.get("url").and_then(Value::as_str).ok_or("URL ausente")?.to_owned()).await.map_err(|e| e.to_string())?)),
         "auth_restore_microsoft" => {
             let uuid = args.get("uuid").and_then(|v| v.as_str()).ok_or("Missing uuid")?.to_owned();

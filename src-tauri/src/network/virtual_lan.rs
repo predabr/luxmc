@@ -104,8 +104,7 @@ pub async fn virtual_lan_install() -> AppResult<()> {
     preparation("checking", 0, None);
     if tokio::task::spawn_blocking(|| check_runtime().is_ok()).await.unwrap_or(false) { return Ok(()); }
     preparation("downloading", 0, None);
-    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(120)).build()?;
-    let response = client.get("https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-windows-x86_64-v2.6.4.zip").send().await?.error_for_status()?;
+    let response = crate::state::shared_http().get("https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-windows-x86_64-v2.6.4.zip").timeout(std::time::Duration::from_secs(120)).send().await?.error_for_status()?;
     let mut response = response;
     let total = response.content_length();
     let mut bytes = Vec::new();
@@ -146,7 +145,6 @@ pub fn suppress_loader_dialogs() {
 }
 
 async fn preflight() -> AppResult<()> {
-    suppress_loader_dialogs();
     preparation("testing", 0, None);
     for name in ["easytier-core.exe", "easytier-cli.exe"] {
         let directory = runtime()?;
@@ -377,8 +375,11 @@ fn broker(id: &str) -> AppResult<()> {
     command.current_dir(&directory).env_clear()
         .env("SystemRoot", std::env::var_os("SystemRoot").unwrap_or_default())
         .env("ET_NETWORK_NAME", network).env("ET_NETWORK_SECRET", &config.secret)
-        .args(["--dhcp", "--ipv4", &subnet(&config.secret), "--hostname", &config.name,
-            "--dev-name", "Luxmc LAN", "--peers", "tcp://dreamlife.indevs.in:11010", "--no-listener",
+        .args(["--dhcp", "--hostname", &config.name,
+            "--dev-name", "Luxmc LAN",
+            "--peers", "tcp://dreamlife.indevs.in:11010",
+            "--peers", "tcp://public.easytier.top:11010",
+            "--no-listener",
             "--rpc-portal", &format!("127.0.0.1:{}", config.rpc_port), "--rpc-portal-whitelist", "127.0.0.1",
             "--relay-network-whitelist", "--console-log-level", "off"])
         .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());

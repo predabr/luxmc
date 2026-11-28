@@ -22,10 +22,12 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	} from "lucide-svelte";
 	import { openUrl } from "@tauri-apps/plugin-opener";
 	import { friendsState } from "$lib/stores/friends.svelte";
+	import { voiceChat } from "$lib/stores/voiceChat.svelte";
 	import { account } from "$lib/stores/account.svelte";
 	import { profiles } from "$lib/stores/profiles.svelte";
 	import { activeSkinStore } from "$lib/stores/skin.svelte";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
+	import { isOwnerRole } from "$lib/utils/owner";
 	import { appState } from "$lib/stores/app.svelte";
 	import { getIconSrc } from "$lib/utils/icons";
     import { prefetchInstanceContent } from '$lib/utils/contentPrefetch';
@@ -51,6 +53,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	const isHomeActive = $derived(page.url.pathname === "/");
 	const settingsActive = $derived(page.url.pathname.startsWith("/settings"));
+	const incomingFriendCount = $derived(friendsState.list.filter((f) => f.status === "pending" && f.incoming).length);
 
 	function getAccountStatus(acc: typeof account.value) {
 		if (!acc) return { type: "none", label: uiText("ui.879b012449c1fd87"), dotColor: "bg-zinc-500" };
@@ -86,7 +89,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	<nav class="min-h-0 overflow-y-auto custom-scrollbar flex-1 w-full flex flex-col items-center gap-2">
 		{#each items as item}
-			{@const active = page.url.pathname.startsWith(item.href) || (item.href === "/friends" && page.url.pathname.startsWith("/hosting"))}
+			{@const active = page.url.pathname.startsWith(item.href) || (item.href === "/friends" && page.url.pathname === "/hosting")}
 			<div class="relative group w-full flex justify-center">
 				<a
 					href={item.href}
@@ -103,6 +106,15 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				>
 					<item.icon class="h-5 w-5 shrink-0" strokeWidth={active ? 2.2 : 1.8} />
                     {#if expanded}<span class="text-sm font-medium">{t(item.labelKey) || item.title}</span>{/if}
+					{#if item.href === "/friends"}
+						{#if incomingFriendCount > 0}
+							<span class="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-warning px-1 font-mono text-[9px] font-bold text-bg shadow-sm">
+								{incomingFriendCount}
+							</span>
+						{:else if voiceChat.active}
+							<span class="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-bg bg-success"></span>
+						{/if}
+					{/if}
 				</a>
 
 				<div class="{expanded ? 'hidden' : ''} pointer-events-none absolute left-[70px] top-1/2 -translate-y-1/2 opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-[opacity,transform] duration-100 z-[9999] whitespace-nowrap bg-bg-elevated text-fg text-xs font-bold px-3 py-1.5 rounded-xl border border-fg/10 shadow-2xl">
@@ -132,6 +144,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			<div class="w-full flex flex-col items-center gap-2 overflow-y-auto overflow-x-hidden max-h-[30vh] custom-scrollbar px-1 py-0.5">
 				{#each profiles.list as prof (prof.id)}
 					{@const active = page.url.pathname === `/instances/${prof.id}` || (page.url.pathname === "/instances" && profiles.activeId === prof.id)}
+					{@const isRunningThis = appState.isGameRunning && appState.activeGameDetails?.profileId === prof.id}
 					{@const iconSrc = getIconSrc(prof.icon)}
 					<div class="relative group w-full flex justify-center">
 						<a
@@ -142,16 +155,19 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								e.preventDefault();
 								goto(`/instances/${prof.id}`);
 							}}
-							class="launcher-nav-link relative {expanded ? 'h-14 w-full mx-2 px-2 gap-3 justify-start' : 'h-10 w-10 justify-center'} rounded-sm overflow-hidden flex items-center transition-[background-color,border-color] duration-150 border cursor-pointer {active ? 'border-brand-500/40 bg-brand-500/10' : 'border-fg/10 bg-fg/[0.03] hover:bg-fg/[0.08] hover:border-fg/30'}"
+							class="launcher-nav-link relative {expanded ? 'h-14 w-full mx-2 px-2 gap-3 justify-start' : 'h-10 w-10 justify-center'} rounded-sm overflow-hidden flex items-center transition-[background-color,border-color] duration-150 border cursor-pointer {isRunningThis ? 'border-success/55 bg-success/10' : active ? 'border-brand-500/40 bg-brand-500/10' : 'border-fg/10 bg-fg/[0.03] hover:bg-fg/[0.08] hover:border-fg/30'}"
 							aria-current={active ? "page" : undefined}
 							aria-label={prof.name}
 						>
+							{#if isRunningThis}
+								<span class="absolute right-1 top-1 h-2 w-2 rounded-full bg-success"></span>
+							{/if}
 							<div class="h-9 w-9 shrink-0 rounded-lg overflow-hidden flex items-center justify-center">
 							{#if iconSrc !== "/grass_block.png"}
 								<img loading="lazy" decoding="async" src={iconSrc} alt={prof.name} class="w-full h-full object-cover" onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; }} />
 							{:else}
 								<div class="w-full h-full bg-fg/[0.04] border border-fg/[0.08] flex items-center justify-center">
-									<img loading="lazy" decoding="async" src="/grass_block.png" alt={prof.name} class="w-8 h-8 object-contain [image-rendering:pixelated]" />
+									<img loading="eager" decoding="async" src="/grass_block.png" alt={prof.name} class="w-8 h-8 object-contain" />
 								</div>
 							{/if}
 							</div>
@@ -259,7 +275,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					}}
 				/>
 			</div>
-			{#if expanded}<span class="min-w-0 text-left"><span class="block truncate text-xs font-semibold text-fg">{friendsState.ownProfile?.displayName || account.value?.username || uiText("ui.bab0dd5d766ccc9a")}</span><span class="mt-1 block text-[10px] text-fg-muted">{friendsState.ownProfile?.role === "owner" ? uiText("ownerTools.badge") : accountStatus.label}</span></span>{/if}
+			{#if expanded}<span class="min-w-0 text-left"><span class="block truncate text-xs font-semibold text-fg">{friendsState.ownProfile?.displayName || account.value?.username || uiText("ui.bab0dd5d766ccc9a")}</span><span class="mt-1 block text-[10px] text-fg-muted">{isOwnerRole(friendsState.ownProfile?.role ?? friendsState.me?.role) ? uiText("ownerTools.badge") : accountStatus.label}</span></span>{/if}
 
 			<span 
 				class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-bg {friendsState.connected ? 'bg-success' : friendsState.error || friendsState.busy ? 'bg-warning' : 'bg-fg-subtle'} shadow-sm"

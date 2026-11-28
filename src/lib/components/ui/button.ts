@@ -22,9 +22,9 @@ export const button = tv({
             play: "launcher-button--play border border-transparent bg-brand-500 hover:bg-brand-400 active:bg-brand-600 text-brand-foreground rounded-sm"
         },
         size: {
-            sm: "h-10 px-3.5 text-xs rounded-xl",
-            md: "h-9 px-4 text-[13px]",
-            lg: "h-12 px-5 text-sm rounded-xl",
+            sm: "h-9 px-3.5 text-xs rounded-sm",
+            md: "h-9 px-4 text-[13px] rounded-sm",
+            lg: "h-11 px-5 text-sm rounded-sm",
             xl: "h-11 px-6 text-sm",
             pill: "h-9 px-4 text-xs",
             hero: "h-12 px-8 text-sm",

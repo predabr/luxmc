@@ -229,6 +229,7 @@ pub async fn auth_refresh_core(
     state: &AppState,
     refresh_token: String,
 ) -> AppResult<AuthAccount> {
+    let _guard = crate::core::auth::AUTH_REFRESH_LOCK.lock().await;
     let account = state.auth.refresh_account(&refresh_token).await?;
     let account = save_account(state, &account).await?;
     Ok(account)
@@ -263,6 +264,7 @@ pub(crate) async fn set_active_account_id(account_id: &str) -> AppResult<()> {
     };
 
     obj.insert("activeAccountId".into(), serde_json::Value::String(account_id.to_string()));
+    obj.insert("signedOut".into(), serde_json::Value::Bool(false));
     let new_raw = serde_json::to_string(&serde_json::Value::Object(obj)).unwrap_or_default();
 
     sqlx::query("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('app', ?)")
@@ -285,8 +287,12 @@ pub async fn auth_restore_microsoft(uuid: String, access_token: String) -> AppRe
     if let Some(row) = appearance_account(db.pool(), &uuid).await? {
         return auth_switch_account(row.uuid).await;
     }
-    let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(12)).build()?;
-    let response = http.get("https://api.minecraftservices.com/minecraft/profile").bearer_auth(&access_token).send().await?;
+    let response = crate::state::shared_http()
+        .get("https://api.minecraftservices.com/minecraft/profile")
+        .bearer_auth(&access_token)
+        .timeout(std::time::Duration::from_secs(12))
+        .send()
+        .await?;
     if !response.status().is_success() {
         return Err(AppError::InvalidState("Sua sessão Microsoft não pôde ser restaurada. Entre novamente na conta para aplicar a skin.".into()));
     }
@@ -502,7 +508,7 @@ enum SkinUpload {
 }
 
 async fn send_skin_upload(client: &reqwest::Client, endpoint: &str, token: &str, upload: &SkinUpload) -> AppResult<reqwest::Response> {
-    let request = client.post(endpoint).bearer_auth(token);
+    let request = client.post(endpoint).bearer_auth(token).timeout(std::time::Duration::from_secs(35));
     let request = match upload {
         SkinUpload::Url(body) => request.json(body),
         SkinUpload::Png(bytes, variant) => {
@@ -528,9 +534,15 @@ where F: FnOnce() -> Fut, Fut: std::future::Future<Output = AppResult<String>> {
 }
 
 async fn refresh_skin_session(state: &AppState, id: &str) -> AppResult<String> {
+    let _guard = crate::core::auth::AUTH_REFRESH_LOCK.lock().await;
     let db = crate::db::shared_db().await?;
     let account = crate::db::schema::accounts::get_by_id(&db, id).await?
         .ok_or_else(|| AppError::InvalidState("Entre novamente na conta Microsoft para sincronizar a skin; sua seleção foi preservada.".into()))?;
+    if account.expires_at.is_some_and(|expiry| expiry > chrono::Utc::now() + chrono::Duration::seconds(60)) {
+        if let Some(token) = account.access_token.filter(|token| !token.is_empty()) {
+            return Ok(token);
+        }
+    }
     if account.refresh_token.is_empty() {
         return Err(AppError::InvalidState("Entre novamente na conta Microsoft para renovar a sessão e aplicar a skin; sua seleção foi preservada.".into()));
     }
@@ -540,10 +552,10 @@ async fn refresh_skin_session(state: &AppState, id: &str) -> AppResult<String> {
     if refreshed.uuid.replace('-', "").to_lowercase() != account.uuid.replace('-', "").to_lowercase() {
         return Err(AppError::InvalidState("A sessão renovada pertence a outra conta. Entre novamente na conta selecionada.".into()));
     }
-    let result = sqlx::query("UPDATE accounts SET access_token = ?, refresh_token = ?, expires_at = ?, updated_at = ? WHERE id = ?")
+    let result = sqlx::query("UPDATE accounts SET access_token = ?, refresh_token = ?, expires_at = ?, updated_at = ? WHERE id = ? AND refresh_token = ?")
         .bind(&refreshed.access_token).bind(&refreshed.refresh_token)
         .bind(chrono::DateTime::from_timestamp(refreshed.expires_at, 0).unwrap_or_default())
-        .bind(chrono::Utc::now()).bind(&account.id).execute(db.pool()).await?;
+        .bind(chrono::Utc::now()).bind(&account.id).bind(&account.refresh_token).execute(db.pool()).await?;
     if result.rows_affected() == 0 { return Err(AppError::InvalidState("A conta foi removida durante a sincronização.".into())); }
     Ok(refreshed.access_token)
 }
@@ -573,7 +585,6 @@ pub async fn auth_change_skin_core(state: &AppState, uuid: String, variant: Stri
         && token_str.len() > 100));
 
     if is_real_msa {
-        let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(35)).build()?;
         let upload = if skin_url.starts_with("http://") || skin_url.starts_with("https://") {
             SkinUpload::Url(serde_json::json!({
                 "variant": norm_variant,
@@ -602,7 +613,7 @@ pub async fn auth_change_skin_core(state: &AppState, uuid: String, variant: Stri
         let token = if token_str.is_empty() || account.expires_at.map_or(true, |expiry| expiry <= chrono::Utc::now() + chrono::Duration::seconds(60)) {
             refresh_skin_session(&state, &account.id).await?
         } else { token_str.to_string() };
-        synchronize_skin(&client, "https://api.minecraftservices.com/minecraft/profile/skins", &token, &upload, || refresh_skin_session(&state, &account.id)).await?;
+        synchronize_skin(&state.http, "https://api.minecraftservices.com/minecraft/profile/skins", &token, &upload, || refresh_skin_session(&state, &account.id)).await?;
     }
 
     sqlx::query("UPDATE accounts SET skin_url = ?, skin_variant = ?, updated_at = ? WHERE id = ?")
@@ -646,9 +657,10 @@ pub async fn auth_set_account_cape(
     let acc_opt = crate::db::schema::accounts::get_by_id(&db, &uuid).await.ok().flatten();
     if let Some(acc) = acc_opt {
         if let Some(token) = acc.access_token.filter(|t| !t.is_empty() && !t.starts_with("offline") && t.len() > 100) {
-            let http = reqwest::Client::new();
             if cape_url.is_none() {
-                let _ = http.delete("https://api.minecraftservices.com/minecraft/profile/capes/active")
+                let _ = crate::state::shared_http()
+                    .delete("https://api.minecraftservices.com/minecraft/profile/capes/active")
+                    .timeout(std::time::Duration::from_secs(12))
                     .bearer_auth(&token)
                     .send()
                     .await;
@@ -686,6 +698,8 @@ pub async fn auth_save_appearance(uuid: String, skin_url: String, variant: Strin
         .ok_or_else(|| AppError::InvalidState("A conta selecionada não está mais salva. Entre novamente para aplicar sua skin; a imagem selecionada foi preservada.".into()))?;
     if row.id.starts_with("luxmc:") {
         super::lux_account::publish_appearance(&row.id, &skin_url, &variant, cape_url.as_deref()).await?;
+    } else if let Some(linked) = super::social::linked_portal_account(&row.id).await {
+        let _ = super::lux_account::publish_appearance(&linked, &skin_url, &variant, cape_url.as_deref()).await;
     }
     let result = sqlx::query("UPDATE accounts SET skin_url = ?, skin_variant = ?, cape_url = ?, updated_at = ? WHERE id = ?")
         .bind(skin_url).bind(variant).bind(cape_url).bind(chrono::Utc::now()).bind(&row.id)
@@ -703,13 +717,13 @@ async fn appearance_account(pool: &sqlx::SqlitePool, identity: &str) -> AppResul
 pub async fn auth_resolve_texture(url: String) -> AppResult<String> {
     use base64::Engine;
     use futures_util::StreamExt;
-    let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(6)).redirect(reqwest::redirect::Policy::none()).build()?;
+    let http = crate::state::shared_no_redirect_http();
     let mut target = url::Url::parse(&url).map_err(|_| AppError::InvalidInput("URL de textura inválida".into()))?;
     for _ in 0..4 {
-        if target.scheme() != "https" || !target.username().is_empty() || target.password().is_some() || !matches!(target.host_str(), Some("mineskin.eu" | "mc-heads.net" | "minotar.net" | "crafatar.com" | "textures.minecraft.net")) {
+        if target.scheme() != "https" || !target.username().is_empty() || target.password().is_some() || !matches!(target.host_str(), Some("mineskin.eu" | "mc-heads.net" | "minotar.net" | "crafatar.com" | "textures.minecraft.net" | "s.namemc.com" | "luxmc-r92.pages.dev" | "luxmc-official-2.sldz.shop")) {
             return Err(AppError::InvalidInput("Provedor de textura não permitido".into()));
         }
-        let response = http.get(target.clone()).send().await?;
+        let response = http.get(target.clone()).timeout(std::time::Duration::from_secs(6)).send().await?;
         if response.status().is_redirection() {
             let location = response.headers().get(reqwest::header::LOCATION).and_then(|v| v.to_str().ok()).ok_or_else(|| AppError::InvalidInput("Redirecionamento inválido".into()))?;
             target = target.join(location).map_err(|_| AppError::InvalidInput("Redirecionamento inválido".into()))?;
@@ -736,6 +750,33 @@ pub async fn auth_read_local_texture(path: String) -> AppResult<String> {
     file.take(10 * 1024 * 1024 + 1).read_to_end(&mut bytes).await?;
     let png_bytes = convert_or_validate_local_texture(&bytes)?;
     Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png_bytes)))
+}
+
+#[tauri::command]
+pub async fn auth_read_local_image(path: String) -> AppResult<String> {
+    use base64::Engine;
+    use tokio::io::AsyncReadExt;
+    let file = tokio::fs::File::open(path).await?;
+    if !file.metadata().await?.is_file() {
+        return Err(AppError::InvalidInput("Selecione um arquivo de imagem válido".into()));
+    }
+    let mut bytes = Vec::new();
+    file.take(12 * 1024 * 1024 + 1).read_to_end(&mut bytes).await?;
+    if bytes.is_empty() || bytes.len() > 12 * 1024 * 1024 {
+        return Err(AppError::InvalidInput("A imagem deve ter até 12 MB".into()));
+    }
+    let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        "image/png"
+    } else if bytes.len() >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff {
+        "image/jpeg"
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        "image/gif"
+    } else {
+        return Err(AppError::InvalidInput("Formato não suportado (use PNG, JPEG, WebP ou GIF)".into()));
+    };
+    Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
 fn convert_or_validate_local_texture(bytes: &[u8]) -> AppResult<Vec<u8>> {

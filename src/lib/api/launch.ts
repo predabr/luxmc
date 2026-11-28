@@ -17,6 +17,7 @@ export async function launchGame(request: {
 	capeUrl?: string | null;
 	serverIp?: string | null;
 	serverPort?: number | null;
+	quickPlaySingleplayer?: string | null;
 }): Promise<{ pid: number; sessionId?: string }> {
     const revision = appState.gameSessionRevision;
     appState.launchAttemptStartedAt = Date.now();
@@ -38,6 +39,17 @@ export async function launchGame(request: {
 
 export async function gameLaunchStatus(pid: number, sessionId?: string): Promise<{ running: boolean; windowReady: boolean }> {
     return api.invoke("game_launch_status", { pid, ...(sessionId ? { sessionId } : {}) });
+}
+
+export interface ActiveGameMetrics {
+	pid: number;
+	memoryMb: number;
+	cpuPercent: number;
+	uptimeSecs: number;
+}
+
+export async function activeGameMetrics(): Promise<ActiveGameMetrics | null> {
+	return api.invoke<ActiveGameMetrics | null>("active_game_metrics");
 }
 
 export interface LaunchSession {

@@ -8,17 +8,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		Sliders, 
 		Sun, 
 		Eye, 
-		Monitor, 
-		Volume2, 
-		Code2, 
 		Save, 
 		X, 
-		Sparkles, 
-		CheckCircle2 
+		Search,
+		FileCode2,
+		AlertTriangle
 	} from "lucide-svelte";
 	import { 
 		instanceOptionsGet, 
 		instanceOptionsSet, 
+		instanceConfigList,
 		instanceConfigRead, 
 		instanceConfigWrite 
 	} from "$lib/api/instances";
@@ -56,13 +55,44 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	let rawFilePath = $state("options.txt");
 	let rawContent = $state("");
+	let configFiles = $state<string[]>([]);
+	let configSearch = $state("");
+	const filteredConfigFiles = $derived(
+		configSearch.trim()
+			? configFiles.filter((f) => f.toLowerCase().includes(configSearch.trim().toLowerCase()))
+			: configFiles
+	);
+	const syntaxError = $derived.by(() => {
+		if (!rawFilePath.endsWith(".json") || !rawContent.trim()) return "";
+		try {
+			JSON.parse(rawContent);
+			return "";
+		} catch (err) {
+			return err instanceof Error ? err.message : String(err);
+		}
+	});
+
+	async function openConfigFile(path: string) {
+		rawFilePath = path;
+		try {
+			const cfg = await instanceConfigRead(profileId, path);
+			rawContent = cfg.content;
+		} catch (e) {
+			toast("Não foi possível abrir " + path + ": " + String(e), "error");
+		}
+	}
 
 	async function loadOptions() {
 		if (!profileId) return;
 		loading = true;
 		try {
-			options = await instanceOptionsGet(profileId);
-			const cfg = await instanceConfigRead(profileId, rawFilePath);
+			const [opts, files, cfg] = await Promise.all([
+				instanceOptionsGet(profileId),
+				instanceConfigList(profileId).catch(() => ["options.txt"]),
+				instanceConfigRead(profileId, rawFilePath)
+			]);
+			options = opts;
+			configFiles = files;
 			rawContent = cfg.content;
 		} catch (e) {
 			console.warn("Failed to load options:", e);
@@ -278,23 +308,43 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				</div>
 			{:else}
 				<div class="flex flex-col gap-3 flex-1 overflow-hidden">
-					<div class="flex items-center gap-2">
-						<label for="config-file-path" class="text-xs font-semibold text-fg/60 shrink-0">{uiText("ui.01b27f9c9a539b33")}</label>
-						<input 
-							id="config-file-path"
-							type="text" 
-							bind:value={rawFilePath}
-							class="flex-1 bg-bg-subtle border border-fg/10 rounded-xl px-3 py-1.5 text-xs text-fg font-mono outline-none"
-						/>
-						<Button variant="secondary" size="sm" onclick={async () => {
-							const c = await instanceConfigRead(profileId, rawFilePath);
-							rawContent = c.content;
-						}}>
+					<div class="flex flex-wrap items-center gap-2">
+						<div class="relative flex-1 min-w-[160px]">
+							<Search class="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
+							<input
+								type="text"
+								bind:value={configSearch}
+								placeholder="Filtrar arquivos em config/..."
+								class="w-full bg-bg-subtle border border-fg/10 rounded-xl pl-8 pr-3 py-1.5 text-xs text-fg outline-none focus:border-brand-400"
+							/>
+						</div>
+						<select
+							aria-label="Selecionar arquivo de configuração"
+							value={rawFilePath}
+							onchange={(e) => void openConfigFile(e.currentTarget.value)}
+							class="max-w-[240px] bg-bg-subtle border border-fg/10 rounded-xl px-2.5 py-1.5 text-xs text-fg font-mono outline-none focus:border-brand-400"
+						>
+							{#if !filteredConfigFiles.includes(rawFilePath)}
+								<option value={rawFilePath}>{rawFilePath}</option>
+							{/if}
+							{#each filteredConfigFiles as file}
+								<option value={file}>{file}</option>
+							{/each}
+						</select>
+						<Button variant="secondary" size="sm" onclick={() => void openConfigFile(rawFilePath)}>
+							<FileCode2 class="w-3.5 h-3.5" />
 							{uiText("ui.9b6bb68d29b191b4")}
 						</Button>
 					</div>
 
-					<div class="w-full flex-1 min-h-[300px] overflow-hidden">
+					{#if syntaxError}
+						<div role="alert" class="flex items-center gap-2 rounded-xl border border-danger/35 bg-danger/10 px-3 py-2 text-[11px] text-danger">
+							<AlertTriangle class="h-3.5 w-3.5 shrink-0" />
+							<span class="truncate">JSON inválido: {syntaxError}</span>
+						</div>
+					{/if}
+
+					<div class="w-full flex-1 min-h-[280px] overflow-hidden">
 						<CodeEditor bind:value={rawContent} />
 					</div>
 
@@ -302,7 +352,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						<Button variant="secondary" size="sm" onclick={onClose}>
 							{uiText("statusBanner.dismiss")}
 						</Button>
-						<Button variant="primary" size="sm" disabled={saving} onclick={handleSaveRaw}>
+						<Button variant="primary" size="sm" disabled={saving || Boolean(syntaxError)} onclick={handleSaveRaw}>
 							<Save class="w-3.5 h-3.5" />
 							{saving ? "Gravando..." : "Gravar Arquivo"}
 						</Button>

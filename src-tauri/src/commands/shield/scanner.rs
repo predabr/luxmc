@@ -92,8 +92,8 @@ const KNOWN_SHA1: &[&str] = &[
 ];
 
 fn find_from(haystack: &[u8], needle: &[u8], start: usize) -> Option<usize> {
-    if needle.is_empty() || haystack.len() < needle.len() || start > haystack.len() - needle.len() { return None; }
-    (start..=haystack.len() - needle.len()).find(|&index| &haystack[index..index + needle.len()] == needle)
+    if needle.is_empty() || start >= haystack.len() { return None; }
+    memchr::memmem::find(&haystack[start..], needle).map(|offset| start + offset)
 }
 
 fn hardcoded_discord_webhook(bytes: &[u8]) -> bool {
@@ -129,7 +129,7 @@ fn cache_update(path: &Path, hash: Option<String>) {
 
 const MAX_NESTED_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_NESTED_JAR_BYTES: u64 = 64 * 1024 * 1024;
-const MAX_NESTED_DEPTH: usize = 3;
+const MAX_NESTED_DEPTH: usize = 5;
 
 #[derive(Default)]
 struct Inspection {
@@ -199,7 +199,20 @@ fn scan_file(
     let mut sha1 = Sha1::new();
     let mut chunk = [0u8; 64 * 1024];
     let mut hashed = 0u64;
-    let previous_hash = CLEAN_CACHE.lock().unwrap_or_else(|error|error.into_inner()).as_ref().and_then(|cache|cache.get(path)).cloned();
+    let path_key = path.to_string_lossy().to_string();
+    let previous_hash = CLEAN_CACHE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .as_ref()
+        .and_then(|cache| cache.get(path))
+        .cloned()
+        .or_else(|| {
+            persisted
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .get(&path_key)
+                .cloned()
+        });
     let mut buffered = (previous_hash.is_none() && before.len() <= BUFFER_BYTES).then(|| Vec::with_capacity(before.len() as usize));
     loop {
         let length = file.read(&mut chunk).map_err(|error| error.to_string())?;

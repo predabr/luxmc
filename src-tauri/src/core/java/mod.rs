@@ -116,8 +116,18 @@ impl JavaRuntimeManager {
     }
 
     fn emit_progress(&self, progress: &DownloadProgress) {
+        static LAST_JAVA_EMIT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         if let Some(ref app) = self.app {
-            let _ = app.emit("download-progress", progress);
+            let is_done = progress.total > 0 && progress.completed >= progress.total;
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64;
+            let prev = LAST_JAVA_EMIT_MS.load(std::sync::atomic::Ordering::Relaxed);
+            if is_done || now_ms.saturating_sub(prev) >= 120 {
+                LAST_JAVA_EMIT_MS.store(now_ms, std::sync::atomic::Ordering::Relaxed);
+                let _ = app.emit("download-progress", progress);
+            }
         }
     }
 
@@ -362,33 +372,60 @@ impl JavaRuntimeManager {
                 }
             }
         } else {
-            let specific_linux_paths: &[&str] = match major {
-                8 => &[
-                    "/usr/lib/jvm/java-8-openjdk/bin/java",
-                    "/usr/lib/jvm/java-1.8.0-openjdk/bin/java",
-                    "/usr/lib/jvm/java-8-openjdk-amd64/bin/java",
-                    "/usr/lib/jvm/temurin-8-jdk/bin/java",
-                    "/usr/lib/jvm/zulu-8/bin/java",
-                ],
-                17 => &[
-                    "/usr/lib/jvm/java-17-openjdk/bin/java",
-                    "/usr/lib/jvm/java-17-openjdk-amd64/bin/java",
-                    "/usr/lib/jvm/temurin-17-jdk/bin/java",
-                    "/usr/lib/jvm/zulu-17/bin/java",
-                ],
-                21 => &[
-                    "/usr/lib/jvm/java-21-openjdk/bin/java",
-                    "/usr/lib/jvm/java-21-openjdk-amd64/bin/java",
-                    "/usr/lib/jvm/temurin-21-jdk/bin/java",
-                    "/usr/lib/jvm/zulu-21/bin/java",
-                ],
-                _ => &[],
-            };
-
-            for p in specific_linux_paths {
-                let pb = PathBuf::from(p);
-                if pb.exists() && check_binary(&pb, major) {
+            if let Ok(java_home) = std::env::var("JAVA_HOME") {
+                let pb = PathBuf::from(java_home).join("bin").join("java");
+                if pb.is_file() && check_binary(&pb, major) {
                     return Ok(pb);
+                }
+            }
+
+            if cfg!(target_os = "macos") {
+                for jvm_root in ["/Library/Java/JavaVirtualMachines", "/System/Library/Java/JavaVirtualMachines"] {
+                    if let Ok(entries) = std::fs::read_dir(jvm_root) {
+                        for entry in entries.flatten() {
+                            let pb = entry.path().join("Contents/Home/bin/java");
+                            if pb.is_file() && check_binary(&pb, major) {
+                                return Ok(pb);
+                            }
+                        }
+                    }
+                }
+            }
+
+            let specific_linux_paths: Vec<String> = vec![
+                format!("/usr/lib/jvm/java-{major}-openjdk/bin/java"),
+                format!("/usr/lib/jvm/java-{major}-openjdk-amd64/bin/java"),
+                format!("/usr/lib/jvm/java-1.{major}.0-openjdk/bin/java"),
+                format!("/usr/lib/jvm/temurin-{major}-jdk/bin/java"),
+                format!("/usr/lib/jvm/temurin-{major}-jre/bin/java"),
+                format!("/usr/lib/jvm/zulu-{major}/bin/java"),
+            ];
+
+            for p in &specific_linux_paths {
+                let pb = PathBuf::from(p);
+                if pb.is_file() && check_binary(&pb, major) {
+                    return Ok(pb);
+                }
+            }
+
+            if let Ok(entries) = std::fs::read_dir("/usr/lib/jvm") {
+                for entry in entries.flatten() {
+                    let pb = entry.path().join("bin").join("java");
+                    if pb.is_file() && check_binary(&pb, major) {
+                        return Ok(pb);
+                    }
+                }
+            }
+
+            if let Some(user_dirs) = directories::UserDirs::new() {
+                let sdkman = user_dirs.home_dir().join(".sdkman/candidates/java");
+                if let Ok(entries) = std::fs::read_dir(sdkman) {
+                    for entry in entries.flatten() {
+                        let pb = entry.path().join("bin").join("java");
+                        if pb.is_file() && check_binary(&pb, major) {
+                            return Ok(pb);
+                        }
+                    }
                 }
             }
 
@@ -492,6 +529,21 @@ impl JavaRuntimeManager {
                 tokio::fs::create_dir_all(parent).await?;
             }
 
+            let valid = |bytes: &[u8]| download.as_ref().is_some_and(|entry| entry.sha1.as_ref().is_some_and(|expected| format!("{:x}", sha1::Sha1::digest(bytes)) == expected.to_ascii_lowercase()) && entry.size.is_none_or(|size| size == bytes.len() as u64));
+            if tokio::fs::read(&file_path).await.is_ok_and(|bytes| valid(&bytes)) {
+                let done = completed.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                self.emit_progress(&DownloadProgress {
+                    phase: "java".into(),
+                    total,
+                    completed: done,
+                    current_file: path.clone(),
+                    bytes_downloaded: 0,
+                    total_bytes: 0,
+                    speed: None,
+                });
+                return Ok(());
+            }
+
             self.emit_progress(&DownloadProgress {
                 phase: "java".into(),
                 total,
@@ -501,12 +553,6 @@ impl JavaRuntimeManager {
                 total_bytes: 0,
                 speed: None,
             });
-
-            let valid = |bytes: &[u8]| download.as_ref().is_some_and(|entry| entry.sha1.as_ref().is_some_and(|expected| format!("{:x}", sha1::Sha1::digest(bytes)) == expected.to_ascii_lowercase()) && entry.size.is_none_or(|size| size == bytes.len() as u64));
-            if tokio::fs::read(&file_path).await.is_ok_and(|bytes| valid(&bytes)) {
-                completed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                return Ok(());
-            }
             match retry_download_bytes(&self.http, url).await {
                 Ok(bytes) => {
                     if !valid(&bytes) { return Err(AppError::Internal(format!("Integridade do Java inválida: {path}"))); }
@@ -684,6 +730,86 @@ fn verified_java(path: &std::path::Path, expected_major: u32) -> bool {
     let valid = !version.is_empty() && parse_java_major(version) == expected_major;
     if valid { if let Some(fingerprint) = fingerprint { if let Ok(mut cache) = VERIFIED.lock() { if cache.len() > 128 { cache.clear(); } cache.insert(key, Some(fingerprint)); } } }
     valid
+}
+
+pub fn probe_java_major(path: &std::path::Path) -> Option<u32> {
+    static PROBED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PathBuf, (String, u32)>>> =
+        std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let probe = if cfg!(windows)
+        && path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("javaw.exe"))
+    {
+        path.with_file_name("java.exe")
+    } else {
+        path.to_path_buf()
+    };
+    if !probe.is_file() {
+        return None;
+    }
+    if let Some(root) = probe.parent().and_then(std::path::Path::parent) {
+        if let Ok(release) = std::fs::read_to_string(root.join("release")) {
+            if let Some(line) = release.lines().find(|l| l.starts_with("JAVA_VERSION=")) {
+                let ver = line.trim_start_matches("JAVA_VERSION=").trim().trim_matches('"');
+                if !ver.is_empty() {
+                    return Some(parse_java_major(ver));
+                }
+            }
+        }
+    }
+    let fingerprint = runtime_fingerprint(&probe);
+    if let Some(ref fp) = fingerprint {
+        if let Ok(cache) = PROBED.lock() {
+            if let Some((saved_fp, saved_major)) = cache.get(&probe) {
+                if saved_fp == fp {
+                    return Some(*saved_major);
+                }
+            }
+        }
+    }
+    let mut child = crate::core::process::std_command(&probe)
+        .arg("-version")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .ok()?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(15));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let output = child.wait_with_output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = format!(
+        "{} {}",
+        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let version = text.split('"').nth(1)?;
+    if version.is_empty() {
+        return None;
+    }
+    let major = parse_java_major(version);
+    if let Some(fp) = fingerprint {
+        if let Ok(mut cache) = PROBED.lock() {
+            if cache.len() > 64 {
+                cache.clear();
+            }
+            cache.insert(probe, (fp, major));
+        }
+    }
+    Some(major)
 }
 
 fn parse_java_major(version_str: &str) -> u32 {

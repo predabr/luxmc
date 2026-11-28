@@ -6,7 +6,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Modal from "$lib/components/ui/Modal.svelte";
-	import { Camera, X, FolderOpen, RefreshCw, Copy, Download, Trash2, ZoomIn, ZoomOut, RotateCcw } from "lucide-svelte";
+	import { Camera, X, FolderOpen, RefreshCw, Copy, Download, Trash2, ZoomIn, ZoomOut, RotateCcw, Search, Share2 } from "lucide-svelte";
 	import { fade } from "svelte/transition";
 	import { convertFileSrc } from "@tauri-apps/api/core";
 	import { profiles } from "$lib/stores/profiles.svelte";
@@ -19,16 +19,34 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	let screenshots = $state<Array<{ name: string; path: string; modified: string; dataUrl?: string | null; thumbPath?: string | null }>>([]);
 	let loading = $state(false);
+	let selectedInstanceId = $state<string>(profiles.active?.id ?? profiles.list[0]?.id ?? "");
+	let searchQuery = $state("");
 	let selectedImage = $state<{ name: string; path: string; modified: string; dataUrl?: string | null } | null>(null);
 	let screenshotToDelete = $state<{ name: string; path: string } | null>(null);
 	let showDeleteConfirm = $state(false);
 	let deleting = $state(false);
 
+	$effect(() => {
+		if (!selectedInstanceId && (profiles.active?.id || profiles.list[0]?.id)) {
+			selectedInstanceId = profiles.active?.id ?? profiles.list[0]?.id ?? "";
+		}
+	});
+
+	const activeProfile = $derived(
+		profiles.list.find((p) => p.id === selectedInstanceId) ?? profiles.active ?? null
+	);
+
+	const filteredScreenshots = $derived(
+		searchQuery.trim()
+			? screenshots.filter((s) => s.name.toLowerCase().includes(searchQuery.trim().toLowerCase()))
+			: screenshots
+	);
+
 	async function loadScreenshots() {
-		if (!profiles.active) return;
+		if (!activeProfile) return;
 		loading = true;
 		try {
-			screenshots = await instancesScreenshots(profiles.active.id);
+			screenshots = await instancesScreenshots(activeProfile.id);
 		} catch (e) {
 			screenshots = [];
 			toast(t("screenshots.loadFailed", { error: String(e) }), "error");
@@ -38,8 +56,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 
 	$effect(() => {
-		if (profiles.active) {
-			loadScreenshots();
+		if (activeProfile) {
+			void loadScreenshots();
 		} else {
 			screenshots = [];
 		}
@@ -140,6 +158,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			await navigator.clipboard.write([
 				new ClipboardItem({ "image/png": pngBlob })
 			]);
+			toast("Imagem copiada para a área de transferência! Cole com Ctrl+V.", "success");
 		} catch (e) {
 			toast(t("screenshots.copyFailed", { error: String(e) }), "error");
 		}
@@ -183,7 +202,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		showDeleteConfirm = true;
 	}
 	async function deleteImage() {
-		if (!screenshotToDelete || !profiles.active) return;
+		if (!screenshotToDelete || !activeProfile) return;
 		deleting = true;
 		try {
 			await screenshotDelete(screenshotToDelete.path);
@@ -199,15 +218,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	function copyToClipboard(path: string) {
 		navigator.clipboard.writeText(path)
 			.then(() => {
+				toast("Caminho do arquivo copiado!", "success");
 			})
 			.catch((e) => {
 				toast(uiText("ui.286d85cb232b3956") + String(e), "error");
 			});
 	}
 	async function openFolder() {
-		if (profiles.active) {
+		if (activeProfile) {
 			try {
-				await screenshotsOpenFolder(profiles.active.id);
+				await screenshotsOpenFolder(activeProfile.id);
 			} catch (e) {
 				toast("Could not open folder", "error");
 			}
@@ -215,22 +235,43 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 </script>
 
-<div class="flex h-full flex-col gap-6">
+<div class="flex h-full flex-col gap-5">
 	<div class="product-header flex flex-wrap items-center justify-between gap-4">
 		<div class="flex flex-col"><Heading>{t("screenshots.title")}</Heading><p class="text-sm text-fg-subtle">{t("screenshots.subtitle")}</p></div>
-		<div class="flex items-center gap-3">
+		<div class="flex flex-wrap items-center gap-2.5">
+			{#if profiles.list.length > 0}
+				<select
+					bind:value={selectedInstanceId}
+					aria-label="Filtrar screenshots por instância"
+					class="h-9 max-w-[220px] cursor-pointer rounded-sm border border-fg/14 bg-bg-elevated px-3 text-xs font-semibold text-fg outline-none focus:border-brand-400/60"
+				>
+					{#each profiles.list as p (p.id)}
+						<option value={p.id} class="bg-bg-elevated text-fg">{p.name} ({p.mcVersion})</option>
+					{/each}
+				</select>
+			{/if}
+			<div class="relative">
+				<Search class="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
+				<input
+					type="search"
+					bind:value={searchQuery}
+					placeholder="Buscar captura..."
+					aria-label="Buscar captura"
+					class="h-9 w-44 rounded-sm border border-fg/14 bg-bg-elevated pl-8 pr-3 text-xs text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400/60"
+				/>
+			</div>
 			<Button variant="secondary" onclick={loadScreenshots} disabled={loading}>
 				<RefreshCw class="h-4 w-4 {loading ? 'animate-spin' : ''}" />
 				<span class="hidden sm:inline">{t("screenshots.refreshBtn")}</span>
 			</Button>
-			<Button variant="solid" onclick={openFolder} disabled={!profiles.active}>
+			<Button variant="solid" onclick={openFolder} disabled={!activeProfile}>
 				<FolderOpen class="h-4 w-4" />
 				<span class="hidden sm:inline">{t("screenshots.openFolderBtn")}</span>
 			</Button>
 		</div>
 	</div>
 
-	{#if !profiles.active}
+	{#if !activeProfile}
 		<Card class="flex flex-col items-center justify-center py-20 text-center luxmc-glass">
 			<div class="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-brand-500/10">
 				<Camera class="h-8 w-8 text-brand-400" />
@@ -244,7 +285,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				<div class="aspect-video w-full animate-pulse rounded-2xl bg-fg/5 luxmc-glass border border-fg/[0.06]"></div>
 			{/each}
 		</div>
-	{:else if screenshots.length === 0}
+	{:else if filteredScreenshots.length === 0}
 		<Card class="flex flex-col items-center justify-center py-20 text-center luxmc-glass">
 			<div class="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-fg/5">
 				<Camera class="h-8 w-8 text-fg-subtle" />
@@ -253,19 +294,55 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			<p class="max-w-md text-sm text-fg-subtle">{t("screenshots.takeSomeHint")}</p>
 		</Card>
 	{:else}
-		<div class="columns-2 md:columns-3 lg:columns-4 gap-4 space-y-4">
-			{#each screenshots as s (s.path)}
-				<!-- svelte-ignore a11y_click_events_have_key_events -->
-				<!-- svelte-ignore a11y_no_static_element_interactions -->
-				<div class="group relative overflow-hidden rounded-2xl bg-bg-elevated border border-fg/[0.06] cursor-zoom-in break-inside-avoid shadow-sm transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-300 hover:border-fg/[0.15] hover:shadow-brand-500/5 " onclick={() => selectedImage = s}>
-					<img decoding="async" src={s.thumbPath ? convertFileSrc(s.thumbPath) : s.dataUrl || convertFileSrc(s.path)} alt={s.name} class="w-full h-auto object-cover transition-transform duration-500 group-hover:scale-105" loading="lazy" />
-					<div class="absolute inset-0 bg-gradient-to-t from-bg-overlay/80 via-bg-overlay/20 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100 flex flex-col justify-end p-4">
-						<p class="text-xs font-bold text-fg truncate drop-shadow-md">{s.name}</p>
-						<p class="text-[10px] text-brand-500 font-medium">{new Date(s.modified).toLocaleString()}</p>
+		<div class="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
+			{#each filteredScreenshots as s (s.path)}
+				<div
+					role="button"
+					tabindex="0"
+					style="content-visibility: auto; contain-intrinsic-size: 240px 150px;"
+					class="group relative aspect-video overflow-hidden rounded-xl border border-fg/[0.08] bg-bg-elevated cursor-zoom-in shadow-sm transition-[border-color,box-shadow,transform] duration-200 hover:border-brand-400/40"
+					onclick={() => (selectedImage = s)}
+					onkeydown={(e) => {
+						if (e.key === "Enter" || e.key === " ") {
+							e.preventDefault();
+							selectedImage = s;
+						}
+					}}
+				>
+					<img decoding="async" src={s.thumbPath ? convertFileSrc(s.thumbPath) : s.dataUrl || convertFileSrc(s.path)} alt={s.name} class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" loading="lazy" />
+					<div class="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-bg-overlay/85 via-bg-overlay/20 to-transparent p-3 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+						<p class="truncate text-xs font-bold text-fg drop-shadow-md">{s.name}</p>
+						<p class="text-[10px] font-medium text-brand-400">{new Date(s.modified).toLocaleString()}</p>
 					</div>
-					<button class={launcherButton({ variant: "danger", size: "icon", class: "absolute top-3 right-3 opacity-0 group-hover:opacity-100" })} onclick={(e) => { e.stopPropagation(); confirmDelete(s); }}>
-						<Trash2 class="h-4 w-4" />
-					</button>
+					<div class="absolute right-2.5 top-2.5 flex items-center gap-1.5 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+						<button
+							type="button"
+							title="Copiar imagem para a área de transferência"
+							aria-label={`Copiar imagem ${s.name}`}
+							class={launcherButton({ variant: "secondary", size: "iconSm" })}
+							onclick={(e) => { e.stopPropagation(); void copyImage(s); }}
+						>
+							<Copy class="h-3.5 w-3.5" />
+						</button>
+						<button
+							type="button"
+							title="Salvar / Exportar captura"
+							aria-label={`Exportar ${s.name}`}
+							class={launcherButton({ variant: "secondary", size: "iconSm" })}
+							onclick={(e) => { e.stopPropagation(); exportImage(s); }}
+						>
+							<Share2 class="h-3.5 w-3.5" />
+						</button>
+						<button
+							type="button"
+							title={t("screenshots.deleteBtn")}
+							aria-label={`Excluir ${s.name}`}
+							class={launcherButton({ variant: "danger", size: "iconSm" })}
+							onclick={(e) => { e.stopPropagation(); confirmDelete(s); }}
+						>
+							<Trash2 class="h-3.5 w-3.5" />
+						</button>
+					</div>
 				</div>
 			{/each}
 		</div>
@@ -314,6 +391,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				onclick={() => copyImage(selectedImage!)}
 			>
 				<Copy class="h-3.5 w-3.5" /> {uiText("ui.fcfa0a511cf841dd")}
+			</button>
+			<button 
+				type="button"
+				class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-2" })}
+				onclick={() => exportImage(selectedImage!)}
+			>
+				<Share2 class="h-3.5 w-3.5" /> Exportar PNG
 			</button>
 			<button 
 				type="button"

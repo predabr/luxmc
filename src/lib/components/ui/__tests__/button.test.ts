@@ -25,12 +25,12 @@ describe("button", () => {
 
   it("renders with sm size", () => {
     const classes = button({ size: "sm" });
-    expect(classes).toContain("h-10");
+    expect(classes).toContain("h-9");
   });
 
   it("renders with lg size", () => {
     const classes = button({ size: "lg" });
-    expect(classes).toContain("h-12");
+    expect(classes).toContain("h-11");
   });
 
   it("renders block when specified", () => {

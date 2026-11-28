@@ -63,26 +63,47 @@ export interface LogEntry {
 
 let logEntries = $state<LogEntry[]>([]);
 let logIdCounter = 0;
+let pendingLogEntries: LogEntry[] = [];
+let logFlushRaf = 0;
+
+function flushPendingLogs() {
+	logFlushRaf = 0;
+	if (pendingLogEntries.length === 0) return;
+	const combined = [...logEntries, ...pendingLogEntries];
+	pendingLogEntries = [];
+	logEntries = combined.length > 1000 ? combined.slice(combined.length - 850) : combined;
+}
 
 export const gameLogs = {
 	get entries() { return logEntries; },
-	clear() { logEntries = []; },
+	clear() {
+		pendingLogEntries = [];
+		if (logFlushRaf && typeof cancelAnimationFrame === "function") {
+			cancelAnimationFrame(logFlushRaf);
+			logFlushRaf = 0;
+		}
+		logEntries = [];
+	},
 	add(stream: "stdout" | "stderr" | "system" | "game", message: string) {
+		const now = new Date();
 		const lines = message.split("\n");
 		for (const line of lines) {
+			if (!line) continue;
 			const trimmed = line.length > 500 ? line.slice(0, 500) + "…" : line;
-			const newEntry: LogEntry = {
+			pendingLogEntries.push({
 				id: ++logIdCounter,
-				timestamp: new Date(),
+				timestamp: now,
 				stream,
 				message: trimmed,
-			};
-			if (logEntries.length >= 800) {
-				logEntries.splice(0, 150);
-				logEntries.push(newEntry);
-			} else {
-				logEntries.push(newEntry);
-			}
+			});
+		}
+		if (pendingLogEntries.length > 1000) {
+			pendingLogEntries = pendingLogEntries.slice(-850);
+		}
+		if (typeof requestAnimationFrame === "function") {
+			if (!logFlushRaf) logFlushRaf = requestAnimationFrame(flushPendingLogs);
+		} else {
+			flushPendingLogs();
 		}
 	},
 };

@@ -7,16 +7,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import { Trash2, Terminal, Search, Copy, Download, ArrowDown, Filter, Share2 } from "lucide-svelte";
 	import { gameLogs, type LogEntry } from "$lib/stores/app.svelte";
-	import { listenGameLog, listenGameExit, listenLauncherLog, shareLogMclogs, type GameExitEvent } from "$lib/api";
+	import { listenGameExit, shareLogMclogs, type GameExitEvent } from "$lib/api";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
 	import { toast } from "$lib/stores/toasts.svelte";
 	import VirtualList from "$lib/components/ui/VirtualList.svelte";
 
 	const { t } = useTranslation();
 
-	let unlistenGameLog: (() => void) | null = null;
 	let unlistenGameExit: (() => void) | null = null;
-	let unlistenLauncherLog: (() => void) | null = null;
 	let autoScroll = $state(true);
 	let exitInfo = $state<GameExitEvent | null>(null);
 	let searchQuery = $state("");
@@ -30,6 +28,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		if (now - lastUiRefresh >= 500) {
 			lastUiRefresh = now;
 			lastUpdate = new Date();
+		}
+		if (autoScroll && filteredEntries.length > 0) {
+			requestAnimationFrame(() => {
+				virtualListRef?.scrollToIndex(filteredEntries.length - 1);
+			});
 		}
 	}
 
@@ -55,17 +58,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 
 	onMount(() => {
-		gameLogs.add("system", "Log viewer initialized. Game logs will appear here.");
+		if (gameLogs.entries.length === 0) {
+			gameLogs.add("system", "Visualizador de logs iniciado.");
+		}
 		lastUpdate = new Date();
-
-		void registerListener(
-			() =>
-				listenGameLog((entry) => {
-					gameLogs.add(entry.stream as "stdout" | "stderr", entry.message);
-					touchUpdate();
-				}),
-			(u) => (unlistenGameLog = u)
-		);
 
 		void registerListener(
 			() =>
@@ -73,29 +69,24 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					exitInfo = event;
 					const code = event.code;
 					const msg = event.success
-						? `Game exited normally (code ${code})`
-						: `Game exited with error (code ${code})`;
+						? `Minecraft encerrado normalmente (código ${code})`
+						: `Minecraft encerrado com erro (código ${code})`;
 					gameLogs.add("system", msg);
 					lastUpdate = new Date();
 				}),
 			(u) => (unlistenGameExit = u)
 		);
+	});
 
-		void registerListener(
-			() =>
-				listenLauncherLog((message) => {
-					gameLogs.add("system", message);
-					touchUpdate();
-				}),
-			(u) => (unlistenLauncherLog = u)
-		);
+	$effect(() => {
+		if (gameLogs.entries.length > 0) {
+			touchUpdate();
+		}
 	});
 
 	onDestroy(() => {
 		disposed = true;
-		unlistenGameLog?.();
 		unlistenGameExit?.();
-		unlistenLauncherLog?.();
 	});
 
 	function clearLogs() {
@@ -114,6 +105,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			return;
 		}
 		navigator.clipboard.writeText(text)
+			.then(() => toast("Logs copiados para a área de transferência!", "success"))
 			.catch((e) => toast(uiText("ui.135a395402e6e60f") + String(e), "error"));
 	}
 
@@ -127,7 +119,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		a.href = url;
 		a.download = `luxmc-logs-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.txt`;
 		a.click();
-		URL.revokeObjectURL(url);
+		setTimeout(() => URL.revokeObjectURL(url), 1000);
 	}
 
 	async function handleShareMclogs() {

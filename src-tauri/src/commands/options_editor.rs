@@ -173,6 +173,73 @@ pub async fn instance_options_set(
 
 #[tauri::command]
 #[allow(non_snake_case)]
+pub async fn instance_config_list(profileId: String) -> AppResult<Vec<String>> {
+    let db = crate::db::shared_db().await?;
+    let row = sqlx::query_as::<_, ProfileRow>("SELECT * FROM profiles WHERE id = ?")
+        .bind(&profileId)
+        .fetch_optional(db.pool())
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("profile {profileId} not found")))?;
+
+    let game_dir = PathBuf::from(&row.game_dir);
+    tokio::task::spawn_blocking(move || -> AppResult<Vec<String>> {
+        let mut files = Vec::new();
+        if game_dir.join("options.txt").is_file() {
+            files.push("options.txt".to_string());
+        }
+        let allowed = ["toml", "json", "json5", "properties", "cfg", "ini", "yml", "yaml", "txt"];
+        for folder in ["config", "defaultconfigs"] {
+            let root = game_dir.join(folder);
+            if !root.is_dir() {
+                continue;
+            }
+            let mut stack = vec![root];
+            while let Some(dir) = stack.pop() {
+                if files.len() >= 250 {
+                    break;
+                }
+                let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+                for entry in entries.flatten() {
+                    if files.len() >= 250 {
+                        break;
+                    }
+                    let Ok(ft) = entry.file_type() else { continue };
+                    if ft.is_symlink() {
+                        continue;
+                    }
+                    let path = entry.path();
+                    if ft.is_dir() {
+                        stack.push(path);
+                    } else if ft.is_file() {
+                        let ext = path
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .map(|e| e.to_ascii_lowercase())
+                            .unwrap_or_default();
+                        if allowed.contains(&ext.as_str()) {
+                            if let Ok(rel) = path.strip_prefix(&game_dir) {
+                                files.push(rel.to_string_lossy().replace('\\', "/"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut rest: Vec<String> = files.iter().filter(|f| f.as_str() != "options.txt").cloned().collect();
+        rest.sort();
+        let mut ordered = Vec::with_capacity(files.len());
+        if files.iter().any(|f| f == "options.txt") {
+            ordered.push("options.txt".to_string());
+        }
+        ordered.extend(rest);
+        Ok(ordered)
+    })
+    .await
+    .map_err(|error| AppError::Internal(error.to_string()))?
+}
+
+#[tauri::command]
+#[allow(non_snake_case)]
 pub async fn instance_config_read(
     profileId: String,
     relativePath: String,

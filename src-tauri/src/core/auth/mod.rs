@@ -101,6 +101,9 @@ pub fn default_tenant_id() -> String {
         .unwrap_or_else(|_| DEFAULT_TENANT_ID.to_string())
 }
 
+pub static AUTH_REFRESH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+#[derive(Clone)]
 pub struct AuthService {
     microsoft: MicrosoftOAuth,
     xbox: XboxClient,

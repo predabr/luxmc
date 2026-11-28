@@ -4,8 +4,9 @@
 		ArrowUpDown,
 		LayoutGrid,
 		List,
-		Group,
-		ChevronDown
+		Eye,
+		ChevronDown,
+		X
 	} from "lucide-svelte";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
 
@@ -21,7 +22,7 @@
 		onSearchChange?: (value: string) => void;
 		onSortChange?: (value: string) => void;
 		onGroupChange?: (value: string) => void;
-	 onViewChange?: (mode: "grid" | "list") => void;
+		onViewChange?: (mode: "grid" | "list") => void;
 	}
 
 	let {
@@ -47,23 +48,36 @@
 	}
 </script>
 
-<div class="surface-glass flex flex-wrap items-center gap-3 p-3">
-	<div class="relative min-w-48 flex-1">
-		<Search class="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg/40" />
+<div class="flex flex-wrap items-center gap-2.5 border-b border-fg/[0.08] bg-bg/20 px-5 py-3 sm:px-6">
+	<div class="relative min-w-52 flex-1">
+		<Search class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
 		<input
 			bind:this={searchInput}
-			class="h-10 w-full rounded-sm pl-10 pr-4 text-xs font-semibold outline-none placeholder:text-fg/30 bg-fg/[0.07] border border-fg/[0.08] focus:border-brand-500 text-fg transition-[color,background-color,border-color]"
+			class="h-9 w-full rounded-sm border border-fg/12 bg-bg/55 pl-9 pr-8 text-xs font-medium text-fg outline-none placeholder:text-fg-subtle transition-colors focus:border-brand-400/65"
 			placeholder={t("instances.searchPlaceholder")}
 			bind:value={searchQuery}
 			oninput={() => onSearchChange?.(searchQuery)}
 		/>
+		{#if searchQuery}
+			<button
+				type="button"
+				onclick={() => {
+					searchQuery = "";
+					onSearchChange?.("");
+				}}
+				aria-label="Limpar busca"
+				class="absolute right-2 top-1/2 grid h-5 w-5 -translate-y-1/2 cursor-pointer place-items-center rounded-xs text-fg-subtle hover:text-fg"
+			>
+				<X class="h-3 w-3" />
+			</button>
+		{/if}
 	</div>
 
-	<div class="relative flex items-center gap-1.5 bg-bg-elevated border border-fg/10 rounded-full pl-3.5 pr-8 h-10">
-		<ArrowUpDown class="h-3.5 w-3.5 text-fg/40 shrink-0 pointer-events-none" />
+	<div class="relative flex h-9 items-center gap-1.5 rounded-sm border border-fg/12 bg-bg/55 pl-3 pr-7">
+		<ArrowUpDown class="pointer-events-none h-3.5 w-3.5 shrink-0 text-fg-muted" />
 		<select
 			aria-label={t("instances.sortBy")}
-			class="appearance-none bg-transparent border-0 text-xs font-bold text-fg outline-none cursor-pointer pr-1"
+			class="cursor-pointer appearance-none border-0 bg-transparent pr-1 text-xs font-semibold text-fg outline-none"
 			bind:value={sortBy}
 			onchange={() => onSortChange?.(sortBy)}
 		>
@@ -72,14 +86,14 @@
 			<option value="date" class="bg-bg-elevated">{t("instances.sortDate")}</option>
 			<option value="lastPlayed" class="bg-bg-elevated">{t("instances.sortLastPlayed")}</option>
 		</select>
-		<ChevronDown class="w-3 h-3 text-fg/40 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+		<ChevronDown class="pointer-events-none absolute right-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-fg-subtle" />
 	</div>
 
-	<div class="relative flex items-center gap-1.5 bg-bg-elevated border border-fg/10 rounded-full pl-3.5 pr-8 h-10">
-		<Group class="h-3.5 w-3.5 text-fg/40 shrink-0 pointer-events-none" />
+	<div class="relative flex h-9 items-center gap-1.5 rounded-sm border border-fg/12 bg-bg/55 pl-3 pr-7">
+		<Eye class="pointer-events-none h-3.5 w-3.5 shrink-0 text-fg-muted" />
 		<select
 			aria-label={t("instances.filterGroup")}
-			class="appearance-none bg-transparent border-0 text-xs font-bold text-fg outline-none cursor-pointer pr-1"
+			class="cursor-pointer appearance-none border-0 bg-transparent pr-1 text-xs font-semibold text-fg outline-none"
 			bind:value={groupFilter}
 			onchange={() => onGroupChange?.(groupFilter)}
 		>
@@ -87,20 +101,32 @@
 				<option value={g} class="bg-bg-elevated">{getGroupLabel(g)}</option>
 			{/each}
 		</select>
-		<ChevronDown class="w-3 h-3 text-fg/40 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+		<ChevronDown class="pointer-events-none absolute right-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-fg-subtle" />
 	</div>
 
-	<div class="flex items-center gap-1 p-1 bg-bg-elevated border border-fg/10 rounded-full h-10">
+	<div class="flex h-9 items-center gap-0.5 rounded-sm border border-fg/12 bg-bg/55 p-0.5">
 		<button
-			class="grid h-8 w-8 place-items-center rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {viewMode === 'grid' ? 'bg-fg/10 text-brand-500 shadow-sm' : 'text-fg/40 hover:text-fg'}"
-			onclick={() => { viewMode = "grid"; onViewChange?.("grid"); }}
+			type="button"
+			class="grid h-7 w-7 cursor-pointer place-items-center rounded-xs transition-colors {viewMode === 'grid'
+				? 'bg-brand-500/20 text-brand-300'
+				: 'text-fg-subtle hover:text-fg'}"
+			onclick={() => {
+				viewMode = "grid";
+				onViewChange?.("grid");
+			}}
 			aria-label={t("instances.gridView")}
 		>
 			<LayoutGrid class="h-3.5 w-3.5" />
 		</button>
 		<button
-			class="grid h-8 w-8 place-items-center rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {viewMode === 'list' ? 'bg-fg/10 text-brand-500 shadow-sm' : 'text-fg/40 hover:text-fg'}"
-			onclick={() => { viewMode = "list"; onViewChange?.("list"); }}
+			type="button"
+			class="grid h-7 w-7 cursor-pointer place-items-center rounded-xs transition-colors {viewMode === 'list'
+				? 'bg-brand-500/20 text-brand-300'
+				: 'text-fg-subtle hover:text-fg'}"
+			onclick={() => {
+				viewMode = "list";
+				onViewChange?.("list");
+			}}
 			aria-label={t("instances.listView")}
 		>
 			<List class="h-3.5 w-3.5" />

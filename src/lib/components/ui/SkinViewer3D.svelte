@@ -27,7 +27,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		animation = "walk",
 		className = "",
 		active = true,
-        interactive = false
+		interactive = false,
+		compact = false,
+		onReadyChange
 	}: {
 		skinUrl?: string;
 		cape?: CapeType;
@@ -37,7 +39,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		animation?: AnimationType;
 		className?: string;
 		active?: boolean;
-        interactive?: boolean;
+		interactive?: boolean;
+		compact?: boolean;
+		onReadyChange?: (ready: boolean) => void;
 	} = $props();
 
 	let containerEl = $state<HTMLDivElement | null>(null);
@@ -60,6 +64,21 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let dragPointerId: number | null = null;
 	let lastPointerX = 0;
 	let lastPointerY = 0;
+	let pointerHovered = $state(false);
+	let awakeUntil = $state(0);
+	let sleepTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function wakeCompact(durationMs = 2400) {
+		if (!compact) return;
+		awakeUntil = Date.now() + durationMs;
+		if (sleepTimer) clearTimeout(sleepTimer);
+		sleepTimer = setTimeout(() => {
+			sleepTimer = null;
+			if (!pointerHovered && dragPointerId === null) {
+				awakeUntil = 0;
+			}
+		}, durationMs + 50);
+	}
 
 	let recoveryAttempts = 0;
 	let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -76,7 +95,17 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		}, 1500 * attempts);
 	}
 
-	const running = $derived(active && visible && foreground && (interactive || (!(settings.value.pauseSkinWhileGaming && (appState.isGameRunning || appState.isLaunching)) && !appState.performanceMode)));
+	const running = $derived(
+		active &&
+			visible &&
+			foreground &&
+			!(appState.isGameRunning || appState.isLaunching) &&
+			(interactive || pointerHovered || animation === "run" || !appState.performanceMode)
+	);
+
+	$effect(() => {
+		onReadyChange?.(ready && !unavailable);
+	});
 
 	onMount(() => {
 		let disposed = false;
@@ -124,6 +153,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			disposed = true;
             mounted=false;
 			if (recoveryTimer) { clearTimeout(recoveryTimer); recoveryTimer = null; }
+			if (sleepTimer) { clearTimeout(sleepTimer); sleepTimer = null; }
 			intersection.disconnect();
 			resize.disconnect();
 			document.removeEventListener("visibilitychange", visibility);
@@ -170,10 +200,12 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
 				const skinMaterial = material as import("three").MeshStandardMaterial;
 				if (skinMaterial.type !== "MeshStandardMaterial" || skinMaterial.map !== texture) continue;
-				skinMaterial.color.setRGB(0, 0, 0);
+				skinMaterial.color.setRGB(0.46, 0.48, 0.54);
 				skinMaterial.emissive.setRGB(1, 1, 1);
 				skinMaterial.emissiveMap = texture;
-				skinMaterial.emissiveIntensity = 1;
+				skinMaterial.emissiveIntensity = 0.62;
+				skinMaterial.roughness = 0.84;
+				skinMaterial.metalness = 0.06;
                 skinMaterial.toneMapped = false;
                 skinMaterial.depthWrite = !skinMaterial.transparent;
                 if (skinMaterial.transparent) skinMaterial.alphaTest = 0.01;
@@ -206,20 +238,23 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		ready = false;
 		unavailable = false;
 		try {
+			const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
 			const target = new library.SkinViewer({
 				canvas: canvasEl,
 				width: containerEl.clientWidth || 300,
 				height: containerEl.clientHeight || 400,
 				renderPaused: true,
 				preserveDrawingBuffer: false,
-				pixelRatio: skinPreviewPixelRatio(settings.value.skinPreviewQuality, window.devicePixelRatio),
+				pixelRatio: compact
+					? Math.min(dpr, interactive ? 2 : 1.75)
+					: skinPreviewPixelRatio(settings.value.skinPreviewQuality, dpr),
 				enableControls: false
 			});
 			target.controls.dispose();
             canvasEl.style.touchAction = "pan-y";
 			target.renderer.setClearColor(0, 0);
-			target.cameraLight.intensity = 0;
-			target.globalLight.intensity = 0;
+			target.cameraLight.intensity = 1.15;
+			target.globalLight.intensity = 1.65;
 
 			target.fov = 46;
 			viewer = target;
@@ -232,7 +267,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 
 	function handlePointerDown(e: PointerEvent) {
-		if (!viewer || unavailable || e.button !== 0 || dragPointerId !== null) return;
+		if (!viewer || unavailable || e.button !== 0 || dragPointerId !== null || (compact && !interactive)) return;
 		try {
 			(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 		} catch { return; }
@@ -269,7 +304,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 
 	function handleWheel(e: WheelEvent) {
-		if (!viewer || unavailable) return;
+		if (!viewer || unavailable || (compact && !interactive)) return;
 		if (!e.ctrlKey && !e.metaKey) return;
         e.preventDefault();
 		viewer.zoom = Math.max(0.5, Math.min(2.2, viewer.zoom - e.deltaY * 0.0015));
@@ -280,8 +315,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         const target = viewer;
         const quality = settings.value.skinPreviewQuality;
         if (!target || target.disposed || unavailable) return;
+        const dpr = window.devicePixelRatio || 1;
         const limited = appState.performanceMode || appState.isLaunching || appState.isGameRunning;
-        const ratio = Math.min(skinPreviewPixelRatio(quality, window.devicePixelRatio), limited ? interactive ? 1.5 : 1 : 2);
+        const ratio = compact
+            ? Math.min(dpr, limited ? 1 : interactive ? 2 : 1.75)
+            : Math.min(skinPreviewPixelRatio(quality, dpr), limited ? (interactive ? 1.5 : 1) : 2);
         if (target.pixelRatio !== ratio) {
             target.pixelRatio = ratio;
             renderViewer(target);
@@ -402,7 +440,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		try {
 			const AnimClass = animation !== "none" && animation in constructors ? constructors[animation] : null;
 			viewer.animation = AnimClass ? new AnimClass() : null;
-			if (viewer.animation) viewer.animation.speed = 0.8;
+			if (viewer.animation) viewer.animation.speed = animation === "run" ? 0.95 : 0.72;
 			renderViewer(viewer);
 		} catch {}
 	});
@@ -420,7 +458,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		}
 
 		const fps = settings.value.skinPreviewFps === 30 || appState.performanceMode || appState.isLaunching || appState.isGameRunning ? 30 : 60;
-		const clock = createAnimationClock(performance.now(), 1000 / fps);
+		const clock = createAnimationClock(performance.now(), 0);
 
 		let capePitch = 0.18;
 		let capeRoll = 0.0;
@@ -555,9 +593,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 <div
 	bind:this={containerEl}
-	class="relative w-full h-full cursor-grab active:cursor-grabbing select-none overflow-hidden {className}"
+	class="relative w-full h-full {compact && !interactive ? 'pointer-events-none' : 'cursor-grab active:cursor-grabbing'} select-none overflow-hidden {className}"
 	role="region"
 	aria-label={uiText("ui.1c1c2ce7dd2b664c")}
+	onpointerenter={() => { pointerHovered = true; wakeCompact(3000); }}
+	onpointerleave={() => { pointerHovered = false; }}
 >
 	<canvas
 		bind:this={canvasEl}
@@ -578,7 +618,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			{uiText("ui.4fd46e83f5b3b346")}
 		</p>
 	{/if}
-	{#if unavailable || !ready}
+	{#if !compact && (unavailable || !ready)}
 		<div class="absolute inset-0 flex flex-col items-center justify-center gap-4 p-6 text-center pointer-events-none" role="status">
 			<Skin2DPreview src={skinUrl || (slim ? "/alex.png" : "/steve.png")} model={slim ? "alex" : "steve"} className="h-48" />
 			<p class="text-sm text-fg-muted">

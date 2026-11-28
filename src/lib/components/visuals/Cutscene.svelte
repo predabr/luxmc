@@ -18,7 +18,7 @@
 		onComplete?: () => void;
 	} = $props();
 
-	const MIN_DURATION = 2000;
+	const MIN_DURATION = 380;
 
 	type Mote = { x: number; y: number; size: number; depth: number; speed: number; alpha: number; phase: number; bokeh: boolean };
 
@@ -46,28 +46,28 @@
 		if (exitStarted || finished) return;
 		exitStarted = true;
 		logoOut = true;
-		fadeTimer = setTimeout(() => { leaving = true; }, 420);
+		fadeTimer = setTimeout(() => { leaving = true; }, 110);
 		finishTimer = setTimeout(() => {
 			if (finished) return;
 			finished = true;
 			onComplete();
-		}, 1080);
+		}, 340);
 	}
 
 	$effect(() => {
 		if (!ready || !minElapsed) return;
-		holdTimer = setTimeout(beginExit, 320);
+		holdTimer = setTimeout(beginExit, 60);
 		return () => clearTimeout(holdTimer);
 	});
 
 	onMount(() => {
 		preloadRoute("/", true);
-		revealTimer = setTimeout(() => { revealed = true; }, 120);
+		revealTimer = setTimeout(() => { revealed = true; }, 40);
 		minTimer = setTimeout(() => { minElapsed = true; }, MIN_DURATION);
 		safetyTimer = setTimeout(() => {
 			minElapsed = true;
 			beginExit();
-		}, 15000);
+		}, 4000);
 		return () => {
 			clearTimeout(revealTimer);
 			clearTimeout(minTimer);

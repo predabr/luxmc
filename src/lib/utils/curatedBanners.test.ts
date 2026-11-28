@@ -14,28 +14,28 @@ describe("resolveProfileBanner", () => {
 		const banner = resolveProfileBanner({
 			name: "Kimetsu no Yaiba (Demon-Slayer)"
 		});
-		expect(banner).toBe("/bg_day.jpg");
+		expect(banner).toBe("/cinema/forest.webp");
 	});
 
 	it("does not infer a project cover from its name: Vulkan Optimized", () => {
 		const banner = resolveProfileBanner({
 			name: "Vulkan Optimized"
 		});
-		expect(banner).toBe("/bg_day.jpg");
+		expect(banner).toBe("/cinema/forest.webp");
 	});
 
 	it("does not infer a project cover from its name: Sunlit Valley", () => {
 		const banner = resolveProfileBanner({
 			name: "Society: Sunlit Valley"
 		});
-		expect(banner).toBe("/bg_day.jpg");
+		expect(banner).toBe("/cinema/forest.webp");
 	});
 
 	it("does not infer a project cover from its name: RLCraft", () => {
 		const banner = resolveProfileBanner({
 			name: "RLCraft"
 		});
-		expect(banner).toBe("/bg_day.jpg");
+		expect(banner).toBe("/cinema/forest.webp");
 	});
 
 	it("resolves preset modpack banners", () => {
@@ -53,22 +53,25 @@ describe("resolveProfileBanner", () => {
 		expect(resolveProfileBanner({ name: "Custom Pack", icon: "https://example.com/pack.png" })).toBe("https://example.com/pack.png");
 	});
 
-	it("resolves vanilla banner for vanilla instances", () => {
+	it("resolves loader banners for vanilla and modded instances", () => {
 		expect(resolveProfileBanner({ name: "Survival", loader: "vanilla" })).toBe("/vanilla_banner.png");
+		expect(resolveProfileBanner({ name: "Forge Pack", loader: "forge" })).toBe("/cinema/city.webp");
+		expect(resolveProfileBanner({ name: "NeoForge Pack", loader: "neoforge" })).toBe("/cinema/cherry.webp");
+		expect(resolveProfileBanner({ name: "Quilt Pack", loader: "quilt" })).toBe("/cinema/cherry.webp");
 	});
 
 	it("does not assign a named modpack cover without provider metadata", () => {
-		expect(resolveProfileBanner({ name: "Vanilla Perfected", loader: "fabric", icon: "grass_block" })).toBe("/bg_day.jpg");
+		expect(resolveProfileBanner({ name: "Vanilla Perfected", loader: "fabric", icon: "grass_block" })).toBe("/cinema/forest.webp");
 	});
 
 	it("preserves artwork for modpacks whose names contain vanilla", () => {
 		expect(resolveProfileBanner({ name: "Vanilla Adventure", loader: "fabric", icon: "https://example.com/pack.webp" })).toBe("https://example.com/pack.webp");
-		expect(resolveProfileBanner({ name: "Vanilla Adventure", loader: "fabric" })).toBe("/bg_day.jpg");
+		expect(resolveProfileBanner({ name: "Vanilla Adventure", loader: "fabric" })).toBe("/cinema/forest.webp");
 	});
 
-	it("defaults to bg_day.jpg when nothing is specified", () => {
-		expect(resolveProfileBanner(null)).toBe("/bg_day.jpg");
-		expect(resolveProfileBanner({ name: "Unknown" })).toBe("/bg_day.jpg");
-		expect(resolveProfileBanner({ name: "Forge adventure pack" })).toBe("/bg_day.jpg");
+	it("defaults to widescreen cinema banner when nothing is specified", () => {
+		expect(resolveProfileBanner(null)).toBe("/cinema/forest.webp");
+		expect(resolveProfileBanner({ name: "Unknown" })).toBe("/cinema/forest.webp");
+		expect(resolveProfileBanner({ name: "Forge adventure pack" })).toBe("/cinema/forest.webp");
 	});
 });

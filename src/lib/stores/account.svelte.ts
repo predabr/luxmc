@@ -1,5 +1,6 @@
 import { browser } from "$app/environment";
 import { LazyStore } from "@tauri-apps/plugin-store";
+import { settingsSet } from "$lib/api";
 
 export interface Account {
 	id: string;
@@ -86,6 +87,7 @@ function createAccountStore() {
 		clear() {
 			value = null;
 			void removeCurrentAccount();
+			void settingsSet({ activeAccountId: null, signedOut: true }).catch(() => {});
 		}
 	};
 }

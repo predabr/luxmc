@@ -60,3 +60,4 @@ pub mod experience;
 pub mod studio;
 pub mod bedrock_catalog;
 pub mod bedrock_content;
+pub mod screen_capture;

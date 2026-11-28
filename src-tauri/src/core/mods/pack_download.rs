@@ -288,7 +288,7 @@ pub async fn verify_existing_cancellable(path: &Path, size: Option<u64>, sha1: O
         };
         let signature = fingerprint(&before);
         let key = format!("{:?}:{signature}:{sha1:?}:{sha512:?}:{archive}", path);
-        if cfg!(unix) && (sha1.is_some() || sha512.is_some()) && VERIFIED.lock().is_ok_and(|cache| cache.contains(&key)) { return true; }
+        if (sha1.is_some() || sha512.is_some()) && VERIFIED.lock().is_ok_and(|cache| cache.contains(&key)) { return true; }
         if sha1.is_some() || sha512.is_some() {
             let mut first = sha1::Sha1::new();
             let mut second = sha2::Sha512::new();
@@ -305,7 +305,7 @@ pub async fn verify_existing_cancellable(path: &Path, size: Option<u64>, sha1: O
         if archive && zip::ZipArchive::new(std::io::BufReader::new(&file)).is_err() { return false; }
         let Ok(after) = file.metadata() else { return false; };
         if signature != fingerprint(&after) { return false; }
-        if cfg!(unix) && (sha1.is_some() || sha512.is_some()) {
+        if sha1.is_some() || sha512.is_some() {
             if let Ok(mut cache) = VERIFIED.lock() {
                 if cache.len() >= 4096 { cache.clear(); }
                 cache.insert(key);
@@ -360,10 +360,45 @@ pub async fn cached_content(root: &Path, size: Option<u64>, sha1: Option<&str>, 
     verified_bytes(bytes, size, sha1, sha512).await
 }
 
+const MAX_PACK_CACHE_BYTES: u64 = 256 * 1024 * 1024;
+static PACK_CACHE_WRITES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub(crate) fn prune_content_cache(root: &Path, max_bytes: u64) -> u64 {
+    let Ok(entries) = std::fs::read_dir(root) else { return 0; };
+    let mut files: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
+    let mut total = 0u64;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else { continue; };
+        if !meta.is_file() { continue; }
+        let len = meta.len();
+        let modified = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        total = total.saturating_add(len);
+        files.push((path, len, modified));
+    }
+    if total <= max_bytes { return 0; }
+    files.sort_by_key(|(_, _, m)| *m);
+    let mut freed = 0u64;
+    for (path, len, _) in files {
+        if total.saturating_sub(freed) <= max_bytes { break; }
+        if std::fs::remove_file(&path).is_ok() {
+            freed = freed.saturating_add(len);
+        }
+    }
+    freed
+}
+
 pub async fn cache_verified_content(root: &Path, bytes: &[u8], sha1: Option<&str>, sha512: Option<&str>) {
     if bytes.len() > 64 * 1024 * 1024 { return; }
     if let Some(path) = content_cache_path(root, sha1, sha512) {
-        if let Err(error) = atomic_write(&path, bytes).await { tracing::debug!(%error, "Pack cache write skipped"); }
+        if let Err(error) = atomic_write(&path, bytes).await {
+            tracing::debug!(%error, "Pack cache write skipped");
+        } else if PACK_CACHE_WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 32 == 31 {
+            let root_owned = root.to_path_buf();
+            tokio::task::spawn_blocking(move || {
+                let _ = prune_content_cache(&root_owned, MAX_PACK_CACHE_BYTES);
+            });
+        }
     }
 }
 

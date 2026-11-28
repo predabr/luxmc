@@ -38,9 +38,19 @@ pub enum SocialRequest {
     ProfileGet { #[serde(default, skip_serializing_if="Option::is_none")] favourites_limit: Option<u8>, target_id: Option<String>, #[serde(default, skip_serializing_if="Option::is_none")] collections_limit: Option<u8> },
     #[serde(rename = "profile_save")]
     ProfileSave { #[serde(default, rename = "packArtwork", skip_serializing_if="Option::is_none")] pack_artwork: Option<Vec<serde_json::Value>>, #[serde(default, rename = "profileStyle", skip_serializing_if="Option::is_none")] profile_style: Option<serde_json::Value>, description: String, banner: String, portrait: String, packs: Vec<String>, #[serde(default, rename = "displayName", skip_serializing_if="Option::is_none")] display_name: Option<String>, #[serde(default, skip_serializing_if="Option::is_none")] status: Option<String>, #[serde(default, skip_serializing_if="Option::is_none")] collections:Option<Vec<serde_json::Value>>, #[serde(default, rename = "collectionsLimit", skip_serializing_if="Option::is_none")] collections_limit: Option<u8> },
+    #[serde(rename = "voice_invite", rename_all = "camelCase")]
+    VoiceInvite { target_id: String, room_id: String },
+    #[serde(rename = "voice_signal", rename_all = "camelCase")]
+    VoiceSignal { target_id: String, room_id: String, kind: String, payload: serde_json::Value },
+    #[serde(rename = "voice_poll", rename_all = "camelCase")]
+    VoicePoll { #[serde(default, skip_serializing_if="Option::is_none")] room_id: Option<String> },
+    #[serde(rename = "voice_leave", rename_all = "camelCase")]
+    VoiceLeave { room_id: String },
 }
 
 static IDENTITY_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static IDENTITY_CACHE: std::sync::LazyLock<dashmap::DashMap<String, String>> =
+    std::sync::LazyLock::new(dashmap::DashMap::new);
 
 const SOCIAL_KEYRING_SERVICE: &str = "io.github.Luxmc";
 
@@ -82,7 +92,13 @@ async fn save_identity(pool: &sqlx::SqlitePool, account_id: &str, token: &str) -
 pub(crate) async fn identity(account_id: &str) -> AppResult<String> {
     use sha2::Digest;
     use tokio::io::AsyncWriteExt;
+    if let Some(cached) = IDENTITY_CACHE.get(account_id) {
+        return Ok(cached.value().clone());
+    }
     let _guard = IDENTITY_LOCK.lock().await;
+    if let Some(cached) = IDENTITY_CACHE.get(account_id) {
+        return Ok(cached.value().clone());
+    }
     let base = directories::ProjectDirs::from("io", "github", "Luxmc")
         .ok_or_else(|| AppError::InvalidState("Data directory unavailable".into()))?;
     let directory = base.data_dir().join("social");
@@ -92,8 +108,10 @@ pub(crate) async fn identity(account_id: &str) -> AppResult<String> {
     let db = crate::db::shared_db().await?;
     match tokio::fs::read_to_string(&path).await {
         Ok(token) if token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()) => {
-            save_identity(db.pool(), account_id, &token).await?;
-            store_keyring_identity(account_id, &token);
+            if load_identity(db.pool(), account_id).await?.as_deref() != Some(token.as_str()) {
+                save_identity(db.pool(), account_id, &token).await?;
+            }
+            IDENTITY_CACHE.insert(account_id.to_owned(), token.clone());
             return Ok(token);
         }
         Ok(_) => return Err(AppError::InvalidState("Invalid social identity".into())),
@@ -103,13 +121,22 @@ pub(crate) async fn identity(account_id: &str) -> AppResult<String> {
     let token = match load_identity(db.pool(), account_id).await? {
         Some(token) if token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()) => token,
         Some(_) => return Err(AppError::InvalidState("Invalid saved social identity".into())),
-        None => match keyring_identity(account_id) {
-            Some(token) => token,
-            None => format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple()),
-        },
+        None => {
+            let owned_acc = account_id.to_owned();
+            let from_keyring = tokio::task::spawn_blocking(move || keyring_identity(&owned_acc))
+                .await
+                .ok()
+                .flatten();
+            match from_keyring {
+                Some(token) => token,
+                None => format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple()),
+            }
+        }
     };
     save_identity(db.pool(), account_id, &token).await?;
-    store_keyring_identity(account_id, &token);
+    let owned_acc = account_id.to_owned();
+    let owned_tok = token.clone();
+    let _ = tokio::task::spawn_blocking(move || store_keyring_identity(&owned_acc, &owned_tok)).await;
     let mut options = tokio::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -117,6 +144,7 @@ pub(crate) async fn identity(account_id: &str) -> AppResult<String> {
     let mut file = options.open(path).await?;
     file.write_all(token.as_bytes()).await?;
     file.flush().await?;
+    IDENTITY_CACHE.insert(account_id.to_owned(), token.clone());
     Ok(token)
 }
 
@@ -169,12 +197,13 @@ pub async fn social_request_core(account_id: String, request: SocialRequest) -> 
     let mut body = serde_json::to_value(request)?;
     if registered { body["registeredAccount"] = serde_json::Value::Bool(true); }
     let action = body.get("action").and_then(|value| value.as_str()).unwrap_or_default();
-    let client = reqwest::Client::builder()
-        .user_agent(concat!("Luxmc/", env!("CARGO_PKG_VERSION")))
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(std::time::Duration::from_secs(15)).build()?;
-    let response = client.post(format!("{}/api/social/{action}", super::lux_account::portal_base()))
-        .bearer_auth(token).json(&body).send().await?;
+    let response = crate::state::shared_no_redirect_http()
+        .post(format!("{}/api/social/{action}", super::lux_account::portal_base()))
+        .timeout(std::time::Duration::from_secs(15))
+        .bearer_auth(token)
+        .json(&body)
+        .send()
+        .await?;
     let status = response.status();
     let value: serde_json::Value = response.json().await
         .map_err(|_| AppError::InvalidState("O serviço social ainda não está disponível no portal.".into()))?;

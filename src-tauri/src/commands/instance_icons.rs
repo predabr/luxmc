@@ -29,7 +29,7 @@ fn is_safe_path(path: &str) -> bool {
             continue;
         };
         if let Ok(canonical_path) = std::fs::canonicalize(p) {
-            if canonical_path.starts_with(&canonical_dir) {
+            if canonical_path.starts_with(&canonical_dir) && canonical_path != canonical_dir {
                 return true;
             }
             continue;

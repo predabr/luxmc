@@ -137,3 +137,7 @@ export function authResolveTexture(url: string): Promise<string> {
 export function authReadLocalTexture(path: string): Promise<string> {
     return api.invoke<string>("auth_read_local_texture", { path });
 }
+
+export function authReadLocalImage(path: string): Promise<string> {
+    return api.invoke<string>("auth_read_local_image", { path });
+}

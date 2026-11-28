@@ -263,6 +263,12 @@ pub enum ServerRequest {
         id: String,
         path: String,
     },
+    CrossplayStatus {
+        id: String,
+    },
+    InstallCrossplay {
+        id: String,
+    },
 }
 
 pub(crate) async fn manage(
@@ -388,6 +394,13 @@ pub(crate) async fn manage(
         ServerRequest::ImportServerPack { id, path } => {
             require_pro(account_id.as_deref()).await?;
             manager.import_server_pack(&id, path.into()).await
+        }
+        ServerRequest::CrossplayStatus { id } => {
+            crossplay_status_core(&manager, &id).await
+        }
+        ServerRequest::InstallCrossplay { id } => {
+            require_pro(account_id.as_deref()).await?;
+            install_crossplay_core(http, &manager, &id).await
         }
         ServerRequest::Moderate {
             id,
@@ -791,6 +804,122 @@ pub(crate) async fn share_existing(
         account_id,
     )
     .await
+}
+
+fn crossplay_target(loader_kind: &str) -> Option<(&'static str, &'static str, &'static str, bool)> {
+    match loader_kind.to_ascii_lowercase().as_str() {
+        "fabric" | "quilt" => Some(("fabric", "mods", "Geyser-Fabric.jar", true)),
+        "neoforge" => Some(("neoforge", "mods", "Geyser-NeoForge.jar", false)),
+        "paper" | "purpur" | "spigot" => Some(("spigot", "plugins", "Geyser-Spigot.jar", true)),
+        _ => None,
+    }
+}
+
+fn server_root_dir(id: &str) -> AppResult<std::path::PathBuf> {
+    if id.is_empty() || id.contains("..") || id.contains('/') || id.contains('\\') {
+        return Err(AppError::InvalidInput("Identificador de servidor inválido.".into()));
+    }
+    let root = directories::ProjectDirs::from("io", "github", "Luxmc")
+        .ok_or_else(|| AppError::InvalidState("Pasta de dados indisponível.".into()))?
+        .data_dir()
+        .join("local-servers")
+        .join(id);
+    if !root.is_dir() {
+        return Err(AppError::NotFound("Servidor local não encontrado.".into()));
+    }
+    Ok(root)
+}
+
+async fn crossplay_status_core(
+    manager: &LocalServerManager,
+    id: &str,
+) -> AppResult<serde_json::Value> {
+    let loader = manager.loader(id).await.ok();
+    let kind = loader.as_ref().map(|l| l.kind.as_str()).unwrap_or("vanilla");
+    let root = server_root_dir(id)?;
+    let target = crossplay_target(kind);
+    let mut files = Vec::new();
+    for dir_name in ["mods", "plugins"] {
+        let dir = root.join(dir_name);
+        if let Ok(mut entries) = tokio::fs::read_dir(&dir).await {
+            while let Ok(Some(entry)) = entries.next_entry().await {
+                let name = entry.file_name().to_string_lossy().to_string();
+                let low = name.to_ascii_lowercase();
+                if (low.contains("geyser") || low.contains("floodgate")) && low.ends_with(".jar") {
+                    files.push(format!("{dir_name}/{name}"));
+                }
+            }
+        }
+    }
+    let installed = files.iter().any(|f| f.to_ascii_lowercase().contains("geyser"));
+    Ok(serde_json::json!({
+        "installed": installed,
+        "supported": target.is_some(),
+        "loader": kind,
+        "bedrockPort": 19132,
+        "files": files,
+    }))
+}
+
+async fn download_geyser_jar(
+    http: &reqwest::Client,
+    project: &str,
+    platform: &str,
+    dest: &std::path::Path,
+) -> AppResult<()> {
+    let url = format!(
+        "https://download.geysermc.org/v2/projects/{project}/versions/latest/builds/latest/downloads/{platform}"
+    );
+    let response = http
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| AppError::Internal(format!("Falha ao baixar {project}: {e}")))?;
+    if !response.status().is_success() {
+        return Err(AppError::Internal(format!(
+            "Servidor GeyserMC retornou status {} para {project} ({platform})",
+            response.status()
+        )));
+    }
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|e| AppError::Internal(format!("Falha ao ler {project}: {e}")))?;
+    if bytes.len() < 1024 {
+        return Err(AppError::Internal(format!("Download inválido para {project}")));
+    }
+    if let Some(parent) = dest.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    let temp = dest.with_extension("jar.partial");
+    tokio::fs::write(&temp, &bytes).await?;
+    tokio::fs::rename(&temp, dest).await?;
+    Ok(())
+}
+
+async fn install_crossplay_core(
+    http: &reqwest::Client,
+    manager: &LocalServerManager,
+    id: &str,
+) -> AppResult<serde_json::Value> {
+    let loader = manager.loader(id).await.ok();
+    let kind = loader.as_ref().map(|l| l.kind.as_str()).unwrap_or("vanilla");
+    let (platform, folder, geyser_file, has_floodgate) = crossplay_target(kind).ok_or_else(|| {
+        AppError::InvalidState(
+            "O Cross-Play Java + Bedrock (GeyserMC) requer um servidor Fabric, Quilt, NeoForge ou Paper. Troque o loader do servidor para Fabric ou NeoForge primeiro.".into(),
+        )
+    })?;
+    let root = server_root_dir(id)?;
+    let target_dir = root.join(folder);
+    download_geyser_jar(http, "geyser", platform, &target_dir.join(geyser_file)).await?;
+    if has_floodgate {
+        let floodgate_file = format!(
+            "Floodgate-{}.jar",
+            platform[..1].to_ascii_uppercase() + &platform[1..]
+        );
+        let _ = download_geyser_jar(http, "floodgate", platform, &target_dir.join(floodgate_file)).await;
+    }
+    crossplay_status_core(manager, id).await
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@ import type {
 	EnvCheckResult,
 	StorageBreakdown,
 	StorageFullReport,
+	StorageOptimizeResult,
 	ChangelogEntry,
 } from "./types";
 
@@ -22,8 +23,17 @@ export async function appOpenDataDirectory(): Promise<void> {
     return api.invoke<void>("app_open_data_directory");
 }
 
+let cachedMediaServerToken: string | null = null;
+
 export async function mediaServerPort(): Promise<number | null> {
 	return api.invoke<number | null>("media_server_port");
+}
+
+export async function mediaServerToken(): Promise<string> {
+	if (cachedMediaServerToken) return cachedMediaServerToken;
+	const token = await api.invoke<string>("media_server_token");
+	cachedMediaServerToken = token;
+	return token;
 }
 
 export async function appInit(): Promise<{
@@ -142,6 +152,14 @@ export async function storageClearCache(): Promise<number> {
 	return api.invoke<number>("storage_clear_cache");
 }
 
+export async function storageOptimize(): Promise<StorageOptimizeResult> {
+	return api.invoke<StorageOptimizeResult>("storage_optimize");
+}
+
+export async function storageOpenPath(path: string): Promise<void> {
+	return api.invoke<void>("storage_open_path", { path });
+}
+
 export async function storageDeleteInstance(id: string): Promise<void> {
 	return api.invoke("storage_delete_instance", { id });
 }
@@ -171,7 +189,7 @@ export async function deleteFileOrDir(path: string): Promise<void> {
 }
 
 export async function openPortalAccount(mode: "login" | "register" | "recover"): Promise<void> {
-    const url = `https://luxmc-r92.pages.dev/conta.html?mode=${mode}`;
+    const url = `https://luxmc-official-2.sldz.shop/conta.html?mode=${mode}`;
     if (typeof window !== "undefined" && window.electronAPI) {
         await api.invoke<boolean>("open_url", { url });
     } else {

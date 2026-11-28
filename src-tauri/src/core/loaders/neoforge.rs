@@ -7,6 +7,7 @@ use std::path::Path;
 const NEOFORGE_MAVEN: &str = "https://maven.neoforged.net/releases";
 const NEOFORGE_METADATA: &str =
     "https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml";
+static METADATA_CACHE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, String)>>> = std::sync::LazyLock::new(Default::default);
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct NeoForgeArtifact {
@@ -69,6 +70,7 @@ pub async fn fetch_versions(
 }
 
 async fn fetch_versions_from(http: &reqwest::Client, mc_version: &str, metadata_url: &str) -> AppResult<Vec<LoaderVersion>> {
+    let ttl = std::time::Duration::from_secs(1800);
     let parts: Vec<&str> = mc_version.split('.').collect();
     let prefix = if parts.len() >= 2 && parts[0] == "1" {
         let minor = parts[1];
@@ -78,15 +80,35 @@ async fn fetch_versions_from(http: &reqwest::Client, mc_version: &str, metadata_
         format!("{}.", mc_version)
     };
 
-    let resp_text = http
-        .get(metadata_url)
-        .timeout(std::time::Duration::from_secs(12))
-        .header("Accept", "text/xml, application/xml, */*")
-        .send()
-        .await?.error_for_status()?.text().await?;
-    if !resp_text.contains("<metadata") || !(resp_text.contains("</metadata>") || resp_text.contains("<metadata/>") || resp_text.contains("<metadata />")) {
-        return Err(AppError::InvalidState("O serviÃ§o do NeoForge retornou metadados invÃ¡lidos. Tente novamente.".into()));
-    }
+    let cached_text = METADATA_CACHE
+        .lock()
+        .ok()
+        .and_then(|cache| cache.get(metadata_url).cloned())
+        .filter(|(at, _)| at.elapsed() < ttl)
+        .map(|(_, text)| text);
+
+    let resp_text = match cached_text {
+        Some(text) => text,
+        None => {
+            let text = http
+                .get(metadata_url)
+                .timeout(std::time::Duration::from_secs(12))
+                .header("Accept", "text/xml, application/xml, */*")
+                .send()
+                .await?.error_for_status()?.text().await?;
+            if !text.contains("<metadata") || !(text.contains("</metadata>") || text.contains("<metadata/>") || text.contains("<metadata />")) {
+                return Err(AppError::InvalidState("O serviço do NeoForge retornou metadados inválidos. Tente novamente.".into()));
+            }
+            if let Ok(mut cache) = METADATA_CACHE.lock() {
+                cache.retain(|_, (at, _)| at.elapsed() < ttl);
+                if cache.len() >= 64 {
+                    cache.clear();
+                }
+                cache.insert(metadata_url.to_owned(), (std::time::Instant::now(), text.clone()));
+            }
+            text
+        }
+    };
 
     Ok(versions_from_metadata(&resp_text, &prefix))
 }

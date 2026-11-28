@@ -5,7 +5,7 @@ use tokio::sync::{Mutex, watch};
 use crate::error::{AppError, AppResult};
 use super::social::{SocialRequest, social_request_core};
 
-const HEARTBEAT: Duration = Duration::from_secs(20);
+const HEARTBEAT: Duration = Duration::from_secs(10);
 static CURRENT: Mutex<Option<Worker>> = Mutex::const_new(None);
 
 struct Session {

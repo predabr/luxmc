@@ -1,6 +1,6 @@
 <script lang="ts">
     import { Film } from "lucide-svelte";
-    import { mediaServerPort } from "$lib/api/system";
+    import { mediaServerPort, mediaServerToken } from "$lib/api/system";
     import { loadWallpaperPoster, resolveWallpaperImageUrl, resolveWallpaperVideoUrl, resolveWallpaperStreamUrl, wallpaperLocalPath } from "$lib/utils/wallpaperSource";
 
     let { url, type }: { url: string; type: "image" | "video" } = $props();
@@ -18,8 +18,8 @@
         const fallback = resolveWallpaperVideoUrl(currentUrl);
         videoSource = fallback;
         if (wallpaperLocalPath(currentUrl)) {
-            void mediaServerPort().then(port => {
-                if (!disposed && port) { failed = false; videoSource = resolveWallpaperStreamUrl(currentUrl, port); }
+            void Promise.all([mediaServerPort(), mediaServerToken()]).then(([port, token]) => {
+                if (!disposed && port) { failed = false; videoSource = resolveWallpaperStreamUrl(currentUrl, port, token); }
             }).catch(() => {});
         }
         void loadWallpaperPoster(currentUrl).then(image => {

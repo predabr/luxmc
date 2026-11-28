@@ -1199,6 +1199,37 @@
 		return () => clearInterval(timer);
 	});
 
+	let commandHistory = $state<string[]>([]);
+	let commandHistoryIdx = $state(-1);
+	let consoleScrollEl = $state<HTMLDivElement | null>(null);
+
+	$effect(() => {
+		const count = consoleLines.length;
+		if (count > 0 && consoleScrollEl) {
+			const el = consoleScrollEl;
+			if (el.scrollHeight - el.scrollTop - el.clientHeight < 90) {
+				requestAnimationFrame(() => {
+					el.scrollTop = el.scrollHeight;
+				});
+			}
+		}
+	});
+
+	function jumpToNode(id: string) {
+		if (!viewportEl) return;
+		if (id !== 'main' && !expanded[id]) {
+			expanded = { ...expanded, [id]: true };
+		}
+		const rect = viewportEl.getBoundingClientRect();
+		const pos = posOf(id);
+		const size = whOf(id);
+		const targetZoom = Math.min(1.05, Math.max(0.75, zoom));
+		zoom = targetZoom;
+		panX = rect.width / 2 - (pos.x + size.w / 2) * targetZoom;
+		panY = rect.height / 2 - (pos.y + size.h / 2) * targetZoom;
+		persist();
+	}
+
 	async function sendCommand() {
 		const target = config;
 		const text = command.trim();
@@ -1206,6 +1237,8 @@
 		sending = true;
 		try {
 			await sendServerCommand(target.id, text.startsWith('/') ? text : `/${text}`);
+			commandHistory = [text, ...commandHistory.filter((item) => item !== text)].slice(0, 20);
+			commandHistoryIdx = -1;
 			command = '';
 		} catch (cause) {
 			toast(serverMessage(cause), 'error');
@@ -1357,7 +1390,7 @@
 					class="node"
 					class:dragging={dragNode === nodeId}
 					class:open={isOpen}
-					style="{nodeStyleAttr(nodeId)}; left: {posOf(nodeId).x}px; top: {posOf(nodeId).y}px; width: {NODE_W[nodeId] ?? 300}px"
+					style="{nodeStyleAttr(nodeId)}; left: 0px; top: 0px; transform: translate3d({posOf(nodeId).x}px, {posOf(nodeId).y}px, 0); width: {NODE_W[nodeId] ?? 300}px"
 					role="group"
 					aria-label="Módulo {NODE_DEFS[nodeId].label}"
 					bind:clientHeight={heights[nodeId]}
@@ -1779,7 +1812,7 @@
 
 					{#if isOpen && nodeId === 'console' && config}
 						<div class="body-node">
-							<div class="console-lines">
+							<div class="console-lines" bind:this={consoleScrollEl}>
 								{#if consoleLines.length === 0}
 									<p class="node-note">Sem saída de console ainda. Inicie o servidor para acompanhar.</p>
 								{:else}
@@ -1792,8 +1825,27 @@
 								<input
 									type="text"
 									bind:value={command}
-									placeholder="Comando (ex: list)"
-									onkeydown={(event) => { if (event.key === 'Enter') void sendCommand(); }}
+									placeholder="Comando (ex: list · ↑/↓ histórico)"
+									onkeydown={(event) => {
+										if (event.key === 'Enter') {
+											void sendCommand();
+										} else if (event.key === 'ArrowUp' && commandHistory.length > 0) {
+											event.preventDefault();
+											const nextIdx = Math.min(commandHistory.length - 1, commandHistoryIdx + 1);
+											commandHistoryIdx = nextIdx;
+											command = commandHistory[nextIdx] ?? command;
+										} else if (event.key === 'ArrowDown' && commandHistory.length > 0) {
+											event.preventDefault();
+											const nextIdx = commandHistoryIdx - 1;
+											if (nextIdx < 0) {
+												commandHistoryIdx = -1;
+												command = '';
+											} else {
+												commandHistoryIdx = nextIdx;
+												command = commandHistory[nextIdx] ?? command;
+											}
+										}
+									}}
 								/>
 								<button type="button" class="mini accent" disabled={sending || command.trim() === ''} onclick={() => void sendCommand()} aria-label="Enviar comando">
 									{#if sending}<LoaderCircle class="h-3.5 w-3.5 animate-spin" />{:else}<Send class="h-3.5 w-3.5" />{/if}
@@ -1998,6 +2050,16 @@
 			</aside>
 		{/if}
 
+		<nav class="quickjump" aria-label="Ir rápido ao módulo">
+			{#each ['main', 'control', 'console', 'network', 'players', 'backups'] as qid (qid)}
+				{#if visibleNodes.includes(qid)}
+					<button type="button" onclick={() => jumpToNode(qid)} title={`Centralizar ${NODE_DEFS[qid].label}`}>
+						{NODE_DEFS[qid].label}
+					</button>
+				{/if}
+			{/each}
+		</nav>
+
 		<div class="zoombar">
 			<button type="button" title="Aproximar" onclick={() => zoomStep(1.2)}><ZoomIn class="h-4 w-4" /></button>
 			<span class="zoom-value">{Math.round(zoom * 100)}%</span>
@@ -2092,7 +2154,8 @@
 			inset 0 0 0 1px rgb(255 255 255 / 0.03);
 		overflow: visible;
 		touch-action: none;
-		transition: left 420ms cubic-bezier(0.22, 1, 0.36, 1), top 420ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms ease, box-shadow 150ms ease;
+		will-change: transform;
+		transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms ease, box-shadow 150ms ease;
 	}
 	.node:hover { border-color: color-mix(in srgb, var(--node-theme) 62%, transparent); box-shadow: 0 22px 48px rgb(0 0 0 / 0.5), 0 0 0 3px color-mix(in srgb, var(--node-theme) 16%, transparent); }
 	.node.dragging { cursor: grabbing; transition: border-color 150ms ease, box-shadow 150ms ease; box-shadow: 0 30px 60px rgb(0 0 0 / 0.55), 0 0 0 3px color-mix(in srgb, var(--node-theme) 26%, transparent); }
@@ -2373,8 +2436,38 @@
 		-webkit-backdrop-filter: blur(12px);
 		box-shadow: 0 14px 34px rgb(0 0 0 / 0.4);
 	}
-	.tabs button, .zoombar button, .fab, .inspector button.pill-btn, .inspector .dot, .inspector .node-x, .handles button.handle {
+	.tabs button, .zoombar button, .quickjump button, .fab, .inspector button.pill-btn, .inspector .dot, .inspector .node-x, .handles button.handle {
 		background-color: rgb(0 0 0 / 0.26) !important;
+	}
+	.quickjump {
+		position: absolute;
+		left: 16px;
+		bottom: 16px;
+		z-index: 20;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 5px;
+		padding: 6px 8px;
+		border: 1px solid rgb(var(--border-strong) / 0.7);
+		border-radius: 999px;
+		background: rgb(var(--bg-overlay) / 0.75);
+		backdrop-filter: blur(12px);
+		-webkit-backdrop-filter: blur(12px);
+		box-shadow: 0 12px 28px rgb(0 0 0 / 0.38);
+	}
+	.quickjump button {
+		cursor: pointer;
+		padding: 5px 10px;
+		border: 1px solid rgb(var(--border-strong) / 0.5);
+		border-radius: 999px;
+		color: rgb(var(--fg-muted));
+		font-size: 11px;
+		font-weight: 700;
+		transition: color 140ms ease, border-color 140ms ease;
+	}
+	.quickjump button:hover {
+		color: rgb(var(--fg));
+		border-color: rgb(var(--brand-400) / 0.65);
 	}
 	.tabs button.tab {
 		padding: 7px 16px;

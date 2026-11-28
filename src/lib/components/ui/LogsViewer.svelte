@@ -1,9 +1,10 @@
 <script lang="ts">
     import { button as launcherButton } from "$lib/components/ui/button";
-	import { Search, Trash2, RefreshCw, X } from "lucide-svelte";
+	import { Search, Trash2, RefreshCw, X, Copy } from "lucide-svelte";
 	import { onMount } from "svelte";
 	import { launchLogsList, launchLogsGet, launchLogsSearch, launchLogsClear, type LaunchLogSummary, type LaunchLogLine } from "$lib/api";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
+	import { toast } from "$lib/stores/toasts.svelte";
 
 	const { t } = useTranslation();
 
@@ -12,9 +13,29 @@
 	let lines = $state<LaunchLogLine[]>([]);
 	let query = $state("");
 	let minLevel = $state<"INFO" | "WARN" | "ERROR">("INFO");
+	let statusFilter = $state<"all" | "ok" | "error">("all");
 	let loading = $state(false);
 	let searching = $state(false);
 	let error = $state<string | null>(null);
+
+	const filteredSummaries = $derived(
+		summaries.filter((s) => {
+			if (statusFilter === "ok") return s.exitCode === 0;
+			if (statusFilter === "error") return s.exitCode !== 0;
+			return true;
+		})
+	);
+
+	async function copySelectedLog() {
+		if (lines.length === 0) return;
+		const text = lines.map((l) => `[${l.ts.substring(11, 19)}] [${l.level}] ${l.message}`).join("\n");
+		try {
+			await navigator.clipboard.writeText(text);
+			toast("Log copiado para a área de transferência!", "success");
+		} catch (e) {
+			toast(String(e), "error");
+		}
+	}
 
 	async function loadList() {
 		loading = true;
@@ -93,6 +114,16 @@
 			/>
 		</div>
 		<select
+			aria-label="Filtrar sessões por resultado"
+			class="h-8 rounded-md px-2 text-xs outline-none"
+			style="border: 1px solid rgb(var(--border)); background: rgb(var(--bg)); color: rgb(var(--fg));"
+			bind:value={statusFilter}
+		>
+			<option value="all">Todas ({summaries.length})</option>
+			<option value="ok">Sucesso</option>
+			<option value="error">Erros / Crash</option>
+		</select>
+		<select
 			aria-label={t("logs.minimumLevel")}
 			class="h-8 rounded-md px-2 text-xs outline-none"
 			style="border: 1px solid rgb(var(--border)); background: rgb(var(--bg)); color: rgb(var(--fg));"
@@ -134,11 +165,11 @@
 		>
 			{#if loading}
 				<p class="p-3 text-xs" style="color: rgb(var(--fg-subtle));">{t("logs.loadingSessions")}</p>
-			{:else if summaries.length === 0}
+			{:else if filteredSummaries.length === 0}
 				<p class="p-3 text-xs" style="color: rgb(var(--fg-subtle));">{t("logs.noSessions")}</p>
 			{:else}
 				<ul>
-					{#each summaries as s (s.id)}
+					{#each filteredSummaries as s (s.id)}
 						<li>
 							<button
 								type="button"
@@ -189,18 +220,33 @@
 							? t("logs.searching")
 							: t("logs.selectSessionOrSearch")}
 				</span>
-				{#if selected}
-					<button
-						type="button"
-						class={launcherButton({ variant: "secondary", size: "icon", class: "grid place-items-center" })}
-						onclick={() => {
-							selected = null;
-							lines = [];
-						}}
-						aria-label={t("logs.closeSession")}
-					>
-						<X class="h-3 w-3" />
-					</button>
+				{#if selected || lines.length > 0}
+					<div class="flex items-center gap-1.5">
+						{#if lines.length > 0}
+							<button
+								type="button"
+								class={launcherButton({ variant: "secondary", size: "sm", class: "h-6 gap-1 px-2 text-[10px]" })}
+								onclick={() => void copySelectedLog()}
+								title="Copiar log inteiro"
+							>
+								<Copy class="h-3 w-3" />
+								Copiar
+							</button>
+						{/if}
+						{#if selected}
+							<button
+								type="button"
+								class={launcherButton({ variant: "secondary", size: "icon", class: "grid place-items-center" })}
+								onclick={() => {
+									selected = null;
+									lines = [];
+								}}
+								aria-label={t("logs.closeSession")}
+							>
+								<X class="h-3 w-3" />
+							</button>
+						{/if}
+					</div>
 				{/if}
 			</div>
 			<pre class="flex-1 overflow-y-auto p-3 font-mono text-[11px] leading-relaxed" style="color: rgb(var(--fg-muted));">

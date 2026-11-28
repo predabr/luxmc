@@ -55,8 +55,15 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		try { localStorage.setItem(importedSourcesKey, JSON.stringify([...next])); } catch {}
 	}
 	let importedPaths = $state<Set<string>>(new Set());
+	let showAlreadyImported = $state(false);
 	let lastImported = $state<string | null>(null);
 	let detected = $state<ExternalInstance[]>([]);
+	const importedNameSet = $derived(new Set(profiles.list.map((p) => p.name.trim().toLowerCase())));
+	function isAlreadyImported(inst: ExternalInstance): boolean {
+		return importedPaths.has(inst.path) || importedNameSet.has(inst.name.trim().toLowerCase());
+	}
+	const hiddenImportedCount = $derived(detected.filter((inst) => isAlreadyImported(inst)).length);
+	const visibleDetected = $derived(showAlreadyImported ? detected : detected.filter((inst) => !isAlreadyImported(inst)));
 	let loading = $state(false);
 	let importingPath = $state<string | null>(null);
     let manual = $state<ExternalInstance | null>(null);
@@ -148,14 +155,25 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             <div class="flex flex-wrap gap-3"><select class="min-w-52 flex-1 rounded-xl border border-border bg-bg-elevated p-3" aria-label={uiText("ui.58b7180bb0814fda")} bind:value={exportProfileId}><option value="">{uiText("ui.2febc7ba48f6c044")}</option>{#each profiles.list as profile}<option value={profile.id}>{profile.name}</option>{/each}</select><Button variant="primary" size="lg" disabled={!exportProfileId || exporting} onclick={generateCode}>{exporting ? uiText("ui.7bf220a3c328954e") : uiText("ui.dde91d7f432a3e27")}</Button></div>
             {#if exportCode}<p role="status" class="select-all font-mono text-lg text-brand-400">{exportCode}</p>{/if}
         </section>
-		<div class="flex flex-wrap items-center justify-between">
+		<div class="flex flex-wrap items-center justify-between gap-2">
 			<p class="text-fg/70 leading-relaxed max-w-md">
-				{uiText("ui.062d042634c7d773")} <strong>{uiText("ui.fbbb5ae720226427")}</strong>, <strong>CurseForge</strong>, <strong>{uiText("ui.8723cacec4d2edc1")}</strong> {uiText("ui.3f79bb7b435b0532")} <strong>{uiText("ui.e63df56675e900cb")}</strong> {uiText("ui.74d58ece5aa3081a")}
+				Detectamos automaticamente instâncias do <strong>Prism Launcher</strong>, <strong>Modrinth App</strong>, <strong>MultiMC</strong>, <strong>CurseForge</strong>, <strong>Lunar</strong> e <strong>Badlion</strong> — trazendo capa, mods, mundos e configurações.
 			</p>
-			<Button variant="secondary" size="lg" disabled={loading} onclick={scanLaunchers}>
-				<RefreshCw class="w-3.5 h-3.5 {loading ? 'animate-spin' : ''}" />
-				{uiText("ui.e7581d76fe678c99")}
-			</Button>
+			<div class="flex items-center gap-2">
+				{#if hiddenImportedCount > 0}
+					<button
+						type="button"
+						onclick={() => (showAlreadyImported = !showAlreadyImported)}
+						class="rounded-xl border border-fg/10 bg-bg-subtle px-3 py-2 text-xs font-semibold text-fg-muted transition-colors hover:border-brand-400/40 hover:text-fg cursor-pointer"
+					>
+						{showAlreadyImported ? "Ocultar já importadas" : `Mostrar já importadas (${hiddenImportedCount})`}
+					</button>
+				{/if}
+				<Button variant="secondary" size="lg" disabled={loading} onclick={scanLaunchers}>
+					<RefreshCw class="w-3.5 h-3.5 {loading ? 'animate-spin' : ''}" />
+					{uiText("ui.e7581d76fe678c99")}
+				</Button>
+			</div>
 		</div>
 
 		{#if lastImported}
@@ -169,21 +187,27 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				<RefreshCw class="w-6 h-6 animate-spin text-brand-400" />
 				<span>{uiText("ui.32c151f48cb7fc78")}</span>
 			</div>
-		{:else if detected.length === 0}
+		{:else if visibleDetected.length === 0}
 			<div class="py-10 flex flex-col items-center justify-center gap-2 text-center bg-bg-subtle rounded-2xl border border-fg/5 p-6">
 				<HardDrive class="w-8 h-8 text-fg/30" />
-				<h4 class="text-fg font-bold text-sm">{uiText("ui.205501bfb972dc53")}</h4>
+				<h4 class="text-fg font-bold text-sm">
+					{hiddenImportedCount > 0 ? "Todas as instâncias detectadas já foram importadas" : uiText("ui.205501bfb972dc53")}
+				</h4>
 				<p class="text-fg/50 text-[11px] max-w-xs">
-					{uiText("ui.78d13dba66dde833")}
+					{hiddenImportedCount > 0 ? "Você pode exibir as já importadas no botão acima ou escolher outra pasta manualmente." : uiText("ui.78d13dba66dde833")}
 				</p>
 			</div>
 		{:else}
 			<div class="flex flex-col gap-2.5 max-h-[50vh] overflow-y-auto custom-scrollbar pr-1">
-				{#each detected as inst}
+				{#each visibleDetected as inst (inst.path)}
 					<div class="bg-bg-subtle border border-fg/10 hover:border-brand-400/40 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3 transition">
 						<div class="flex items-center gap-3 min-w-0">
-							<div class="w-10 h-10 rounded-xl bg-fg/5 border border-fg/10 flex items-center justify-center shrink-0">
-								<Boxes class="w-5 h-5 text-brand-400" />
+							<div class="w-11 h-11 rounded-xl bg-fg/5 border border-fg/10 overflow-hidden flex items-center justify-center shrink-0">
+								{#if inst.icon && (inst.icon.startsWith("data:image/") || inst.icon.startsWith("http://") || inst.icon.startsWith("https://"))}
+									<img src={inst.icon} alt={inst.name} class="h-full w-full object-cover" />
+								{:else}
+									<Boxes class="w-5 h-5 text-brand-400" />
+								{/if}
 							</div>
 							<div class="min-w-0">
 								<div class="flex items-center gap-2">
@@ -191,12 +215,12 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 									<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-400/15 text-brand-400 border border-brand-400/30 shrink-0">
 										{inst.launcher}
 									</span>
-									{#if importedPaths.has(inst.path)}
+									{#if isAlreadyImported(inst)}
 										<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0 flex items-center gap-1"><Check class="w-3 h-3" />{uiText("importer.alreadyImported")}</span>
 									{/if}
 								</div>
 								<div class="flex items-center gap-3 text-[11px] text-fg/50 mt-1 font-mono">
-									<span>{uiText("ui.ca34ab5c748c6607")} {inst.mcVersion}</span>
+									<span>{uiText("ui.ca34ab5c748c6607")} {inst.mcVersion || "Definir"}</span>
 									<span>·</span>
 									<span class="capitalize">{inst.loader}</span>
 									{#if inst.modCount > 0}
@@ -222,7 +246,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								<span>{uiText("ui.eeb8c8bbcaab66e1")}</span>
 							{:else}
 								<Download class="w-3.5 h-3.5" />
-								<span>{importedPaths.has(inst.path) ? uiText("importer.importAgain") : uiText("settings.import")}</span>
+								<span>{isAlreadyImported(inst) ? uiText("importer.importAgain") : uiText("settings.import")}</span>
 							{/if}
 						</Button>
 					</div>

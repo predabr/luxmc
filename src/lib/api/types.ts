@@ -250,7 +250,19 @@ export interface StorageFullReport {
 	instances: InstanceStorageInfo[];
 	logsBytes: number;
 	cacheBytes: number;
-    warnings?: string[];
+	warnings?: string[];
+	diskFreeBytes?: number;
+	diskTotalBytes?: number;
+	reclaimableBytes?: number;
+}
+
+export interface StorageOptimizeResult {
+	freedBytes: number;
+	deduplicatedFiles: number;
+	removedOrphans: number;
+	trimmedBackups: number;
+	clearedWorkerBytes: number;
+	databaseCompacted: boolean;
 }
 
 export interface ChangelogEntry {

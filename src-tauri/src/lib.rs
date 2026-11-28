@@ -12,6 +12,8 @@ use tauri::Manager;
 use tauri_plugin_deep_link::DeepLinkExt;
 
 static MEDIA_SERVER_PORT: AtomicU16 = AtomicU16::new(0);
+static MEDIA_SERVER_TOKEN: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| uuid::Uuid::new_v4().simple().to_string());
 static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 static TRAY_AVAILABLE: AtomicBool = AtomicBool::new(false);
 
@@ -48,27 +50,52 @@ fn media_server_port() -> Option<u16> {
     (port != 0).then_some(port)
 }
 
-async fn handle_media_request(mut socket: tokio::net::TcpStream, msg: &str) {
-    use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
+#[tauri::command]
+fn media_server_token() -> String {
+    MEDIA_SERVER_TOKEN.clone()
+}
 
+fn validate_local_webview_origin(msg: &str) -> Result<String, ()> {
+    let mut allowed_origin: Option<String> = None;
     for line in msg.lines() {
         if let Some((name, value)) = line.split_once(':') {
             let name_trim = name.trim().to_ascii_lowercase();
             let val_trim = value.trim();
             if name_trim == "origin" || name_trim == "referer" {
-                let allowed = val_trim.starts_with("tauri://")
-                    || val_trim.starts_with("http://tauri.localhost")
-                    || val_trim.starts_with("https://tauri.localhost")
-                    || val_trim.starts_with("http://localhost")
-                    || val_trim.starts_with("http://127.0.0.1");
-                if !allowed {
-                    let header = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-                    let _ = socket.write_all(header.as_bytes()).await;
-                    return;
+                let parsed = url::Url::parse(val_trim).map_err(|_| ())?;
+                let ok = matches!(
+                    (parsed.scheme(), parsed.host_str()),
+                    ("tauri", Some("localhost"))
+                        | ("http" | "https", Some("tauri.localhost"))
+                        | ("http", Some("localhost" | "127.0.0.1"))
+                );
+                if !ok {
+                    return Err(());
+                }
+                if name_trim == "origin" || allowed_origin.is_none() {
+                    let origin_str = match parsed.port() {
+                        Some(p) => format!("{}://{}:{}", parsed.scheme(), parsed.host_str().unwrap_or("localhost"), p),
+                        None => format!("{}://{}", parsed.scheme(), parsed.host_str().unwrap_or("localhost")),
+                    };
+                    allowed_origin = Some(origin_str);
                 }
             }
         }
     }
+    Ok(allowed_origin.unwrap_or_else(|| "http://127.0.0.1:1420".to_string()))
+}
+
+async fn handle_media_request(mut socket: tokio::net::TcpStream, msg: &str) {
+    use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
+
+    let cors_origin = match validate_local_webview_origin(msg) {
+        Ok(origin) => origin,
+        Err(()) => {
+            let header = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            let _ = socket.write_all(header.as_bytes()).await;
+            return;
+        }
+    };
 
     let query_start = match msg.find("/media?") {
         Some(pos) => pos + 7,
@@ -81,13 +108,21 @@ async fn handle_media_request(mut socket: tokio::net::TcpStream, msg: &str) {
 
     let query_line = msg[query_start..].split_whitespace().next().unwrap_or("");
     let mut file_path_str = String::new();
+    let mut token_str = String::new();
     for param in query_line.split('&') {
         if let Some(val) = param.strip_prefix("path=") {
             if let Ok(decoded) = urlencoding::decode(val) {
                 file_path_str = decoded.into_owned();
             }
-            break;
+        } else if let Some(val) = param.strip_prefix("token=") {
+            token_str = val.to_string();
         }
+    }
+
+    if token_str != MEDIA_SERVER_TOKEN.as_str() {
+        let header = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let _ = socket.write_all(header.as_bytes()).await;
+        return;
     }
 
     if file_path_str.is_empty() {
@@ -96,8 +131,11 @@ async fn handle_media_request(mut socket: tokio::net::TcpStream, msg: &str) {
         return;
     }
 
-    let path = std::path::Path::new(&file_path_str);
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    let ext = std::path::Path::new(&file_path_str)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
     let content_type = match ext.as_str() {
         "mp4" => "video/mp4",
         "webm" => "video/webm",
@@ -113,67 +151,68 @@ async fn handle_media_request(mut socket: tokio::net::TcpStream, msg: &str) {
         },
     };
 
-    let canonical = match path.canonicalize() {
-        Ok(c) => c,
-        Err(_) => {
+    let resolved = tokio::task::spawn_blocking(move || -> Result<std::path::PathBuf, &'static str> {
+        let path = std::path::Path::new(&file_path_str);
+        let canonical = path.canonicalize().map_err(|_| "not_found")?;
+        if !canonical.is_file() {
+            return Err("not_found");
+        }
+        let canon_lower = canonical.to_string_lossy().to_lowercase();
+        let sensitive_markers = [
+            "/.ssh", "\\.ssh",
+            "/.gnupg", "\\.gnupg",
+            "/.aws", "\\.aws",
+            ".env", "id_rsa", "id_ed25519",
+            "/etc/", "\\etc\\",
+            "shadow", "passwd",
+            "luxmc.db", "keyring", "token", "credentials"
+        ];
+        if sensitive_markers.iter().any(|m| canon_lower.contains(m)) {
+            return Err("forbidden");
+        }
+        let mut allowed = false;
+        if let Some(proj) = directories::ProjectDirs::from("io", "github", "Luxmc") {
+            if let Ok(can) = proj.data_dir().canonicalize() {
+                if canonical.starts_with(&can) { allowed = true; }
+            }
+            if let Ok(can) = proj.config_dir().canonicalize() {
+                if canonical.starts_with(&can) { allowed = true; }
+            }
+            if let Ok(can) = proj.cache_dir().canonicalize() {
+                if canonical.starts_with(&can) { allowed = true; }
+            }
+        }
+        if !allowed {
+            if let Some(user) = directories::UserDirs::new() {
+                if let Ok(can) = user.home_dir().canonicalize() {
+                    if canonical.starts_with(&can) { allowed = true; }
+                }
+            }
+        }
+        if !allowed {
+            if let Ok(cwd) = std::env::current_dir().and_then(|c| c.canonicalize()) {
+                if canonical.starts_with(&cwd) { allowed = true; }
+            }
+        }
+        if !allowed {
+            return Err("forbidden");
+        }
+        Ok(canonical)
+    }).await;
+
+    let canonical = match resolved {
+        Ok(Ok(c)) => c,
+        Ok(Err("forbidden")) => {
+            let header = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            let _ = socket.write_all(header.as_bytes()).await;
+            return;
+        }
+        _ => {
             let header = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
             let _ = socket.write_all(header.as_bytes()).await;
             return;
         }
     };
-
-    if !canonical.is_file() {
-        let header = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-        let _ = socket.write_all(header.as_bytes()).await;
-        return;
-    }
-
-    let canon_lower = canonical.to_string_lossy().to_lowercase();
-    let sensitive_markers = [
-        "/.ssh", "\\.ssh",
-        "/.gnupg", "\\.gnupg",
-        "/.aws", "\\.aws",
-        ".env", "id_rsa", "id_ed25519",
-        "/etc/", "\\etc\\",
-        "shadow", "passwd",
-        "luxmc.db", "keyring", "token", "credentials"
-    ];
-    if sensitive_markers.iter().any(|m| canon_lower.contains(m)) {
-        let header = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-        let _ = socket.write_all(header.as_bytes()).await;
-        return;
-    }
-
-    let mut allowed = false;
-    if let Some(proj) = directories::ProjectDirs::from("io", "github", "Luxmc") {
-        if let Ok(can) = proj.data_dir().canonicalize() {
-            if canonical.starts_with(&can) { allowed = true; }
-        }
-        if let Ok(can) = proj.config_dir().canonicalize() {
-            if canonical.starts_with(&can) { allowed = true; }
-        }
-        if let Ok(can) = proj.cache_dir().canonicalize() {
-            if canonical.starts_with(&can) { allowed = true; }
-        }
-    }
-    if !allowed {
-        if let Some(user) = directories::UserDirs::new() {
-            if let Ok(can) = user.home_dir().canonicalize() {
-                if canonical.starts_with(&can) { allowed = true; }
-            }
-        }
-    }
-    if !allowed {
-        if let Ok(cwd) = std::env::current_dir().and_then(|c| c.canonicalize()) {
-            if canonical.starts_with(&cwd) { allowed = true; }
-        }
-    }
-
-    if !allowed {
-        let header = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-        let _ = socket.write_all(header.as_bytes()).await;
-        return;
-    }
 
     let total_len = match tokio::fs::metadata(&canonical).await {
         Ok(m) => m.len(),
@@ -212,8 +251,8 @@ async fn handle_media_request(mut socket: tokio::net::TcpStream, msg: &str) {
     if let Some((start, end)) = range {
         let chunk_len = end - start + 1;
         let header = format!(
-            "HTTP/1.1 206 Partial Content\r\nContent-Type: {}\r\nContent-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-            content_type, start, end, total_len, chunk_len
+            "HTTP/1.1 206 Partial Content\r\nContent-Type: {}\r\nContent-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: {}\r\nVary: Origin\r\nCache-Control: private, max-age=3600\r\nConnection: close\r\n\r\n",
+            content_type, start, end, total_len, chunk_len, cors_origin
         );
         let _ = socket.write_all(header.as_bytes()).await;
         let _ = file.seek(std::io::SeekFrom::Start(start)).await;
@@ -233,8 +272,8 @@ async fn handle_media_request(mut socket: tokio::net::TcpStream, msg: &str) {
         }
     } else {
         let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-            content_type, total_len
+            "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: {}\r\nVary: Origin\r\nCache-Control: private, max-age=3600\r\nConnection: close\r\n\r\n",
+            content_type, total_len, cors_origin
         );
         let _ = socket.write_all(header.as_bytes()).await;
         let mut buf = [0u8; 65536];
@@ -250,6 +289,116 @@ async fn handle_media_request(mut socket: tokio::net::TcpStream, msg: &str) {
         }
     }
     let _ = socket.flush().await;
+}
+
+async fn serve_single_screen_frame(socket: &mut tokio::net::TcpStream, msg: &str, keep_alive: bool) -> bool {
+    use tokio::io::AsyncWriteExt;
+
+    let cors_origin = match validate_local_webview_origin(msg) {
+        Ok(origin) => origin,
+        Err(()) => {
+            let _ = socket.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+            return false;
+        }
+    };
+
+    let query_start = match msg.find("/screen-frame?") {
+        Some(pos) => pos + 14,
+        None => {
+            let _ = socket.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+            return false;
+        }
+    };
+    let query_line = msg[query_start..].split_whitespace().next().unwrap_or("");
+    let mut source_id = String::new();
+    let mut token_str = String::new();
+    let mut w: u32 = 1920;
+    let mut h: u32 = 1080;
+    for param in query_line.split('&') {
+        if let Some(val) = param.strip_prefix("id=") {
+            if let Ok(decoded) = urlencoding::decode(val) {
+                source_id = decoded.into_owned();
+            }
+        } else if let Some(val) = param.strip_prefix("token=") {
+            token_str = val.to_string();
+        } else if let Some(val) = param.strip_prefix("w=") {
+            if let Ok(parsed) = val.parse::<u32>() { w = parsed; }
+        } else if let Some(val) = param.strip_prefix("h=") {
+            if let Ok(parsed) = val.parse::<u32>() { h = parsed; }
+        }
+    }
+    if token_str != MEDIA_SERVER_TOKEN.as_str() {
+        let _ = socket.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+        return false;
+    }
+    if source_id.is_empty() {
+        let _ = socket.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+        return false;
+    }
+
+    let origin_for_capture = cors_origin.clone();
+    match tokio::task::spawn_blocking(move || commands::screen_capture::capture_bmp_http_response_with_origin(&source_id, w, h, keep_alive, &origin_for_capture)).await {
+        Ok(Ok(packet)) => {
+            if socket.write_all(&packet).await.is_err() {
+                return false;
+            }
+            keep_alive
+        }
+        Ok(Err(ref err)) if err == "minimized" => {
+            let conn_hdr = if keep_alive {
+                "Connection: keep-alive\r\nKeep-Alive: timeout=15"
+            } else {
+                "Connection: close"
+            };
+            let resp = format!(
+                "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: {}\r\nVary: Origin\r\nContent-Length: 0\r\n{}\r\n\r\n",
+                cors_origin, conn_hdr
+            );
+            if socket.write_all(resp.as_bytes()).await.is_err() {
+                return false;
+            }
+            keep_alive
+        }
+        _ => {
+            let conn_hdr = if keep_alive {
+                "Connection: keep-alive\r\nKeep-Alive: timeout=15"
+            } else {
+                "Connection: close"
+            };
+            let resp = format!(
+                "HTTP/1.1 404 Not Found\r\nAccess-Control-Allow-Origin: {}\r\nVary: Origin\r\nContent-Length: 0\r\n{}\r\n\r\n",
+                cors_origin, conn_hdr
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+            false
+        }
+    }
+}
+
+async fn handle_screen_frame_request(mut socket: tokio::net::TcpStream, first_msg: &str) {
+    use tokio::io::AsyncReadExt;
+    let wants_close = first_msg
+        .lines()
+        .any(|line| line.to_ascii_lowercase().starts_with("connection:") && line.to_ascii_lowercase().contains("close"));
+    if !serve_single_screen_frame(&mut socket, first_msg, !wants_close).await {
+        return;
+    }
+    let mut buf = [0u8; 4096];
+    while let Ok(Ok(n)) = tokio::time::timeout(std::time::Duration::from_secs(15), socket.read(&mut buf)).await {
+        if n == 0 {
+            break;
+        }
+        let next_msg = String::from_utf8_lossy(&buf[..n]);
+        if !next_msg.starts_with("GET /screen-frame") {
+            break;
+        }
+        let close_req = next_msg
+            .lines()
+            .any(|line| line.to_ascii_lowercase().starts_with("connection:") && line.to_ascii_lowercase().contains("close"));
+        if !serve_single_screen_frame(&mut socket, &next_msg, !close_req).await {
+            break;
+        }
+    }
 }
 
 async fn handle_cape_request(mut socket: tokio::net::TcpStream) {
@@ -416,7 +565,7 @@ pub async fn run() {
                     g_set_prgname(b"luxmc\0".as_ptr() as *const _);
                     g_set_application_name(b"Luxmc\0".as_ptr() as *const _);
                 }
-                ensure_linux_desktop_integration();
+                std::thread::spawn(ensure_linux_desktop_integration);
             }
 
             let handle = app.handle().clone();
@@ -432,12 +581,7 @@ pub async fn run() {
             }
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.maximize();
-                if let Ok(dyn_img) = image::load_from_memory(include_bytes!("../icons/icon.png")) {
-                    let rgba = dyn_img.to_rgba8();
-                    let (w, h) = rgba.dimensions();
-                    let icon = tauri::image::Image::new_owned(rgba.into_raw(), w, h);
-                    let _ = window.set_icon(icon);
-                } else if let Some(icon) = app.default_window_icon() {
+                if let Some(icon) = app.default_window_icon() {
                     let _ = window.set_icon(icon.clone());
                 }
             }
@@ -462,8 +606,9 @@ pub async fn run() {
                                 return;
                             }
                         };
-                        let connections = std::sync::Arc::new(tokio::sync::Semaphore::new(8));
+                        let connections = std::sync::Arc::new(tokio::sync::Semaphore::new(24));
                         while let Ok((mut socket, _)) = listener.accept().await {
+                            let _ = socket.set_nodelay(true);
                             let Ok(permit) = connections.clone().try_acquire_owned() else { continue; };
                             let overlay_ref = handle_overlay.clone();
                             tokio::spawn(async move {
@@ -474,11 +619,13 @@ pub async fn run() {
                                     let msg = String::from_utf8_lossy(&buf[..n]);
                                     if msg.starts_with("GET /media") {
                                         let _ = tokio::time::timeout(std::time::Duration::from_secs(120), handle_media_request(socket, &msg)).await;
+                                    } else if msg.starts_with("GET /screen-frame") {
+                                        handle_screen_frame_request(socket, &msg).await;
                                     } else if msg.starts_with("GET ")
                                         && (msg.contains("/cape") || msg.contains("/optifine") || msg.contains("luxmc_cape") || msg.contains("/capes/"))
                                     {
                                         handle_cape_request(socket).await;
-                                    } else if msg.contains("TOGGLE") {
+                                    } else if msg.trim() == "TOGGLE" && crate::core::launcher::get_active_game_pid() > 0 {
                                         crate::commands::system::trigger_overlay_toggle(&overlay_ref);
                                     }
                                 }
@@ -544,6 +691,7 @@ pub async fn run() {
             commands::system::client_overlay_close,
             commands::system::util_image_data_url,
             media_server_port,
+            media_server_token,
             commands::env::env_check,
             commands::settings::settings_get,
             commands::settings::settings_set,
@@ -570,6 +718,7 @@ pub async fn run() {
             commands::auth::auth_restore_microsoft,
             commands::auth::auth_resolve_texture,
             commands::auth::auth_read_local_texture,
+            commands::auth::auth_read_local_image,
             commands::wallpaper::wallpaper_prepare_video,
             commands::wallpaper::wallpaper_import,
             commands::wallpaper::wallpaper_prepare_poster,
@@ -614,6 +763,7 @@ pub async fn run() {
             commands::versions::versions_check_installed,
             commands::launch::launch_game,
             commands::launch::game_launch_status,
+            commands::launch::active_game_metrics,
             commands::launch::launch_session_status,
             commands::launch::cancel_launch,
             commands::launch::stop_game,
@@ -632,6 +782,11 @@ pub async fn run() {
             commands::mods::mods_remove,
             commands::mods::mods_check_updates,
             commands::mods::mods_update,
+            commands::mods::mods_find_duplicates,
+            commands::mods::mods_resolve_duplicates,
+            commands::mods::mods_rollback_snapshot,
+            commands::mods::mods_rollback_status,
+            commands::mods::mods_rollback_restore,
             commands::mods::mods_download_to_temp,
             commands::mods::curseforge_status,
             commands::mods::curseforge_get_key,
@@ -695,6 +850,8 @@ pub async fn run() {
             commands::storage::storage_full_report,
             commands::storage::storage_clear_logs,
             commands::storage::storage_clear_cache,
+            commands::storage::storage_optimize,
+            commands::storage::storage_open_path,
             commands::storage::storage_delete_instance,
             commands::changelog::changelog_get,
             commands::instance_icons::storage_total,
@@ -764,13 +921,16 @@ pub async fn run() {
             commands::options_editor::instance_options_get,
             commands::options_editor::instance_options_set,
             commands::options_editor::instance_config_read,
+            commands::options_editor::instance_config_list,
             commands::options_editor::instance_config_write,
             commands::updater::app_perform_update,
             commands::updater::app_update_environment,
             commands::skins::skins_list,
             commands::namemc::namemc_open_picker,
+            commands::namemc::namemc_open_cape_picker,
             commands::namemc::namemc_close_picker,
             commands::namemc::namemc_import_skin,
+            commands::namemc::namemc_import_cape,
             commands::skins::skins_save,
             commands::skins::skins_delete,
             commands::skins::skins_import_file,
@@ -796,6 +956,7 @@ pub async fn run() {
             commands::experience::instance_compatibility,
             commands::experience::verify_pack_download,
             commands::experience::discard_pack_download,
+            commands::world_backup::world_backup_delete,
             commands::world_backup::world_restore,
             commands::experience::performance_history,
             commands::studio::dependency_graph,
@@ -814,6 +975,8 @@ pub async fn run() {
             commands::world_backup::instance_backup_world,
             commands::world_backup::instance_list_world_backups,
             commands::p2p::p2p_scan_lan_worlds,
+            commands::screen_capture::screen_capture_sources,
+            commands::screen_capture::screen_capture_hide_indicator,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application");

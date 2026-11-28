@@ -125,6 +125,14 @@ pub struct ProfileCreate {
     pub post_exit_hook: Option<Option<String>>,
 }
 
+fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Deserialize::deserialize(deserializer).map(Some)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileUpdate {
@@ -133,20 +141,28 @@ pub struct ProfileUpdate {
     pub icon: Option<String>,
     pub mc_version: Option<String>,
     pub loader: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub loader_version: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub java_path: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub jvm_args: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub resolution_w: Option<Option<i64>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub resolution_h: Option<Option<i64>>,
     pub fullscreen: Option<bool>,
     pub game_dir: Option<String>,
     pub favorite: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub notes: Option<Option<String>>,
     pub last_played: Option<String>,
     pub launch_count: Option<i64>,
     pub mod_count: Option<i64>,
     pub disk_usage: Option<i64>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub ram_mb: Option<Option<i64>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub instance_group: Option<Option<String>>,
     pub auto_optimize: Option<bool>,
     pub use_vulkan: Option<bool>,
@@ -154,13 +170,15 @@ pub struct ProfileUpdate {
     pub use_mangohud: Option<bool>,
     pub force_dedicated_gpu: Option<bool>,
     pub use_gamescope: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub gamescope_width: Option<Option<i64>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub gamescope_height: Option<Option<i64>>,
     pub gamescope_fsr: Option<bool>,
     pub force_full_verification: Option<bool>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub pre_launch_hook: Option<Option<String>>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub post_exit_hook: Option<Option<String>>,
 }
 
@@ -204,6 +222,24 @@ pub async fn profiles_create(
             format!("{}/instances/{}/.minecraft", base, id)
         }
     };
+    let (default_gamemode, default_mangohud) = if input.use_gamemode.is_none() || input.use_mangohud.is_none() {
+        use sqlx::Row;
+        if let Ok(Some(settings_row)) = sqlx::query("SELECT value FROM app_settings WHERE key = 'app'")
+            .fetch_optional(db.pool())
+            .await
+        {
+            let raw: String = settings_row.try_get("value").unwrap_or_default();
+            let parsed = serde_json::from_str::<serde_json::Value>(&raw).unwrap_or(serde_json::Value::Null);
+            (
+                parsed.get("gamemode").and_then(|v| v.as_bool()).unwrap_or(cfg!(target_os = "linux")),
+                parsed.get("mangohud").and_then(|v| v.as_bool()).unwrap_or(false),
+            )
+        } else {
+            (cfg!(target_os = "linux"), false)
+        }
+    } else {
+        (cfg!(target_os = "linux"), false)
+    };
     let mut row = ProfileRow {
         id,
         name: input.name,
@@ -229,8 +265,8 @@ pub async fn profiles_create(
         instance_group: input.instance_group,
         auto_optimize: input.auto_optimize.unwrap_or(true),
         use_vulkan: input.use_vulkan.unwrap_or(false),
-        use_gamemode: input.use_gamemode.unwrap_or(cfg!(target_os = "linux")),
-        use_mangohud: input.use_mangohud.unwrap_or(false),
+        use_gamemode: input.use_gamemode.unwrap_or(default_gamemode),
+        use_mangohud: input.use_mangohud.unwrap_or(default_mangohud),
         force_dedicated_gpu: input.force_dedicated_gpu.unwrap_or(false),
         use_gamescope: input.use_gamescope.unwrap_or(false),
         gamescope_width: input.gamescope_width.unwrap_or(None),
@@ -333,5 +369,9 @@ pub async fn profiles_delete(id: String) -> AppResult<()> {
     let active = (crate::core::launcher::get_active_game_pid() != 0)
         .then(crate::core::launcher::get_active_game_dir).flatten();
     crate::core::instance_paths::remove_instance_data(base_dir.data_dir(), &id, std::path::Path::new(&row.game_dir), &others, active.as_deref()).await?;
+    let legacy_mods = base_dir.data_dir().join("mods").join(&id);
+    if legacy_mods.is_dir() {
+        let _ = tokio::fs::remove_dir_all(&legacy_mods).await;
+    }
     crate::db::schema::profiles::delete(&db, &id).await
 }

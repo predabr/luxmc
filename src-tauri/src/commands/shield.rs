@@ -32,24 +32,39 @@ pub struct ShieldScanResult {
     pub instance_name: Option<String>,
 }
 
+#[allow(dead_code)]
 pub fn has_critical_threat(result: &ShieldScanResult) -> bool {
     result.threats.iter().any(|threat| threat.severity == "critical")
 }
 
+pub fn has_confirmed_malware(result: &ShieldScanResult) -> bool {
+    result.threats.iter().any(|threat| matches!(threat.code.as_str(), "known_malware" | "fractureiser" | "skyrage"))
+}
+
 pub(crate) async fn purge_for_launch(profile: &ProfileRow, result: &ShieldScanResult) -> AppResult<bool> {
-    if !has_critical_threat(result) { return Ok(false); }
+    if !has_confirmed_malware(result) { return Ok(false); }
     if crate::core::launcher::get_active_game_pid() != 0 { return Ok(false); }
-    let db = crate::db::shared_db().await?;
-    let game_dir = PathBuf::from(&profile.game_dir);
-    let managed = directories::ProjectDirs::from("io", "github", "Luxmc")
-        .is_some_and(|dirs| game_dir.starts_with(dirs.data_dir().join("instances")));
-    if managed {
-        tokio::fs::remove_dir_all(&game_dir).await?;
-    } else if game_dir.join("mods").exists() {
-        tokio::fs::remove_dir_all(game_dir.join("mods")).await?;
+    let mods_dir = PathBuf::from(&profile.game_dir).join("mods");
+    let canonical_mods = tokio::fs::canonicalize(&mods_dir).await.ok();
+    let mut removed_any = false;
+    for threat in &result.threats {
+        if !matches!(threat.code.as_str(), "known_malware" | "fractureiser" | "skyrage") {
+            continue;
+        }
+        let target = PathBuf::from(&threat.file_path);
+        let is_jar = target.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("jar"));
+        if !is_jar {
+            continue;
+        }
+        let inside_mods = match (&canonical_mods, tokio::fs::canonicalize(&target).await.ok()) {
+            (Some(root), Some(resolved)) => resolved.parent() == Some(root.as_path()),
+            _ => target.parent() == Some(mods_dir.as_path()),
+        };
+        if inside_mods && tokio::fs::remove_file(&target).await.is_ok() {
+            removed_any = true;
+        }
     }
-    crate::db::schema::profiles::delete(&db, &profile.id).await?;
-    Ok(true)
+    Ok(removed_any)
 }
 
 pub(crate) fn mark_result_purged(result: &mut ShieldScanResult, profile: &ProfileRow) {

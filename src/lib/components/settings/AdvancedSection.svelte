@@ -27,7 +27,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				details: uiText("ui.7cccac6544c65648"),
 				state: runtimePlatform.label,
 				largeText: "Luxmc Launcher",
-				largeImage: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png",
+				largeImage: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png?v=4.1.0",
 				smallImage: "grass",
 				smallText: `Minecraft · ${runtimePlatform.label}`
 			});

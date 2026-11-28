@@ -415,6 +415,16 @@ pub async fn get_mod_versions(
     Ok(versions.into_iter().filter(|version| !version.files.is_empty() && !version.files[0].url.is_empty()).collect())
 }
 
+pub async fn get_mod_versions_for_loader(
+    http: &reqwest::Client,
+    project_id: &str,
+    mc_version: &str,
+    loader: &str,
+) -> AppResult<Vec<ModVersion>> {
+    let (versions, _) = get_mod_versions_page_with_loader(http, project_id, mc_version, Some(loader), 0).await?;
+    Ok(versions.into_iter().filter(|version| !version.files.is_empty() && !version.files[0].url.is_empty()).collect())
+}
+
 fn file_game_versions(file: &serde_json::Value) -> Vec<String> {
     file.get("gameVersions").and_then(|value| value.as_array()).map(|values| values.iter().filter_map(|value| value.as_str()).filter(|value| value.starts_with(|character: char| character.is_ascii_digit()) || value.starts_with("Beta ") || value.starts_with("Alpha ")).map(str::to_owned).collect()).unwrap_or_default()
 }
@@ -456,6 +466,16 @@ pub async fn get_mod_versions_page(
     mc_version: &str,
     offset: u32,
 ) -> AppResult<(Vec<ModVersion>, Option<u32>)> {
+    get_mod_versions_page_with_loader(http, project_id, mc_version, None, offset).await
+}
+
+pub async fn get_mod_versions_page_with_loader(
+    http: &reqwest::Client,
+    project_id: &str,
+    mc_version: &str,
+    loader: Option<&str>,
+    offset: u32,
+) -> AppResult<(Vec<ModVersion>, Option<u32>)> {
     if offset > 9950 { return Err(crate::error::AppError::InvalidInput("Página de versões inválida".into())); }
     let key = match api_key() {
         Some(k) => k,
@@ -468,9 +488,17 @@ pub async fn get_mod_versions_page(
         format!("&gameVersion={}", urlencoding::encode(mc_version))
     };
 
+    let loader_param = match loader.map(|s| s.to_lowercase()).as_deref() {
+        Some("forge") => "&modLoaderType=1",
+        Some("fabric" | "legacyfabric" | "babric") => "&modLoaderType=4",
+        Some("quilt") => "&modLoaderType=5",
+        Some("neoforge") => "&modLoaderType=6",
+        _ => "",
+    };
+
     let url = format!(
-        "{}/mods/{}/files?pageSize=50&index={}{}",
-        CURSEFORGE_API, project_id, offset, version_param
+        "{}/mods/{}/files?pageSize=50&index={}{}{}",
+        CURSEFORGE_API, project_id, offset, version_param, loader_param
     );
 
     let mut last_err = None;

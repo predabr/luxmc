@@ -1,7 +1,5 @@
 <script lang="ts">
-	import Card from "$lib/components/ui/Card.svelte";
 	import InstanceCard from "./InstanceCard.svelte";
-	import { Boxes } from "lucide-svelte";
 	import type { Profile } from "$lib/stores/profiles.svelte";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
 
@@ -61,22 +59,20 @@
 </script>
 
 {#if instances.length === 0}
-	<Card>
-		<div class="flex flex-col items-center gap-3 py-8 text-center">
-			<div class="relative mb-2">
-				<div class="mc-creeper-face h-16 w-16"></div>
-			</div>
-			<p class="text-sm" style="color: rgb(var(--fg-muted));">
-				{#if searchQuery}
-					{t("instances.noInstancesMatch", { query: searchQuery })}
-				{:else}
-					{t("instances.createFirst")}
-				{/if}
-			</p>
+	<div class="flex flex-col items-center gap-3 rounded-md border border-dashed border-fg/14 bg-bg/35 py-12 text-center">
+		<div class="relative mb-1">
+			<div class="mc-creeper-face h-14 w-14"></div>
 		</div>
-	</Card>
+		<p class="text-sm font-medium text-fg-muted">
+			{#if searchQuery}
+				{t("instances.noInstancesMatch", { query: searchQuery })}
+			{:else}
+				{t("instances.createFirst")}
+			{/if}
+		</p>
+	</div>
 {:else if viewMode === "grid"}
-	<div class="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
 		{#each instances as p (p.id)}
 			<InstanceCard
 				profile={p}
@@ -105,7 +101,7 @@
 		{/each}
 	</div>
 {:else}
-	<div class="flex flex-col gap-3">
+	<div class="flex flex-col gap-2.5">
 		{#each instances as p (p.id)}
 			<InstanceCard
 				profile={p}

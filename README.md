@@ -1,40 +1,57 @@
 <div align="center">
-  <img src="static/logo.png" alt="Luxmc" width="80" />
-  <h1>Luxmc 4.0</h1>
-  <p>Minecraft, modpacks e amigos. Cada aventura na sua própria instância.</p>
-  <p><a href="https://luxmc-r92.pages.dev">Site oficial</a> · <a href="https://github.com/predabr/luxmc/releases/latest">Downloads</a> · <a href="SECURITY.md">Segurança</a></p>
+  <img src="static/logo.png" alt="LuxMC Launcher" width="84" />
+  <h1>LuxMC Launcher 4.1</h1>
+  <p><strong>Launcher gratuito de Minecraft para Windows, Linux e macOS.</strong><br />Instâncias isoladas, Modrinth &amp; CurseForge, chat de voz HD com supressor de ruído, transmissão 60 FPS, skins/capas NameMC e salas LAN P2P.</p>
+  <p>
+    <a href="https://luxmc-official-2.sldz.shop">Site oficial</a> ·
+    <a href="https://github.com/predabr/luxmc/releases/latest">Downloads</a> ·
+    <a href="https://luxmc-official-2.sldz.shop/planos">Planos Plus &amp; Pro</a> ·
+    <a href="https://discord.gg/CBVEXQ9t">Discord oficial</a> ·
+    <a href="SECURITY.md">Segurança</a>
+  </p>
 </div>
 
-![Biblioteca real do Luxmc 4.0: suas instâncias, modpacks e amigos](website/assets/captures-4.0/home.png)
+![Biblioteca real do LuxMC 4.1: suas instâncias, modpacks e amigos](website/assets/captures-4.0/home.png)
 
 <p align="center">
-  <a href="https://github.com/predabr/luxmc/releases/latest"><img src="https://img.shields.io/badge/vers%C3%A3o-4.0.1-blue?style=flat-square" alt="Versão 4.0.1" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/c%C3%B3digo-dispon%C3%ADvel_%C2%B7_n%C3%A3o_comercial-informational?style=flat-square" alt="Código disponível sob licença Luxmc não comercial 2.0" /></a>
-  <img src="https://img.shields.io/badge/desktop-Windows%20%2B%20Linux-lightgrey?style=flat-square" alt="Desktop Windows e Linux" />
+  <a href="https://github.com/predabr/luxmc/releases/latest"><img src="https://img.shields.io/badge/vers%C3%A3o-4.1.0-3b82f6?style=flat-square" alt="Versão 4.1.0" /></a>
+  <a href="https://luxmc-official-2.sldz.shop"><img src="https://img.shields.io/badge/site-luxmc--official--2.sldz.shop-10b981?style=flat-square" alt="Site oficial do LuxMC" /></a>
+  <a href="https://discord.gg/CBVEXQ9t"><img src="https://img.shields.io/badge/Discord-Comunidade-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord oficial do LuxMC" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-GPLv3%20(Open%20Source%20OSI)-22c55e?style=flat-square" alt="Licença Open Source GNU GPLv3" /></a>
+  <img src="https://img.shields.io/badge/desktop-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey?style=flat-square" alt="Desktop Windows, Linux e macOS" />
 </p>
 
-Luxmc reúne versões Java, modpacks, organização de instâncias, personalização e recursos sociais. O backend usa Rust e Tauri 2; a interface usa Svelte 5 e TypeScript. O projeto tem raízes no Linux e instalador nativo para Windows.
+**LuxMC** é um launcher de Minecraft moderno feito em **Rust + Tauri 2** no backend e **Svelte 5 + TypeScript + Tailwind CSS** na interface. Reúne gestão de instâncias Java, catálogos **Modrinth** e **CurseForge**, diagnóstico de crashes (**CrashDoctor**), verificação **Mod Shield**, **chat de voz HD**, **transmissão de tela 1080p 60 FPS**, **skins/capas via NameMC** e **salas LAN P2P / servidores dedicados**.
 
-**Linha atual: 4.0.1.** As correções da linha 4.0 recebem uma identificação própria de build. O código em `main` pode conter mudanças ainda não incluídas nos instaladores públicos; confira a [última release publicada](https://github.com/predabr/luxmc/releases/latest) antes de baixar.
+**Linha atual: 4.1.0.** As correções da linha 4.1 recebem uma identificação própria de build. O código em `main` pode conter mudanças ainda não incluídas nos instaladores públicos; confira a [última release publicada](https://github.com/predabr/luxmc/releases/latest) ou baixe pelo [site oficial](https://luxmc-official-2.sldz.shop/#download).
 
-**Código disponível, com condições claras.** Uso pessoal, estudo e forks gratuitos não comerciais são permitidos pela [licença Luxmc 2.0](LICENSE). Exploração comercial por terceiros exige autorização escrita. Esta política não é uma licença Open Source OSI e não revoga permissões de versões anteriores ou de componentes de terceiros.
+**Open Source (OSI) sob GNU GPLv3.** O código-fonte do LuxMC é licenciado sob a [GNU General Public License v3.0 (GPLv3)](LICENSE), uma licença Open Source aprovada pela OSI — qualquer pessoa pode usar, estudar, modificar e redistribuir o projeto livremente respeitando os termos copyleft da GPLv3. Componentes e marcas de terceiros mantêm suas próprias licenças.
+
+## Novidades da 4.1.0
+
+- **Chat de Voz HD (Opus 48 kHz) + Supressor de Ruído estilo Krisp:** processamento DSP em tempo real (`off`, `suave`, `krisp`, `máximo`) direto na sala de amigos, com botão rápido de liga/desliga.
+- **Transmissão de Tela 1080p 60 FPS por GPU com áudio do jogo:** captura acelerada por hardware, suporte a múltiplos fluxos de áudio (voz + jogo simultâneos), telas sempre abertas na call e ocultação automática da barra nativa de compartilhamento.
+- **Skins e Capas 3D + Seletor integrado NameMC:** escolha skins e capas direto no NameMC dentro do launcher ou importe PNGs personalizados (normalizados automaticamente para o formato exato do Minecraft). O pacote de recursos obrigatório do LuxMC garante que skins e capas sejam exibidas para todos os jogadores do launcher, inclusive nas versões **1.21.5–1.21.11** e **26.x**.
+- **Perfis estilo Discord & Lista de Amigos Viva:** molduras animadas (`Halo`, `Dupla`, `Orbit`, `Prism`), efeitos de brilho (`Pulse`, `Shimmer`, `Aurora`, `Beacon`) e skins 3D animadas em tempo real para amigos online/jogando.
+- **Atualizador de Mods e Modpacks 3× mais rápido:** verificação paralela em 3 threads no Modrinth e CurseForge, deduplicação por SHA-1, download atômico `.part` e backup paralelo automático dos mundos antes de atualizar modpacks.
+- **Capturas F2 instantâneas & Discord Rich Presence:** sincronização silenciosa das screenshots do Minecraft com botão de cópia direta para a área de transferência, e status no Discord atualizado com a nova logo oficial do LuxMC.
 
 ## Escolha seu próximo mundo
 
-| Para você | No Luxmc |
+| Para você | No LuxMC |
 | --- | --- |
-| Separar suas aventuras | Instâncias com mods, mundos e configurações próprios; pastas para organizar a biblioteca. |
-| Descobrir conteúdo | Modrinth e CurseForge, importação de pacotes, filtros por Minecraft e loader e histórico de versões. |
-| Ajustar cada modpack | Java, memória, resolução e argumentos por instância; ferramentas de reparo e diagnóstico. |
-| Deixar com a sua cara | Temas, wallpapers locais, skins e prévia do perfil. Plus e Pro ampliam a personalização. |
-| Reunir a turma | Amigos, convites e salas Java por túnel criptografado, com alternativa por endereço direto. |
-| Controlar o movimento | Transições curtas, opções de animação, movimento reduzido e modo de desempenho. |
+| Separar suas aventuras | Instâncias isoladas com mods, mundos e configurações próprios; pastas e banners widescreen 16:9. |
+| Descobrir e atualizar conteúdo | Modrinth e CurseForge integrados, atualizador paralelo em 3 threads, importação `.mrpack`/CurseForge e histórico de versões. |
+| Ajustar cada modpack | Java, memória, resolução e argumentos JVM por instância; diagnóstico **CrashDoctor** e verificação **Mod Shield**. |
+| Deixar com a sua cara | Temas, wallpapers locais, seletor **NameMC** de skins/capas, molduras e efeitos animados (Plus e Pro ampliam a personalização). |
+| Jogar e conversar com a turma | Amigos com skins 3D animadas, **chat de voz HD + Krisp**, **tela 1080p 60 FPS**, salas LAN P2P e servidores dedicados Pro. |
+| Controlar o desempenho | Transições curtas, modo de desempenho, barra de busca rápida (`Ctrl+K`) e captura F2 instantânea. |
 
-[Baixar](#instalação) · [Recursos da 4.0](#revisão-40) · [Amigos e aparência](#amigos-e-aparência) · [Desenvolvimento](#desenvolvimento) · [Licença](#licença-e-identidade)
+[Baixar](#instalação) · [Novidades da 4.1.0](#novidades-da-410) · [Biblioteca e servidores](#biblioteca-e-conteúdo) · [Amigos e aparência](#amigos-e-aparência) · [Desenvolvimento](#desenvolvimento) · [Licença](#licença-e-identidade)
 
 ## Instalação
 
-- **Windows:** [instalador oficial](https://luxmc-r92.pages.dev/download/windows).
+- **Windows:** [instalador oficial](https://luxmc-official-2.sldz.shop/download/windows).
 - **Linux:** escolha AppImage, DEB, RPM ou pacote Arch nas [releases](https://github.com/predabr/luxmc/releases/latest). Use o formato correspondente à sua distribuição.
 - **macOS:** consulte os artefatos da release. A disponibilidade de um pacote não equivale a uma validação de todas as funções naquele sistema.
 
@@ -78,9 +95,9 @@ O catálogo integra Modrinth e CurseForge, com filtros à direita, imagens forne
 
 Vanilla, Fabric, Forge, NeoForge, Quilt, Legacy Fabric e Babric têm fluxos de preparação. A disponibilidade depende da versão do Minecraft suportada por cada loader. Java, memória, resolução e argumentos podem ser definidos por instância. Logs, diagnósticos, backups e histórico ajudam a investigar problemas; não existe garantia de que qualquer combinação de mods funcione.
 
-## Revisão 4.0
+## Revisão 4.1
 
-A linha de manutenção atual é **4.0.1**. Cada compilação tem uma revisão própria; o atualizador identifica builds novos mesmo sem mudar o número principal. Use a atualização sobre a instalação existente para conservar suas contas, instâncias e mundos.
+A linha de manutenção atual é **4.1.0**. Cada compilação tem uma revisão própria; o atualizador identifica builds novos mesmo sem mudar o número principal. Use a atualização sobre a instalação existente para conservar suas contas, instâncias e mundos.
 
 O catálogo prepara ícones em segundo plano com concorrência limitada. Arquivos auxiliares e pastas de metadados não aparecem como mods; os shaders extraídos continuam acessíveis. A atualização de modpacks separa consulta, revisão das mudanças e aplicação com backup dos mundos. Duplicatas reconhecidas em pacotes são guardadas em `.luxmc/removed-duplicates`, com registro da versão mantida.
 
@@ -98,7 +115,7 @@ Os favoritos do perfil exibem capas sincronizadas. O NameMC abre em uma janela p
 
 A revisão mostra loaders e versões por arquivo publicado, com histórico paginado do CurseForge, e mantém as ações das configurações abaixo dos campos. Um port mantido em outro projeto não é tratado como compatibilidade automática. Resource packs, shaders, datapacks e mundos podem ser adicionados com o Minecraft aberto; a troca de mods continua exigindo fechar o jogo. O mundo ou pacote recém-instalado pode exigir atualização da lista ou recarregamento dentro do Minecraft.
 
-## Desempenho na 4.0.1
+## Desempenho na 4.1.0
 
 As prévias 3D são inicializadas quando ficam visíveis. Os editores de perfil são carregados ao abrir, e os ciclos de animação compartilham o agendamento, preservando a frequência escolhida. A preparação local de ícones não espera consultas remotas de outra instância. O cache grava grupos de ícones em transações, sem manter a conexão do banco ocupada durante consultas de rede.
 
@@ -127,7 +144,7 @@ O site oferece QR Pix com valor e referência por pedido. O dono confere o créd
 | Efeitos do perfil | — | — | Brilho na capa, contorno e luzes animados |
 | Perfis de aparência sincronizados | — | 6 | 20 |
 
-Confira os [benefícios e valores no site](https://luxmc-r92.pages.dev/planos). A disponibilidade segue o plano confirmado pelo serviço. Wallpapers e o gerenciamento principal do Minecraft continuam gratuitos.
+Confira os [benefícios e valores no site](https://luxmc-official-2.sldz.shop/planos). A disponibilidade segue o plano confirmado pelo serviço. Wallpapers e o gerenciamento principal do Minecraft continuam gratuitos.
 
 ## Bedrock no Windows
 
@@ -163,14 +180,12 @@ O site usa fontes TypeScript em `site-client/` e `site-server/`; `pnpm build:web
 
 ## Licença e identidade
 
-O código original das novas distribuições que incluem a [licença Luxmc não comercial 2.0](LICENSE) pode ser estudado, modificado e redistribuído gratuitamente para finalidades não comerciais, respeitando suas condições. Revenda, serviço comercial ou incorporação em produto comercial por terceiros exigem autorização escrita dos titulares. Os planos oficiais Plus/Pro são oferecidos pelos próprios titulares sobre material que controlam.
+O código original do LuxMC é software livre **Open Source (aprovado pela OSI)** licenciado sob a **[GNU General Public License v3.0 (GPLv3)](LICENSE)**. Você pode usar, estudar, modificar e redistribuir o código-fonte e binários desde que mantenha a mesma licença GPLv3 e disponibilize o código-fonte das modificações distribuídas. Consulte [BRANDING.md](BRANDING.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) e [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Uma restrição comercial torna o projeto **código disponível**, não Open Source conforme a OSI. A mudança não revoga a GPL de cópias anteriores, não reescreve releases antigas e não altera licenças de terceiros. O instalador público conserva os termos da versão com que foi distribuído. Consulte [o registro de adoção](docs/licensing/adoption-2026-10-26.md), [BRANDING.md](BRANDING.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) e [CONTRIBUTING.md](CONTRIBUTING.md). Não há autorização adicional para terceiros oferecerem o código original sob MIT.
-
-Bibliotecas, componentes de rede, conteúdo dos packs, imagens dos usuários e marcas de terceiros mantêm suas licenças e titulares. Luxmc não é um produto oficial de Minecraft nem é aprovado ou associado à Mojang ou à Microsoft.
+Bibliotecas, componentes de rede, conteúdo dos packs, imagens dos usuários e marcas de terceiros mantêm suas licenças e titulares. LuxMC não é um produto oficial de Minecraft nem é aprovado ou associado à Mojang ou à Microsoft.
 
 ## Code signing policy
 
-A SignPath Foundation recusou a candidatura porque o projeto ainda não apresenta os sinais de adoção pública exigidos pelo programa. Nenhum certificado foi emitido. Os instaladores Windows publicados até agora não têm assinatura Authenticode. A verificação Ed25519 dos downloads continua ativa e não substitui a identificação do editor no Windows. A compilação Windows registra hashes, estado das assinaturas e uma análise personalizada do Defender; isso não representa aprovação por todos os antivírus.
+O projeto é Open Source sob **GPLv3** e segue os requisitos técnicos do programa gratuito da **SignPath Foundation** (repositório público, builds reproduzíveis via GitHub Actions com lockfiles e revisão manual antes de assinar). Uma candidatura anterior foi recusada enquanto o projeto ainda construía adoção pública; nenhum certificado Authenticode foi emitido até o momento. Assim que aprovado pela SignPath Foundation, a declaração oficial será: *"Free code signing provided by SignPath.io, certificate by SignPath Foundation"*.
 
-Veja a [política de assinatura](CODE_SIGNING_POLICY.md), a [política de privacidade](https://luxmc-r92.pages.dev/privacidade) e a [página de assinatura no site](https://luxmc-r92.pages.dev/assinatura).
+Enquanto isso, os instaladores Windows continuam sem assinatura Authenticode e contam com verificação Ed25519 e SHA-256 nos manifestos de download. Veja a [política de assinatura](CODE_SIGNING_POLICY.md), a [política de privacidade](https://luxmc-official-2.sldz.shop/privacidade) e a [página de assinatura no site](https://luxmc-official-2.sldz.shop/assinatura).

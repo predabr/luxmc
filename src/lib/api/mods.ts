@@ -155,6 +155,44 @@ export async function modsResolveNames(profileId: string): Promise<number> {
 	return api.invoke("mods_resolve_names", { profileId });
 }
 
+export interface DuplicateModFile {
+	fileName: string;
+	version: string;
+	sizeBytes: number;
+	modifiedMs: number;
+	recommendedKeep: boolean;
+}
+
+export interface DuplicateModGroup {
+	modId: string;
+	files: DuplicateModFile[];
+}
+
+export async function modsFindDuplicates(profileId: string): Promise<DuplicateModGroup[]> {
+	return api.invoke<DuplicateModGroup[]>("mods_find_duplicates", { profileId });
+}
+
+export async function modsResolveDuplicates(profileId: string, keepFiles?: string[]): Promise<string[]> {
+	return api.invoke<string[]>("mods_resolve_duplicates", { profileId, keepFiles: keepFiles ?? null });
+}
+
+export interface ModRollbackInfo {
+	createdAt: string;
+	modCount: number;
+}
+
+export async function modsRollbackSnapshot(profileId: string): Promise<ModRollbackInfo> {
+	return api.invoke<ModRollbackInfo>("mods_rollback_snapshot", { profileId });
+}
+
+export async function modsRollbackStatus(profileId: string): Promise<ModRollbackInfo | null> {
+	return api.invoke<ModRollbackInfo | null>("mods_rollback_status", { profileId });
+}
+
+export async function modsRollbackRestore(profileId: string): Promise<number> {
+	return api.invoke<number>("mods_rollback_restore", { profileId });
+}
+
 export async function modsResolveIcons(profileId: string): Promise<number> {
 	return api.invoke("mods_resolve_icons", { profileId });
 }

@@ -199,6 +199,17 @@ pub async fn automatic(profile_id: &str) -> AppResult<()> {
 }
 
 #[tauri::command]
+pub async fn world_backup_delete(profile_id: String, file_name: String) -> AppResult<()> {
+    let entries = instance_list_world_backups(profile_id).await?;
+    let entry = entries
+        .into_iter()
+        .find(|entry| entry.file_name == file_name)
+        .ok_or_else(|| AppError::NotFound("Backup não encontrado".into()))?;
+    tokio::fs::remove_file(&entry.file_path).await?;
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn world_restore(state: tauri::State<'_,crate::state::AppState>,profile_id: String, file_name: String) -> AppResult<()> {
     let _guard=state.launch_lock.try_lock().map_err(|_|AppError::InvalidState("Aguarde a preparação do Minecraft terminar".into()))?;
     world_restore_core(profile_id,file_name).await

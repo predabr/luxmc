@@ -1,7 +1,7 @@
 export function releaseImages(notes: string): string[] {
     const images: string[] = [];
     for (const match of notes.matchAll(/!\[[^\]]*\]\((https:\/\/[^\s)]+)\)/g)) {
-        try { const url=new URL(match[1]); if (['github.com','raw.githubusercontent.com','user-images.githubusercontent.com','private-user-images.githubusercontent.com','luxmc-r92.pages.dev'].includes(url.hostname) && !url.username && !url.password) images.push(url.href); } catch {}
+        try { const url=new URL(match[1]); if (['github.com','raw.githubusercontent.com','user-images.githubusercontent.com','private-user-images.githubusercontent.com','luxmc-official-2.sldz.shop'].includes(url.hostname) && !url.username && !url.password) images.push(url.href); } catch {}
     }
     return [...new Set(images)].slice(0,3);
 }

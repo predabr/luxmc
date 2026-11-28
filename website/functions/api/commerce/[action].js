@@ -1,7 +1,8 @@
-import { cookie, digest, equalHash, json, limited, passwordHash, randomToken, readJson, sameOrigin, sessionToken, SESSION_SECONDS } from "../../../lib/accounts.js";
+import { cookie, digest, equalHash, json, limited, passwordHash, randomToken, readJson, sameOrigin, sessionToken, SESSION_SECONDS, SITE_ORIGINS } from "../../../lib/accounts.js";
 import { appearancePreferences, catalog, COMMERCE_COOKIE, commerceIdentity, fail, membership, nowSeconds } from "../../../lib/membership.js";
 import { base32, commerceCookie, csrfFor, decryptSecret, encryptSecret, newOwnerSession, otpAt, ownerCredentials, ownerSession, requireOwnerSession, verifyCsrf } from "../../../lib/owner-security.js";
 import { activeProfileStyle, parseProfileStyle, profileStyleAllowed, retainedProfileStyle } from "../../../lib/profile-style.js";
+import { isOwnerIdentity } from "../../../lib/owner.js";
 import { orderTxid, pixPayload, validPixKey } from "../../../lib/pix.js";
 const uuid = (value) => typeof value === "string" && /^[a-f0-9-]{36}$/.test(value);
 const selectOrders = `SELECT o.*, u.username, COALESCE(p.display_name, '') AS display_name, r.sha256 AS receipt_hash, r.mime AS receipt_mime, r.uploaded_at AS receipt_uploaded_at FROM lux_purchase_orders o JOIN social_users u ON u.id = o.social_id LEFT JOIN social_public_profiles p ON p.user_id = o.social_id LEFT JOIN lux_purchase_receipts r ON r.order_id = o.id`;
@@ -9,7 +10,8 @@ const publicOrder = (row) => ({ id: row.id, socialId: row.social_id, username: r
 async function onRequest({ request, env, params, waitUntil }) {
   if (request.method !== "POST") return json({ error: "Use POST." }, 405);
   if (!sameOrigin(request)) return json({ error: "Origem n\xE3o permitida." }, 403);
-  if (!/^Bearer [a-f0-9]{64}$/.test(request.headers.get("Authorization") || "") && request.headers.get("Origin") && request.headers.get("Origin") !== new URL(request.url).origin) return json({ error: "Origem n\xE3o permitida." }, 403);
+  const origin = request.headers.get("Origin");
+  if (!/^Bearer [a-f0-9]{64}$/.test(request.headers.get("Authorization") || "") && origin && origin !== new URL(request.url).origin && !SITE_ORIGINS.includes(origin)) return json({ error: "Origem n\xE3o permitida." }, 403);
   const db = env.SOCIAL_DB;
   if (!db) return json({ error: "Servi\xE7o indispon\xEDvel." }, 503);
   const now = nowSeconds();
@@ -48,7 +50,7 @@ async function onRequest({ request, env, params, waitUntil }) {
     const me = await commerceIdentity(request, db);
     if (!me) return fail("Entre com sua conta ou abra esta p\xE1gina pelo launcher.", 401);
     if (await limited(db, `commerce:${me.id}`, 60, 50)) return fail("Aguarde um minuto.", 429);
-    const owner = Boolean(env.OWNER_SOCIAL_ID && me.id === env.OWNER_SOCIAL_ID);
+    const owner = isOwnerIdentity(env.OWNER_SOCIAL_ID, me.id);
     if (action.startsWith("owner_") && !owner) return fail("Acesso restrito ao dono do Luxmc.", 403);
     if (action === "owner_unlock") {
       await ownerCredentials(request, env, body.password, body.otp);

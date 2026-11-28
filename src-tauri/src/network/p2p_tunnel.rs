@@ -21,6 +21,7 @@ pub use worlds::RoomWorld;
 pub fn room_appearance_path() -> Option<std::path::PathBuf> { appearance::path() }
 
 const ALPN: &[u8] = b"luxmc/minecraft-tunnel/2";
+const FREE_LAN_CAPACITY: usize = 3;
 const ROOM_CAPACITY: usize = 10;
 const PRO_ROOM_CAPACITY: usize = 20;
 const PLUS_LAN_CAPACITY: usize = 5;
@@ -29,9 +30,17 @@ const ROOM_SNAPSHOT_LIMIT: usize = u16::MAX as usize;
 static ACTIVE_CAPACITY: AtomicUsize = AtomicUsize::new(ROOM_CAPACITY);
 static CLIENT_KEY: LazyLock<iroh::SecretKey> = LazyLock::new(iroh::SecretKey::generate);
 const PREFIX: &str = "luxmc-world:";
-#[cfg(test)]
-const MINECRAFT_LAN_MULTICAST: &str = "224.0.2.60:4445";
 static SESSION: LazyLock<Mutex<Option<TunnelSession>>> = LazyLock::new(|| Mutex::new(None));
+static CONNECTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static CONNECT_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static CANCEL_CONNECT: LazyLock<tokio::sync::Notify> = LazyLock::new(tokio::sync::Notify::new);
+
+struct ConnectingGuard;
+impl Drop for ConnectingGuard {
+    fn drop(&mut self) {
+        CONNECTING.store(false, Ordering::Release);
+    }
+}
 
 pub fn private_lan_session_path() -> Option<std::path::PathBuf> {
     if cfg!(test) { return Some(std::env::temp_dir().join(format!("luxmc-unit-network-{}", std::process::id())).join("private-lan.properties")); }
@@ -133,7 +142,15 @@ pub(super) struct RoomRegistry {
     appearances: BTreeMap<String, appearance::Appearance>,
 }
 impl RoomRegistry {
-    fn capacity(&self) -> usize { match self.max_players { PRO_ROOM_CAPACITY => PRO_ROOM_CAPACITY, PLUS_LAN_CAPACITY => PLUS_LAN_CAPACITY, _ => ROOM_CAPACITY } }
+    fn capacity(&self) -> usize {
+        match self.max_players {
+            PRO_ROOM_CAPACITY => PRO_ROOM_CAPACITY,
+            PRO_LAN_CAPACITY => PRO_LAN_CAPACITY,
+            PLUS_LAN_CAPACITY => PLUS_LAN_CAPACITY,
+            FREE_LAN_CAPACITY => FREE_LAN_CAPACITY,
+            _ => ROOM_CAPACITY,
+        }
+    }
     fn snapshot(&self) -> RoomSnapshot {
         RoomSnapshot { hosted_server: self.hosted_server.clone(), room_code: self.room_code.clone(), members: self.host.iter().cloned().chain(self.members.values().cloned()).collect(), max_players: self.capacity(), room_locked: self.locked, world_ready: self.world_ready, worlds: self.worlds.values().cloned().collect() }
     }
@@ -165,7 +182,7 @@ async fn read_room_snapshot(connection: &iroh::endpoint::Connection, secret: [u8
     let mut bytes = vec![0; length];
     recv.read_exact(&mut bytes).await.map_err(failure)?;
     let mut snapshot: RoomSnapshot = serde_json::from_slice(&bytes)?;
-    if snapshot.members.len() > snapshot.max_players || ![PLUS_LAN_CAPACITY, ROOM_CAPACITY, PRO_ROOM_CAPACITY].contains(&snapshot.max_players) || snapshot.room_code.len() > 32 || snapshot.hosted_server.as_ref().is_some_and(|server| !server.valid()) { return Err(failure("Participantes da sala inválidos")); }
+    if snapshot.members.len() > snapshot.max_players || ![FREE_LAN_CAPACITY, PLUS_LAN_CAPACITY, PRO_LAN_CAPACITY, ROOM_CAPACITY, PRO_ROOM_CAPACITY].contains(&snapshot.max_players) || snapshot.room_code.len() > 32 || snapshot.hosted_server.as_ref().is_some_and(|server| !server.valid()) { return Err(failure("Participantes da sala inválidos")); }
     for member in &mut snapshot.members {
         if member.id.len() > 128 || member.preparation.as_ref().is_some_and(|value| !value.valid()) { return Err(failure("Participante inválido")); }
         let identity = RoomIdentity { username: member.username.clone(), uuid: member.uuid.clone(), avatar_url: member.avatar_url.clone(), display_name: member.display_name.clone() }.validate()?;
@@ -252,7 +269,18 @@ impl TunnelSession {
 }
 
 async fn endpoint() -> AppResult<Endpoint> {
+    let mut transport = iroh::endpoint::QuicTransportConfig::builder()
+        .keep_alive_interval(Duration::from_secs(4))
+        .initial_rtt(Duration::from_millis(40))
+        .stream_receive_window((4 * 1024 * 1024u32).into())
+        .receive_window((16 * 1024 * 1024u32).into())
+        .send_window(8 * 1024 * 1024)
+        .send_fairness(false);
+    if let Ok(idle) = Duration::from_secs(120).try_into() {
+        transport = transport.max_idle_timeout(Some(idle));
+    }
     Endpoint::builder(presets::N0)
+        .transport_config(transport.build())
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await
@@ -265,8 +293,9 @@ async fn bridge(
     recv: iroh::endpoint::RecvStream,
 ) -> AppResult<()> {
     tcp.set_nodelay(true)?;
+    let _ = send.set_priority(10);
     let mut quic = tokio::io::join(recv, send);
-    tokio::io::copy_bidirectional(&mut tcp, &mut quic).await?;
+    tokio::io::copy_bidirectional_with_sizes(&mut tcp, &mut quic, 64 * 1024, 64 * 1024).await?;
     Ok(())
 }
 
@@ -389,7 +418,7 @@ async fn start_host_as(port: u16, endpoint: Endpoint, identity: RoomIdentity) ->
                             let _ = send.finish();
                             Ok::<_, AppError>(accepted_secret)
                         };
-                        let accepted_secret = match tokio::time::timeout(Duration::from_secs(6), admission).await {
+                        let accepted_secret = match tokio::time::timeout(Duration::from_secs(15), admission).await {
                             Ok(Ok(secret)) => secret,
                             _ => {
                                 if admitted { registry.lock().await.remove(&id); }
@@ -410,7 +439,7 @@ async fn start_host_as(port: u16, endpoint: Endpoint, identity: RoomIdentity) ->
                                     let sender_id = id.clone();
                                     streams.spawn(async move {
                                         let mut handshake = [0u8; 33];
-                                        let Ok(Ok(_)) = tokio::time::timeout(Duration::from_secs(5), recv.read_exact(&mut handshake)).await else { return };
+                                        let Ok(Ok(_)) = tokio::time::timeout(Duration::from_secs(15), recv.read_exact(&mut handshake)).await else { return };
                                         let difference = handshake[1..].iter().zip(accepted_secret).fold(0u8, |acc, (a,b)| acc | (*a ^ b));
                                         if difference != 0 { return; }
                                         if handshake[0] == 10 { if registry.lock().await.members.contains_key(&sender_id) { let _=tokio::time::timeout(Duration::from_secs(600),super::resource_packs::transfer(send,recv)).await; } return; }
@@ -429,7 +458,7 @@ async fn start_host_as(port: u16, endpoint: Endpoint, identity: RoomIdentity) ->
                                         if handshake[0] != 1 { return; }
                                         let port = forwarding_port.load(Ordering::Acquire);
                                         if port == 0 { let _ = send.write_all(&[0]).await; let _ = send.finish(); return; }
-                                        let Ok(Ok(tcp)) = tokio::time::timeout(Duration::from_secs(5), super::lan_discovery::connect_local_game(port)).await else { let _ = send.write_all(&[0]).await; let _ = send.finish(); return };
+                                        let Ok(Ok(tcp)) = tokio::time::timeout(Duration::from_secs(15), super::lan_discovery::connect_local_game(port)).await else { let _ = send.write_all(&[0]).await; let _ = send.finish(); return };
                                         if send.write_all(&[1]).await.is_err() { return; }
                                         let _ = bridge(tcp, send, recv).await;
                                     });
@@ -535,7 +564,7 @@ async fn start_client_as(invite: Invitation, endpoint: Endpoint, identity: RoomI
         let mut accepted = [0];
         recv.read_exact(&mut accepted).await.map_err(failure)?;
         if accepted != [1] {
-            return Err(failure(match accepted[0] { 2 => "Sala lotada: máximo de 10 pessoas, incluindo o hospedeiro", 3 => "O hospedeiro fechou a sala para novas entradas", 4 => "Você foi removido desta sala", 5 => "Este convite expirou. Peça ao hospedeiro um convite renovado", 6 => "Este convite foi substituído. Peça ao hospedeiro o link atual da sala", 7 => "Atualize o Luxmc nos dois computadores para usar esta sala", _ => "Convite recusado" }));
+            return Err(failure(match accepted[0] { 2 => "Sala lotada: o limite de participantes desta sala foi atingido", 3 => "O hospedeiro fechou a sala para novas entradas", 4 => "Você foi removido desta sala", 5 => "Este convite expirou. Peça ao hospedeiro um convite renovado", 6 => "Este convite foi substituído. Peça ao hospedeiro o link atual da sala", 7 => "Atualize o Luxmc nos dois computadores para usar esta sala", _ => "Convite recusado" }));
         }
         Ok::<_, AppError>(conn)
     };
@@ -563,7 +592,8 @@ async fn start_client_as(invite: Invitation, endpoint: Endpoint, identity: RoomI
     let secret = invite.secret;
     let publishing_room = own_room.clone();
     let room_poll = tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(2));
+        let mut interval = tokio::time::interval(Duration::from_secs(6));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
                 _ = polling_connection.closed() => break,
@@ -603,7 +633,7 @@ async fn start_client_as(invite: Invitation, endpoint: Endpoint, identity: RoomI
                             if ack != [1] { return Err(failure("Conexão recusada")); }
                             Ok::<_, AppError>((send, recv))
                         };
-                        if let Ok(Ok((send, recv))) = tokio::time::timeout(Duration::from_secs(10), open).await { let _ = bridge(tcp, send, recv).await; }
+                        if let Ok(Ok((send, recv))) = tokio::time::timeout(Duration::from_secs(20), open).await { let _ = bridge(tcp, send, recv).await; }
                     });
                 }
             }
@@ -657,11 +687,11 @@ pub(crate) async fn host_owned_server(port: u16, id: String, name: String, mc_ve
 }
 
 fn lan_capacity(status: &serde_json::Value, now: i64) -> usize {
-    if status.pointer("/membership/expiresAt").and_then(|value| value.as_i64()).is_none_or(|until| until <= now) { return ROOM_CAPACITY; }
+    if status.pointer("/membership/expiresAt").and_then(|value| value.as_i64()).is_none_or(|until| until <= now) { return FREE_LAN_CAPACITY; }
     match status.pointer("/membership/plan").and_then(|value| value.as_str()) {
         Some("plus") => PLUS_LAN_CAPACITY,
         Some("pro") => PRO_LAN_CAPACITY,
-        _ => ROOM_CAPACITY,
+        _ => FREE_LAN_CAPACITY,
     }
 }
 
@@ -669,27 +699,43 @@ async fn host_world_with_server(port: Option<u16>, identity: Option<RoomIdentity
     let capacity = if server.is_some() { PRO_ROOM_CAPACITY } else if let Some(account_id) = account_id {
         let status = crate::commands::membership::membership_request(account_id, crate::commands::membership::MembershipRequest::Status).await.map_err(|_| failure("Não foi possível confirmar o limite LAN da sua conta. Confira a conexão e tente novamente."))?;
         lan_capacity(&status, chrono::Utc::now().timestamp())
-    } else { ROOM_CAPACITY };
-    let mut state = SESSION.lock().await;
-    if state.is_some() {
-        return Err(failure("Encerre a sessão atual primeiro"));
+    } else { FREE_LAN_CAPACITY };
+    {
+        let state = SESSION.lock().await;
+        if state.is_some() || CONNECTING.swap(true, Ordering::AcqRel) {
+            return Err(failure("Encerre a sessão atual primeiro"));
+        }
     }
+    let _connecting = ConnectingGuard;
+    let epoch = CONNECT_EPOCH.load(Ordering::Acquire);
     coordination::reset().await;
-    let mut session = start_host_as(port.unwrap_or(0), endpoint().await?, identity.unwrap_or_default()).await?;
-    if let Some(server) = server {
-        attach_server(&mut session, server, port.unwrap_or(0)).await;
-    }
-    if let Some(room) = &session.room { room.lock().await.max_players = capacity; }
-    session.status.max_players = capacity;
-    ACTIVE_CAPACITY.store(capacity, Ordering::Release);
-    if let Ok(code) = crate::core::share_codes::publish("room", session.status.invitation.as_deref().unwrap_or("")).await {
-        session.public_code = Some(code.clone());
-        session.status.room_code = Some(code.clone());
-        if let Some(room) = &session.room { room.lock().await.room_code = code; }
+    let setup = async {
+        let mut session = start_host_as(port.unwrap_or(0), endpoint().await?, identity.unwrap_or_default()).await?;
+        if let Some(server) = server {
+            attach_server(&mut session, server, port.unwrap_or(0)).await;
+        }
+        if let Some(room) = &session.room { room.lock().await.max_players = capacity; }
+        session.status.max_players = capacity;
+        ACTIVE_CAPACITY.store(capacity, Ordering::Release);
+        if let Ok(code) = crate::core::share_codes::publish("room", session.status.invitation.as_deref().unwrap_or("")).await {
+            session.public_code = Some(code.clone());
+            session.status.room_code = Some(code.clone());
+            if let Some(room) = &session.room { room.lock().await.room_code = code; }
+        }
+        Ok::<TunnelSession, AppError>(session)
+    };
+    let session = tokio::select! {
+        biased;
+        _ = CANCEL_CONNECT.notified() => return Err(failure("Conexão da sala cancelada.")),
+        res = setup => res?,
+    };
+    if CONNECT_EPOCH.load(Ordering::Acquire) != epoch {
+        session.stop().await;
+        return Err(failure("Conexão da sala cancelada."));
     }
     let mut status = session.status.clone();
     if let Some(code) = &session.public_code { status.invitation = Some(code.clone()); }
-    *state = Some(session);
+    *SESSION.lock().await = Some(session);
     Ok(status)
 }
 
@@ -729,19 +775,34 @@ pub(crate) async fn stop_owned_server(id: &str) -> AppResult<()> {
 }
 #[tauri::command]
 pub async fn join_world(invitation: String, identity: Option<RoomIdentity>) -> AppResult<TunnelStatus> {
-    let mut state = SESSION.lock().await;
-    if state.is_some() {
-        return Err(failure("Encerre a sessão atual primeiro"));
+    {
+        let state = SESSION.lock().await;
+        if state.is_some() || CONNECTING.swap(true, Ordering::AcqRel) {
+            return Err(failure("Encerre a sessão atual primeiro"));
+        }
     }
+    let _connecting = ConnectingGuard;
+    let epoch = CONNECT_EPOCH.load(Ordering::Acquire);
     coordination::reset().await;
-    let input = invitation.trim();
-    let linked = url::Url::parse(input).ok().filter(|url| url.scheme() == "luxmc" && url.host_str() == Some("join") && url.path() == "/world").and_then(|url| url.query_pairs().find(|(key,_)| key == "invitation").map(|(_,value)| value.into_owned()));
-    let code = linked.as_deref().unwrap_or(input).to_uppercase();
-    let invitation = if crate::core::share_codes::is_short_code(&code) { crate::core::share_codes::resolve(&code, "room").await? } else { invitation };
-    let ep = Endpoint::builder(presets::N0).secret_key(CLIENT_KEY.clone()).alpns(vec![ALPN.to_vec()]).bind().await.map_err(failure)?;
-    let session = start_client_as(parse_invitation(&invitation)?, ep, identity.unwrap_or_default()).await?;
+    let setup = async {
+        let input = invitation.trim();
+        let linked = url::Url::parse(input).ok().filter(|url| url.scheme() == "luxmc" && url.host_str() == Some("join") && url.path() == "/world").and_then(|url| url.query_pairs().find(|(key,_)| key == "invitation").map(|(_,value)| value.into_owned()));
+        let code = linked.as_deref().unwrap_or(input).to_uppercase();
+        let resolved_invite = if crate::core::share_codes::is_short_code(&code) { crate::core::share_codes::resolve(&code, "room").await? } else { invitation };
+        let ep = Endpoint::builder(presets::N0).secret_key(CLIENT_KEY.clone()).alpns(vec![ALPN.to_vec()]).bind().await.map_err(failure)?;
+        start_client_as(parse_invitation(&resolved_invite)?, ep, identity.unwrap_or_default()).await
+    };
+    let session = tokio::select! {
+        biased;
+        _ = CANCEL_CONNECT.notified() => return Err(failure("Conexão da sala cancelada.")),
+        res = setup => res?,
+    };
+    if CONNECT_EPOCH.load(Ordering::Acquire) != epoch {
+        session.stop().await;
+        return Err(failure("Conexão da sala cancelada."));
+    }
     let status = session.status.clone();
-    *state = Some(session);
+    *SESSION.lock().await = Some(session);
     Ok(status)
 }
 fn saved_server_bytes(existing: Option<&[u8]>, address: &str) -> AppResult<Vec<u8>> {
@@ -790,6 +851,9 @@ pub async fn tunnel_save_server(profile_id: String) -> AppResult<String> {
 
 #[tauri::command]
 pub async fn stop_session() -> AppResult<()> {
+    CONNECT_EPOCH.fetch_add(1, Ordering::AcqRel);
+    CONNECTING.store(false, Ordering::Release);
+    CANCEL_CONNECT.notify_waiters();
     super::resource_packs::clear_remote().await;
     coordination::reset().await;
     if let Some(session) = SESSION.lock().await.take() {
@@ -1245,14 +1309,14 @@ mod tests {
     #[test]
     fn lan_plan_limits_and_expiration_are_separate_from_dedicated_capacity() {
         let now = 100;
-        for (plan, limit) in [("plus",5),("pro",10)] {
+        for (plan, limit) in [("free", FREE_LAN_CAPACITY), ("plus", 5), ("pro", 10)] {
             assert_eq!(lan_capacity(&serde_json::json!({"membership":{"plan":plan,"expiresAt":101}}),now),limit);
             let mut room = RoomRegistry { max_players:limit, ..RoomRegistry::default() };
             for index in 0..limit-1 { let id=format!("peer-{index}"); assert!(room.admission(&id).is_ok()); room.members.insert(id.clone(),TunnelMember::new(id,RoomIdentity::default(),false)); }
             assert_eq!(room.admission("full"),Err(2));
             room.members.remove("peer-0"); assert!(room.admission("replacement").is_ok());
         }
-        assert_eq!(lan_capacity(&serde_json::json!({"membership":{"plan":"plus","expiresAt":99}}),now),ROOM_CAPACITY);
+        assert_eq!(lan_capacity(&serde_json::json!({"membership":{"plan":"plus","expiresAt":99}}),now),FREE_LAN_CAPACITY);
     }
 
     #[test]

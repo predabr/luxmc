@@ -1,5 +1,5 @@
 <script lang="ts">
-import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
+	import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { DropdownMenu } from "bits-ui";
 	import { tick } from "svelte";
 	import { MoreVertical, type Icon } from "lucide-svelte";
@@ -30,10 +30,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 <DropdownMenu.Root bind:open={isOpen}>
 	<DropdownMenu.Trigger
-		class="h-8 w-8 rounded-xl flex items-center justify-center text-fg/50 hover:text-fg bg-fg/[0.03] hover:bg-fg/10 border border-fg/5 transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer shadow-sm active:scale-[0.98] data-[state=open]:bg-brand-400/20 data-[state=open]:text-brand-400 data-[state=open]:border-brand-400/40"
+		class="grid h-9 w-9 cursor-pointer place-items-center rounded-sm border border-fg/20 bg-fg/[0.08] text-fg/85 transition-colors hover:border-fg/35 hover:bg-fg/[0.14] hover:text-fg data-[state=open]:border-brand-400/50 data-[state=open]:bg-brand-500/18 data-[state=open]:text-brand-300"
 		title={uiText("ui.98a492c508e9c984")}
 	>
-		<MoreVertical class="h-3.5 w-3.5" />
+		<MoreVertical class="h-4 w-4" />
 	</DropdownMenu.Trigger>
 
 	<DropdownMenu.Portal>
@@ -42,19 +42,23 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			sideOffset={6}
 			preventScroll={false}
 			strategy="fixed"
-			class="z-50 min-w-48 overflow-hidden rounded-2xl bg-bg-elevated/95 p-1.5 shadow-2xl backdrop-blur-2xl border border-fg/10 space-y-0.5 text-xs font-semibold text-fg/80 focus:outline-none"
+			class="lux-floating-menu z-[9500] min-w-52 space-y-0.5 overflow-hidden rounded-xl border border-fg/18 bg-bg-elevated p-1.5 text-xs font-semibold text-fg shadow-2xl backdrop-blur-2xl focus:outline-none"
 		>
 			{#each actions as action (action.label)}
 				{#if action.divider}
-					<DropdownMenu.Separator class="border-t border-fg/5 my-1" />
+					<DropdownMenu.Separator class="my-1 border-t border-fg/[0.08]" />
 				{/if}
 				<DropdownMenu.Item
-					onSelect={() => { void selectAction(action); }}
-					class="w-full flex items-center gap-2 px-3 py-2 rounded-xl transition-colors cursor-pointer text-left outline-none {action.variant === 'danger' ? 'hover:bg-red-500/15 text-red-400 hover:text-red-300 focus:bg-red-500/15 focus:text-red-300' : 'hover:bg-fg/5 hover:text-fg focus:bg-fg/5 focus:text-fg'}"
+					onSelect={() => {
+						void selectAction(action);
+					}}
+					class="flex w-full cursor-pointer items-center gap-2 rounded-sm px-2.5 py-2 text-left outline-none transition-colors {action.variant === 'danger'
+						? 'text-danger hover:bg-danger/15 focus:bg-danger/15'
+						: 'text-fg-muted hover:bg-fg/[0.06] hover:text-fg focus:bg-fg/[0.06] focus:text-fg'}"
 				>
 					{#if action.icon}
 						{@const IconComponent = action.icon}
-						<IconComponent class="w-3.5 h-3.5 {action.iconClass ?? ''}" />
+						<IconComponent class="h-3.5 w-3.5 {action.iconClass ?? ''}" />
 					{/if}
 					<span>{action.label}</span>
 				</DropdownMenu.Item>

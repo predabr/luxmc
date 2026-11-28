@@ -8,15 +8,19 @@ export const json = (value: any, status: any = 200, extra: any = {}) => new Resp
 export const publicAccount = (row: any) => ({ id: row.id, username: row.username, socialId: row.social_id, preferences: JSON.parse(row.preferences), revision: row.revision, ...(row.auth_provider === 'microsoft' ? { provider: 'microsoft' } : {}) });
 export const validNickname = (value: any) => typeof value === "string" && /^[A-Za-z0-9_]{3,16}$/.test(value);
 export const validPassword = (value: any) => typeof value === "string" && value.length >= 8 && value.length <= 128;
+export const SITE_ORIGINS = [
+    "https://luxmc-official-2.sldz.shop",
+    "https://luxmc-r92.pages.dev",
+    "https://luxmc.top",
+    "https://www.luxmc.top"
+];
 const ALLOWED_ORIGIN_PATTERNS = [
     "tauri://localhost",
     "http://localhost:1420",
     "http://127.0.0.1:1420",
     "http://tauri.localhost",
     "https://tauri.localhost",
-    "https://luxmc-r92.pages.dev",
-    "https://luxmc.top",
-    "https://www.luxmc.top"
+    ...SITE_ORIGINS
 ];
 export const sameOrigin = (request: any) => {
     if (request.headers.get("Sec-Fetch-Site") === "cross-site")

@@ -9,6 +9,7 @@
 	let draft = $state<ServerSettings | null>(null);
 	let dirty = $state(false);
 	let saving = $state(false);
+	let loadError = $state('');
 
 	function patch(values: Partial<ServerSettings>) {
 		if (!draft) return;
@@ -17,9 +18,12 @@
 	}
 
 	async function load() {
-		if (!platform.selectedId) return;
+		const id = platform.selectedId;
+		if (!id) return;
+		loadError = '';
 		try {
-			const raw = await serverSettings(platform.selectedId);
+			const raw = await serverSettings(id);
+			if (platform.selectedId !== id) return;
 			draft = {
 				networkCompressionThreshold: 256,
 				entityBroadcastRangePercentage: 100,
@@ -28,8 +32,8 @@
 				...raw
 			};
 			dirty = false;
-		} catch {
-			// Recarrega na próxima varredura.
+		} catch (cause) {
+			if (platform.selectedId === id) loadError = serverMessage(cause);
 		}
 	}
 
@@ -40,6 +44,7 @@
 			await saveServerSettings(platform.selectedId, draft);
 			platform.settings = draft;
 			dirty = false;
+			toast('Configurações do servidor salvas!', 'success');
 		} catch (cause) {
 			toast(serverMessage(cause), 'error');
 		} finally {
@@ -51,10 +56,10 @@
 		await load();
 	}
 
-	onMount(() => void load());
 	$effect(() => {
-		platform.selectedId;
-		void load();
+		if (platform.selectedId) {
+			void load();
+		}
 	});
 </script>
 
@@ -67,7 +72,13 @@
 		{#if dirty}<span class="dirty">Alterações não salvas</span>{/if}
 	</header>
 
-	{#if !draft}
+	{#if loadError}
+		<div class="warn-box" role="alert">
+			<AlertTriangle class="h-4 w-4 shrink-0 text-warning" />
+			<p>{loadError}</p>
+			<button type="button" class="ghost ml-auto shrink-0" onclick={() => void load()}>Tentar novamente</button>
+		</div>
+	{:else if !draft}
 		<p class="loading"><LoaderCircle class="h-4 w-4 animate-spin" /> Carregando configurações…</p>
 	{:else}
 		<div class="grid gap-5 lg:grid-cols-2">
@@ -81,7 +92,7 @@
 				<div class="grid grid-cols-2 gap-3 mt-3">
 					<label class="field">
 						<span>Porta</span>
-						<input type="number" min="1024" max="65535" value={draft.port || 25565} oninput={(e) => patch({ port: Number(e.currentTarget.value) })} />
+						<input type="number" min="0" max="65535" value={draft.port ?? 25565} oninput={(e) => patch({ port: Number(e.currentTarget.value) })} />
 						<small class="hint">Porta 0 significa escolha automática durante a inicialização.</small>
 					</label>
 					<label class="field">

@@ -25,7 +25,6 @@ fn clean_archives_and_absent_mods_pass() {
 }
 
 #[test]
-#[test]
 fn both_webhook_hosts_are_detected_in_large_classes() {
     let root = tempfile::tempdir().unwrap();
     let token = b"AAAABBBBCCCCDDDDEEEEFFFFGGGGHHHHIIIIJJJJKKKKLLLL";

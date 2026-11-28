@@ -25,3 +25,23 @@ export async function instanceListWorldBackups(
 		profileId
 	});
 }
+
+export async function instanceRestoreWorldBackup(
+	profileId: string,
+	fileName: string
+): Promise<void> {
+	return api.invoke<void>("world_restore", {
+		profileId,
+		fileName
+	});
+}
+
+export async function instanceDeleteWorldBackup(
+	profileId: string,
+	fileName: string
+): Promise<void> {
+	return api.invoke<void>("world_backup_delete", {
+		profileId,
+		fileName
+	});
+}

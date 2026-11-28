@@ -2,6 +2,7 @@ import { membership } from "../../../lib/membership.js";
 import { activeProfileImage, isProfileGif, retainedProfileImage, activeProfileStyle, parseProfileStyle, profileBenefits, profileStyleAllowed, retainedProfileStyle } from "../../../lib/profile-style.js";
 import { validatePublicProfile } from "../../../lib/public-profile.js";
 import { validAvatar } from "../../../lib/avatar.js";
+import { isOwnerIdentity } from "../../../lib/owner.js";
 import { friendSnapshot } from "../../../lib/social.js";
 import { authenticate, sameOrigin, sessionToken } from "../../../lib/accounts.js";
 const headers = { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
@@ -35,10 +36,10 @@ async function onRequest({ request, env, params, waitUntil }) {
     return respond({ error: "O servi\xE7o social ainda n\xE3o foi configurado no portal." }, 503);
   if (!request.headers.get("Content-Type")?.startsWith("application/json"))
     return respond({ error: "JSON required" }, 415);
-  if (Number(request.headers.get("Content-Length")) > (params.action === "profile_save" ? 195e4 : 4096))
+  if (Number(request.headers.get("Content-Length")) > (params.action === "profile_save" ? 195e4 : params.action === "voice_signal" ? 65536 : 4096))
     return respond({ error: "Request too large" }, 413);
   const action = params.action;
-  if (!["register", "sync", "search", "invite", "accept", "remove", "block", "unblock", "room_create", "room_join", "room_close", "stream_ticket", "profile_get", "profile_save", "owner_users", "owner_tags", "owner_delete"].includes(action))
+  if (!["register", "sync", "search", "invite", "accept", "remove", "block", "unblock", "room_create", "room_join", "room_close", "stream_ticket", "profile_get", "profile_save", "owner_users", "owner_tags", "owner_delete", "voice_invite", "voice_signal", "voice_poll", "voice_leave"].includes(action))
     return respond({ error: "Unknown action" }, 404);
   const bearer = sessionToken(request);
   if (!bearer)
@@ -56,7 +57,7 @@ async function onRequest({ request, env, params, waitUntil }) {
         if (done)
           break;
         byteCount += value.byteLength;
-        if (byteCount > (params.action === "profile_save" ? 195e4 : 4096)) {
+        if (byteCount > (params.action === "profile_save" ? 195e4 : params.action === "voice_signal" ? 65536 : 4096)) {
           await reader.cancel();
           return respond({ error: "Request too large" }, 413);
         }
@@ -101,7 +102,7 @@ async function onRequest({ request, env, params, waitUntil }) {
     if (!me)
       return respond({ error: "Perfil social n\xE3o registrado." }, 401);
     if (action === "owner_users" || action === "owner_tags" || action === "owner_delete") {
-      if (!env.OWNER_SOCIAL_ID || me.id !== env.OWNER_SOCIAL_ID)
+      if (!isOwnerIdentity(env.OWNER_SOCIAL_ID, me.id))
         return respond({ error: "Acesso restrito ao dono do Luxmc." }, 403);
       if (action === "owner_delete") {
         if (typeof body.targetId !== "string" || !/^[a-f0-9-]{36}$/.test(body.targetId) || typeof body.confirmation !== "string") return respond({ error: "Perfil inv\xE1lido." }, 400);
@@ -179,7 +180,51 @@ async function onRequest({ request, env, params, waitUntil }) {
       const assigned = await db.prepare("SELECT tags FROM social_user_tags WHERE user_id = ?").bind(target2).first();
       const benefits = await membership(db, target2);
       const storedStyle = parseProfileStyle(JSON.parse(saved?.profile_style || "{}"));
-      return respond({ profile: { ...user, membership: benefits, profileStyle: activeProfileStyle(storedStyle, benefits.plan), ...target2 === me.id ? { savedProfileStyle: storedStyle } : {}, role: env.OWNER_SOCIAL_ID && target2 === env.OWNER_SOCIAL_ID ? "owner" : "member", tags: JSON.parse(assigned?.tags || "[]"), displayName: saved?.display_name || "", status: saved?.status || "", description: saved?.description || "", banner: activeProfileImage(saved?.banner || "", benefits.plan), portrait: activeProfileImage(saved?.portrait || "", benefits.plan), packArtwork: JSON.parse(saved?.pack_artwork || "[]"), packs: JSON.parse(saved?.packs || "[]").slice(0, body.favouritesLimit === 24 ? 24 : 8), collections: JSON.parse(saved?.collections || "[]").slice(0, body.collectionsLimit === 24 ? 24 : 6) } });
+      return respond({ profile: { ...user, membership: benefits, profileStyle: activeProfileStyle(storedStyle, benefits.plan), ...target2 === me.id ? { savedProfileStyle: storedStyle } : {}, role: isOwnerIdentity(env.OWNER_SOCIAL_ID, target2) ? "owner" : "member", tags: JSON.parse(assigned?.tags || "[]"), displayName: saved?.display_name || "", status: saved?.status || "", description: saved?.description || "", banner: activeProfileImage(saved?.banner || "", benefits.plan), portrait: activeProfileImage(saved?.portrait || "", benefits.plan), packArtwork: JSON.parse(saved?.pack_artwork || "[]"), packs: JSON.parse(saved?.packs || "[]").slice(0, body.favouritesLimit === 24 ? 24 : 8), collections: JSON.parse(saved?.collections || "[]").slice(0, body.collectionsLimit === 24 ? 24 : 6) } });
+    }
+    if (action === "voice_invite" || action === "voice_signal" || action === "voice_poll" || action === "voice_leave") {
+      await db.prepare("CREATE TABLE IF NOT EXISTS social_voice_signals (id TEXT PRIMARY KEY, room_id TEXT NOT NULL, sender_id TEXT NOT NULL, sender_name TEXT NOT NULL, sender_avatar TEXT, target_id TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)").run();
+      await db.prepare("DELETE FROM social_voice_signals WHERE expires_at < ?").bind(now).run();
+      if (action === "voice_poll") {
+        const { results } = await db.prepare("SELECT id, room_id AS roomId, sender_id AS senderId, sender_name AS senderName, sender_avatar AS senderAvatar, kind, payload, created_at AS createdAt FROM social_voice_signals WHERE target_id = ? AND expires_at >= ? ORDER BY created_at ASC LIMIT 40").bind(me.id, now).all();
+        if (results.length) {
+          const ids = results.map((row) => row.id);
+          await db.batch(ids.map((id) => db.prepare("DELETE FROM social_voice_signals WHERE id = ?").bind(id)));
+        }
+        return respond({
+          events: results.map((row) => ({
+            id: row.id,
+            roomId: row.roomId,
+            senderId: row.senderId,
+            senderName: row.senderName,
+            senderAvatar: row.senderAvatar || null,
+            kind: row.kind,
+            payload: JSON.parse(row.payload || "{}"),
+            createdAt: row.createdAt
+          }))
+        });
+      }
+      const roomId = typeof body.roomId === "string" ? body.roomId.trim().slice(0, 64) : "";
+      if (!roomId || !/^[A-Za-z0-9_-]{4,64}$/.test(roomId))
+        return respond({ error: "Sala de voz inv\xE1lida." }, 400);
+      if (action === "voice_leave") {
+        await db.prepare("DELETE FROM social_voice_signals WHERE room_id = ? AND sender_id = ?").bind(roomId, me.id).run();
+        return respond({ ok: true });
+      }
+      if (typeof body.targetId !== "string" || !/^[a-f0-9-]{36}$/.test(body.targetId) || body.targetId === me.id)
+        return respond({ error: "Destinat\xE1rio inv\xE1lido." }, 400);
+      const relation = await db.prepare("SELECT 1 FROM social_relationships WHERE pair_key = ? AND accepted = 1 AND NOT EXISTS (SELECT 1 FROM social_blocks WHERE (owner = ? AND target = ?) OR (owner = ? AND target = ?))").bind([me.id, body.targetId].sort().join(":"), me.id, body.targetId, body.targetId, me.id).first();
+      if (!relation)
+        return respond({ error: "S\xF3 \xE9 poss\xEDvel chamar amigos aceitos." }, 403);
+      const kind = action === "voice_invite" ? "invite" : typeof body.kind === "string" ? body.kind.slice(0, 32) : "";
+      if (!["invite", "accept", "decline", "offer", "answer", "ice", "leave", "screen_state"].includes(kind))
+        return respond({ error: "Sinal de voz inv\xE1lido." }, 400);
+      const payload = JSON.stringify(body.payload ?? {});
+      if (payload.length > 56e3)
+        return respond({ error: "Sinal muito grande." }, 413);
+      const senderRow = await db.prepare("SELECT username, avatar_url FROM social_users WHERE id = ?").bind(me.id).first();
+      await db.prepare("INSERT INTO social_voice_signals(id, room_id, sender_id, sender_name, sender_avatar, target_id, kind, payload, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), roomId, me.id, senderRow?.username || me.username, senderRow?.avatar_url || null, body.targetId, kind, payload, now, now + 90).run();
+      return respond({ ok: true });
     }
     if (action === "stream_ticket") {
       if (!env.SOCIAL_STREAM_URL)
@@ -236,7 +281,7 @@ async function onRequest({ request, env, params, waitUntil }) {
       const [name, code] = query.split("#");
       const escaped = name.replace(/_/g, "!_");
       const { results } = await db.prepare("SELECT u.id, u.username, u.avatar_url AS avatarUrl, COALESCE(t.tags, '[]') AS tags FROM social_users u LEFT JOIN social_user_tags t ON t.user_id = u.id WHERE u.removed_at = 0 AND u.username LIKE ? ESCAPE '!' COLLATE NOCASE AND u.id != ? AND NOT EXISTS (SELECT 1 FROM social_blocks b WHERE (b.owner = ? AND b.target = u.id) OR (b.target = ? AND b.owner = u.id)) AND (? = '' OR u.id LIKE ?) ORDER BY u.last_seen DESC, u.id LIMIT 8").bind(`${escaped}%`, me.id, me.id, me.id, code || "", `${code || ""}%`).all();
-      return respond({ users: results.map((user) => ({ ...user, role: env.OWNER_SOCIAL_ID && user.id === env.OWNER_SOCIAL_ID ? "owner" : "member", tags: JSON.parse(user.tags) })) });
+      return respond({ users: results.map((user) => ({ ...user, role: isOwnerIdentity(env.OWNER_SOCIAL_ID, user.id) ? "owner" : "member", tags: JSON.parse(user.tags) })) });
     }
     if (action === "sync") {
       const activity = ["online", "in_game", "offline"].includes(body.status) ? body.status : "online";
@@ -248,7 +293,7 @@ async function onRequest({ request, env, params, waitUntil }) {
       const assigned = await db.prepare("SELECT tags FROM social_user_tags WHERE user_id = ?").bind(me.id).first();
       const entitlement = await membership(db, me.id);
       const ownStyle = await db.prepare("SELECT profile_style, display_name FROM social_public_profiles WHERE user_id = ?").bind(me.id).first();
-      me = { ...me, displayName: ownStyle?.display_name || "", profileStyle: activeProfileStyle(JSON.parse(ownStyle?.profile_style || "{}"), entitlement.plan), membership: entitlement, role: env.OWNER_SOCIAL_ID && me.id === env.OWNER_SOCIAL_ID ? "owner" : "member", tags: JSON.parse(assigned?.tags || "[]") };
+      me = { ...me, displayName: ownStyle?.display_name || "", profileStyle: activeProfileStyle(JSON.parse(ownStyle?.profile_style || "{}"), entitlement.plan), membership: entitlement, role: isOwnerIdentity(env.OWNER_SOCIAL_ID, me.id) ? "owner" : "member", tags: JSON.parse(assigned?.tags || "[]") };
       const friends = await friendSnapshot(db, me.id, now, env.OWNER_SOCIAL_ID);
       return respond({ me, friends });
     }

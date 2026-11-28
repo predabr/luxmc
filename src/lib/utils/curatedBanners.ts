@@ -103,7 +103,7 @@ export function resolveProfileBanner(profile?: {
 	icon?: string;
 	loader?: string;
 } | null): string {
-	if (!profile) return "/bg_day.jpg";
+	if (!profile) return "/cinema/forest.webp";
 
 	if (
 		profile.banner &&
@@ -111,8 +111,9 @@ export function resolveProfileBanner(profile?: {
 		profile.banner.trim().length > 0 &&
 		profile.banner !== profile.icon &&
 		profile.banner !== "/grass_block.png" &&
-		profile.banner !== "grass_block"
-		&& !isCatalogIcon(profile.banner)
+		profile.banner !== "grass_block" &&
+		profile.banner !== "/bg_day.jpg" &&
+		!isCatalogIcon(profile.banner)
 	) {
 		return profile.banner;
 	}
@@ -130,9 +131,9 @@ export function resolveProfileBanner(profile?: {
 		}
 	}
 
-	if (profile.loader === "vanilla") {
-		return "/vanilla_banner.png";
-	}
-
-	return "/bg_day.jpg";
+	const loader = (profile.loader || "").toLowerCase();
+	if (loader === "vanilla") return "/vanilla_banner.png";
+	if (loader === "forge") return "/cinema/city.webp";
+	if (loader === "neoforge" || loader === "quilt") return "/cinema/cherry.webp";
+	return "/cinema/forest.webp";
 }

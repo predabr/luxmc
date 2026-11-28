@@ -430,6 +430,10 @@ export async function instanceOptionsSet(
 	return api.invoke<void>("instance_options_set", { profileId, options });
 }
 
+export async function instanceConfigList(profileId: string): Promise<string[]> {
+	return api.invoke<string[]>("instance_config_list", { profileId });
+}
+
 export async function instanceConfigRead(
 	profileId: string,
 	relativePath: string

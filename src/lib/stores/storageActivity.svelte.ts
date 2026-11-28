@@ -5,6 +5,6 @@ export const storageActivity = $state({
     loading: false,
     signature: '',
     measuredAt: 0,
-    cleanup: null as 'logs' | 'cache' | null,
+    cleanup: null as 'logs' | 'cache' | 'optimize' | null,
     error: ''
 });

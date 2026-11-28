@@ -6,21 +6,25 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { fade, scale } from "svelte/transition";
 	import {
 		Archive,
-		Download,
 		X,
-		Check,
-		FolderOpen,
 		RefreshCw,
-		HardDrive,
 		Clock,
-		ShieldCheck
+		ShieldCheck,
+		RotateCcw,
+		Trash2,
+		Copy
 	} from "lucide-svelte";
 	import {
 		instanceListWorldBackups,
 		instanceBackupWorld,
+		instanceRestoreWorldBackup,
+		instanceDeleteWorldBackup,
 		type WorldBackupEntry,
 		type WorldDetail
 	} from "$lib/api";
+	import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
+	import { settings } from "$lib/stores/settings.svelte";
+	import { schedulePersist } from "$lib/stores/persistence.svelte";
 	import { toast } from "$lib/stores/toasts.svelte";
 	import { playSound } from "$lib/utils/sound";
 
@@ -39,7 +43,58 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let backups = $state<WorldBackupEntry[]>([]);
 	let isLoading = $state(true);
 	let isBackingUp = $state(false);
+	let restoringFile = $state<string | null>(null);
+	let deletingFile = $state<string | null>(null);
 	let selectedWorldToBackup = $state<string>("");
+
+	function toggleAutoBackup() {
+		settings.value.autoBackup = !settings.value.autoBackup;
+		schedulePersist();
+		toast(
+			settings.value.autoBackup
+				? "Backup automático ativado antes de abrir mundos."
+				: "Backup automático desativado.",
+			"info"
+		);
+	}
+
+	async function handleRestoreBackup(b: WorldBackupEntry) {
+		if (restoringFile || deletingFile) return;
+		const confirmed = await confirmDialog(
+			`Restaurar o mundo "${b.worldName}" para o backup de ${b.createdAt}? O estado atual será substituído com segurança.`,
+			{ title: "Restaurar Backup de Mundo", kind: "warning" }
+		);
+		if (!confirmed) return;
+		restoringFile = b.fileName;
+		try {
+			await instanceRestoreWorldBackup(profileId, b.fileName);
+			toast(`Mundo "${b.worldName}" restaurado com sucesso!`, "success");
+			playSound("achievement");
+		} catch (e) {
+			toast("Falha ao restaurar backup: " + String(e), "error");
+		} finally {
+			restoringFile = null;
+		}
+	}
+
+	async function handleDeleteBackup(b: WorldBackupEntry) {
+		if (restoringFile || deletingFile) return;
+		const confirmed = await confirmDialog(
+			`Excluir o backup "${b.fileName}"?`,
+			{ title: "Excluir Backup", kind: "warning" }
+		);
+		if (!confirmed) return;
+		deletingFile = b.fileName;
+		try {
+			await instanceDeleteWorldBackup(profileId, b.fileName);
+			backups = backups.filter((item) => item.fileName !== b.fileName);
+			toast("Backup excluído.", "info");
+		} catch (e) {
+			toast("Falha ao excluir backup: " + String(e), "error");
+		} finally {
+			deletingFile = null;
+		}
+	}
 
 	$effect(() => {
 		if (isOpen && profileId) {
@@ -104,34 +159,44 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				</button>
 			</div>
 
-			<!-- Create Backup Action Card -->
-			<div class="p-4 rounded-2xl bg-bg-elevated border border-fg/10 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
-				<div class="flex items-center gap-3 w-full sm:w-auto">
-					<span class="text-xs font-bold text-fg whitespace-nowrap">{uiText("ui.d56424910a34130b")}</span>
-					<select
-						bind:value={selectedWorldToBackup}
-						class="flex-1 sm:w-60 px-3 py-2 rounded-xl bg-bg-overlay/40 border border-fg/10 text-xs text-fg font-bold focus:outline-none focus:border-brand-500"
-					>
-						{#each worldsList as w (w.folderName)}
-							<option value={w.folderName}>{w.name} ({w.folderName})</option>
-						{/each}
-					</select>
-				</div>
+			<div class="p-4 rounded-2xl bg-bg-elevated border border-fg/10 flex flex-col gap-3 shrink-0">
+				<div class="flex flex-col sm:flex-row items-center justify-between gap-3">
+					<div class="flex items-center gap-3 w-full sm:w-auto">
+						<span class="text-xs font-bold text-fg whitespace-nowrap">{uiText("ui.d56424910a34130b")}</span>
+						<select
+							bind:value={selectedWorldToBackup}
+							class="flex-1 sm:w-60 px-3 py-2 rounded-xl bg-bg-overlay/40 border border-fg/10 text-xs text-fg font-bold focus:outline-none focus:border-brand-500"
+						>
+							{#each worldsList as w (w.folderName)}
+								<option value={w.folderName}>{w.name} ({w.folderName})</option>
+							{/each}
+						</select>
+					</div>
 
-				<button
-					type="button"
-					class={launcherButton({ variant: "primary", size: "sm", class: "w-full sm:w-auto uppercase tracking-wider flex items-center justify-center gap-2 disabled:opacity-50" })}
-					onclick={handleCreateBackup}
-					disabled={isBackingUp || !selectedWorldToBackup}
-				>
-					{#if isBackingUp}
-						<RefreshCw class="w-4 h-4 animate-spin" />
-						<span>{uiText("ui.69ee9c2aa5f3caf0")}</span>
-					{:else}
-						<Archive class="w-4 h-4 stroke-[2.5]" />
-						<span>{uiText("ui.154c293fbbed8dfe")}</span>
-					{/if}
-				</button>
+					<button
+						type="button"
+						class={launcherButton({ variant: "primary", size: "sm", class: "w-full sm:w-auto uppercase tracking-wider flex items-center justify-center gap-2 disabled:opacity-50" })}
+						onclick={handleCreateBackup}
+						disabled={isBackingUp || !selectedWorldToBackup}
+					>
+						{#if isBackingUp}
+							<RefreshCw class="w-4 h-4 animate-spin" />
+							<span>{uiText("ui.69ee9c2aa5f3caf0")}</span>
+						{:else}
+							<Archive class="w-4 h-4 stroke-[2.5]" />
+							<span>{uiText("ui.154c293fbbed8dfe")}</span>
+						{/if}
+					</button>
+				</div>
+				<label class="flex items-center justify-between gap-3 border-t border-fg/10 pt-3 text-xs cursor-pointer">
+					<span class="text-fg-muted">Backup automático diário antes de iniciar o Minecraft (mantém até 5 por mundo)</span>
+					<input
+						type="checkbox"
+						checked={Boolean(settings.value.autoBackup)}
+						onchange={toggleAutoBackup}
+						class="h-4 w-4 accent-brand-500 cursor-pointer"
+					/>
+				</label>
 			</div>
 
 			<!-- Backups List -->
@@ -169,16 +234,40 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								</div>
 							</div>
 
-							<div class="flex items-center gap-2 shrink-0">
+							<div class="flex items-center gap-1.5 shrink-0">
 								<button
 									type="button"
-									class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-1.5" })}
+									class={launcherButton({ variant: "primary", size: "sm", class: "flex items-center gap-1.5 disabled:opacity-50" })}
+									disabled={restoringFile !== null || deletingFile !== null}
+									onclick={() => handleRestoreBackup(b)}
+									title="Restaurar este backup"
+								>
+									{#if restoringFile === b.fileName}
+										<RefreshCw class="w-3.5 h-3.5 animate-spin" />
+									{:else}
+										<RotateCcw class="w-3.5 h-3.5" />
+									{/if}
+									<span>Restaurar</span>
+								</button>
+								<button
+									type="button"
+									class={launcherButton({ variant: "secondary", size: "icon", class: "" })}
 									onclick={() => {
-										navigator.clipboard.writeText(b.filePath);
+										void navigator.clipboard.writeText(b.filePath);
+										toast("Caminho copiado.", "info");
 									}}
 									title={uiText("ui.6012ca7178f15af1")}
 								>
-									<span>{uiText("ui.1c031de96f1a554d")}</span>
+									<Copy class="w-3.5 h-3.5" />
+								</button>
+								<button
+									type="button"
+									class={launcherButton({ variant: "danger", size: "icon", class: "" })}
+									disabled={restoringFile !== null || deletingFile !== null}
+									onclick={() => handleDeleteBackup(b)}
+									title="Excluir backup"
+								>
+									<Trash2 class="w-3.5 h-3.5" />
 								</button>
 							</div>
 						</div>

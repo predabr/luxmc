@@ -2,7 +2,7 @@
     import { type Snippet, onMount, untrack } from "svelte";
     import { Virtualizer, observeElementRect, observeElementOffset, elementScroll, type VirtualItem } from "@tanstack/svelte-virtual";
 
-    let { items, itemHeight = 72, height = "600px", overscan = 4, fixedHeight = false, getKey, children, class: klass = "" }:
+    let { items, itemHeight = 72, height, overscan = 4, fixedHeight = false, getKey, children, class: klass = "" }:
         { items: Item[]; itemHeight?: number; height?: string; overscan?: number; fixedHeight?: boolean; getKey?: (item: Item) => string | number; children: Snippet<[Item, number]>; class?: string } = $props();
     let viewport = $state<HTMLDivElement | null>(null);
     let rows = $state.raw<VirtualItem[]>([]);
@@ -38,7 +38,7 @@
     export function scrollToIndex(index: number): void { virtualizer.scrollToIndex(index); }
 </script>
 
-<div bind:this={viewport} class="virtual-scroll-viewport overflow-auto custom-scrollbar {klass}" style:height style:max-height={`${Math.max(1, itemHeight) * 16}px`} data-virtual-list>
+<div bind:this={viewport} class="virtual-scroll-viewport overflow-auto custom-scrollbar {klass}" style:height={height ?? "600px"} style:max-height={height ? undefined : `${Math.max(1, itemHeight) * 16}px`} data-virtual-list>
     <div class="relative w-full" style:height={`${totalSize}px`}>
         {#each rows as row (row.key)}
             {@const item = items[row.index]}

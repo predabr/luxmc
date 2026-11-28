@@ -31,7 +31,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         SlidersHorizontal,
         ArrowLeft
 	} from "lucide-svelte";
-	import { storageFullReport, storageClearLogs, storageClearCache, storageDeleteInstance } from "$lib/api/system";
+	import { storageFullReport, storageClearLogs, storageClearCache, storageOptimize, storageOpenPath, storageDeleteInstance } from "$lib/api/system";
     import { storageActivity } from "$lib/stores/storageActivity.svelte";
 	import { bedrock } from "$lib/stores/bedrock.svelte";
 	import { settingsSetConcurrentDownloads } from "$lib/api/settings";
@@ -403,7 +403,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		try {
 			const keys = ["luxmc_cache_mods", "luxmc_cache_search", "luxmc_temp_skins"];
 			for (const k of keys) localStorage.removeItem(k);
-		} catch {}
+			if (notify) {
+				await storageClearCache();
+				toast("Cache limpo com sucesso!", "success");
+			}
+		} catch (e) {
+			if (notify) toast(String(e), "error");
+		}
 	}
 
 	const storageReport = $derived(storageActivity.report);
@@ -412,9 +418,45 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	const storageLoading = $derived(storageActivity.loading);
     const storageCleanup = $derived(storageActivity.cleanup);
     const storageError = $derived(storageActivity.error);
-    const storageLabels: Record<string, string> = $derived({ 'local-servers': uiText('localServer.storage'), libraries: uiText("settings.catLibraries"), assets: uiText("ui.beb65d096de336b3"), versions: uiText("settings.catVersions"), instances: uiText("instances.title"), mods: "Mods", logs: "Logs", cache: uiText("ui.ca803301db3bf0aa"), downloads: "Downloads", java: "Java do launcher", launcher_data: uiText("ui.2b5c717f30be9c31"), configuration: uiText("ui.76b0fb6ad18939ac"), launcher_cache: "Cache do launcher", application: uiText("ui.4fe101016fd71f92"), external_instances: uiText("ui.b59623f79c0f2cf9") });
+    const storageLabels: Record<string, string> = $derived({ 'local-servers': uiText('localServer.storage'), libraries: uiText("settings.catLibraries"), assets: uiText("ui.beb65d096de336b3"), versions: uiText("settings.catVersions"), instances: uiText("instances.title"), mods: "Mods", logs: "Logs", cache: uiText("ui.ca803301db3bf0aa"), downloads: "Downloads", java: "Java do launcher", launcher_data: uiText("ui.2b5c717f30be9c31"), configuration: uiText("ui.76b0fb6ad18939ac"), launcher_cache: "Cache do launcher", webview_cache: "Cache do WebView2", application: uiText("ui.4fe101016fd71f92"), external_instances: uiText("ui.b59623f79c0f2cf9") });
+	const storageDescriptions: Record<string, string> = {
+		instances: "Mundos, mods instalados e configurações das instâncias",
+		external_instances: "Instâncias fora da pasta padrão do Luxmc",
+		mods: "Repositório de mods compartilhados (deduplicáveis)",
+		assets: "Texturas, sons e idiomas compartilhados do Minecraft",
+		libraries: "Bibliotecas Java/LWJGL compartilhadas entre versões",
+		versions: "Arquivos JAR oficiais de cada versão do Minecraft",
+		java: "Runtimes Java gerenciados automaticamente pelo launcher",
+		"local-servers": "Mundos e arquivos de servidores locais dedicados",
+		cache: "Arquivos temporários e cache de modpacks (pode limpar)",
+		downloads: "Pacotes temporários de downloads (pode limpar)",
+		launcher_cache: "Cache de miniaturas e atualizações (pode limpar)",
+		webview_cache: "Cache HTTP, GPU e shaders do WebView2 (pode limpar)",
+		logs: "Registros de execução e relatórios de crash (pode limpar)",
+		launcher_data: "Banco SQLite, wallpapers, backups e worker de servidor",
+		configuration: "Preferências e configurações salvas do launcher",
+		application: "Executável principal instalado do Luxmc"
+	};
+	const storageBarColor = (category: string): string => {
+		if (category === "instances" || category === "external_instances" || category === "mods") return "bg-brand-500";
+		if (category === "assets" || category === "libraries" || category === "versions") return "bg-emerald-500";
+		if (category === "java" || category === "local-servers") return "bg-amber-500";
+		if (category === "cache" || category === "downloads" || category === "launcher_cache" || category === "webview_cache" || category === "logs") return "bg-danger";
+		if (category === "launcher_data" || category === "configuration") return "bg-purple-500";
+		return "bg-fg-subtle";
+	};
+	const isCleanableCategory = (category: string): boolean =>
+		category === "cache" || category === "downloads" || category === "launcher_cache" || category === "webview_cache" || category === "logs";
+	const sortedCategories = $derived(
+		(storageReport?.categories || []).toSorted((a, b) => b.bytes - a.bytes)
+	);
+	const maxInstanceBytes = $derived(
+		Math.max(1, ...(storageReport?.instances || []).map((i) => i.bytes))
+	);
+	const reclaimableBytes = $derived(storageReport?.reclaimableBytes ?? ((storageReport?.cacheBytes || 0) + (storageReport?.logsBytes || 0)));
 	let deletingInstanceId = $state<string | null>(null);
 	let confirmingDeleteInstance = $state<InstanceStorageInfo | null>(null);
+	let lastOptimizeSummary = $state("");
 
 	function formatBytes(bytes: number): string {
 		if (!bytes || bytes <= 0) return "0 B";
@@ -467,10 +509,44 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			const freed = await storageClearCache();
 			await handleClearCache(false);
 			await loadStorageReport(true);
+			if (freed > 0) toast(`Cache limpo: ${formatBytes(freed)} liberados.`, "success");
 			if (storageReport?.cacheBytes) toast(uiText('refinement.cleanupPartial'),'warning');
 		} catch (e) {
 			toast(uiText("ui.7e5495197cd64b80") + String(e), "error");
 		} finally { storageActivity.cleanup=null; }
+	}
+
+	async function handleOptimizeStorage() {
+		if (storageCleanup || storageLoading) return;
+		storageActivity.cleanup = "optimize";
+		lastOptimizeSummary = "";
+		try {
+			const res = await storageOptimize();
+			await handleClearCache(false);
+			await loadStorageReport(true);
+			const parts: string[] = [];
+			if (res.freedBytes > 0) parts.push(`${formatBytes(res.freedBytes)} liberados`);
+			if (res.deduplicatedFiles > 0) parts.push(`${res.deduplicatedFiles} mods deduplicados`);
+			if (res.removedOrphans > 0) parts.push(`${res.removedOrphans} pastas órfãs removidas`);
+			if (res.clearedWorkerBytes > 0) parts.push(`worker antigo limpo (${formatBytes(res.clearedWorkerBytes)})`);
+			if (res.trimmedBackups > 0) parts.push(`${res.trimmedBackups} backups antigos removidos`);
+			if (res.databaseCompacted) parts.push("banco compactado");
+			const summary = parts.length > 0 ? `Otimização concluída: ${parts.join(" · ")}.` : "Armazenamento já está otimizado!";
+			lastOptimizeSummary = summary;
+			toast(summary, "success");
+		} catch (e) {
+			toast(String(e), "error");
+		} finally {
+			storageActivity.cleanup = null;
+		}
+	}
+
+	async function handleOpenStorageFolder(path: string) {
+		try {
+			await storageOpenPath(path);
+		} catch (e) {
+			toast(String(e), "error");
+		}
 	}
 
 	async function handleDeleteInstance(inst: InstanceStorageInfo) {
@@ -489,59 +565,89 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 </script>
 
-<div class="settings-page flex flex-col gap-6 pb-16 max-w-6xl mx-auto w-full">
-	
-    <header class="product-header flex flex-wrap items-center gap-4">
-        <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-brand-400/20 bg-brand-500/10 text-brand-400"><SlidersHorizontal class="h-6 w-6" /></span>
-        <div><p class="page-eyebrow">Luxmc</p><h1 class="mt-1 text-2xl font-semibold tracking-tight text-fg">{uiText("settings.refinement.settingsTitle")}</h1></div>
-        <div class="ml-auto flex items-center gap-2">
-            <a href="/workshop" class={launcherButton({ variant: "ghost" })}>{uiText("workshop.title")}</a>
-            <button type="button" class={launcherButton({ variant: "secondary" })} onclick={() => goto("/")}>
-                <ArrowLeft class="mr-2 h-4 w-4" />Voltar
-            </button>
-        </div>
-    </header>
-    <div class="settings-workspace grid items-start gap-5 lg:grid-cols-[190px_minmax(0,1fr)]">
-    <div class="settings-navigation grid grid-cols-2 gap-1 sm:grid-cols-4 lg:grid-cols-1 lg:sticky lg:top-3" role="tablist" aria-label={uiText("settings.refinement.settingsTitle")} tabindex="-1" onkeydown={handleSettingsTabKeys}>
-        {#each settingsTabGroups as group}
-            <span class="settings-nav-group">{group.label}</span>
-            {#each group.tabs as tab}
-                <button type="button" role="tab" id={`settings-tab-${tab.id}`} aria-controls="settings-panel" aria-selected={activeTab === tab.id} tabindex={activeTab === tab.id ? 0 : -1} onclick={() => activeTab = tab.id as SettingsTab} class={launcherButton({ variant: activeTab === tab.id ? "tinted" : "ghost", class: "settings-nav-item h-auto min-h-10 w-full gap-3 px-3 justify-start text-[13px]" })}><tab.icon class="h-4 w-4" /><span>{tab.label}</span></button>
-            {/each}
-        {/each}
-    </div>
-    <div use:pageMotion={activeTab} id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${activeTab}`} class="min-w-0 space-y-6">
+<div class="settings-page mx-auto flex w-full max-w-6xl flex-col gap-4 pb-8">
+	<div class="settings-shell">
+		<header class="flex flex-wrap items-center justify-between gap-4 border-b border-fg/[0.08] bg-bg/20 px-5 py-4 sm:px-6">
+			<div class="flex items-center gap-3.5">
+				<span class="grid h-10 w-10 shrink-0 place-items-center rounded-sm border border-brand-400/25 bg-brand-500/12 text-brand-300">
+					<SlidersHorizontal class="h-5 w-5" />
+				</span>
+				<div>
+					<p class="text-[10px] font-bold uppercase tracking-[0.16em] text-brand-300">Luxmc</p>
+					<h1 class="text-lg font-bold tracking-tight text-fg sm:text-xl">{uiText("settings.refinement.settingsTitle")}</h1>
+				</div>
+			</div>
+			<div class="flex items-center gap-2">
+				<a
+					href="/workshop"
+					class="inline-flex h-9 items-center gap-2 rounded-sm border border-fg/14 bg-bg/55 px-3.5 text-xs font-semibold text-fg transition-colors hover:border-brand-400/50 hover:bg-bg-subtle"
+				>
+					{uiText("workshop.title")}
+				</a>
+				<button
+					type="button"
+					onclick={() => goto("/")}
+					class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm border border-fg/14 bg-bg/55 px-3.5 text-xs font-semibold text-fg transition-colors hover:border-fg/25 hover:bg-bg-subtle"
+				>
+					<ArrowLeft class="h-3.5 w-3.5" />
+					Voltar
+				</button>
+			</div>
+		</header>
+
+		<div class="settings-workspace">
+			<div class="settings-navigation" role="tablist" aria-label={uiText("settings.refinement.settingsTitle")} tabindex="-1" onkeydown={handleSettingsTabKeys}>
+				{#each settingsTabGroups as group}
+					<span class="settings-nav-group">{group.label}</span>
+					{#each group.tabs as tab}
+						<button
+							type="button"
+							role="tab"
+							id={`settings-tab-${tab.id}`}
+							aria-controls="settings-panel"
+							aria-selected={activeTab === tab.id}
+							tabindex={activeTab === tab.id ? 0 : -1}
+							onclick={() => activeTab = tab.id as SettingsTab}
+						>
+							<tab.icon class="h-4 w-4" />
+							<span>{tab.label}</span>
+						</button>
+					{/each}
+				{/each}
+			</div>
+
+			<div use:pageMotion={activeTab} id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${activeTab}`} class="min-w-0 space-y-5">
 
 	{#if activeTab === "general"}
-		<div class="space-y-6">
+		<div class="space-y-5">
 			<div class="flex items-center justify-between">
-				<h2 class="text-2xl font-bold text-fg tracking-tight">{t("settings.general")}</h2>
-				<span class="text-xs font-mono font-semibold px-2.5 py-1 rounded-lg bg-fg/5 text-fg/60 border border-fg/10">
+				<h2 class="text-lg font-bold tracking-tight text-fg">{t("settings.general")}</h2>
+				<span class="rounded-xs border border-fg/12 bg-bg/55 px-2.5 py-1 font-mono text-[11px] font-semibold text-fg-muted">
 					{t("settings.version", { version: APP_VERSION })}
 				</span>
 			</div>
 
-			<div class="bg-gradient-to-r from-brand-500/10 via-bg-elevated to-blue-500/10 border border-brand-500/20 rounded-3xl p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-				<div class="space-y-1.5">
-					<div class="flex items-center gap-2">
-						<span class="text-xs font-bold uppercase tracking-wider text-brand-400 flex items-center gap-1.5">
-							<Sparkles class="w-3.5 h-3.5" /> {t("settings.autoUpdaterTitle")}
+			<div class="flex flex-col justify-between gap-4 rounded-md border border-brand-400/25 bg-gradient-to-r from-brand-500/[0.14] via-bg-subtle/45 to-amethyst-500/[0.12] px-5 py-4 md:flex-row md:items-center">
+				<div class="space-y-1">
+					<div class="flex flex-wrap items-center gap-2">
+						<span class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-brand-300">
+							<Sparkles class="h-3.5 w-3.5" /> {t("settings.autoUpdaterTitle")}
 						</span>
 						{#if updaterStore.updateAvailable}
-							<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 animate-pulse">
+							<span class="rounded-xs border border-success/35 bg-success/15 px-2 py-0.5 text-[10px] font-bold text-success">
 								{t("settings.newVersionAvailable")}
 							</span>
 						{:else if updaterStore.verificationStatus === "current"}
-							<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-fg/5 text-fg/60 border border-fg/10">
+							<span class="rounded-xs border border-fg/12 bg-bg/60 px-2 py-0.5 text-[10px] font-semibold text-fg-muted">
 								{t("settings.systemUpToDate")}
 							</span>
 						{:else}
-							<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-fg/5 text-fg/60 border border-fg/10">
+							<span class="rounded-xs border border-fg/12 bg-bg/60 px-2 py-0.5 text-[10px] font-semibold text-fg-muted">
 								{updaterStore.verificationStatus === "failed" ? t("settings.updateCheckUnavailable") : updaterStore.isChecking ? t("settings.checking") : t("settings.installedVersionBadge")}
 							</span>
 						{/if}
 					</div>
-					<h3 class="text-base font-bold text-fg">
+					<h3 class="text-[15px] font-bold text-fg">
 						{#if updaterStore.updateAvailable}
 							{t("settings.versionReady", { version: updaterStore.newVersion || APP_VERSION })}
 						{:else if updaterStore.verificationStatus === "current"}
@@ -550,7 +656,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							{t("settings.versionInstalled", { version: updaterStore.currentVersion || APP_VERSION })}
 						{/if}
 					</h3>
-					<p class="text-xs text-fg/50">
+					<p class="text-xs text-fg-muted">
 						{#if updaterStore.lastChecked}
 							{t("settings.lastCheck", { time: new Date(updaterStore.lastChecked).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })}
 						{:else}
@@ -559,18 +665,18 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					</p>
 				</div>
 
-				<div class="flex items-center gap-3 shrink-0">
+				<div class="flex shrink-0 items-center gap-3">
 					{#if updaterStore.updateAvailable}
 						<button
 							type="button"
 							onclick={() => updaterStore.showModal = true}
 							disabled={updaterStore.isDownloading}
-							class={launcherButton({ variant: "primary", size: "sm", class: "flex items-center gap-2" })}
+							class={launcherButton({ variant: "primary", size: "sm", class: "flex items-center gap-2 rounded-sm" })}
 						>
 							{#if updaterStore.isDownloading}
-								<RefreshCw class="w-4 h-4 animate-spin" /> {t("settings.downloadingProgress", { percent: updaterStore.downloadProgress })}
+								<RefreshCw class="h-4 w-4 animate-spin" /> {t("settings.downloadingProgress", { percent: updaterStore.downloadProgress })}
 							{:else}
-								<Download class="w-4 h-4" /> {t("settings.updateNow")}
+								<Download class="h-4 w-4" /> {t("settings.updateNow")}
 							{/if}
 						</button>
 					{:else}
@@ -578,43 +684,42 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							type="button"
 							onclick={() => updaterStore.check(true)}
 							disabled={updaterStore.isChecking}
-							class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-2" })}
+							class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-2 rounded-sm" })}
 						>
-							<RefreshCw class="w-4 h-4 {updaterStore.isChecking ? 'animate-spin text-brand-400' : 'text-fg/60'}" />
+							<RefreshCw class="h-4 w-4 {updaterStore.isChecking ? 'animate-spin text-brand-400' : 'text-fg-muted'}" />
 							{updaterStore.isChecking ? t("settings.checking") : t("settings.checkUpdates")}
 						</button>
 					{/if}
 				</div>
 			</div>
 
-			<div class="bg-bg-elevated border border-fg/5 rounded-3xl px-6 py-2 shadow-sm divide-y divide-white/5">
-				
-				<div class="flex items-center justify-between py-5 gap-6">
-					<div class="space-y-1 max-w-xl">
-						<h3 class="text-sm font-bold text-fg">{t("settings.releaseChannel")}</h3>
-						<p class="text-xs text-fg/50 leading-relaxed">{t("settings.releaseChannelDesc")}</p>
+			<div class="divide-y divide-fg/[0.08]">
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5">
+						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.releaseChannel")}</h3>
+						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.releaseChannelDesc")}</p>
 					</div>
 					<select
 						bind:value={releaseChannel}
-                        aria-label={t("settings.releaseChannel")}
+						aria-label={t("settings.releaseChannel")}
 						onchange={saveGeneral}
-						class="bg-bg-elevated border border-fg/10 rounded-xl px-4 py-2 text-xs font-semibold text-fg outline-none focus:border-blue-500 cursor-pointer min-w-[140px]"
+						class="min-w-[168px] cursor-pointer text-xs font-semibold text-fg outline-none focus:border-brand-400"
 					>
 						<option value="stable">{uiText("ui.90ee305714d71033")}</option>
 						<option value="beta">{uiText("ui.703390318bd55aef")}</option>
 					</select>
 				</div>
 
-				<div class="flex items-center justify-between py-5 gap-6">
-					<div class="space-y-1 max-w-xl">
-						<h3 class="text-sm font-bold text-fg">{t("settings.concurrentDownloads")}</h3>
-						<p class="text-xs text-fg/50 leading-relaxed">{t("settings.concurrentDownloadsDesc")}</p>
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5">
+						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.concurrentDownloads")}</h3>
+						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.concurrentDownloadsDesc")}</p>
 					</div>
 					<select
 						bind:value={concurrentDownloads}
-                        aria-label={t("settings.concurrentDownloads")}
+						aria-label={t("settings.concurrentDownloads")}
 						onchange={saveGeneral}
-						class="bg-bg-elevated border border-fg/10 rounded-xl px-4 py-2 text-xs font-semibold text-fg outline-none focus:border-blue-500 cursor-pointer min-w-[100px]"
+						class="min-w-[168px] cursor-pointer text-xs font-semibold text-fg outline-none focus:border-brand-400"
 					>
 						<option value={2}>2</option>
 						<option value={4}>4</option>
@@ -624,38 +729,39 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					</select>
 				</div>
 
-				<div class="flex items-center justify-between py-5 gap-6">
-					<div class="space-y-1 max-w-xl">
-						<h3 class="text-sm font-bold text-fg">{t("settings.gameResolution")}</h3>
-						<p class="text-xs text-fg/50 leading-relaxed">{t("settings.gameResolutionDesc")}</p>
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5">
+						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.gameResolution")}</h3>
+						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.gameResolutionDesc")}</p>
 					</div>
 					<select
 						bind:value={gameResolution}
-                        aria-label={t("settings.gameResolution")}
+						aria-label={t("settings.gameResolution")}
 						onchange={saveGeneral}
-						class="bg-bg-elevated border border-fg/10 rounded-xl px-4 py-2 text-xs font-semibold text-fg outline-none focus:border-blue-500 cursor-pointer min-w-[140px]"
+						class="min-w-[168px] cursor-pointer text-xs font-semibold text-fg outline-none focus:border-brand-400"
 					>
 						<option value="default">{t("settings.resolutionDefault")}</option>
 						<option value="1920x1080">{uiText("ui.b885a510fc820652")}</option>
 						<option value="1280x720">{uiText("ui.1c3b80a3b75d7074")}</option>
 						<option value="fullscreen">{t("settings.resolutionFullscreen")}</option>
-                        <option value="custom">{uiText("settings.refinement.customResolution")}</option>
+						<option value="custom">{uiText("settings.refinement.customResolution")}</option>
 					</select>
 				</div>
 
-                {#if gameResolution === "custom"}
-                    <div class="grid grid-cols-1 gap-4 py-5 sm:grid-cols-2">
-                        <label class="space-y-2 text-sm text-fg"><span>{uiText("settings.refinement.resolutionWidth")}</span><input type="number" min="640" max="7680" step="1" bind:value={customResWidth} onchange={updateDefaultResolution} class="w-full rounded-xl border border-border bg-bg-elevated p-3 text-fg" /></label>
-                        <label class="space-y-2 text-sm text-fg"><span>{uiText("settings.refinement.resolutionHeight")}</span><input type="number" min="360" max="4320" step="1" bind:value={customResHeight} onchange={updateDefaultResolution} class="w-full rounded-xl border border-border bg-bg-elevated p-3 text-fg" /></label>
-                    </div>
-                {/if}
-				<div class="flex items-center justify-between py-5 gap-6">
-					<div class="space-y-1 max-w-xl">
+				{#if gameResolution === "custom"}
+					<div class="grid grid-cols-1 gap-4 py-4 sm:grid-cols-2">
+						<label class="space-y-1.5 text-xs font-medium text-fg"><span>{uiText("settings.refinement.resolutionWidth")}</span><input type="number" min="640" max="7680" step="1" bind:value={customResWidth} onchange={updateDefaultResolution} class="h-9 w-full rounded-sm border border-fg/14 bg-bg/65 px-3 text-fg outline-none focus:border-brand-400" /></label>
+						<label class="space-y-1.5 text-xs font-medium text-fg"><span>{uiText("settings.refinement.resolutionHeight")}</span><input type="number" min="360" max="4320" step="1" bind:value={customResHeight} onchange={updateDefaultResolution} class="h-9 w-full rounded-sm border border-fg/14 bg-bg/65 px-3 text-fg outline-none focus:border-brand-400" /></label>
+					</div>
+				{/if}
+
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5">
 						<div class="flex items-center gap-2">
-							<h3 class="text-sm font-bold text-fg">{t("settings.discordRpcTitle")}</h3>
-							<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-400">{uiText("app.version")}</span>
+							<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.discordRpcTitle")}</h3>
+							<span class="rounded-xs border border-brand-400/25 bg-brand-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand-300">{uiText("app.version")}</span>
 						</div>
-						<p class="text-xs text-fg/50 leading-relaxed">{t("settings.discordRpcDesc")}</p>
+						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.discordRpcDesc")}</p>
 					</div>
 					<button
 						type="button"
@@ -669,16 +775,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					</button>
 				</div>
 
-				<div class="flex items-center justify-between py-5 gap-6">
-					<div class="space-y-1 max-w-xl">
-						<h3 class="text-sm font-bold text-fg">{t("settings.launcherActionTitle")}</h3>
-						<p class="text-xs text-fg/50 leading-relaxed">{t("settings.launcherActionDesc")}</p>
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5">
+						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.launcherActionTitle")}</h3>
+						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.launcherActionDesc")}</p>
 					</div>
 					<select
 						bind:value={launcherAction}
-                        aria-label={t("settings.launcherActionTitle")}
+						aria-label={t("settings.launcherActionTitle")}
 						onchange={saveGeneral}
-						class="bg-bg-elevated border border-fg/10 rounded-xl px-4 py-2 text-xs font-semibold text-fg outline-none focus:border-brand-500 cursor-pointer min-w-[150px]"
+						class="min-w-[168px] cursor-pointer text-xs font-semibold text-fg outline-none focus:border-brand-400"
 					>
 						<option value="keep_open">{t("settings.launcherActionNone")}</option>
 						<option value="hide_reopen">{t("settings.launcherActionHide")}</option>
@@ -686,15 +792,15 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					</select>
 				</div>
 
-				<div class="flex items-center justify-between gap-6 py-5">
-                    <div class="max-w-xl space-y-1"><h3 class="text-sm font-bold text-fg">{uiText("settings.closeToTrayTitle")}</h3><p class="text-xs leading-relaxed text-fg/60">{uiText("settings.closeToTrayDesc")}</p></div>
-                    <button type="button" role="switch" aria-checked={settings.value.closeToTray !== false} aria-label={uiText("settings.closeToTrayTitle")} onclick={() => settings.patch({ closeToTray: settings.value.closeToTray === false })} class="relative h-6 w-12 shrink-0 rounded-full border transition-colors {settings.value.closeToTray !== false ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15'}"><span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-fg transition-transform {settings.value.closeToTray !== false ? 'translate-x-6' : ''}"></span></button>
-                </div>
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5"><h3 class="text-[13.5px] font-semibold text-fg">{uiText("settings.closeToTrayTitle")}</h3><p class="text-xs leading-relaxed text-fg-muted">{uiText("settings.closeToTrayDesc")}</p></div>
+					<button type="button" role="switch" aria-checked={settings.value.closeToTray !== false} aria-label={uiText("settings.closeToTrayTitle")} onclick={() => settings.patch({ closeToTray: settings.value.closeToTray === false })} class="relative h-6 w-12 shrink-0 rounded-full border transition-colors {settings.value.closeToTray !== false ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15'}"><span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-fg transition-transform {settings.value.closeToTray !== false ? 'translate-x-6' : ''}"></span></button>
+				</div>
 
-                <div class="flex items-center justify-between py-5 gap-6">
-					<div class="space-y-1 max-w-xl">
-						<h3 class="text-sm font-bold text-fg">{t("settings.closeWarningTitle")}</h3>
-						<p class="text-xs text-fg/50 leading-relaxed">{t("settings.closeWarningDesc")}</p>
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5">
+						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.closeWarningTitle")}</h3>
+						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.closeWarningDesc")}</p>
 					</div>
 					<button
 						type="button"
@@ -708,10 +814,84 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					</button>
 				</div>
 
-				<div class="flex items-center justify-between py-5 gap-6">
-					<div class="space-y-1 max-w-xl">
-						<h3 class="text-sm font-bold text-fg">{t("settings.perfModeTitle")}</h3>
-						<p class="text-xs text-fg/50 leading-relaxed">{t("settings.perfModeDesc")}</p>
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5">
+						<div class="flex items-center gap-2">
+							<h3 class="text-[13.5px] font-semibold text-fg">Backup automático de mundos</h3>
+							<span class="rounded-xs border border-success/30 bg-success/12 px-1.5 py-0.5 text-[10px] font-bold text-success">Proteção</span>
+						</div>
+						<p class="text-xs leading-relaxed text-fg-muted">Cria automaticamente um backup diário dos seus mundos antes de abrir o Minecraft (mantendo até 5 por mundo).</p>
+					</div>
+					<button
+						type="button"
+						role="switch"
+						aria-checked={Boolean(settings.value.autoBackup)}
+						aria-label="Backup automático de mundos"
+						onclick={() => settings.patch({ autoBackup: !settings.value.autoBackup })}
+						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors {settings.value.autoBackup ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15'}"
+					>
+						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-fg transition-transform {settings.value.autoBackup ? 'translate-x-6' : ''}"></span>
+					</button>
+				</div>
+
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5">
+						<h3 class="text-[13.5px] font-semibold text-fg">Pré-carregar ícones de mods e pacotes</h3>
+						<p class="text-xs leading-relaxed text-fg-muted">Carrega em segundo plano as capas dos mods da instância ativa para abrir a aba instantaneamente.</p>
+					</div>
+					<button
+						type="button"
+						role="switch"
+						aria-checked={settings.value.preloadContentIcons !== false}
+						aria-label="Pré-carregar ícones de mods e pacotes"
+						onclick={() => settings.patch({ preloadContentIcons: settings.value.preloadContentIcons === false })}
+						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors {settings.value.preloadContentIcons !== false ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15'}"
+					>
+						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-fg transition-transform {settings.value.preloadContentIcons !== false ? 'translate-x-6' : ''}"></span>
+					</button>
+				</div>
+
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5">
+						<h3 class="text-[13.5px] font-semibold text-fg">Efeitos sonoros da interface</h3>
+						<p class="text-xs leading-relaxed text-fg-muted">Ativa ou desativa os sons sutis de cliques, conquistas e notificações do launcher.</p>
+					</div>
+					<button
+						type="button"
+						role="switch"
+						aria-checked={settings.value.soundEnabled !== false}
+						aria-label="Efeitos sonoros da interface"
+						onclick={() => settings.patch({ soundEnabled: settings.value.soundEnabled === false })}
+						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors {settings.value.soundEnabled !== false ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15'}"
+					>
+						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-fg transition-transform {settings.value.soundEnabled !== false ? 'translate-x-6' : ''}"></span>
+					</button>
+				</div>
+
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5">
+						<div class="flex items-center gap-2">
+							<h3 class="text-[13.5px] font-semibold text-fg">Modo Desempenho & Motor Multi-Thread</h3>
+							<span class="rounded-xs border border-brand-400/30 bg-brand-500/12 px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-300">3 threads</span>
+						</div>
+						<p class="text-xs leading-relaxed text-fg-muted">Reduz efeitos visuais pesados da interface enquanto o motor dedicado de 3 threads mantém downloads e catálogos fluidos.</p>
+					</div>
+					<button
+						type="button"
+						role="switch"
+						aria-checked={performanceMode}
+						aria-label="Modo Desempenho"
+						onclick={() => { performanceMode = !performanceMode; saveGeneral(); }}
+						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors {performanceMode ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15'}"
+					>
+						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-fg transition-transform {performanceMode ? 'translate-x-6' : ''}"></span>
+					</button>
+				</div>
+
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5">
+						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.perfModeTitle")}</h3>
+						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.perfModeDesc")}</p>
 					</div>
 					<button
 						type="button"
@@ -724,23 +904,21 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						<span class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform duration-200 shadow-md {performanceMode ? 'translate-x-6' : ''}"></span>
 					</button>
 				</div>
-
 			</div>
-
 		</div>
 
 	{:else if activeTab === "accounts"}
-		<div class="space-y-6">
-			<h2 class="text-2xl font-bold text-fg tracking-tight">{t("settings.accountsTitle")}</h2>
+		<div class="space-y-5">
+			<h2 class="text-lg font-bold tracking-tight text-fg">{t("settings.accountsTitle")}</h2>
 
-			<div class="bg-bg-elevated border border-fg/5 rounded-3xl p-6 shadow-sm space-y-6">
-				<div class="flex items-center justify-between p-4 rounded-2xl bg-bg-elevated border border-fg/5">
+			<div class="space-y-4 rounded-md border border-fg/10 bg-bg/40 p-5">
+				<div class="flex items-center justify-between gap-4 rounded-sm border border-fg/10 bg-bg-subtle/40 p-4">
 					<div class="flex items-center gap-4">
-						<div class="w-12 h-12 rounded-2xl bg-bg-overlay/40 border border-fg/10 overflow-hidden flex items-center justify-center">
+						<div class="flex h-12 w-12 items-center justify-center overflow-hidden rounded-sm border border-fg/12 bg-bg-overlay/40">
 							<img loading="lazy" decoding="async"
 								src={activeSkinStore.current.avatarUrl || account.value?.avatarUrl || (account.value?.uuid ? "https://mc-heads.net/avatar/" + account.value.uuid + "/100" : "/logo.png")}
 								alt={uiText("ui.ca8e826d9c2ec401")}
-								class="w-full h-full object-cover"
+								class="h-full w-full object-cover"
 								onerror={(e) => {
 									const img = e.currentTarget as HTMLImageElement;
 									const fallback = account.value?.username ? `https://mc-heads.net/avatar/${account.value.username}/100` : "/logo.png";
@@ -753,13 +931,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							<div class="flex items-center gap-2">
 								<h3 class="text-sm font-bold text-fg">{currentUsername}</h3>
 								{#if isMicrosoft}
-									<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-[10px] font-bold text-emerald-400">
+									<span class="inline-flex items-center gap-1.5 rounded-xs border border-success/30 bg-success/10 px-2 py-0.5 text-[10px] font-bold text-success">
 										<MicrosoftLogo size={11} />
 										Microsoft
 									</span>
 								{/if}
 							</div>
-							<p class="text-xs text-fg/50 flex items-center gap-1.5 mt-0.5">
+							<p class="mt-0.5 flex items-center gap-1.5 text-xs text-fg-muted">
 								{#if isMicrosoft}
 									<MicrosoftLogo size={12} />
 									<span>{t("settings.msAccountOnline")}</span>
@@ -770,54 +948,57 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						</div>
 					</div>
 
-					<a
-						href="/"
-						class={launcherButton({ variant: "secondary" })}
+					<button
+						type="button"
+						onclick={() => {
+							appState.showProfileModal = true;
+						}}
+						class={launcherButton({ variant: "secondary", size: "sm", class: "rounded-sm" })}
 					>
 						{t("settings.switchAccount")}
-					</a>
+					</button>
 				</div>
 
-				<div class="p-4 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-xs text-blue-300 leading-relaxed space-y-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+				<div class="flex flex-col justify-between gap-4 rounded-sm border border-brand-400/25 bg-brand-500/10 p-4 text-xs leading-relaxed text-brand-300 sm:flex-row sm:items-center">
 					<div class="space-y-1">
 						<p class="font-bold">{t("settings.webPortalManagement")}</p>
-						<p class="text-fg/60">{t("settings.webPortalManagementDesc")}</p>
+						<p class="text-fg-muted">{t("settings.webPortalManagementDesc")}</p>
 					</div>
 					<button
 						type="button"
 						onclick={() => openUrl("https://luxmc-r92.pages.dev")}
-						class={launcherButton({ variant: "primary", size: "sm", class: "shrink-0 flex items-center gap-2" })}
+						class={launcherButton({ variant: "primary", size: "sm", class: "flex shrink-0 items-center gap-2 rounded-sm" })}
 					>
 						<span>{t("settings.openWebPortal")}</span>
-						<ExternalLink class="w-3.5 h-3.5" />
+						<ExternalLink class="h-3.5 w-3.5" />
 					</button>
 				</div>
 			</div>
 		</div>
 
 	{:else if activeTab === "language"}
-		<div class="space-y-6">
+		<div class="space-y-5">
 			<div>
-				<h2 class="text-2xl font-bold text-fg tracking-tight">{t("settings.languageTitle")}</h2>
-				<p class="text-xs text-fg/50 mt-1">{t("settings.languageDesc")}</p>
+				<h2 class="text-lg font-bold tracking-tight text-fg">{t("settings.languageTitle")}</h2>
+				<p class="mt-1 text-xs text-fg-muted">{t("settings.languageDesc")}</p>
 			</div>
 
-			<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+			<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
 				<button
 					type="button"
 					onclick={() => handleLangChange("pt-BR")}
-					class="p-5 rounded-2xl border flex items-center justify-between gap-4 transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer active:scale-[0.98] text-left {currentLang === 'pt-BR' ? 'border-brand-500 bg-bg-subtle ring-2 ring-brand-500/30 shadow-lg' : 'border-fg/5 bg-bg-elevated hover:border-fg/20'}"
+					class="flex cursor-pointer items-center justify-between gap-4 rounded-sm border p-4 text-left transition-colors active:scale-[0.99] {currentLang === 'pt-BR' ? 'border-brand-400 bg-brand-500/15' : 'border-fg/10 bg-bg/45 hover:border-fg/25'}"
 				>
 					<div class="flex items-center gap-3.5">
 						<span class="text-2xl">🇧🇷</span>
 						<div>
 							<div class="text-sm font-bold text-fg">Português (Brasil)</div>
-							<div class="text-[11px] text-fg/40">{uiText("ui.40e3de31827f82c2")}</div>
+							<div class="text-[11px] text-fg-muted">{uiText("ui.40e3de31827f82c2")}</div>
 						</div>
 					</div>
 					{#if currentLang === "pt-BR"}
-						<div class="w-6 h-6 rounded-full bg-brand-500 text-brand-foreground flex items-center justify-center shrink-0">
-							<Check class="w-4 h-4 stroke-[3]" />
+						<div class="flex h-6 w-6 shrink-0 items-center justify-center rounded-xs bg-brand-500 text-brand-foreground">
+							<Check class="h-3.5 w-3.5 stroke-[3]" />
 						</div>
 					{/if}
 				</button>
@@ -825,18 +1006,18 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				<button
 					type="button"
 					onclick={() => handleLangChange("en")}
-					class="p-5 rounded-2xl border flex items-center justify-between gap-4 transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer active:scale-[0.98] text-left {currentLang === 'en' ? 'border-brand-500 bg-bg-subtle ring-2 ring-brand-500/30 shadow-lg' : 'border-fg/5 bg-bg-elevated hover:border-fg/20'}"
+					class="flex cursor-pointer items-center justify-between gap-4 rounded-sm border p-4 text-left transition-colors active:scale-[0.99] {currentLang === 'en' ? 'border-brand-400 bg-brand-500/15' : 'border-fg/10 bg-bg/45 hover:border-fg/25'}"
 				>
 					<div class="flex items-center gap-3.5">
 						<span class="text-2xl">🇺🇸</span>
 						<div>
 							<div class="text-sm font-bold text-fg">{uiText("settings.languageEnglish")}</div>
-							<div class="text-[11px] text-fg/40">{uiText("ui.e0c91282ad522a2b")}</div>
+							<div class="text-[11px] text-fg-muted">{uiText("ui.e0c91282ad522a2b")}</div>
 						</div>
 					</div>
 					{#if currentLang === "en"}
-						<div class="w-6 h-6 rounded-full bg-brand-500 text-brand-foreground flex items-center justify-center shrink-0">
-							<Check class="w-4 h-4 stroke-[3]" />
+						<div class="flex h-6 w-6 shrink-0 items-center justify-center rounded-xs bg-brand-500 text-brand-foreground">
+							<Check class="h-3.5 w-3.5 stroke-[3]" />
 						</div>
 					{/if}
 				</button>
@@ -844,18 +1025,18 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				<button
 					type="button"
 					onclick={() => handleLangChange("es")}
-					class="p-5 rounded-2xl border flex items-center justify-between gap-4 transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer active:scale-[0.98] text-left {currentLang === 'es' ? 'border-brand-500 bg-bg-subtle ring-2 ring-brand-500/30 shadow-lg' : 'border-fg/5 bg-bg-elevated hover:border-fg/20'}"
+					class="flex cursor-pointer items-center justify-between gap-4 rounded-sm border p-4 text-left transition-colors active:scale-[0.99] {currentLang === 'es' ? 'border-brand-400 bg-brand-500/15' : 'border-fg/10 bg-bg/45 hover:border-fg/25'}"
 				>
 					<div class="flex items-center gap-3.5">
 						<span class="text-2xl">🇪🇸</span>
 						<div>
 							<div class="text-sm font-bold text-fg">{uiText("ui.94b382b61b9dde0f")}</div>
-							<div class="text-[11px] text-fg/40">{uiText("ui.54349b39698bfa7f")}</div>
+							<div class="text-[11px] text-fg-muted">{uiText("ui.54349b39698bfa7f")}</div>
 						</div>
 					</div>
 					{#if currentLang === "es"}
-						<div class="w-6 h-6 rounded-full bg-brand-500 text-brand-foreground flex items-center justify-center shrink-0">
-							<Check class="w-4 h-4 stroke-[3]" />
+						<div class="flex h-6 w-6 shrink-0 items-center justify-center rounded-xs bg-brand-500 text-brand-foreground">
+							<Check class="h-3.5 w-3.5 stroke-[3]" />
 						</div>
 					{/if}
 				</button>
@@ -863,40 +1044,37 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		</div>
 
 	{:else if activeTab === "appearance"}
-		<div class="space-y-6">
+		<div class="space-y-5">
 			<div class="flex items-center justify-between">
-				<div class="flex items-center gap-2.5">
-					<h2 class="text-2xl font-bold text-fg tracking-tight">{t("settings.tabs.appearance")}</h2>
-				</div>
-				<span class="text-xs text-fg/50">{t("settings.accentColorHint")}</span>
+				<h2 class="text-lg font-bold tracking-tight text-fg">{t("settings.tabs.appearance")}</h2>
+				<span class="text-xs text-fg-muted">{t("settings.accentColorHint")}</span>
 			</div>
 
-			<div class="bg-bg-elevated border border-fg/5 rounded-3xl p-6 shadow-sm">
+			<div class="rounded-md border border-fg/10 bg-bg/40 p-5">
 				<ThemeSection section="appearance" onSave={() => schedulePersist()} />
 			</div>
 		</div>
 
-    {:else if activeTab === "interface"}
-        <ExperienceSection />
-    {:else if activeTab === "wallpaper"}
-        <h2 class="text-2xl font-bold text-fg">{t('extendedSettings.wallpaper')}</h2>
-        <p class="text-sm text-fg-muted">{t('extendedSettings.wallpaperHelp')}</p>
-        <ThemeSection section="wallpaper" onSave={() => schedulePersist()} />
-        <RenderingSection />
-    {:else if activeTab === "plugins"}
-        <PluginManager showHeader={false} />
-    {:else if activeTab === "catalog"}
-        <CatalogSection />
+	{:else if activeTab === "interface"}
+		<ExperienceSection />
+	{:else if activeTab === "wallpaper"}
+		<h2 class="text-lg font-bold tracking-tight text-fg">{t('extendedSettings.wallpaper')}</h2>
+		<p class="text-xs text-fg-muted">{t('extendedSettings.wallpaperHelp')}</p>
+		<ThemeSection section="wallpaper" onSave={() => schedulePersist()} />
+		<RenderingSection />
+	{:else if activeTab === "plugins"}
+		<PluginManager showHeader={false} />
+	{:else if activeTab === "catalog"}
+		<CatalogSection />
 	{:else if activeTab === "java"}
-		<div class="space-y-6">
-			<h2 class="text-2xl font-bold text-fg tracking-tight">{t("settings.tabs.java")}</h2>
+		<div class="space-y-5">
+			<h2 class="text-lg font-bold tracking-tight text-fg">{t("settings.tabs.java")}</h2>
 
-			<div class="bg-bg-elevated border border-fg/5 rounded-3xl px-6 py-2 shadow-sm divide-y divide-white/5">
-				
-				<div class="flex items-center justify-between py-5 gap-6">
-					<div class="space-y-1 max-w-xl">
-						<h3 class="text-sm font-bold text-fg">{t("settings.javaPath")}</h3>
-						<p class="text-xs text-fg/50 leading-relaxed">{t("settings.javaPathHint")}</p>
+			<div class="divide-y divide-fg/[0.08]">
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5">
+						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.javaPath")}</h3>
+						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.javaPathHint")}</p>
 					</div>
 					<div class="flex items-center gap-2">
 						<input
@@ -904,23 +1082,23 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							placeholder={t("settings.javaPathAuto")}
 							bind:value={javaPathInput}
 							onchange={saveJava}
-							class="bg-bg-elevated border border-fg/10 rounded-xl px-3 py-2 text-xs text-fg font-mono placeholder:text-fg/30 outline-none w-56"
+							class="h-9 w-56 rounded-sm border border-fg/14 bg-bg/65 px-3 font-mono text-xs text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400"
 						/>
 						<button
 							type="button"
 							onclick={browseJavaPath}
-							class={launcherButton({ variant: "secondary", size: "sm", class: "" })}
+							class={launcherButton({ variant: "secondary", size: "sm", class: "rounded-sm" })}
 						>
 							{t("settings.browse")}
 						</button>
 					</div>
 				</div>
 
-				<div class="py-5 space-y-3">
+				<div class="space-y-3 py-4">
 					<div class="flex items-center justify-between gap-6">
-						<div class="space-y-1 max-w-xl">
-							<h3 class="text-sm font-bold text-fg">{t("settings.ramAllocation")}</h3>
-							<p class="text-xs text-fg/50 leading-relaxed">{t("settings.ramAllocationDesc", { current: maxRamGb })}</p>
+						<div class="max-w-xl space-y-0.5">
+							<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.ramAllocation")}</h3>
+							<p class="text-xs leading-relaxed text-fg-muted">{t("settings.ramAllocationDesc", { current: maxRamGb })}</p>
 						</div>
 						<div class="flex items-center gap-3">
 							<input
@@ -930,20 +1108,20 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								step={0.5}
 								bind:value={maxRamGb}
 								onchange={saveJava}
-								class="w-36 accent-blue-500 cursor-pointer"
+								class="w-36 cursor-pointer accent-[rgb(var(--brand-500))]"
 							/>
-							<span class="text-xs font-mono font-bold text-fg bg-bg-elevated px-3 py-1.5 rounded-xl border border-fg/10 min-w-[70px] text-center">
+							<span class="min-w-[70px] rounded-xs border border-fg/12 bg-bg/65 px-3 py-1.5 text-center font-mono text-xs font-bold text-fg">
 								{maxRamGb} GB
 							</span>
 						</div>
 					</div>
 					<div class="flex flex-wrap items-center gap-2 pt-1">
-						<span class="text-[11px] font-semibold text-fg/40 mr-1">{t("settings.ramPresets")}:</span>
+						<span class="mr-1 text-[11px] font-semibold text-fg-muted">{t("settings.ramPresets")}:</span>
 						{#each ramPresets as preset}
 							<button
 								type="button"
 								onclick={() => setRamPreset(preset)}
-								class={launcherButton({ variant: maxRamGb === preset ? "primary" : "secondary", size: "sm" })}
+								class={launcherButton({ variant: maxRamGb === preset ? "primary" : "secondary", size: "sm", class: "rounded-sm" })}
 							>
 								{preset}G
 							</button>
@@ -951,122 +1129,119 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						<button
 							type="button"
 							onclick={applyRecommendedRam}
-                            disabled={recommendingRam}
-							class={launcherButton({ variant: "secondary", size: "sm" })}
+							disabled={recommendingRam}
+							class={launcherButton({ variant: "secondary", size: "sm", class: "rounded-sm" })}
 						>
 							{uiText(recommendingRam ? "settings.checking" : "settings.refinement.recommendRam")}
 						</button>
 					</div>
 				</div>
 
-				<div class="py-5 space-y-3">
+				<div class="space-y-3 py-4">
 					<div class="flex items-center justify-between gap-6">
-						<div class="space-y-1 max-w-xl">
-							<h3 class="text-sm font-bold text-fg">{t("settings.jvmFlags")}</h3>
-							<p class="text-xs text-fg/50 leading-relaxed">{t("settings.jvmFlagsDesc")}</p>
+						<div class="max-w-xl space-y-0.5">
+							<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.jvmFlags")}</h3>
+							<p class="text-xs leading-relaxed text-fg-muted">{t("settings.jvmFlagsDesc")}</p>
 						</div>
 						<input
 							type="text"
 							bind:value={jvmArgsInput}
 							aria-label={t("settings.jvmFlags")}
 							onchange={saveJava}
-							class="bg-bg-elevated border border-fg/10 rounded-xl px-3 py-2 text-xs text-fg font-mono placeholder:text-fg/30 outline-none w-80 focus:border-blue-500"
+							class="h-9 w-80 rounded-sm border border-fg/14 bg-bg/65 px-3 font-mono text-xs text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400"
 						/>
 					</div>
 					<div class="flex flex-wrap items-center gap-2 pt-1">
-                        <span class="text-[11px] font-semibold text-fg-muted mr-1">{uiText("ui.1d096828d28c5cc3")}</span>
-                        <button type="button" onclick={() => setJvmPreset('automatic')} class={launcherButton({ variant: jvmArgsInput ? "secondary" : "primary", size: "sm" })}>{uiText("settings.refinement.automaticJvm")}</button>
-                        <button type="button" onclick={() => setJvmPreset('g1gc')} class={launcherButton({ variant: jvmArgsInput === '-XX:+UseG1GC -XX:MaxGCPauseMillis=200' ? "primary" : "secondary", size: "sm" })}>G1GC</button>
-                        <p class="w-full pt-2 text-xs leading-relaxed text-fg-muted">{uiText("settings.refinement.jvmPresetsDesc")}</p>
-
+						<span class="mr-1 text-[11px] font-semibold text-fg-muted">{uiText("ui.1d096828d28c5cc3")}</span>
+						<button type="button" onclick={() => setJvmPreset('automatic')} class={launcherButton({ variant: jvmArgsInput ? "secondary" : "primary", size: "sm", class: "rounded-sm" })}>{uiText("settings.refinement.automaticJvm")}</button>
+						<button type="button" onclick={() => setJvmPreset('g1gc')} class={launcherButton({ variant: jvmArgsInput === '-XX:+UseG1GC -XX:MaxGCPauseMillis=200' ? "primary" : "secondary", size: "sm", class: "rounded-sm" })}>G1GC</button>
+						<p class="w-full pt-2 text-xs leading-relaxed text-fg-muted">{uiText("settings.refinement.jvmPresetsDesc")}</p>
 					</div>
 				</div>
 
 				{#if runtimePlatform.isLinux}
-<div class="flex items-center justify-between py-5 gap-6">
-					<div class="space-y-1 max-w-xl">
-						<h3 class="text-sm font-bold text-fg">{t("settings.waylandTitle")}</h3>
-						<p class="text-xs text-fg/50 leading-relaxed">{t("settings.waylandDesc")}</p>
+					<div class="flex items-center justify-between gap-6 py-4">
+						<div class="max-w-xl space-y-0.5">
+							<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.waylandTitle")}</h3>
+							<p class="text-xs leading-relaxed text-fg-muted">{t("settings.waylandDesc")}</p>
+						</div>
+						<button
+							type="button"
+							role="switch"
+							aria-checked={waylandNative}
+							aria-label={uiText("ui.e3793b5f9778ce4c")}
+							onclick={() => { waylandNative = !waylandNative; saveJava(); }}
+							class="w-12 h-6 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 relative cursor-pointer border {waylandNative ? 'bg-brand-500 border-brand-400 shadow-md shadow-brand-500/30' : 'bg-fg/15 border-fg/15 hover:bg-fg/25 backdrop-blur-md'}"
+						>
+							<span class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform duration-200 shadow-md {waylandNative ? 'translate-x-6' : ''}"></span>
+						</button>
 					</div>
-					<button
-						type="button"
-						role="switch"
-						aria-checked={waylandNative}
-						aria-label={uiText("ui.e3793b5f9778ce4c")}
-						onclick={() => { waylandNative = !waylandNative; saveJava(); }}
-						class="w-12 h-6 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 relative cursor-pointer border {waylandNative ? 'bg-brand-500 border-brand-400 shadow-md shadow-brand-500/30' : 'bg-fg/15 border-fg/15 hover:bg-fg/25 backdrop-blur-md'}"
-					>
-						<span class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform duration-200 shadow-md {waylandNative ? 'translate-x-6' : ''}"></span>
-					</button>
-				</div>
-
 				{/if}
-
-
 			</div>
 		</div>
 
 	{:else if activeTab === "commands"}
-		<div class="space-y-6">
-			<h2 class="text-2xl font-bold text-fg tracking-tight">{t("settings.tabs.commands")}</h2>
-            <p class="text-sm text-fg-muted">{uiText("ui.cb504267d059e7fa")} {profiles.active?.name || uiText("ui.64a557b3767a7f20")}{uiText("ui.a913800b3da80d80")}</p>
-            <button class={launcherButton({ variant: "primary" })} disabled={!profiles.active || savingCommands || appState.isGameRunning} onclick={saveCommands}>{uiText("ui.69c0d3db22b1c35b")}</button>
+		<div class="space-y-5">
+			<div class="flex flex-wrap items-center justify-between gap-3">
+				<div>
+					<h2 class="text-lg font-bold tracking-tight text-fg">{t("settings.tabs.commands")}</h2>
+					<p class="mt-0.5 text-xs text-fg-muted">{uiText("ui.cb504267d059e7fa")} {profiles.active?.name || uiText("ui.64a557b3767a7f20")}{uiText("ui.a913800b3da80d80")}</p>
+				</div>
+				<button class={launcherButton({ variant: "primary", size: "sm", class: "rounded-sm" })} disabled={!profiles.active || savingCommands || appState.isGameRunning} onclick={saveCommands}>{uiText("ui.69c0d3db22b1c35b")}</button>
+			</div>
 
-			<div class="bg-bg-elevated border border-fg/5 rounded-3xl px-6 py-2 shadow-sm divide-y divide-white/5">
-				
-				<div class="flex items-center justify-between py-5 gap-6">
-					<div class="space-y-1 max-w-xl">
-						<h3 class="text-sm font-bold text-fg">{t("settings.preLaunchTitle")}</h3>
-						<p class="text-xs text-fg/50 leading-relaxed">{t("settings.preLaunchDesc")}</p>
+			<div class="divide-y divide-fg/[0.08]">
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5">
+						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.preLaunchTitle")}</h3>
+						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.preLaunchDesc")}</p>
 					</div>
 					<input
 						type="text"
 						placeholder={runtimePlatform.isWindows ? "ex: echo Iniciando Minecraft" : "ex: notify-send 'Iniciando Minecraft'"}
 						bind:value={preLaunchCmd}
-						class="bg-bg-elevated border border-fg/10 rounded-xl px-3 py-2 text-xs text-fg font-mono placeholder:text-fg/30 outline-none w-72"
+						class="h-9 w-72 rounded-sm border border-fg/14 bg-bg/65 px-3 font-mono text-xs text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400"
 					/>
 				</div>
 
-				<div class="flex items-center justify-between py-5 gap-6">
-					<div class="space-y-1 max-w-xl">
-						<h3 class="text-sm font-bold text-fg">{t("settings.gameWrapperTitle")}</h3>
-						<p class="text-xs text-fg/50 leading-relaxed">{t("settings.gameWrapperDesc")}</p>
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5">
+						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.gameWrapperTitle")}</h3>
+						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.gameWrapperDesc")}</p>
 					</div>
-					<select bind:value={gameWrapper} disabled={!runtimePlatform.isLinux} class="rounded-xl border border-border bg-bg-elevated p-3 text-sm"><option value="">{uiText("ui.12780577b0b8c5c7")}</option>{#if runtimePlatform.isLinux}<option value="gamemoderun">{uiText("ui.d0fba50ac6075a55")}</option>{/if}</select>
+					<select bind:value={gameWrapper} disabled={!runtimePlatform.isLinux} class="min-w-[168px] text-xs font-semibold text-fg outline-none"><option value="">{uiText("ui.12780577b0b8c5c7")}</option>{#if runtimePlatform.isLinux}<option value="gamemoderun">{uiText("ui.d0fba50ac6075a55")}</option>{/if}</select>
 				</div>
 
-				<div class="flex items-center justify-between py-5 gap-6">
-					<div class="space-y-1 max-w-xl">
-						<h3 class="text-sm font-bold text-fg">{t("settings.postExitTitle")}</h3>
-						<p class="text-xs text-fg/50 leading-relaxed">{t("settings.postExitDesc")}</p>
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5">
+						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.postExitTitle")}</h3>
+						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.postExitDesc")}</p>
 					</div>
 					<input
 						type="text"
 						placeholder={runtimePlatform.isWindows ? "ex: echo Minecraft encerrado" : "ex: sync"}
 						bind:value={postExitCmd}
-						class="bg-bg-elevated border border-fg/10 rounded-xl px-3 py-2 text-xs text-fg font-mono placeholder:text-fg/30 outline-none w-72"
+						class="h-9 w-72 rounded-sm border border-fg/14 bg-bg/65 px-3 font-mono text-xs text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400"
 					/>
 				</div>
-
 			</div>
 		</div>
 
 	{:else if activeTab === "privacy"}
-		<div class="space-y-6">
+		<div class="space-y-5">
 			<div>
-				<h2 class="text-2xl font-bold text-fg tracking-tight">{t("settings.tabs.privacy")}</h2>
-				<p class="text-xs text-fg/50 mt-1">{t("settings.privacyDesc")}</p>
+				<h2 class="text-lg font-bold tracking-tight text-fg">{t("settings.tabs.privacy")}</h2>
+				<p class="mt-0.5 text-xs text-fg-muted">{t("settings.privacyDesc")}</p>
 			</div>
 
-			<div class="bg-bg-elevated border border-fg/5 rounded-3xl px-6 py-2 shadow-sm divide-y divide-white/5">
-				
-				<div class="flex items-center justify-between py-5 gap-6">
-					<div class="space-y-1 max-w-xl">
+			<div class="divide-y divide-fg/[0.08]">
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5">
 						<div class="flex items-center gap-2">
-							<ShieldCheck class="w-4 h-4 text-brand-400" />
-							<h3 class="text-sm font-bold text-fg">{t("settings.streamerModeTitle")}</h3>
+							<ShieldCheck class="h-4 w-4 text-brand-400" />
+							<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.streamerModeTitle")}</h3>
 						</div>
-						<p class="text-xs text-fg/50 leading-relaxed">{t("settings.streamerModeDesc")}</p>
+						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.streamerModeDesc")}</p>
 					</div>
 					<button
 						type="button"
@@ -1080,10 +1255,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					</button>
 				</div>
 
-				<div class="flex items-center justify-between py-5 gap-6">
-					<div class="space-y-1 max-w-xl">
-						<h3 class="text-sm font-bold text-fg">{t("settings.discordPrivacyTitle")}</h3>
-						<p class="text-xs text-fg/50 leading-relaxed">{t("settings.discordPrivacyDesc")}</p>
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5">
+						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.discordPrivacyTitle")}</h3>
+						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.discordPrivacyDesc")}</p>
 					</div>
 					<button
 						type="button"
@@ -1097,10 +1272,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					</button>
 				</div>
 
-				<div class="flex items-center justify-between py-5 gap-6">
-					<div class="space-y-1 max-w-xl">
-						<h3 class="text-sm font-bold text-fg">{t("settings.telemetryTitle")}</h3>
-						<p class="text-xs text-fg/50 leading-relaxed">{t("settings.telemetryDesc")}</p>
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5">
+						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.telemetryTitle")}</h3>
+						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.telemetryDesc")}</p>
 					</div>
 					<button
 						type="button"
@@ -1114,159 +1289,260 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					</button>
 				</div>
 
-				<div class="flex items-center justify-between py-5 gap-6">
-					<div class="space-y-1 max-w-xl">
-						<h3 class="text-sm font-bold text-fg">{t("settings.clearCache")}</h3>
-						<p class="text-xs text-fg/50 leading-relaxed">{t("settings.clearCacheDesc")}</p>
+				<div class="flex items-center justify-between gap-6 py-4">
+					<div class="max-w-xl space-y-0.5">
+						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.clearCache")}</h3>
+						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.clearCacheDesc")}</p>
 					</div>
 					<button
 						type="button"
 						onclick={() => handleClearCache()}
-						class={launcherButton({ variant: "danger", size: "sm", class: "flex items-center gap-2" })}
+						class={launcherButton({ variant: "danger", size: "sm", class: "flex items-center gap-2 rounded-sm" })}
 					>
-						<Trash2 class="w-3.5 h-3.5" />
+						<Trash2 class="h-3.5 w-3.5" />
 						<span>{t("settings.clearCache")}</span>
 					</button>
 				</div>
-
 			</div>
 		</div>
 
 	{:else if activeTab === "runtime"}
-		<div class="space-y-6">
-            {#if storageError}<p role="alert" class="rounded-xl border border-danger/30 bg-danger/10 p-4 text-sm text-danger">{uiText("ui.5211323645b21734")} {storageError}</p>{/if}
-            {#if storageReport?.warnings?.length}<p role="status" class="rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm text-warning">{uiText("ui.3a8133c8b1e3bd1f")} {storageReport.warnings.length} {uiText("ui.c86d9d021e1cfe8c")}</p>{/if}
+		<div class="space-y-5">
+			{#if storageError}<p role="alert" class="rounded-sm border border-danger/30 bg-danger/10 p-4 text-sm text-danger">{uiText("ui.5211323645b21734")} {storageError}</p>{/if}
+			{#if storageReport?.warnings?.length}<p role="status" class="rounded-sm border border-warning/30 bg-warning/10 p-4 text-sm text-warning">{uiText("ui.3a8133c8b1e3bd1f")} {storageReport.warnings.length} {uiText("ui.c86d9d021e1cfe8c")}</p>{/if}
 			<div class="flex items-center justify-between">
 				<div>
-					<h2 class="text-2xl font-bold text-fg tracking-tight">{t("settings.tabs.runtime")}</h2>
-					<p class="text-xs text-fg/50 mt-1">{t("settings.storageDesc")}</p>
+					<h2 class="text-lg font-bold tracking-tight text-fg">{t("settings.tabs.runtime")}</h2>
+					<p class="mt-0.5 text-xs text-fg-muted">{t("settings.storageDesc")}</p>
 				</div>
 				<button
 					type="button"
-						onclick={() => void loadStorageReport(true)}
-						disabled={storageLoading || storageCleanup !== null}
-					class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-2 disabled:opacity-50" })}
+					onclick={() => void loadStorageReport(true)}
+					disabled={storageLoading || storageCleanup !== null}
+					class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-2 rounded-sm disabled:opacity-50" })}
 				>
-					<RefreshCw class="w-3.5 h-3.5 {storageLoading ? 'animate-spin' : ''}" />
+					<RefreshCw class="h-3.5 w-3.5 {storageLoading ? 'animate-spin' : ''}" />
 					<span>{t("settings.refresh")}</span>
 				</button>
 			</div>
 
-			<div class="bg-bg-elevated border border-fg/5 rounded-3xl p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6">
-				<div class="space-y-1">
-					<span class="text-xs font-bold uppercase tracking-wider text-fg/40">{t("settings.totalDiskUsage")}</span>
-					<div class="flex items-baseline gap-3">
-						<span class="text-3xl font-black text-fg font-mono tracking-tight">
-							{storageReport ? formatBytes(storageReport.totalBytes) : storageLoading ? "Calculando…" : uiText("ui.60cf6b61c55f4a3f")}
-						</span>
-						<span class="text-xs text-fg/50">{t("settings.usedByLuxmc")}</span>
+			<div class="space-y-4 rounded-md border border-fg/10 bg-bg/45 p-5">
+				<div class="flex flex-col justify-between gap-5 md:flex-row md:items-center">
+					<div class="space-y-1.5">
+						<div class="flex flex-wrap items-center gap-2">
+							<span class="text-[11px] font-bold uppercase tracking-wider text-fg-muted">{t("settings.totalDiskUsage")}</span>
+							{#if reclaimableBytes > 1024 * 1024}
+								<span class="rounded-xs border border-success/35 bg-success/12 px-2 py-0.5 font-mono text-[10px] font-bold text-success">
+									{formatBytes(reclaimableBytes)} recuperáveis
+								</span>
+							{/if}
+						</div>
+						<div class="flex flex-wrap items-baseline gap-3">
+							<span class="font-mono text-3xl font-black tracking-tight text-fg">
+								{storageReport ? formatBytes(storageReport.totalBytes) : storageLoading ? "Calculando…" : uiText("ui.60cf6b61c55f4a3f")}
+							</span>
+							<span class="text-xs text-fg-muted">{t("settings.usedByLuxmc")}</span>
+							{#if storageReport?.diskFreeBytes && storageReport?.diskTotalBytes}
+								<span class="text-[11px] text-fg-subtle">
+									· <strong class="font-mono text-fg-muted">{formatBytes(storageReport.diskFreeBytes)}</strong> livres de {formatBytes(storageReport.diskTotalBytes)} no disco
+								</span>
+							{/if}
+						</div>
+					</div>
+
+					<div class="flex flex-wrap items-center gap-2">
+						<button
+							type="button"
+							onclick={handleOptimizeStorage}
+							disabled={storageLoading || storageCleanup !== null || appState.isLaunching || appState.isGameRunning}
+							class={launcherButton({ variant: "primary", size: "sm", class: "flex items-center gap-2 rounded-sm disabled:opacity-50" })}
+							title="Remove cache antigo, logs, cópias duplicadas de mods, worker antigo e compacta o banco sem apagar mundos"
+						>
+							{#if storageCleanup === "optimize"}<RefreshCw class="h-3.5 w-3.5 animate-spin" />{:else}<Sparkles class="h-3.5 w-3.5" />{/if}
+							<span>Otimizar Tudo</span>
+						</button>
+
+						<button
+							type="button"
+							onclick={handleClearLogs}
+							disabled={storageLoading || storageCleanup !== null || !storageReport?.logsBytes}
+							class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-2 rounded-sm" })}
+						>
+							{#if storageCleanup==='logs'}<RefreshCw class="h-3.5 w-3.5 animate-spin" />{:else}<Trash2 class="h-3.5 w-3.5 text-fg-muted" />{/if}
+							<span>{t("settings.clearLogs", { size: formatBytes(storageReport?.logsBytes || 0) })}</span>
+						</button>
+
+						<button
+							type="button"
+							onclick={handleClearCacheAction}
+							disabled={storageLoading || storageCleanup !== null || !storageReport?.cacheBytes || appState.isLaunching || appState.isGameRunning}
+							class={launcherButton({ variant: "danger", size: "sm", class: "flex items-center gap-2 rounded-sm" })}
+						>
+							{#if storageCleanup==='cache'}<RefreshCw class="h-3.5 w-3.5 animate-spin" />{:else}<Trash2 class="h-3.5 w-3.5 text-danger" />{/if}
+							<span>{t("settings.clearCacheSize", { size: formatBytes(storageReport?.cacheBytes || 0) })}</span>
+						</button>
 					</div>
 				</div>
 
-				<div class="flex flex-wrap items-center gap-3">
-					<button
-						type="button"
-						onclick={handleClearLogs}
-                        disabled={storageLoading || storageCleanup !== null || !storageReport?.logsBytes}
-						class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-2" })}
-					>
-                        {#if storageCleanup==='logs'}<RefreshCw class="w-3.5 h-3.5 animate-spin" />{:else}<Trash2 class="w-3.5 h-3.5 text-fg/60" />{/if}
-						<span>{t("settings.clearLogs", { size: formatBytes(storageReport?.logsBytes || 0) })}</span>
-					</button>
+				{#if storageReport && storageReport.totalBytes > 0}
+					<div class="space-y-2.5 pt-1">
+						<div class="flex h-3 w-full overflow-hidden rounded-full bg-fg/[0.08] p-0.5">
+							{#each sortedCategories as cat (cat.category)}
+								{@const pct = (cat.bytes / storageReport.totalBytes) * 100}
+								{#if pct >= 0.6}
+									<div
+										class="h-full first:rounded-l-full last:rounded-r-full transition-all duration-300 {storageBarColor(cat.category)}"
+										style:width={`${pct}%`}
+										title={`${storageLabels[cat.category] || cat.category}: ${formatBytes(cat.bytes)} (${pct.toFixed(1)}%)`}
+									></div>
+								{/if}
+							{/each}
+						</div>
+						<div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-fg-muted">
+							<span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-brand-500"></span>Instâncias & Mods</span>
+							<span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-emerald-500"></span>Recursos & Bibliotecas</span>
+							<span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-amber-500"></span>Java & Servidores</span>
+							<span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-danger"></span>Cache & Logs (Limpável)</span>
+							<span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-purple-500"></span>Dados do Launcher</span>
+							<span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-fg-subtle"></span>Aplicativo</span>
+						</div>
+					</div>
+				{/if}
 
-					<button
-						type="button"
-						onclick={handleClearCacheAction}
-                        disabled={storageLoading || storageCleanup !== null || !storageReport?.cacheBytes || appState.isLaunching || appState.isGameRunning}
-						class={launcherButton({ variant: "danger", size: "sm", class: "flex items-center gap-2" })}
-					>
-                        {#if storageCleanup==='cache'}<RefreshCw class="w-3.5 h-3.5 animate-spin" />{:else}<Trash2 class="w-3.5 h-3.5 text-danger" />{/if}
-						<span>{t("settings.clearCacheSize", { size: formatBytes(storageReport?.cacheBytes || 0) })}</span>
-					</button>
-				</div>
+				{#if lastOptimizeSummary}
+					<p role="status" class="rounded-xs border border-success/30 bg-success/10 px-3 py-2 text-xs font-medium text-success">
+						{lastOptimizeSummary}
+					</p>
+				{/if}
 			</div>
 
-            {#if storageCleanup || storageLoading}<p role="status" class="flex items-center gap-2 text-xs text-fg-muted"><RefreshCw class="h-4 w-4 animate-spin" />{uiText(storageCleanup ? 'refinement.storageWorking' : 'refinement.storageScanning')}</p>{/if}
-            <p class="text-xs text-fg-muted">{uiText("refinement.storageSizes")}</p>
-            <div class="grid gap-3 sm:grid-cols-3">
-                {#each [{label:uiText('storageClarity.application'),bytes:applicationBytes},{label:uiText('storageClarity.games'),bytes:gameContentBytes},{label:uiText('storageClarity.cache'),bytes:storageReport?.cacheBytes || 0}] as summary}
-                    <div class="rounded-2xl border border-border bg-bg-elevated p-5"><p class="text-xs text-fg-muted">{summary.label}</p><p class="mt-2 text-2xl font-semibold tabular-nums text-fg">{storageReport ? formatBytes(summary.bytes) : '—'}</p></div>
-                {/each}
-            </div>
-            <div class="space-y-2 rounded-2xl border border-border bg-bg-subtle p-5"><p class="text-sm leading-relaxed text-fg-muted">{uiText('storageClarity.explanation')}</p><p class="text-xs leading-relaxed text-fg-muted">{uiText('storageClarity.downloads')}</p></div>
-			<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-				{#each (storageReport?.categories || []).toSorted((a,b) => b.bytes - a.bytes) as cat}
-					<div class="bg-bg-elevated border border-fg/5 rounded-2xl p-4 shadow-sm flex flex-col justify-between gap-2">
-						<div class="flex items-center justify-between">
-							<span class="text-xs font-semibold text-fg/60 capitalize">
-								{storageLabels[cat.category] || cat.category}
-							</span>
-							{#if cat.category === "instances"}
-								<Layers class="w-3.5 h-3.5 text-brand-400" />
-							{:else if cat.category === "logs"}
-								<FileText class="w-3.5 h-3.5 text-fg/40" />
-							{:else if cat.category === "cache"}
-								<Trash2 class="w-3.5 h-3.5 text-red-400/60" />
-							{:else}
-								<HardDrive class="w-3.5 h-3.5 text-fg/40" />
+			{#if storageCleanup || storageLoading}<p role="status" class="flex items-center gap-2 text-xs text-fg-muted"><RefreshCw class="h-4 w-4 animate-spin" />{uiText(storageCleanup ? 'refinement.storageWorking' : 'refinement.storageScanning')}</p>{/if}
+			<div class="grid gap-3 sm:grid-cols-3">
+				{#each [{label:uiText('storageClarity.application'),bytes:applicationBytes,accent:'text-fg'},{label:uiText('storageClarity.games'),bytes:gameContentBytes,accent:'text-brand-400'},{label:uiText('storageClarity.cache'),bytes:storageReport?.cacheBytes || 0,accent:'text-danger'}] as summary}
+					<div class="rounded-sm border border-fg/10 bg-bg/40 p-4">
+						<p class="text-xs text-fg-muted">{summary.label}</p>
+						<p class="mt-1.5 font-mono text-2xl font-bold tabular-nums {summary.accent}">{storageReport ? formatBytes(summary.bytes) : '—'}</p>
+					</div>
+				{/each}
+			</div>
+
+			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+				{#each sortedCategories as cat (cat.category)}
+					{@const pct = storageReport && storageReport.totalBytes > 0 ? (cat.bytes / storageReport.totalBytes) * 100 : 0}
+					<div class="group flex flex-col justify-between gap-2.5 rounded-sm border border-fg/10 bg-bg/40 p-4 transition-colors hover:border-fg/20">
+						<div class="space-y-1.5">
+							<div class="flex items-center justify-between gap-2">
+								<div class="flex min-w-0 items-center gap-2">
+									<span class="h-2.5 w-2.5 shrink-0 rounded-full {storageBarColor(cat.category)}"></span>
+									<span class="truncate text-xs font-bold text-fg">
+										{storageLabels[cat.category] || cat.category}
+									</span>
+								</div>
+								<span class="shrink-0 font-mono text-[10px] font-semibold text-fg-subtle">{pct.toFixed(1)}%</span>
+							</div>
+							<div class="h-1 w-full overflow-hidden rounded-full bg-fg/[0.08]">
+								<div class="h-full rounded-full {storageBarColor(cat.category)}" style:width={`${Math.max(2, pct)}%`}></div>
+							</div>
+							{#if storageDescriptions[cat.category]}
+								<p class="text-[11px] leading-snug text-fg-muted">{storageDescriptions[cat.category]}</p>
 							{/if}
 						</div>
-						<div class="text-lg font-bold text-fg font-mono">
-							{formatBytes(cat.bytes)}
+
+						<div class="flex items-center justify-between gap-2 pt-1">
+							<span class="font-mono text-base font-extrabold text-fg">{formatBytes(cat.bytes)}</span>
+							<div class="flex items-center gap-1.5">
+								{#if isCleanableCategory(cat.category)}
+									<button
+										type="button"
+										disabled={storageLoading || storageCleanup !== null || appState.isLaunching || appState.isGameRunning}
+										onclick={() => (cat.category === "logs" ? handleClearLogs() : handleClearCacheAction())}
+										class="inline-flex h-7 cursor-pointer items-center gap-1 rounded-xs border border-danger/30 bg-danger/10 px-2 text-[10px] font-bold text-danger transition-colors hover:bg-danger/20 disabled:opacity-45"
+										title="Limpar esta categoria"
+									>
+										<Trash2 class="h-3 w-3" />
+										Limpar
+									</button>
+								{/if}
+								{#if cat.path}
+									<button
+										type="button"
+										onclick={() => void handleOpenStorageFolder(cat.path)}
+										class="grid h-7 w-7 cursor-pointer place-items-center rounded-xs border border-fg/12 bg-bg-subtle/60 text-fg-muted transition-colors hover:border-brand-400/45 hover:text-fg"
+										title="Abrir pasta no Explorador"
+										aria-label={`Abrir pasta de ${storageLabels[cat.category] || cat.category}`}
+									>
+										<FolderOpen class="h-3.5 w-3.5" />
+									</button>
+								{/if}
+							</div>
 						</div>
 					</div>
 				{/each}
 			</div>
 
-			<div class="bg-bg-elevated border border-fg/5 rounded-3xl p-6 shadow-sm space-y-4">
+			<div class="space-y-4 rounded-md border border-fg/10 bg-bg/40 p-5">
 				<div class="flex items-center justify-between">
 					<div class="space-y-0.5">
 						<h3 class="text-sm font-bold text-fg">{uiText("ui.4329f6fb2641e622")}</h3>
-						<p class="text-xs text-fg/50">{uiText("ui.e15ab977c040680c")}</p>
+						<p class="text-xs text-fg-muted">{uiText("ui.e15ab977c040680c")}</p>
 					</div>
-					<span class="text-xs font-mono font-bold text-fg/50">
+					<span class="font-mono text-xs font-bold text-fg-muted">
 						{storageReport?.instances.length || 0} {uiText("ui.0f3119365532fb7c")}
 					</span>
 				</div>
 
 				{#if !storageReport?.instances || storageReport.instances.length === 0}
-					<div class="py-8 text-center text-xs text-fg/40">
+					<div class="py-8 text-center text-xs text-fg-subtle">
 						{uiText("ui.0adaa187d69a7cca")}
 					</div>
 				{:else}
-					<div class="divide-y divide-white/5">
-							{#each storageReport.instances as inst (inst.id)}
-								{@const iconSrc = getIconSrc(inst.icon)}
-							<div class="flex items-center justify-between py-3.5 gap-4">
-								<div class="flex items-center gap-3.5 min-w-0">
-									<div class="w-10 h-10 rounded-xl overflow-hidden bg-fg/5 border border-fg/10 flex items-center justify-center shrink-0">
+					<div class="divide-y divide-fg/[0.08]">
+						{#each storageReport.instances as inst (inst.id)}
+							{@const iconSrc = getIconSrc(inst.icon)}
+							{@const instRatio = Math.max(4, Math.min(100, (inst.bytes / maxInstanceBytes) * 100))}
+							<div class="flex flex-wrap items-center justify-between gap-4 py-3.5">
+								<div class="flex min-w-0 flex-1 items-center gap-3.5">
+									<div class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-sm border border-fg/12 bg-bg-subtle/60">
 										{#if iconSrc !== "/grass_block.png"}
-											<img loading="lazy" decoding="async" src={iconSrc} alt={inst.name} class="w-full h-full object-cover" onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; }} />
+											<img loading="lazy" decoding="async" src={iconSrc} alt={inst.name} class="h-full w-full object-cover" onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; }} />
 										{:else}
-											<img loading="lazy" decoding="async" src="/grass_block.png" alt={inst.name} class="w-6 h-6 object-contain [image-rendering:pixelated]" />
+											<img loading="lazy" decoding="async" src="/grass_block.png" alt={inst.name} class="h-6 w-6 object-contain [image-rendering:pixelated]" />
 										{/if}
 									</div>
-									<div class="min-w-0">
-										<div class="text-sm font-bold text-fg truncate">{inst.name}</div>
-										<div class="flex items-center gap-2 text-[11px] text-fg/50 mt-0.5">
-											<span class="font-mono">{inst.mcVersion}</span>
-											<span>•</span>
-											<span class="uppercase font-semibold text-brand-400">{inst.loader}</span>
+									<div class="min-w-0 flex-1 space-y-1">
+										<div class="flex items-center gap-2">
+											<a href={`/instances/${inst.id}`} class="truncate text-sm font-bold text-fg transition-colors hover:text-brand-400">{inst.name}</a>
+											<span class="shrink-0 rounded-xs border border-fg/10 bg-bg-subtle/60 px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">{inst.mcVersion}</span>
+											<span class="shrink-0 text-[10px] font-bold uppercase text-brand-400">{inst.loader}</span>
+										</div>
+										<div class="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-fg/[0.08]">
+											<div class="h-full rounded-full bg-brand-500/80" style:width={`${instRatio}%`}></div>
 										</div>
 									</div>
 								</div>
 
-								<div class="flex items-center gap-4 shrink-0">
-									<span class="font-mono text-xs font-bold text-fg bg-fg/5 px-2.5 py-1.5 rounded-lg border border-fg/10">
+								<div class="flex shrink-0 items-center gap-2">
+									<span class="rounded-xs border border-fg/12 bg-bg/65 px-2.5 py-1.5 font-mono text-xs font-bold text-fg">
 										{formatBytes(inst.bytes)}
 									</span>
+									{#if inst.path}
+										<button
+											type="button"
+											title="Abrir pasta da instância"
+											aria-label={`Abrir pasta de ${inst.name}`}
+											onclick={() => void handleOpenStorageFolder(inst.path)}
+											class={launcherButton({ variant: "secondary", size: "icon", class: "rounded-sm" })}
+										>
+											<FolderOpen class="h-4 w-4" />
+										</button>
+									{/if}
 									<button
 										type="button"
 										title={uiText("ui.1f67d13e9ea1c02c")}
 										onclick={() => confirmingDeleteInstance = inst}
-										class={launcherButton({ variant: "danger", size: "icon", class: "" })}
+										class={launcherButton({ variant: "danger", size: "icon", class: "rounded-sm" })}
 									>
-										<Trash2 class="w-4 h-4" />
+										<Trash2 class="h-4 w-4" />
 									</button>
 								</div>
 							</div>
@@ -1275,10 +1551,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				{/if}
 			</div>
 
-			<div class="bg-bg-elevated border border-fg/5 rounded-3xl px-6 py-6 shadow-sm space-y-4">
-				<div class="space-y-1 max-w-xl">
+			<div class="space-y-4 rounded-md border border-fg/10 bg-bg/40 p-5">
+				<div class="max-w-xl space-y-1">
 					<h3 class="text-sm font-bold text-fg">{t("settings.runtimeTitle")}</h3>
-					<p class="text-xs text-fg/50 leading-relaxed">{uiText("ui.2b7fcd195a237a22")}</p>
+					<p class="text-xs leading-relaxed text-fg-muted">{uiText("ui.2b7fcd195a237a22")}</p>
 				</div>
 
 				<div class="flex items-center gap-3">
@@ -1286,13 +1562,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						type="text"
 						readonly
 						value={runtimePath}
-						class="bg-bg-elevated border border-fg/10 rounded-xl px-4 py-2.5 text-xs text-fg font-mono outline-none flex-1"
+						class="h-10 flex-1 rounded-sm border border-fg/14 bg-bg/65 px-4 font-mono text-xs text-fg outline-none"
 					/>
 					<button
 						type="button"
 						disabled={!runtimePath}
-                        onclick={() => appOpenDataDirectory().catch(error => toast(String(error), "error"))}
-						class={launcherButton({ variant: "secondary", size: "sm", class: "shrink-0" })}
+						onclick={() => appOpenDataDirectory().catch(error => toast(String(error), "error"))}
+						class={launcherButton({ variant: "secondary", size: "sm", class: "shrink-0 rounded-sm" })}
 					>
 						{uiText("screenshots.openFolder")}
 					</button>
@@ -1302,30 +1578,30 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	{/if}
 
 	{#if confirmingDeleteInstance}
-		<div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md">
-			<div class="bg-bg-elevated border border-fg/10 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-200">
-				<div class="flex items-center gap-3 text-red-400">
-					<div class="w-10 h-10 rounded-2xl bg-red-500/15 border border-red-500/30 flex items-center justify-center shrink-0">
-						<AlertCircle class="w-5 h-5" />
+		<div class="fixed inset-0 z-50 flex items-center justify-center bg-bg-overlay/75 p-4 backdrop-blur-md">
+			<div class="w-full max-w-md space-y-5 rounded-md border border-fg/15 bg-bg-elevated p-6 shadow-elevated animate-in fade-in zoom-in-95 duration-200">
+				<div class="flex items-center gap-3 text-danger">
+					<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border border-danger/30 bg-danger/15">
+						<AlertCircle class="h-5 w-5" />
 					</div>
 					<div>
 						<h3 class="text-base font-bold text-fg">{confirmingDeleteInstance.loader === "bedrock" ? "Remover vínculo Bedrock" : uiText("ui.91d84bee8890761b")}</h3>
-						<p class="text-xs text-fg/50">{confirmingDeleteInstance.loader === "bedrock" ? "Os mundos e arquivos permanecem no provedor. Esta ação não libera espaço no disco." : uiText("ui.c7842b815f11bb3e")}</p>
+						<p class="text-xs text-fg-muted">{confirmingDeleteInstance.loader === "bedrock" ? "Os mundos e arquivos permanecem no provedor. Esta ação não libera espaço no disco." : uiText("ui.c7842b815f11bb3e")}</p>
 					</div>
 				</div>
 
-				<div class="bg-fg/[0.03] border border-fg/5 rounded-2xl p-4 space-y-2 text-xs">
+				<div class="space-y-2 rounded-sm border border-fg/10 bg-bg/50 p-4 text-xs">
 					<div class="flex justify-between text-fg">
-						<span class="text-fg/50">{uiText("ui.cb504267d059e7fa")}</span>
+						<span class="text-fg-muted">{uiText("ui.cb504267d059e7fa")}</span>
 						<span class="font-bold">{confirmingDeleteInstance.name}</span>
 					</div>
 					<div class="flex justify-between text-fg">
-						<span class="text-fg/50">{uiText("ui.c4a9358e97dbf5b0")}</span>
+						<span class="text-fg-muted">{uiText("ui.c4a9358e97dbf5b0")}</span>
 						<span class="font-mono">{confirmingDeleteInstance.mcVersion} ({confirmingDeleteInstance.loader})</span>
 					</div>
 					<div class="flex justify-between text-fg">
-						<span class="text-fg/50">{uiText("ui.1f681dc01135f8fe")}</span>
-						<span class="font-bold font-mono text-emerald-400">{formatBytes(confirmingDeleteInstance.bytes)}</span>
+						<span class="text-fg-muted">{uiText("ui.1f681dc01135f8fe")}</span>
+						<span class="font-mono font-bold text-success">{formatBytes(confirmingDeleteInstance.bytes)}</span>
 					</div>
 				</div>
 
@@ -1333,7 +1609,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					<button
 						type="button"
 						onclick={() => confirmingDeleteInstance = null}
-						class={launcherButton({ variant: "secondary", size: "sm", class: "" })}
+						class={launcherButton({ variant: "secondary", size: "sm", class: "rounded-sm" })}
 					>
 						{uiText("common.cancel")}
 					</button>
@@ -1341,13 +1617,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						type="button"
 						disabled={deletingInstanceId !== null}
 						onclick={() => handleDeleteInstance(confirmingDeleteInstance!)}
-						class={launcherButton({ variant: "danger", size: "sm", class: "disabled:opacity-50 flex items-center gap-2" })}
+						class={launcherButton({ variant: "danger", size: "sm", class: "flex items-center gap-2 rounded-sm disabled:opacity-50" })}
 					>
 						{#if deletingInstanceId}
-							<RefreshCw class="w-3.5 h-3.5 animate-spin" />
+							<RefreshCw class="h-3.5 w-3.5 animate-spin" />
 							<span>{uiText("ui.abba6d98c1f6fc8f")}</span>
 						{:else}
-							<Trash2 class="w-3.5 h-3.5" />
+							<Trash2 class="h-3.5 w-3.5" />
 							<span>{confirmingDeleteInstance.loader === "bedrock" ? "Remover vínculo" : uiText("ui.6930e70bb14980df")}</span>
 						{/if}
 					</button>
@@ -1356,7 +1632,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		</div>
 	{/if}
 
-    {#if !["interface","wallpaper","catalog"].includes(activeTab)}<SettingsExtras section={activeTab} />{/if}
-    </div>
-    </div>
+	{#if !["interface","wallpaper","catalog"].includes(activeTab)}<SettingsExtras section={activeTab} />{/if}
+			</div>
+		</div>
+	</div>
 </div>

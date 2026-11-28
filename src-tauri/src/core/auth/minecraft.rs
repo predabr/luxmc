@@ -56,6 +56,7 @@ struct EntitlementsResponse {
     keyId: String,
 }
 
+#[derive(Clone)]
 pub struct MinecraftClient {
     pub http: reqwest::Client,
 }

@@ -57,12 +57,12 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let currentAccent = $derived(themeStore.accent);
 	let currentBackground = $derived(themeStore.background);
 
-	let blurEffects = $state(settings.value.blur !== false);
-	let smoothAnimations = $state(settings.value.animations !== false);
-	let performanceMode = $state(settings.value.performanceMode ?? false);
-	let liveWallpaper = $state(settings.value.liveWallpaper !== false);
-	let soundscapesEnabled = $state(settings.value.soundscapesEnabled !== false);
-	let soundscapeVolume = $state(settings.value.soundscapeVolume ?? 0.2);
+	const blurEffects = $derived(settings.value.blur !== false);
+	const smoothAnimations = $derived(settings.value.animations !== false);
+	const performanceMode = $derived(settings.value.performanceMode ?? false);
+	const liveWallpaper = $derived(settings.value.liveWallpaper !== false);
+	const soundscapesEnabled = $derived(settings.value.soundscapesEnabled !== false);
+	const soundscapeVolume = $derived(settings.value.soundscapeVolume ?? 0.2);
     let systemReducedMotion = $state(false);
     const motionLimited = $derived(settings.value.animations === false || appState.performanceMode || systemReducedMotion && settings.value.respectReducedMotion !== false);
     onMount(() => {
@@ -73,8 +73,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         return () => query.removeEventListener('change', update);
     });
     function enableMotion() {
-        smoothAnimations = true;
-        performanceMode = false;
         appState.performanceMode = false;
         settings.patch({ animations: true, respectReducedMotion: false, performanceMode: false });
         schedulePersist();
@@ -136,16 +134,15 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 
 	function toggleLiveWallpaper() {
-		liveWallpaper = !liveWallpaper;
-		settings.patch({ liveWallpaper });
+		settings.patch({ liveWallpaper: !liveWallpaper });
 		schedulePersist();
 	}
 
 	function toggleSoundscapes() {
-		soundscapesEnabled = !soundscapesEnabled;
-		settings.patch({ soundscapesEnabled });
+		const next = !soundscapesEnabled;
+		settings.patch({ soundscapesEnabled: next });
 		schedulePersist();
-		if (soundscapesEnabled) {
+		if (next) {
 			startSoundscape("overworld");
 		} else {
 			stopSoundscape();
@@ -154,32 +151,31 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	function handleSoundscapeVolumeChange(e: Event) {
 		const target = e.target as HTMLInputElement;
-		soundscapeVolume = parseFloat(target.value);
-		settings.patch({ soundscapeVolume });
+		const vol = parseFloat(target.value);
+		settings.patch({ soundscapeVolume: vol });
 		schedulePersist();
-		setSoundscapeVolume(soundscapeVolume);
+		setSoundscapeVolume(vol);
 	}
 
 	function toggleBlur() {
-		blurEffects = !blurEffects;
-		settings.patch({ blur: blurEffects });
+		settings.patch({ blur: !blurEffects });
 		schedulePersist();
 	}
 
 	function toggleAnimations() {
-		smoothAnimations = !smoothAnimations;
-		settings.patch({ animations: smoothAnimations, ...(smoothAnimations ? { respectReducedMotion: false } : {}) });
+		const next = !smoothAnimations;
+		settings.patch({ animations: next, ...(next ? { respectReducedMotion: false } : {}) });
 		schedulePersist();
 	}
 
 	function togglePerformanceMode() {
-		performanceMode = !performanceMode;
+		const next = !performanceMode;
 		settings.patch({
-			performanceMode,
-			blur: !performanceMode && blurEffects,
+			performanceMode: next,
+			blur: !next && blurEffects,
 			animations: smoothAnimations
 		});
-		appState.performanceMode = performanceMode;
+		appState.performanceMode = next;
 		schedulePersist();
 	}
 </script>

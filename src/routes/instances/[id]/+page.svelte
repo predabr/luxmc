@@ -12,8 +12,8 @@ import { shieldThreatText } from "$lib/utils/shieldText";
     import { button as launcherButton } from "$lib/components/ui/button";
 	import { backOut, quintOut } from "svelte/easing";
     import InstanceHero from "$lib/components/instances/InstanceHero.svelte";
+    import Modal from "$lib/components/ui/Modal.svelte";
 	import { button } from "$lib/components/ui/button";
-	import LoaderBadge from "$lib/components/instances/LoaderBadge.svelte";
 	import { javaScan } from "$lib/api/java";
 	import type { JavaInstallStatus } from "$lib/api/types";
 	import { page } from "$app/state";
@@ -79,7 +79,9 @@ import { shieldThreatText } from "$lib/utils/shieldText";
         List,
         LayoutGrid,
         Circle,
-        Triangle
+        Triangle,
+        Square,
+        Loader2
 	} from "lucide-svelte";
 	import RightSidebar from "$lib/components/layout/RightSidebar.svelte";
 	import VirtualList from "$lib/components/ui/VirtualList.svelte";
@@ -139,6 +141,13 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		instanceExportShareCode,
 		modsCheckUpdates,
 		modsUpdate,
+		modsFindDuplicates,
+		modsResolveDuplicates,
+		modsRollbackSnapshot,
+		modsRollbackStatus,
+		modsRollbackRestore,
+		type DuplicateModGroup,
+		type ModRollbackInfo,
 		instanceBackupSaves,
 		instanceRestoreSaves,
 		jvmArgsValidate,
@@ -504,6 +513,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
                     postExitHook: changes.postExitHook || null
                 });
                 if (bannerChanged) profiles.setBanner(profile.id, bannerValue);
+                toast("Configurações da instância salvas!", "success");
 			} catch (e) {
 				toast(uiText("ui.6900afcd83738036") + String(e), "error");
 				return;
@@ -642,6 +652,10 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 	let availableModUpdates = $state<ModUpdateItem[]>([]);
 	let isUpdatingAllMods = $state(false);
 	let updatingModProjects = $state<string[]>([]);
+	let updateBatchTotal = $state(0);
+	let updateBatchDone = $state(0);
+	let updateBatchFailed = $state(0);
+	let updateBatchCurrentName = $state("");
 
 	let lastModCheck = 0;
 	async function handleCheckModUpdates(silent = false) {
@@ -671,29 +685,146 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		}
 	}
 
+	const isVanillaInstance = $derived((activeProfile?.loader || "vanilla").toLowerCase() === "vanilla");
+	const instanceTabSections = $derived(
+		[
+			{ id: 'mods', label: 'Mods', icon: Puzzle },
+			{ id: 'resourcepacks', label: uiText("ui.906d0853ece30a11"), icon: Box },
+			{ id: 'shaders', label: 'Shaders', icon: Sparkles },
+			{ id: 'datapacks', label: uiText("ui.f3260e4c97557038"), icon: Code },
+			{ id: 'mundos', label: uiText("files.saves"), icon: Globe2 },
+			{ id: 'galeria', label: uiText("ui.067348ce68943b63"), icon: Image },
+			{ id: 'ficheiros', label: uiText("ui.c11445cb4fe129bf"), icon: Folder },
+			{ id: 'configuracoes', label: uiText("ui.76b0fb6ad18939ac"), icon: SettingsIcon }
+		].filter((section) => !isVanillaInstance || (section.id !== 'mods' && section.id !== 'shaders'))
+	);
+
+	$effect(() => {
+		if (isVanillaInstance && mainTab === 'conteudo' && (subTab === 'mods' || subTab === 'shaders')) {
+			subTab = 'resourcepacks';
+			mainTab = 'mundos';
+		}
+	});
+
+	let duplicateModGroups = $state<DuplicateModGroup[]>([]);
+	let isResolvingDuplicates = $state(false);
+	let showDuplicateDetails = $state(false);
+	let modRollbackInfo = $state<ModRollbackInfo | null>(null);
+	let isRestoringRollback = $state(false);
+
+	async function scanDuplicateMods(id: string) {
+		try {
+			const groups = await modsFindDuplicates(id);
+			if (instanceAlive && id === instanceId) duplicateModGroups = groups;
+		} catch {
+			if (instanceAlive && id === instanceId) duplicateModGroups = [];
+		}
+	}
+
+	async function handleResolveDuplicates() {
+		if (!instanceId || isResolvingDuplicates || duplicateModGroups.length === 0) return;
+		isResolvingDuplicates = true;
+		try {
+			const removed = await modsResolveDuplicates(instanceId);
+			duplicateModGroups = [];
+			showDuplicateDetails = false;
+			playSound("achievement");
+			toast(
+				removed.length > 0
+					? `${removed.length} mod(s) duplicado(s) antigo(s) removido(s) com segurança (backup salvo em .luxmc/removed-duplicates).`
+					: "Nenhum mod duplicado encontrado.",
+				"success"
+			);
+			await refreshAllData();
+		} catch (err) {
+			toast("Falha ao limpar mods duplicados: " + String(err), "error");
+		} finally {
+			isResolvingDuplicates = false;
+		}
+	}
+
+	$effect(() => {
+		const id = instanceId;
+		if (!id) {
+			modRollbackInfo = null;
+			duplicateModGroups = [];
+			return;
+		}
+		let active = true;
+		void modsRollbackStatus(id)
+			.then((info) => { if (active) modRollbackInfo = info; })
+			.catch(() => { if (active) modRollbackInfo = null; });
+		void scanDuplicateMods(id);
+		return () => { active = false; };
+	});
+
+	async function handleRollbackMods() {
+		if (!instanceId || isRestoringRollback || isUpdatingAllMods) return;
+		const confirmed = await confirmDialog(
+			`Reverter os mods desta instância para o snapshot salvo em ${modRollbackInfo?.createdAt ?? "anterior"} (${modRollbackInfo?.modCount ?? 0} arquivos)?`,
+			{ title: "Reverter Atualização de Mods", kind: "warning" }
+		);
+		if (!confirmed) return;
+		isRestoringRollback = true;
+		try {
+			const restored = await modsRollbackRestore(instanceId);
+			modRollbackInfo = null;
+			toast(`Rollback concluído: ${restored} mods restaurados.`, "success");
+			playSound("achievement");
+			await refreshAllData();
+		} catch (err) {
+			toast("Falha ao reverter mods: " + String(err), "error");
+		} finally {
+			isRestoringRollback = false;
+		}
+	}
+
 	async function handleUpdateAllMods() {
 		if (!instanceId || availableModUpdates.length === 0 || isUpdatingAllMods) return;
 		const id = instanceId;
 		const toUpdate = availableModUpdates.filter(update => !isUpdateFrozen(update));
 		if (!toUpdate.length) { toast(uiText("ui.3c4b5076f892bd3c"), "info"); return; }
 		isUpdatingAllMods = true;
-		toast(`Atualizando ${toUpdate.length} mods...`, "info");
+		updateBatchTotal = toUpdate.length;
+		updateBatchDone = 0;
+		updateBatchFailed = 0;
+		updateBatchCurrentName = "";
+		try {
+			modRollbackInfo = await modsRollbackSnapshot(id);
+		} catch {}
+		toast(`Snapshot salvo · Atualizando ${toUpdate.length} mods em 3 threads...`, "info");
 		let count = 0;
-		for (const u of toUpdate) {
-			if (!instanceAlive || id !== instanceId) break;
-			try {
-				await modsUpdate(u.projectId, u.latestVersionId, id);
-				count++;
-				if (instanceAlive && id === instanceId) availableModUpdates = availableModUpdates.filter(x => x.projectId !== u.projectId);
-			} catch (err) {
-				console.error(uiText("ui.3d6be3dde1520cbd"), u.projectId, err);
+		let cursor = 0;
+		const concurrency = Math.min(3, toUpdate.length);
+		const worker = async () => {
+			while (true) {
+				if (!instanceAlive || id !== instanceId) break;
+				const idx = cursor++;
+				if (idx >= toUpdate.length) break;
+				const u = toUpdate[idx];
+				updateBatchCurrentName = u.projectName || u.projectTitle || u.projectId;
+				try {
+					await modsUpdate(u.projectId, u.latestVersionId, id);
+					count++;
+					if (instanceAlive && id === instanceId) {
+						availableModUpdates = availableModUpdates.filter(x => x.projectId !== u.projectId);
+					}
+				} catch (err) {
+					updateBatchFailed++;
+					console.error(uiText("ui.3d6be3dde1520cbd"), u.projectId, err);
+				} finally {
+					updateBatchDone++;
+				}
 			}
-		}
+		};
+		await Promise.all(Array.from({ length: concurrency }, () => worker()));
 		isUpdatingAllMods = false;
+		updateBatchCurrentName = "";
 		if (!instanceAlive || id !== instanceId) return;
 		if (count > 0) {
 			playSound("achievement");
-			toast(uiText("ui.680c180aa27692cc", {arg0: (count)}), "success");
+			const suffix = updateBatchFailed > 0 ? ` (${updateBatchFailed} falharam)` : "";
+			toast(`${uiText("ui.680c180aa27692cc", {arg0: (count)})}${suffix}`, "success");
 			await refreshAllData();
 		} else {
 			toast(uiText("ui.a316761ebd86ecb9"), "warning");
@@ -822,10 +953,11 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		screenshotZoom = 1;
 	}
 
-	async function copyScreenshotImage() {
-		if (!previewScreenshot) return;
+	async function copyScreenshotImage(target?: { name: string; path: string; dataUrl?: string | null } | null) {
+		const shot = target ?? previewScreenshot;
+		if (!shot) return;
 		try {
-			const src = previewScreenshot.dataUrl || convertFileSrc(previewScreenshot.path);
+			const src = shot.dataUrl || convertFileSrc(shot.path);
 			const res = await fetch(src);
 			const blob = await res.blob();
 			const pngBlob = blob.type === "image/png" ? blob : new Blob([blob], { type: "image/png" });
@@ -833,14 +965,56 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 				new ClipboardItem({ "image/png": pngBlob })
 			]);
 			playSound("chime");
+			toast("Captura de tela copiada para a área de transferência!", "success");
 		} catch {
 			try {
-				await navigator.clipboard.writeText(previewScreenshot.path);
+				await navigator.clipboard.writeText(shot.path);
+				toast("Caminho da captura copiado!", "info");
 			} catch (e) {
 				toast(String(e), "error");
 			}
 		}
 	}
+
+	$effect(() => {
+		const id = instanceId;
+		const fastWatch = appState.isGameRunning || mainTab === "galeria";
+		if (!id || !fastWatch) return;
+		let active = true;
+		let polling = false;
+		const syncScreenshots = async () => {
+			if (!active || polling || document.hidden) return;
+			polling = true;
+			try {
+				const latest = await instancesScreenshots(id);
+				if (!active || id !== instanceId) return;
+				const prevPaths = new Set(screenshotsList.map((s) => s.path));
+				const newlyCaptured = screenshotsList.length > 0 || appState.isGameRunning
+					? latest.filter((s) => !prevPaths.has(s.path))
+					: [];
+				if (latest.length !== screenshotsList.length || newlyCaptured.length > 0) {
+					screenshotsList = latest;
+					if (newlyCaptured.length > 0 && (appState.isGameRunning || prevPaths.size > 0)) {
+						playSound("chime");
+						toast(
+							newlyCaptured.length === 1
+								? `Nova captura de tela (F2): ${newlyCaptured[0].name}`
+								: `${newlyCaptured.length} novas capturas de tela detectadas!`,
+							"success"
+						);
+					}
+				}
+			} catch {
+			} finally {
+				polling = false;
+			}
+		};
+		const timer = setInterval(() => void syncScreenshots(), 1800);
+		return () => {
+			active = false;
+			clearInterval(timer);
+		};
+	});
 
 	$effect(() => {
 		if (!previewScreenshot) return;
@@ -989,6 +1163,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		const url = `https://modrinth.com/mods?q=${encodeURIComponent(parseModMeta(mod.name).title)}`;
 		if (navigator.clipboard) {
 			navigator.clipboard.writeText(url).then(() => {
+				toast("Link do mod copiado!", "success");
 			}).catch(() => {
 				toast(`Mod: ${raw}`, "info");
 			});
@@ -1364,7 +1539,8 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		try {
 			await instanceModDelete(instanceId, mod.name);
 			playSound("delete");
-			await refreshAllData();
+			await loadSection("mods", true);
+			void profiles.refresh();
 		} catch (e) {
 			toast(uiText("ui.882c8bee40eaf46f") + String(e), "error");
 		}
@@ -1548,6 +1724,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		isSavingEditor = true;
 		try {
 			await instanceFileWrite(instanceId, activeEditorFile.path, activeEditorFile.content);
+			toast("Arquivo salvo com sucesso!", "success");
 		} catch (e) {
 			toast(uiText("ui.18e5596b3983ad06") + String(e), "error");
 		} finally {
@@ -1555,26 +1732,52 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		}
 	}
 
-	async function handleDeleteFileEntry(file: FileTreeEntry) {
-		if (!confirm(uiText("ui.3d4f9b19fb69e3dc", {arg0: (file.name)}))) return;
-		try {
-			await instanceFileDelete(instanceId, file.path);
-			playSound("delete");
-			fileTree = await instanceFileTree(instanceId, fileSubPath || undefined).catch(() => []);
-		} catch (e) {
-			toast(uiText("ui.f1e8ee7a5d4f9972") + String(e), "error");
-		}
+	let pendingDeleteConfirm = $state<{
+		kind: "file" | "world";
+		label: string;
+		target: string;
+	} | null>(null);
+	let confirmingDeleteBusy = $state(false);
+
+	function handleDeleteFileEntry(file: FileTreeEntry) {
+		pendingDeleteConfirm = {
+			kind: "file",
+			label: uiText("ui.3d4f9b19fb69e3dc", { arg0: file.name }),
+			target: file.path
+		};
 	}
 
-	async function handleDeleteWorld(folderName: string) {
+	function handleDeleteWorld(folderName: string) {
 		if (!instanceId) return;
-		if (!confirm(uiText("ui.2538b779c071153e", {arg0: (folderName)}))) return;
+		pendingDeleteConfirm = {
+			kind: "world",
+			label: uiText("ui.2538b779c071153e", { arg0: folderName }),
+			target: folderName
+		};
+	}
+
+	async function executePendingDelete() {
+		const item = pendingDeleteConfirm;
+		if (!item || confirmingDeleteBusy) return;
+		confirmingDeleteBusy = true;
 		try {
-			await instanceWorldDelete(instanceId, folderName);
-			playSound("delete");
-			worldsList = worldsList.filter(w => w.folderName !== folderName);
+			if (item.kind === "file") {
+				await instanceFileDelete(instanceId, item.target);
+				playSound("delete");
+				fileTree = await instanceFileTree(instanceId, fileSubPath || undefined).catch(() => []);
+				toast("Arquivo excluído.", "success");
+			} else {
+				await instanceWorldDelete(instanceId, item.target);
+				playSound("delete");
+				worldsList = worldsList.filter((w) => w.folderName !== item.target);
+				toast("Mundo excluído.", "success");
+			}
+			pendingDeleteConfirm = null;
 		} catch (e) {
-			toast(uiText("ui.6cea4ae536ae622b") + String(e), "error");
+			const prefix = item.kind === "file" ? uiText("ui.f1e8ee7a5d4f9972") : uiText("ui.6cea4ae536ae622b");
+			toast(prefix + String(e), "error");
+		} finally {
+			confirmingDeleteBusy = false;
 		}
 	}
 
@@ -1652,17 +1855,17 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 	let launchResetTimer: ReturnType<typeof setTimeout> | null = null;
 	let launchGuard = false;
 
-	async function handlePlay(skipConflictCheck: boolean = false) {
+	async function handlePlay(skipConflictCheck: boolean = false, quickPlayWorld?: string) {
 		if (launchGuard || appState.isLaunching) return;
 		launchGuard = true;
 		try {
-			await runPlay(skipConflictCheck);
+			await runPlay(skipConflictCheck, quickPlayWorld);
 		} finally {
 			launchGuard = false;
 		}
 	}
 
-	async function runPlay(skipConflictCheck: boolean = false) {
+	async function runPlay(skipConflictCheck: boolean = false, quickPlayWorld?: string) {
 		if (launchResetTimer) {
 			clearTimeout(launchResetTimer);
 			launchResetTimer = null;
@@ -1760,14 +1963,17 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 				enableVulkan: isVulkan,
 				skinUrl: skinToPass,
 				skinVariant: activeSkinStore.current.type === "alex" ? "slim" : "classic",
-				capeUrl: effectiveCape
+				capeUrl: effectiveCape,
+				quickPlaySingleplayer: quickPlayWorld || null
 			});
 
 			if (launchProfile) {
+				const nextCount = (launchProfile.launchCount || 0) + 1;
+				profiles.update(launchProfile.id, { launchCount: nextCount });
 				profilesUpdate({
 					id: launchProfile.id,
 					lastPlayed: new Date().toISOString(),
-					launchCount: (launchProfile.launchCount || 0) + 1,
+					launchCount: nextCount,
 				}).catch(() => {});
 			}
 
@@ -1785,20 +1991,24 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			const loaderText = launchProfile?.loader ? launchProfile.loader.toUpperCase() : "Vanilla";
 			const modCountText = (launchProfile?.modCount || 0) > 0 ? ` (${launchProfile?.modCount} mods)` : "";
 
-			discordSetActivity({
-				inGame: true,
-				details: launchProfile?.name || "Minecraft",
-				state: `Minecraft ${verId} · ${loaderText}${modCountText}`,
-				largeText: launchProfile?.name || `Minecraft ${verId}`,
-				largeImage: modpackCover,
-				smallImage: "grass",
-				smallText: `Luxmc · ${loaderText}`,
-				startTime: Math.floor(Date.now() / 1000),
-				buttons: [
-					{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-r92.pages.dev" },
-					{ label: uiText("ui.d4fb4e24ae3c7a8f"), url: "https://luxmc-r92.pages.dev" }
-				]
-			}).catch(() => {});
+			if (settings.value.discordRpc !== false) {
+				const privateMode = Boolean(settings.value.hideDiscordDetails || settings.value.streamerMode);
+				discordSetActivity({
+					inGame: true,
+					details: privateMode ? "Jogando Minecraft" : (launchProfile?.name || "Minecraft"),
+					state: privateMode ? "Luxmc Launcher" : `Minecraft ${verId} · ${loaderText}${modCountText}`,
+					largeText: privateMode ? "Minecraft via Luxmc" : (launchProfile?.name || `Minecraft ${verId}`),
+					largeImage: privateMode ? "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png" : modpackCover,
+					smallImage: "grass",
+					smallText: `Luxmc · ${loaderText}`,
+					startTime: Math.floor(Date.now() / 1000),
+					clientId: settings.value.discordClientId || undefined,
+					buttons: [
+						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-2.sldz.shop" },
+						{ label: uiText("ui.d4fb4e24ae3c7a8f"), url: "https://luxmc-official-2.sldz.shop/#download" }
+					]
+				}).catch(() => {});
+			}
 
 			gamingStats.onGameStart(targetProfileId);
 			appState.isGameRunning = true;
@@ -1962,17 +2172,30 @@ import { shieldThreatText } from "$lib/utils/shieldText";
         {/if}
         {#if modpackUpdate?.projectId}<ModpackVersions profileId={instanceId} info={modpackUpdate} onChanged={refreshAllData} />{/if}
 
-        <div class="instance-overview-nav instance-tabbar" role="tablist" tabindex="-1" onkeydown={handleTabKeys} aria-label={uiText("ui.afb02856c2b1242c")}>
-            {#each [{ id: 'mods', label: 'Mods', icon: Puzzle }, { id: 'resourcepacks', label: uiText("ui.906d0853ece30a11"), icon: Box }, { id: 'shaders', label: 'Shaders', icon: Sparkles }, { id: 'datapacks', label: uiText("ui.f3260e4c97557038"), icon: Code }, { id: 'mundos', label: uiText("files.saves"), icon: Globe2 }, { id: 'galeria', label: uiText("ui.067348ce68943b63"), icon: Image }, { id: 'ficheiros', label: uiText("ui.c11445cb4fe129bf"), icon: Folder }, { id: 'configuracoes', label: uiText("ui.76b0fb6ad18939ac"), icon: SettingsIcon }] as section}
+        <div class="instance-overview-nav instance-tabbar sticky top-2 z-30 backdrop-blur-xl" role="tablist" tabindex="-1" onkeydown={handleTabKeys} aria-label={uiText("ui.afb02856c2b1242c")}>
+            {#each instanceTabSections as section}
                 {@const selected = mainTab === section.id || (mainTab === 'conteudo' && subTab === section.id)}
-                <button type="button" role="tab" tabindex={selected ? 0 : -1} id={`instance-tab-${section.id}`} aria-selected={selected} aria-controls={`instance-${['mods', 'resourcepacks', 'shaders', 'datapacks'].includes(section.id) ? 'conteudo' : section.id}`} class={button({ variant: selected ? "secondary" : "ghost", size: "sm", class: selected ? 'text-brand-400 border-brand-400/40 bg-brand-500/12' : 'text-fg/55 hover:text-fg' })} onclick={() => {
+                <button type="button" role="tab" tabindex={selected ? 0 : -1} id={`instance-tab-${section.id}`} aria-selected={selected} aria-controls={`instance-${['mods', 'resourcepacks', 'shaders', 'datapacks'].includes(section.id) ? 'conteudo' : section.id}`} class={button({ variant: selected ? "secondary" : "ghost", size: "md", class: selected ? 'text-brand-400 border-brand-400/45 bg-brand-500/14' : 'text-fg/65 hover:text-fg' })} onclick={() => {
                     if (['mods', 'resourcepacks', 'shaders', 'datapacks'].includes(section.id)) {
                         subTab = section.id as typeof subTab;
                         goToSection('conteudo');
                     } else goToSection(section.id as typeof mainTab);
                 }}><section.icon class="h-4 w-4" />{section.label}</button>
             {/each}
-            <button type="button" class={button({ variant: 'ghost', size: 'icon' })} aria-label={uiText("ui.f289ac48d636afd5")} onclick={refreshAllData}><RefreshCw class="h-4 w-4 {isLoadingData ? 'animate-spin' : ''}" /></button>
+            <div class="ml-auto flex items-center gap-2">
+                <button type="button" class={button({ variant: 'ghost', size: 'icon', class: 'h-11 w-11' })} aria-label={uiText("ui.f289ac48d636afd5")} onclick={refreshAllData}><RefreshCw class="h-4 w-4 {isLoadingData ? 'animate-spin' : ''}" /></button>
+                {#if appState.isGameRunning && appState.activeGameDetails?.profileId === instanceId}
+                    <button type="button" disabled={appState.isStopping} onclick={handleStopGame} class={button({ variant: 'danger', size: 'md', class: 'gap-2 px-5' })}>
+                        {#if appState.isStopping}<Loader2 class="h-4 w-4 animate-spin" />{:else}<Square class="h-4 w-4 fill-current" />{/if}
+                        <span>{uiText("ui.d36c5e504eb7c04c")}</span>
+                    </button>
+                {:else}
+                    <button type="button" disabled={appState.isLaunching} onclick={() => void handlePlay()} class={button({ variant: 'primary', size: 'md', class: 'gap-2 px-5' })}>
+                        {#if appState.isLaunching && appState.launchingProfileId === instanceId}<Loader2 class="h-4 w-4 animate-spin" />{:else}<Play class="h-4 w-4 fill-current" />{/if}
+                        <span>{uiText("instances.play")}</span>
+                    </button>
+                {/if}
+            </div>
         </div>
         {#if mainTab === 'conteudo'}
 
@@ -2006,7 +2229,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
                                 <p class="mods-panel-subtitle">{uiText("ui.38f7365f2d19005d")} {activeProfile?.name ?? uiText("ui.9c95cb0e794ba1f0")}{#if activeProfile} · {activeProfile.mcVersion} · {activeProfile.loader}{/if}</p>
                             </div>
                         </div>
-                        <a href={contentCatalogUrl} class={button({ variant: 'primary', size: 'sm', class: 'shrink-0' })}><Download class="h-4 w-4" />{uiText("ui.491774c8d38fada1")}</a>
+                        <a href={contentCatalogUrl} class={button({ variant: 'primary', size: 'md', class: 'shrink-0 px-4' })}><Download class="h-4 w-4" />{uiText("ui.491774c8d38fada1")}</a>
                     </header>
                     <div class="mods-panel-toolbar">
                         <div class="mods-panel-search">
@@ -2014,9 +2237,9 @@ import { shieldThreatText } from "$lib/utils/shieldText";
                             <input type="search" aria-label={uiText("ui.1bae8d6a32c4bf2f")} bind:value={searchQuery} placeholder={uiText("ui.958087c3687d84e7")} class="mods-panel-search-input" />
                         </div>
                         <div class="mods-panel-actions">
-                            <button type="button" class={button({ variant: 'secondary', size: 'sm' })} title={uiText("screenshots.openFolderBtn")} onclick={handleOpenModsFolder}><FolderOpen class="h-4 w-4" /><span class="mods-action-label">{uiText("screenshots.openFolderBtn")}</span></button>
-                            <button type="button" class={button({ variant: 'secondary', size: 'sm' })} onclick={() => handleCheckModUpdates()} disabled={isCheckingUpdates || isLoadingData}><RefreshCw class="h-4 w-4 {isCheckingUpdates ? 'animate-spin' : ''}" /><span class="mods-action-label">{isCheckingUpdates ? 'Verificando…' : uiText("mods.checkUpdates")}</span></button>
-                            <button type="button" class={button({ variant: 'secondary', size: 'sm' })} disabled={isImportingDrop} onclick={handleAddModFile}><Plus class="h-4 w-4" /><span class="mods-action-label">{uiText("ui.21ce7cc4e47f9c45")}</span></button>
+                            <button type="button" class={button({ variant: 'secondary', size: 'md', class: 'px-4' })} title={uiText("screenshots.openFolderBtn")} onclick={handleOpenModsFolder}><FolderOpen class="h-4 w-4" /><span class="mods-action-label">{uiText("screenshots.openFolderBtn")}</span></button>
+                            <button type="button" class={button({ variant: 'secondary', size: 'md', class: 'px-4' })} onclick={() => handleCheckModUpdates()} disabled={isCheckingUpdates || isLoadingData}><RefreshCw class="h-4 w-4 {isCheckingUpdates ? 'animate-spin' : ''}" /><span class="mods-action-label">{isCheckingUpdates ? 'Verificando…' : uiText("mods.checkUpdates")}</span></button>
+                            <button type="button" class={button({ variant: 'secondary', size: 'md', class: 'px-4' })} disabled={isImportingDrop} onclick={handleAddModFile}><Plus class="h-4 w-4" /><span class="mods-action-label">{uiText("ui.21ce7cc4e47f9c45")}</span></button>
                             <div class="mod-view-switch" role="group" aria-label={uiText("instanceModsView.label")}>
                                 <button type="button" class:active={instanceModView === "list"} class="mod-view-button" aria-label={uiText("instanceModsView.list")} title={uiText("instanceModsView.list")} aria-pressed={instanceModView === "list"} onclick={() => instanceModView = "list"}><List class="h-4 w-4" /></button>
                                 <button type="button" class:active={instanceModView === "cards"} class="mod-view-button" aria-label={uiText("instanceModsView.cards")} title={uiText("instanceModsView.cards")} aria-pressed={instanceModView === "cards"} onclick={() => instanceModView = "cards"}><LayoutGrid class="h-4 w-4" /></button>
@@ -2089,30 +2312,136 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 						</div>
 					{/if}
 
-					{#if availableModUpdates.length > 0}
-						<div class="bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-transparent border border-amber-500/30 p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 shadow-lg shadow-amber-500/5">
-							<div class="flex items-center gap-3">
-								<div class="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
-									<ArrowUpCircle class="w-5 h-5 animate-pulse" />
+					{#if duplicateModGroups.length > 0}
+						<div class="mb-4 rounded-2xl border border-danger/35 bg-danger/10 p-4 space-y-3">
+							<div class="flex flex-wrap items-center justify-between gap-3">
+								<div class="flex items-center gap-3 min-w-0">
+									<div class="w-10 h-10 rounded-xl bg-danger/20 border border-danger/40 flex items-center justify-center text-danger shrink-0">
+										<AlertCircle class="w-5 h-5" />
+									</div>
+									<div class="min-w-0">
+										<h4 class="text-xs font-black text-fg uppercase tracking-wider">
+											{duplicateModGroups.length} mod{duplicateModGroups.length > 1 ? 's' : ''} duplicado{duplicateModGroups.length > 1 ? 's' : ''} detectado{duplicateModGroups.length > 1 ? 's' : ''}
+										</h4>
+										<p class="text-[11px] text-fg-muted">
+											Versões antigas repetidas impedem o Minecraft de abrir. Clique para manter só os mais recentes (seus mundos não são afetados).
+										</p>
+									</div>
 								</div>
-								<div>
-									<h4 class="text-xs font-black text-fg uppercase tracking-wider">
-										{availableModUpdates.length} {uiText("ui.2fe83d132e3db243")}{availableModUpdates.length > 1 ? 's' : ''} {uiText("ui.fd1ba6017af56df1")}
-									</h4>
-									<p class="text-[11px] text-fg-muted">
-										{uiText("ui.c887f1209d82794b")}
-									</p>
+								<div class="flex items-center gap-2 shrink-0">
+									<button
+										type="button"
+										onclick={() => (showDuplicateDetails = !showDuplicateDetails)}
+										class={launcherButton({ variant: "secondary", size: "sm", class: "" })}
+									>
+										{showDuplicateDetails ? "Ocultar lista" : "Ver quais são"}
+									</button>
+									<button
+										type="button"
+										disabled={isResolvingDuplicates}
+										onclick={handleResolveDuplicates}
+										class={launcherButton({ variant: "primary", size: "sm", class: "flex items-center gap-1.5 disabled:opacity-50" })}
+									>
+										<Sparkles class="w-3.5 h-3.5 {isResolvingDuplicates ? 'animate-spin' : ''}" />
+										<span>{isResolvingDuplicates ? "Limpando..." : "Limpar duplicados"}</span>
+									</button>
 								</div>
+							</div>
+
+							{#if showDuplicateDetails}
+								<div class="max-h-56 overflow-y-auto custom-scrollbar space-y-2 border-t border-danger/20 pt-3">
+									{#each duplicateModGroups as group (group.modId)}
+										<div class="rounded-xl border border-fg/10 bg-bg-elevated/80 px-3 py-2 text-xs">
+											<p class="font-mono font-bold text-fg mb-1.5">{group.modId}</p>
+											<div class="space-y-1">
+												{#each group.files as file (file.fileName)}
+													<div class="flex items-center justify-between gap-2 text-[11px]">
+														<span class="truncate font-mono text-fg-muted">{file.fileName}</span>
+														<span class="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold {file.recommendedKeep ? 'bg-success/15 text-success border border-success/30' : 'bg-danger/15 text-danger border border-danger/30'}">
+															{file.recommendedKeep ? "Manter (mais recente)" : "Remover (antigo)"}
+														</span>
+													</div>
+												{/each}
+											</div>
+										</div>
+									{/each}
+								</div>
+							{/if}
+						</div>
+					{/if}
+
+					{#if modRollbackInfo}
+						<div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-400/25 bg-brand-500/8 px-4 py-3">
+							<div class="flex items-center gap-2.5 text-xs">
+								<RotateCcw class="h-4 w-4 shrink-0 text-brand-400" />
+								<span class="text-fg">
+									Snapshot de rollback disponível ({modRollbackInfo.modCount} mods · {modRollbackInfo.createdAt})
+								</span>
 							</div>
 							<button
 								type="button"
-								class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-2 disabled:opacity-50 shrink-0" })}
-								disabled={isUpdatingAllMods}
-								onclick={handleUpdateAllMods}
+								disabled={isRestoringRollback || isUpdatingAllMods}
+								onclick={handleRollbackMods}
+								class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-1.5 disabled:opacity-50" })}
 							>
-								<RefreshCw class="w-4 h-4 {isUpdatingAllMods ? 'animate-spin' : ''}" />
-								{isUpdatingAllMods ? 'Atualizando Mods...' : uiText("ui.b756d6a044e058bd", {arg0: (availableModUpdates.length)})}
+								<RotateCcw class="h-3.5 w-3.5 {isRestoringRollback ? 'animate-spin' : ''}" />
+								<span>{isRestoringRollback ? "Revertendo..." : "Reverter atualização"}</span>
 							</button>
+						</div>
+					{/if}
+
+					{#if availableModUpdates.length > 0 || isUpdatingAllMods}
+						{@const batchPercent = updateBatchTotal > 0 ? Math.round((updateBatchDone / updateBatchTotal) * 100) : 0}
+						<div class="mb-4 space-y-3 rounded-2xl border border-brand-400/30 bg-gradient-to-r from-brand-500/14 via-bg-elevated/95 to-bg-elevated/90 p-4 shadow-soft">
+							<div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+								<div class="flex min-w-0 items-center gap-3.5">
+									<div class="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-brand-400/35 bg-brand-500/15 text-brand-300">
+										{#if isUpdatingAllMods}
+											<Loader2 class="h-5 w-5 animate-spin" />
+										{:else}
+											<ArrowUpCircle class="h-5 w-5" />
+										{/if}
+									</div>
+									<div class="min-w-0">
+										<div class="flex flex-wrap items-center gap-2">
+											<h4 class="text-xs font-extrabold uppercase tracking-wider text-fg">
+												{#if isUpdatingAllMods}
+													Atualizando mods ({updateBatchDone}/{updateBatchTotal})
+												{:else}
+													{availableModUpdates.length} {uiText("ui.2fe83d132e3db243")}{availableModUpdates.length > 1 ? 's' : ''} {uiText("ui.fd1ba6017af56df1")}
+												{/if}
+											</h4>
+											<span class="rounded-full border border-brand-400/30 bg-brand-500/12 px-2 py-0.5 font-mono text-[10px] font-bold text-brand-300">3 threads</span>
+										</div>
+										<p class="mt-0.5 truncate text-[11px] text-fg-muted">
+											{#if isUpdatingAllMods && updateBatchCurrentName}
+												Baixando {updateBatchCurrentName}...
+											{:else}
+												{uiText("ui.c887f1209d82794b")}
+											{/if}
+										</p>
+									</div>
+								</div>
+								<button
+									type="button"
+									class={launcherButton({ variant: "primary", size: "md", class: "flex shrink-0 items-center gap-2 px-4 disabled:opacity-50" })}
+									disabled={isUpdatingAllMods}
+									onclick={handleUpdateAllMods}
+								>
+									{#if isUpdatingAllMods}
+										<Loader2 class="h-4 w-4 animate-spin" />
+										<span>Atualizando ({batchPercent}%)</span>
+									{:else}
+										<Download class="h-4 w-4" />
+										<span>{uiText("ui.b756d6a044e058bd", {arg0: (availableModUpdates.length)})}</span>
+									{/if}
+								</button>
+							</div>
+							{#if isUpdatingAllMods && updateBatchTotal > 0}
+								<div class="h-1.5 w-full overflow-hidden rounded-full bg-fg/10">
+									<div class="h-full rounded-full bg-gradient-to-r from-brand-500 to-brand-300 transition-[width] duration-200" style="width: {Math.max(4, batchPercent)}%"></div>
+								</div>
+							{/if}
 						</div>
 					{/if}
 
@@ -2306,7 +2635,6 @@ import { shieldThreatText } from "$lib/utils/shieldText";
                     <section class="overflow-hidden rounded-2xl border border-border bg-bg-elevated" aria-label={group.label}>
                         <header class="flex flex-wrap items-center gap-3 p-4 border-border" class:border-b={packs.length > 0}>
                             <group.icon class="h-5 w-5 text-brand-400" /><h3 class="text-sm font-semibold text-fg">{group.label}</h3><span class="content-count text-xs text-fg-muted">{group.items.length}</span>
-                            {#if group.id === "datapacks"}<select aria-label={uiText("files.saves")} bind:value={datapackWorld} onchange={() => void loadSection("datapacks", true)} class="max-w-56 rounded-xl border border-border bg-bg-elevated px-3 py-2 text-sm text-fg">{#if !worldsList.length}<option value="">{uiText("files.saves")}: 0</option>{/if}{#each worldsList as world}<option value={world.folderName}>{world.folderName}</option>{/each}</select>{/if}
                             <div class="ml-auto flex flex-wrap gap-2">
                                 <a class={button({ variant: 'ghost', size: 'sm' })} href={`/mods?instance=${encodeURIComponent(instanceId)}&type=${group.id === 'resourcepacks' ? 'resourcepack' : group.id === 'shaders' ? 'shader' : 'datapack'}`}><Download class="h-4 w-4" />{uiText("ui.aa56664d77c69c69")}</a>
                                 <button type="button" class={button({ variant: 'secondary', size: 'sm' })} onclick={() => handleOpenPackFolder(group.type)}><FolderOpen class="h-4 w-4" />{uiText("screenshots.openFolderBtn")}</button>
@@ -2482,8 +2810,18 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 									</div>
 								</div>
 
-								<div class="flex items-center justify-between pt-1 border-t border-fg/5">
-									<div class="flex items-center gap-1.5">
+								<div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-fg/5">
+									<div class="flex flex-wrap items-center gap-1.5">
+										<button
+											type="button"
+											disabled={appState.isLaunching || appState.isGameRunning}
+											class={launcherButton({ variant: "primary", size: "sm", class: "flex items-center gap-1.5 disabled:opacity-50" })}
+											onclick={() => void handlePlay(false, world.folderName)}
+											title={`Entrar diretamente no mundo ${world.name} (Minecraft 1.20+)`}
+										>
+											<Play class="w-3 h-3 fill-current" />
+											<span>Jogar mundo</span>
+										</button>
 										<button
 											type="button"
 											class={launcherButton({ variant: "ghostBrand", size: "sm", class: "flex items-center gap-1.5" })}
@@ -2533,11 +2871,16 @@ import { shieldThreatText } from "$lib/utils/shieldText";
         {:else if mainTab === "galeria"}
         <div use:pageMotion={mainTab} id="instance-galeria" role="tabpanel" aria-labelledby="instance-tab-galeria" class="instance-overview-section" aria-label={uiText("ui.c66873c6ffa75714")}>
 			<div class="space-y-4">
-				<div class="flex items-center justify-between">
+				<div class="flex flex-wrap items-center justify-between gap-2">
 					<h3 class="text-sm font-bold text-fg">{uiText("ui.2cbb69c6cee5108c")}</h3>
-					<button class={launcherButton({ variant: "ghost", size: "sm", class: "hover:underline flex items-center gap-1" })} style="color: rgb(var(--brand-500));" onclick={openScreenshotsFolder}>
-						<FolderOpen class="w-3.5 h-3.5" /> {uiText("ui.c8afa99d42ab9309")}
-					</button>
+					<div class="flex items-center gap-2">
+						<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-1.5" })} onclick={() => void loadSection("galeria", true)}>
+							<RefreshCw class="h-3.5 w-3.5" /> Atualizar
+						</button>
+						<button class={launcherButton({ variant: "ghost", size: "sm", class: "hover:underline flex items-center gap-1" })} style="color: rgb(var(--brand-500));" onclick={openScreenshotsFolder}>
+							<FolderOpen class="w-3.5 h-3.5" /> {uiText("ui.c8afa99d42ab9309")}
+						</button>
+					</div>
 				</div>
 
 				{#if screenshotsList.length === 0}
@@ -2564,15 +2907,28 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 										loading="lazy"
 									/>
 								</div>
-								<div class="p-3 flex items-center justify-between bg-bg-elevated/90">
-									<span class="text-xs font-medium text-fg truncate max-w-[80%]">{shot.name}</span>
-									<button
-										class={launcherButton({ variant: "ghostDanger", size: "icon", class: "" })}
-										onclick={(e) => { e.stopPropagation(); handleDeleteScreenshot(shot.path); }}
-										title={uiText("screenshots.deleteTitle")}
-									>
-										<Trash2 class="w-3.5 h-3.5" />
-									</button>
+								<div class="p-3 flex items-center justify-between gap-2 bg-bg-elevated/90">
+									<span class="text-xs font-medium text-fg truncate flex-1">{shot.name}</span>
+									<div class="flex shrink-0 items-center gap-1">
+										<button
+											type="button"
+											class={launcherButton({ variant: "secondary", size: "icon", class: "" })}
+											onclick={(e) => { e.stopPropagation(); void copyScreenshotImage(shot); }}
+											title="Copiar imagem"
+											aria-label="Copiar imagem"
+										>
+											<Copy class="w-3.5 h-3.5" />
+										</button>
+										<button
+											type="button"
+											class={launcherButton({ variant: "ghostDanger", size: "icon", class: "" })}
+											onclick={(e) => { e.stopPropagation(); handleDeleteScreenshot(shot.path); }}
+											title={uiText("screenshots.deleteTitle")}
+											aria-label={uiText("screenshots.deleteTitle")}
+										>
+											<Trash2 class="w-3.5 h-3.5" />
+										</button>
+									</div>
 								</div>
 							</div>
 						{/each}
@@ -3283,7 +3639,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			<button
 				type="button"
 				class={launcherButton({ variant: "primary", size: "sm", class: "flex items-center gap-2" })}
-				onclick={copyScreenshotImage}
+				onclick={() => void copyScreenshotImage()}
 			>
 				<Copy class="w-3.5 h-3.5" /> {uiText("ui.fcfa0a511cf841dd")}
 			</button>
@@ -3615,3 +3971,43 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 	onClose={() => showJukeboxModal = false}
 />
 {/if}
+
+<svelte:window
+	onkeydown={(e) => {
+		if (e.key === "Escape") {
+			if (showShareCodeModal) showShareCodeModal = false;
+			else if (showHostModal) showHostModal = false;
+			else if (activeEditorFile && !isSavingEditor) activeEditorFile = null;
+		}
+	}}
+/>
+
+<Modal
+	isOpen={pendingDeleteConfirm !== null}
+	onClose={() => { if (!confirmingDeleteBusy) pendingDeleteConfirm = null; }}
+	title="Confirmar exclusão"
+>
+	{#if pendingDeleteConfirm}
+		<div class="space-y-4">
+			<p class="text-sm leading-relaxed text-fg-muted">{pendingDeleteConfirm.label}</p>
+			<div class="flex justify-end gap-2 border-t border-fg/10 pt-3">
+				<button
+					type="button"
+					class={launcherButton({ variant: "secondary", size: "sm" })}
+					disabled={confirmingDeleteBusy}
+					onclick={() => (pendingDeleteConfirm = null)}
+				>
+					Cancelar
+				</button>
+				<button
+					type="button"
+					class={launcherButton({ variant: "danger", size: "sm" })}
+					disabled={confirmingDeleteBusy}
+					onclick={() => void executePendingDelete()}
+				>
+					{confirmingDeleteBusy ? "Excluindo..." : "Excluir"}
+				</button>
+			</div>
+		</div>
+	{/if}
+</Modal>

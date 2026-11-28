@@ -43,6 +43,7 @@ struct XboxTokenResponse {
     DisplayClaims: serde_json::Value,
 }
 
+#[derive(Clone)]
 pub struct XboxClient {
     pub http: reqwest::Client,
 }

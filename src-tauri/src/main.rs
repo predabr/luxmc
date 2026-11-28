@@ -128,13 +128,34 @@ fn main() {
     }
 
     let is_daemon = std::env::args().any(|a| a == "--daemon");
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .thread_stack_size(16 * 1024 * 1024)
-        .enable_all()
+    let is_worker = luxmc_lib::server_worker::is_worker();
+    let mut rt_builder = tokio::runtime::Builder::new_multi_thread();
+    rt_builder
+        .thread_stack_size(4 * 1024 * 1024)
+        .thread_name("luxmc-worker")
+        .enable_all();
+    if !is_worker {
+        rt_builder
+            .worker_threads(3)
+            .max_blocking_threads(3)
+            .on_thread_start(|| {
+                #[cfg(target_os = "windows")]
+                {
+                    extern "system" {
+                        fn GetCurrentThread() -> isize;
+                        fn SetThreadPriority(h_thread: isize, n_priority: i32) -> i32;
+                    }
+                    unsafe {
+                        let _ = SetThreadPriority(GetCurrentThread(), -1);
+                    }
+                }
+            });
+    }
+    let runtime = rt_builder
         .build()
         .expect("failed to build tokio runtime");
 
-    if luxmc_lib::server_worker::is_worker() {
+    if is_worker {
         if let Err(error) = runtime.block_on(luxmc_lib::server_worker::run()) { eprintln!("{error}"); }
     } else if is_daemon {
         runtime.block_on(luxmc_lib::daemon::run_daemon());

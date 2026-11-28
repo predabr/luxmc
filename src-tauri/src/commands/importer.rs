@@ -54,7 +54,7 @@ fn sanitize_icon(icon: Option<String>) -> Option<String> {
 fn resolve_prism_icon(instance_dir: &Path, icon_key: &str) -> Option<String> {
     let key = icon_key.trim().to_string();
     if key.is_empty() || key.contains("..") || key.contains('/') || key.contains('\\') { return None; }
-    let mut roots: Vec<PathBuf> = Vec::new();
+    let mut roots: Vec<PathBuf> = vec![instance_dir.to_path_buf()];
     if let Some(instances) = instance_dir.parent() {
         roots.push(instances.join("icons"));
         if let Some(root) = instances.parent() { roots.push(root.join("icons")); }
@@ -65,6 +65,12 @@ fn resolve_prism_icon(instance_dir: &Path, icon_key: &str) -> Option<String> {
             if candidate.is_file() {
                 if let Some(url) = data_url_from_file(&candidate) { return Some(url); }
             }
+        }
+    }
+    for fallback in ["icon.png", "cover.png", "logo.png", "instance.png", "icon.jpg", "cover.jpg"] {
+        let candidate = instance_dir.join(fallback);
+        if candidate.is_file() {
+            if let Some(url) = data_url_from_file(&candidate) { return Some(url); }
         }
     }
     match key.as_str() {
@@ -108,15 +114,24 @@ struct CurseForgeExtras {
 }
 
 fn read_curseforge_extras(dir: &Path) -> CurseForgeExtras {
-    let ram_mb = std::fs::read_to_string(dir.join("minecraftinstance.json")).ok().and_then(|content| {
-        serde_json::from_str::<serde_json::Value>(&content).ok().and_then(|value| {
-            value.get("allocatedMemory").and_then(|memory| memory.as_i64()).filter(|ram| *ram > 0 && *ram < 65536)
-        })
+    let manifest_json = std::fs::read_to_string(dir.join("minecraftinstance.json"))
+        .ok()
+        .and_then(|content| serde_json::from_str::<serde_json::Value>(&content).ok());
+    let ram_mb = manifest_json.as_ref().and_then(|value| {
+        value.get("allocatedMemory").and_then(|memory| memory.as_i64()).filter(|ram| *ram > 0 && *ram < 65536)
     });
-    let icon = ["instance.png", "icon.png", "logo.png", "cover.png", "instance.jpg", "icon.jpg", "logo.jpg"]
+    let local_icon = ["instance.png", "icon.png", "logo.png", "cover.png", "instance.jpg", "icon.jpg", "logo.jpg", "cover.jpg", "icon.webp"]
         .iter()
         .find_map(|name| { let candidate = dir.join(name); candidate.is_file().then(|| data_url_from_file(&candidate)).flatten() });
-    CurseForgeExtras { ram_mb, icon }
+    let remote_icon = manifest_json.as_ref().and_then(|value| {
+        for ptr in ["/installedModpack/thumbnailUrl", "/installedModpack/avatarUrl", "/installedModpack/iconUrl", "/thumbnailUrl", "/avatarUrl", "/iconUrl"] {
+            if let Some(url) = value.pointer(ptr).and_then(|v| v.as_str()).map(str::trim).filter(|s| s.starts_with("http://") || s.starts_with("https://")) {
+                return Some(url.to_string());
+            }
+        }
+        None
+    });
+    CurseForgeExtras { ram_mb, icon: local_icon.or(remote_icon) }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -179,6 +194,8 @@ pub async fn importer_detect_launchers() -> AppResult<Vec<ExternalInstance>> {
             home.join(".local/share/PrismLauncher/instances"),
             home.join(".var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher/instances"),
             home.join("AppData/Roaming/PrismLauncher/instances"),
+            home.join(".local/share/multimc/instances"),
+            home.join("AppData/Roaming/MultiMC/instances"),
         ];
 
         for base in prism_dirs {
@@ -278,6 +295,80 @@ pub async fn importer_detect_launchers() -> AppResult<Vec<ExternalInstance>> {
             }
         }
 
+        let modrinth_dirs = vec![
+            home.join("AppData/Roaming/ModrinthApp/profiles"),
+            home.join("AppData/Roaming/com.modrinth.theseus/profiles"),
+            home.join(".local/share/ModrinthApp/profiles"),
+            home.join(".local/share/com.modrinth.theseus/profiles"),
+            home.join(".config/ModrinthApp/profiles"),
+        ];
+
+        for base in modrinth_dirs {
+            if base.is_dir() {
+                if let Ok(entries) = std::fs::read_dir(&base) {
+                    for entry in entries.flatten() {
+                        let p = entry.path();
+                        if !p.is_dir() {
+                            continue;
+                        }
+                        let folder_name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+                        if folder_name.starts_with('.') {
+                            continue;
+                        }
+                        let mut name = folder_name;
+                        let mut mc_version = String::new();
+                        let mut loader = "vanilla".to_string();
+                        let mut icon: Option<String> = None;
+                        if let Ok(raw) = std::fs::read_to_string(p.join("profile.json")) {
+                            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                                if let Some(n) = val["name"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                                    name = n.to_string();
+                                }
+                                if let Some(v) = val["game_version"].as_str().or_else(|| val["metadata"]["game_version"].as_str()) {
+                                    mc_version = v.trim().to_string();
+                                }
+                                if let Some(l) = val["loader"].as_str().or_else(|| val["metadata"]["loader"].as_str()) {
+                                    let low = l.to_ascii_lowercase();
+                                    if matches!(low.as_str(), "fabric" | "forge" | "neoforge" | "quilt" | "vanilla") {
+                                        loader = low;
+                                    }
+                                }
+                                if let Some(ip) = val["icon_path"].as_str().or_else(|| val["metadata"]["icon"].as_str()) {
+                                    let candidate = PathBuf::from(ip);
+                                    if candidate.is_file() {
+                                        icon = data_url_from_file(&candidate);
+                                    } else if p.join(ip).is_file() {
+                                        icon = data_url_from_file(&p.join(ip));
+                                    }
+                                }
+                            }
+                        }
+                        if icon.is_none() {
+                            icon = ["icon.png", "icon.jpg", "icon.webp", "cover.png"]
+                                .iter()
+                                .find_map(|f| {
+                                    let c = p.join(f);
+                                    c.is_file().then(|| data_url_from_file(&c)).flatten()
+                                });
+                        }
+                        let mod_count = count_mods_in_dir(&p.join("mods"));
+                        let has_saves = p.join("saves").is_dir();
+                        instances.push(ExternalInstance {
+                            launcher: "Modrinth App".into(),
+                            name,
+                            path: p.to_string_lossy().to_string(),
+                            mc_version,
+                            loader,
+                            mod_count,
+                            has_saves,
+                            icon,
+                            ram_mb: None,
+                        });
+                    }
+                }
+            }
+        }
+
         let badlion_dir = home.join(".badlion");
         if badlion_dir.is_dir() {
             instances.push(ExternalInstance {
@@ -344,7 +435,12 @@ pub async fn importer_execute_import(
     let dest_dir = data_dir.join("instances").join(&profile_id).join(".minecraft");
     tokio::fs::create_dir_all(&dest_dir).await?;
 
-    let copy_candidates = vec!["mods", "coremods", "openloader", "config", "defaultconfigs", "kubejs", "scripts", "saves", "resourcepacks", "shaderpacks", "screenshots", "journeymap", "packmenu", "custommainmenu", "options.txt", "servers.dat"];
+    let copy_candidates = vec![
+        "mods", "coremods", "openloader", "config", "defaultconfigs", "kubejs", "scripts",
+        "saves", "resourcepacks", "shaderpacks", "screenshots", "journeymap", "packmenu",
+        "custommainmenu", "datapacks", "schematics", "xaero", "XaeroWorldMap", "XaeroWaypoints",
+        "voxelmap", "options.txt", "optionsof.txt", "optionsshaders.txt", "servers.dat", "hotbar.nbt",
+    ];
     let inner_mc = game_directory(&src);
     let copy_destination = dest_dir.clone();
     let imported_mods = tokio::task::spawn_blocking(move || -> AppResult<usize> {

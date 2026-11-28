@@ -322,7 +322,7 @@ pub async fn minecraft_uuid(username: String) -> AppResult<Option<String>> {
     if username.is_empty() || username.len() > 16 || !username.bytes().all(|value| value.is_ascii_alphanumeric() || value == b'_') {
         return Err(AppError::InvalidInput("Nickname inválido".into()));
     }
-    let response = reqwest::Client::new()
+    let response = crate::state::shared_http()
         .get(format!("https://api.mojang.com/users/profiles/minecraft/{username}"))
         .timeout(std::time::Duration::from_secs(8)).send().await?;
     if response.status() == reqwest::StatusCode::NOT_FOUND || response.status() == reqwest::StatusCode::NO_CONTENT {

@@ -18,17 +18,21 @@ pub struct BedrockVersion {
 
 pub(super) static INSTALL_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static CANCEL: AtomicBool = AtomicBool::new(false);
+static CATALOG_CACHE: std::sync::LazyLock<std::sync::Mutex<Option<(std::time::Instant, Vec<BedrockVersion>)>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(None));
+static PACKAGE_HTTP: std::sync::LazyLock<Result<reqwest::Client, String>> = std::sync::LazyLock::new(|| {
+    reqwest::Client::builder().connect_timeout(std::time::Duration::from_secs(20))
+        .tls_built_in_native_certs(true).user_agent(concat!("Luxmc/",env!("CARGO_PKG_VERSION")))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() > 5 || !microsoft_package_url(attempt.url()) { attempt.stop() } else { attempt.follow() }
+        })).build().map_err(|error| error.to_string())
+});
 
 pub(super) fn root() -> AppResult<PathBuf> {
     Ok(directories::ProjectDirs::from("io", "github", "Luxmc").ok_or_else(|| AppError::InvalidState("Dados do Bedrock indisponíveis".into()))?.data_dir().join("bedrock"))
 }
 
 fn http() -> AppResult<reqwest::Client> {
-    reqwest::Client::builder().connect_timeout(std::time::Duration::from_secs(20))
-        .tls_built_in_native_certs(true).user_agent(concat!("Luxmc/",env!("CARGO_PKG_VERSION")))
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() > 5 || !microsoft_package_url(attempt.url()) { attempt.stop() } else { attempt.follow() }
-        })).build().map_err(|error| AppError::Internal(error.to_string()))
+    PACKAGE_HTTP.as_ref().cloned().map_err(|error| AppError::Internal(error.clone()))
 }
 
 fn microsoft_url(url: &url::Url) -> bool {
@@ -90,7 +94,7 @@ fn parse_catalog(legacy: serde_json::Value, gdk: serde_json::Value) -> Vec<Bedro
 
 async fn bounded_json(client: &reqwest::Client, address: &str) -> AppResult<serde_json::Value> {
     use futures_util::StreamExt;
-    let response = client.get(address).send().await?.error_for_status()?;
+    let response = client.get(address).timeout(std::time::Duration::from_secs(25)).send().await?.error_for_status()?;
     let mut stream = response.bytes_stream();
     let mut bytes = Vec::new();
     while let Some(chunk) = tokio::time::timeout(std::time::Duration::from_secs(20), stream.next()).await.map_err(|_| AppError::InvalidState("O catálogo Bedrock não respondeu".into()))? {
@@ -101,20 +105,44 @@ async fn bounded_json(client: &reqwest::Client, address: &str) -> AppResult<serd
     Ok(serde_json::from_slice(&bytes)?)
 }
 
+async fn fetch_catalog_with_cache(
+    cache_slot: &std::sync::Mutex<Option<(std::time::Instant, Vec<BedrockVersion>)>>,
+    client: &reqwest::Client,
+    legacy_url: &str,
+    gdk_url: &str,
+    disk_cache: &std::path::Path,
+) -> AppResult<Vec<BedrockVersion>> {
+    if let Some((at, versions)) = cache_slot.lock().ok().and_then(|guard| guard.clone()) {
+        if at.elapsed() < std::time::Duration::from_secs(1800) && !versions.is_empty() {
+            return Ok(versions);
+        }
+    }
+    let result = tokio::try_join!(bounded_json(client, legacy_url), bounded_json(client, gdk_url));
+    match result {
+        Ok((legacy, gdk)) => {
+            let versions = parse_catalog(legacy, gdk);
+            if versions.is_empty() { return Err(AppError::InvalidState("O catálogo retornou uma lista vazia".into())); }
+            super::super::core::mods::pack_download::atomic_write(disk_cache, &serde_json::to_vec(&versions)?).await?;
+            if let Ok(mut guard) = cache_slot.lock() {
+                *guard = Some((std::time::Instant::now(), versions.clone()));
+            }
+            Ok(versions)
+        },
+        Err(error) => match tokio::fs::read(disk_cache).await { Ok(bytes) => Ok(serde_json::from_slice(&bytes)?), Err(_) => Err(error) }
+    }
+}
+
 #[tauri::command]
 pub async fn bedrock_versions() -> AppResult<Vec<BedrockVersion>> {
     let cache = root()?.join("catalog.json");
-    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(25)).user_agent(concat!("Luxmc/",env!("CARGO_PKG_VERSION"))).build()?;
-    let result = tokio::try_join!(bounded_json(&client,"https://www.raythnetwork.co.uk/versions.php?type=json"), bounded_json(&client,"https://www.raythnetwork.co.uk/gdk.urls.min.json"));
-    match result {
-        Ok((legacy,gdk)) => {
-            let versions = parse_catalog(legacy,gdk);
-            if versions.is_empty() { return Err(AppError::InvalidState("O catálogo retornou uma lista vazia".into())); }
-            super::super::core::mods::pack_download::atomic_write(&cache, &serde_json::to_vec(&versions)?).await?;
-            Ok(versions)
-        },
-        Err(error) => match tokio::fs::read(cache).await { Ok(bytes) => Ok(serde_json::from_slice(&bytes)?), Err(_) => Err(error) }
-    }
+    let client = crate::state::shared_http();
+    fetch_catalog_with_cache(
+        &CATALOG_CACHE,
+        client,
+        "https://www.raythnetwork.co.uk/versions.php?type=json",
+        "https://www.raythnetwork.co.uk/gdk.urls.min.json",
+        &cache,
+    ).await
 }
 
 async fn uwp_urls(client: &reqwest::Client, update: &str) -> AppResult<Vec<String>> {
@@ -192,8 +220,9 @@ async fn ensure_store_framework(shell: &std::path::Path) -> AppResult<()> {
     query.args(["-NoProfile","-NonInteractive","-Command","$package=Get-AppxPackage -Name Microsoft.Services.Store.Engagement | Where-Object { $_.Architecture -eq 'X64' -and [version]$_.Version -ge [version]'10.0.23012.0' }; if($package){Write-Output 'installed'}"]).creation_flags(0x08000000).kill_on_drop(true);
     let installed=tokio::time::timeout(std::time::Duration::from_secs(30),query.output()).await.map_err(|_|AppError::InvalidState("O Windows não respondeu à consulta de componentes".into()))??;
     if installed.status.success() && String::from_utf8_lossy(&installed.stdout).trim()=="installed" {return Ok(());}
-    let client=reqwest::Client::builder().https_only(true).timeout(std::time::Duration::from_secs(60)).build()?;
-    let response=client.get("https://api.nuget.org/v3-flatcontainer/microsoft.services.store.engagement/10.2307.3001/microsoft.services.store.engagement.10.2307.3001.nupkg").send().await?.error_for_status()?;
+    let client=crate::state::shared_http();
+    let response=client.get("https://api.nuget.org/v3-flatcontainer/microsoft.services.store.engagement/10.2307.3001/microsoft.services.store.engagement.10.2307.3001.nupkg").timeout(std::time::Duration::from_secs(60)).send().await?.error_for_status()?;
+    if response.url().scheme()!="https" {return Err(AppError::InvalidInput("Origem do componente Microsoft não é HTTPS".into()));}
     let mut stream=response.bytes_stream();let mut bytes=Vec::new();
     while let Some(chunk)=stream.next().await {let chunk=chunk?;if bytes.len()+chunk.len()>2*1024*1024{return Err(AppError::InvalidInput("Componente Microsoft acima do limite".into()));}bytes.extend_from_slice(&chunk);}
     if format!("{:x}",Sha256::digest(&bytes))!="223d86691a9dfa9948a5b94a8631e82a6b4e5a147013b4e3603744172fab2d81" {return Err(AppError::InvalidInput("A integridade do componente Microsoft não foi confirmada".into()));}
@@ -304,8 +333,6 @@ pub(crate) async fn bedrock_install_core(app: Option<tauri::AppHandle>, version_
         let parsed=url::Url::parse(&source).map_err(|_|AppError::InvalidInput("URL do pacote inválida".into()))?;
         if !microsoft_url(&parsed){return Err(AppError::InvalidInput("Origem do pacote não confiável".into()));}
         attempts.push(source);
-        let mut legacy=parsed;legacy.set_scheme("http").map_err(|_|AppError::InvalidInput("Transporte do pacote inválido".into()))?;
-        attempts.push(legacy.to_string());
     }
     let directory = root()?.join("packages").join(&version.id);
     tokio::fs::create_dir_all(&directory).await?;
@@ -369,5 +396,86 @@ mod tests {
     fn deployment_uses_a_windows_path_without_a_device_prefix() {
         assert_eq!(deployment_path(std::path::Path::new(r"\\?\C:\Users\player\Minecraft.appx")),r"C:\Users\player\Minecraft.appx");
         assert_eq!(deployment_path(std::path::Path::new(r"\\?\UNC\server\data\Minecraft.appx")),r"\\server\data\Minecraft.appx");
+    }
+
+    #[tokio::test]
+    async fn catalog_ttl_cache_avoids_refetch_and_disk_fallback_does_not_poison_cache() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let dir = tempfile::tempdir().unwrap();
+        let disk_cache = dir.path().join("catalog.json");
+        let cache_slot = std::sync::Mutex::new(None);
+        let client = reqwest::Client::builder().no_proxy().timeout(std::time::Duration::from_secs(2)).build().unwrap();
+
+        let fallback_entry = vec![BedrockVersion {
+            id: "uwp-48f0d81e-0cc1-4e97-ab85-c9d3d24e848f".into(),
+            version: "1.20.81.01".into(),
+            channel: "release".into(),
+            package_type: "UWP".into(),
+            package_version: "1.20.8101.0".into(),
+            update_id: Some("48f0d81e-0cc1-4e97-ab85-c9d3d24e848f".into()),
+            urls: Vec::new(),
+        }];
+        tokio::fs::write(&disk_cache, serde_json::to_vec(&fallback_entry).unwrap()).await.unwrap();
+
+        let fail_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let fail_addr = fail_listener.local_addr().unwrap();
+        let fail_server = tokio::spawn(async move {
+            for _ in 0..2 {
+                if let Ok((mut socket, _)) = fail_listener.accept().await {
+                    let mut buf = [0u8; 1024];
+                    let _ = socket.read(&mut buf).await;
+                    let _ = socket.write_all(b"HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                }
+            }
+        });
+        let from_disk = fetch_catalog_with_cache(
+            &cache_slot,
+            &client,
+            &format!("http://{fail_addr}/legacy"),
+            &format!("http://{fail_addr}/gdk"),
+            &disk_cache,
+        ).await.unwrap();
+        assert_eq!(from_disk.len(), 1);
+        assert!(cache_slot.lock().unwrap().is_none());
+        let _ = fail_server.await;
+
+        let ok_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let ok_addr = ok_listener.local_addr().unwrap();
+        let ok_server = tokio::spawn(async move {
+            let mut hits = 0usize;
+            for _ in 0..2 {
+                let (mut socket, _) = ok_listener.accept().await.unwrap();
+                let mut buf = [0u8; 2048];
+                let n = socket.read(&mut buf).await.unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req.lines().next().unwrap().split_whitespace().nth(1).unwrap();
+                let body = if path == "/legacy" {
+                    r#"[["1.20.81.01","48f0d81e-0cc1-4e97-ab85-c9d3d24e848f","0","x64"]]"#
+                } else {
+                    "{}"
+                };
+                socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+                hits += 1;
+            }
+            hits
+        });
+        let first = fetch_catalog_with_cache(
+            &cache_slot,
+            &client,
+            &format!("http://{ok_addr}/legacy"),
+            &format!("http://{ok_addr}/gdk"),
+            &disk_cache,
+        ).await.unwrap();
+        let second = fetch_catalog_with_cache(
+            &cache_slot,
+            &client,
+            &format!("http://{ok_addr}/legacy"),
+            &format!("http://{ok_addr}/gdk"),
+            &disk_cache,
+        ).await.unwrap();
+        assert_eq!(first.len(), 1);
+        assert_eq!(second.len(), 1);
+        assert!(cache_slot.lock().unwrap().is_some());
+        assert_eq!(ok_server.await.unwrap(), 2);
     }
 }

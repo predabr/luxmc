@@ -59,11 +59,24 @@ pub fn detect_java_major_from_version_id(id: &str) -> u32 {
     let clean = id.trim().trim_matches('\'').trim_matches('"');
     let lower = clean.to_ascii_lowercase();
 
+    if lower.starts_with("26w") || lower.starts_with("27w") || lower.starts_with("28w") {
+        return 25;
+    }
+
+    if let Some((first_seg, _)) = lower.split_once('.') {
+        let first_num = first_seg.split('-').next().unwrap_or(first_seg);
+        if let Ok(year) = first_num.parse::<u32>() {
+            if year >= 26 {
+                return 25;
+            }
+        }
+    }
+
     if lower.contains("neoforge") {
         return 21;
     }
 
-    if lower.starts_with("24w") || lower.starts_with("25w") || lower.starts_with("26w") {
+    if lower.starts_with("24w") || lower.starts_with("25w") {
         return 21;
     }
 

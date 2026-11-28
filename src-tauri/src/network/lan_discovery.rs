@@ -39,7 +39,7 @@ fn discovery_candidates(
 
 async fn available_game_port(ports: Vec<u16>) -> Option<u16> {
     for port in ports.into_iter().filter(|port| *port != 0) {
-        if matches!(tokio::time::timeout(Duration::from_millis(300), connect_local_game(port)).await, Ok(Ok(_))) {
+        if matches!(tokio::time::timeout(Duration::from_millis(1500), connect_local_game(port)).await, Ok(Ok(_))) {
             return Some(port);
         }
     }
@@ -67,7 +67,7 @@ pub fn monitor(target: Arc<AtomicU16>, ready: Arc<Mutex<super::p2p_tunnel::RoomR
             candidates.sort_by_key(|world| (Some(world.port) != game_port, world.port != current));
             let mut found = false;
             for world in candidates {
-                if Some(world.port) == game_port || matches!(tokio::time::timeout(Duration::from_millis(300), connect_local_game(world.port)).await, Ok(Ok(_))) {
+                if Some(world.port) == game_port || matches!(tokio::time::timeout(Duration::from_millis(1500), connect_local_game(world.port)).await, Ok(Ok(_))) {
                     target.store(world.port, Ordering::Release);
                     super::p2p_tunnel::write_private_lan_session(world.port).await;
                     let next_signature = format!("{:?}:{}:{}",crate::core::launcher::get_active_game_dir(),world.port,crate::core::launcher::get_active_game_pid());
@@ -87,8 +87,8 @@ pub fn monitor(target: Arc<AtomicU16>, ready: Arc<Mutex<super::p2p_tunnel::RoomR
                 }
             }
             let current = target.load(Ordering::Acquire);
-            if !found && current != 0 && matches!(tokio::time::timeout(Duration::from_millis(300), connect_local_game(current)).await, Ok(Ok(_))) { last_seen = tokio::time::Instant::now(); }
-            if last_seen.elapsed() > Duration::from_secs(7) {
+            if !found && current != 0 && matches!(tokio::time::timeout(Duration::from_millis(1500), connect_local_game(current)).await, Ok(Ok(_))) { last_seen = tokio::time::Instant::now(); }
+            if last_seen.elapsed() > Duration::from_secs(25) {
                 target.store(0, Ordering::Release);
                 let mut registry = ready.lock().await;
                 registry.world_ready = false;

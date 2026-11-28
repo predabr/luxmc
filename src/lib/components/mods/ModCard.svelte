@@ -1,6 +1,6 @@
 <script lang="ts">
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
-	import { Download, Users, Loader2, Check, Box, ArrowUpRight, Heart, Info } from "lucide-svelte";
+	import { Download, Users, Loader2, Check, Box, PackagePlus, Heart, Info } from "lucide-svelte";
 	import LazyImage from "$lib/components/ui/LazyImage.svelte";
 	import SourceBadge from "./SourceBadge.svelte";
     import LoaderBadge from "$lib/components/instances/LoaderBadge.svelte";
@@ -232,12 +232,12 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		<div class="mt-auto flex shrink-0 items-center justify-between gap-2 border-t border-border pt-3">
 			<button
 				type="button"
-				class={button({ variant: isInstalled ? "secondary" : "ghostBrand", size: "sm", class: "catalog-install relative z-10" })}
+				class={button({ variant: isInstalled ? "secondary" : "primary", size: "sm", class: "catalog-install relative z-10" })}
 				onclick={(e) => { e.stopPropagation(); installItem(); }}
 				disabled={isInstalling || isInstalled}
 				aria-label={`${isInstalled ? uiText("mods.installed") : uiText("mods.install")}: ${item.title}`}
 			>
-				{#if isInstalling}<Loader2 class="h-3.5 w-3.5 animate-spin" />{uiText("ui.f4200333ccfd750e")}{:else if isInstalled}<Check class="h-3.5 w-3.5 text-success" />{uiText("mods.installed")}{:else if isModpack}{uiText("catalogDesign.installPack")}<ArrowUpRight class="h-4 w-4" />{:else}<Download class="h-3.5 w-3.5" />{uiText("mods.install")}{/if}
+				{#if isInstalling}<Loader2 class="h-3.5 w-3.5 animate-spin" />{uiText("ui.f4200333ccfd750e")}{:else if isInstalled}<Check class="h-3.5 w-3.5 text-success" />{uiText("mods.installed")}{:else if isModpack}<PackagePlus class="h-3.5 w-3.5" />{uiText("catalogDesign.installPack")}{:else}<Download class="h-3.5 w-3.5" />{uiText("mods.install")}{/if}
 			</button>
 			<button
 				type="button"
@@ -274,61 +274,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	.catalog-size--large .catalog-card-body h3 { font-size:21px; }
 	.catalog-size--interactive .catalog-cover { height:232px; }
 	.catalog-size--interactive .catalog-card-body { padding:20px; }
-	.catalog-card--row { display:grid; grid-template-columns:minmax(168px,30%) minmax(0,1fr); height:auto; min-height:208px; border-radius:20px; }
-	.catalog-card--row .catalog-cover { width:auto; height:auto; min-height:0; min-width:0; max-height:none; flex:none; align-self:stretch; border-right:1px solid rgb(var(--border)); border-bottom:1px solid rgb(var(--border)); border-radius:19px 0 0 19px; }
-	.catalog-card--row .catalog-cover-image { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; background:transparent; }
-	.catalog-card--row .catalog-cover-fallback-icon :global(img) { object-fit:cover; }
-	.catalog-card--row .catalog-cover-fallback { border-radius:inherit; }
-	.catalog-card--row .catalog-logo { top:auto; bottom:12px; left:12px; width:44px; height:44px; }
-	.catalog-card--row .catalog-card-body { min-width:0; justify-content:center; padding:18px 22px; }
-	.catalog-card--row .catalog-card-title { display:block; min-height:0; overflow:visible; overflow-wrap:anywhere; -webkit-line-clamp:unset; line-clamp:unset; }
-	.catalog-card--row .catalog-card-body > p { min-height:0; }
-	.catalog-card--row .catalog-card-body > div:nth-of-type(1) { flex-wrap:wrap; }
-	.catalog-card--row .catalog-card-body > div:last-child { margin-top:8px; }
-	.catalog-card--row.catalog-size--compact { min-height:176px; grid-template-columns:minmax(144px,24%) minmax(0,1fr); }
-	.catalog-card--row.catalog-size--compact .catalog-card-body { gap:6px; padding:14px 18px; }
-	.catalog-card--row.catalog-size--compact .catalog-card-title { font-size:15px; line-height:1.35; }
-	.catalog-card--row.catalog-size--compact .catalog-card-body > p { display:none; }
-	.catalog-card--row.catalog-size--large { min-height:292px; grid-template-columns:minmax(220px,34%) minmax(0,1fr); }
-	.catalog-card--row.catalog-size--large .catalog-card-body { gap:12px; padding:24px 28px; }
-	.catalog-card--row.catalog-size--large .catalog-card-title { font-size:22px; line-height:1.25; }
-	.catalog-card--row.catalog-size--large .catalog-card-body > p { -webkit-line-clamp:3; line-clamp:3; }
-	.catalog-card--row.catalog-size--interactive { min-height:244px; }
-	@media (max-width:560px) {
-		.catalog-card--row { grid-template-columns:minmax(104px,32%) minmax(0,1fr); min-height:192px; }
-		.catalog-card--row.catalog-size--compact { grid-template-columns:minmax(104px,32%) minmax(0,1fr); }
-		.catalog-card--row.catalog-size--large { grid-template-columns:minmax(120px,34%) minmax(0,1fr); min-height:264px; }
-		.catalog-card--row .catalog-card-body { padding:14px; }
-		.catalog-card--row .catalog-logo { bottom:8px; left:8px; width:36px; height:36px; }
-		.catalog-card--row .catalog-card-title { font-size:16px; line-height:1.3; }
-		.catalog-card--row .catalog-card-body > div:last-child { flex-wrap:wrap; }
-		.catalog-card--row.catalog-size--compact .catalog-card-body > p { display:-webkit-box; }
-	}
 	.catalog-cover-fallback { background: radial-gradient(ellipse at 50% 38%, rgb(var(--brand-500) / .16), transparent 58%), linear-gradient(145deg, rgb(var(--bg-subtle)), rgb(var(--bg-elevated))); }
 	.catalog-cover-fallback::before, .catalog-cover-fallback::after { content: ''; position: absolute; width: 70%; aspect-ratio: 1; border: 1px solid rgb(var(--brand-400) / .08); border-radius: 35%; transform: rotate(30deg); pointer-events: none; }
 	.catalog-cover-fallback::after { width: 48%; border-color: rgb(var(--brand-400) / .06); transform: rotate(60deg); }
 	.catalog-cover-mark { position: relative; z-index: 1; background: rgb(var(--bg-elevated) / .42); box-shadow: 0 12px 32px rgb(var(--shadow-color) / .14); }
     .catalog-version { padding: 5px 8px; border: 1px solid rgb(var(--surface-shine) / .15); border-radius: 10px; background: rgb(var(--shadow-color) / .75); color: rgb(var(--surface-shine)); font-size: 9px; font-weight: 600; backdrop-filter: blur(8px); }
     .catalog-card-body { background: linear-gradient(165deg, rgb(var(--brand-500) / .03), transparent 55%); }
-    .catalog-card :global(.catalog-install) {
-        height: 38px; padding-inline: 15px; border-radius: 12px;
-        border: 1px solid rgb(var(--brand-300) / .55);
-        color: #fff; font-weight: 750; letter-spacing: .01em;
-        background-image: linear-gradient(180deg, rgb(var(--brand-400) / .98), rgb(var(--brand-600) / .98));
-        box-shadow: inset 0 1px 0 rgb(255 255 255 / .3), 0 10px 22px -10px rgb(var(--brand-500) / .85);
-        transition: box-shadow 180ms ease, filter 180ms ease, translate 180ms ease, background-image 180ms ease;
-    }
-    .catalog-card :global(.catalog-install:hover:not(:disabled)) {
-        filter: brightness(1.06) saturate(1.05);
-        box-shadow: inset 0 1px 0 rgb(255 255 255 / .38), 0 16px 30px -12px rgb(var(--brand-500) / .95);
-        translate: 0 -1px;
-    }
-    .catalog-card :global(.catalog-install:active:not(:disabled)) { translate: 0 0; filter: brightness(.98); box-shadow: inset 0 2px 6px rgb(2 6 23 / .35); }
-    .catalog-card :global(.catalog-install:disabled) { color: rgb(var(--fg-muted)); background-image: none; background-color: rgb(var(--fg) / .06); border-color: rgb(var(--fg) / .12); box-shadow: none; font-weight: 650; }
-    .catalog-card :global(.catalog-install:focus-visible) { outline: 2px solid rgb(var(--brand-300)); outline-offset: 2px; }
     :global(html.has-custom-wallpaper) .catalog-card { background-color: rgb(var(--bg-elevated) / var(--interface-opacity, .34)) !important; backdrop-filter: blur(12px); }
     :global(html.has-custom-wallpaper) .catalog-card-body { background-color: transparent !important; }
-    :global(html.has-custom-wallpaper) .catalog-card :global(.catalog-install:disabled) { background-color: rgb(var(--fg) / .08) !important; background-image: none !important; }
     .catalog-card:hover { translate: 0 -4px; box-shadow: 0 18px 44px -16px rgb(var(--brand-500) / .3), var(--shadow-elevated); }
     .catalog-card:focus-visible { outline: 2px solid rgb(var(--brand-action)); outline-offset: 3px; }
 	.favorite-btn {

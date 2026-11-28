@@ -1,4 +1,4 @@
-import { cookie, digest, json, limited, randomToken, readJson, sameOrigin, SESSION_SECONDS } from "../../../lib/accounts.js";
+import { cookie, digest, json, limited, randomToken, readJson, sameOrigin, SESSION_SECONDS, SITE_ORIGINS } from "../../../lib/accounts.js";
 import { commerceIdentity } from "../../../lib/membership.js";
 import { minecraftProfileFromMicrosoftToken, microsoftBrowser, microsoftConfiguration, microsoftCookie } from "../../../lib/microsoft.js";
 import { linkMicrosoftIdentity, microsoftLinkCookie, microsoftLinkPending, microsoftLinkToken, microsoftNonce, microsoftSubjectAccount, verifiedMicrosoftIdentity } from "../../../lib/microsoft-identity.js";
@@ -27,7 +27,8 @@ async function onRequest({ request, env, params, waitUntil }) {
   try {
     if (action !== "callback") {
       const launcher = action.startsWith("launcher_") && /^Bearer [a-f0-9]{64}$/.test(request.headers.get("Authorization") || "");
-      if (!sameOrigin(request) || !launcher && request.headers.get("Origin") !== new URL(configuration.redirect).origin) return json({ error: "Origem n\xE3o permitida." }, 403);
+      const origin = request.headers.get("Origin");
+      if (!sameOrigin(request) || !launcher && origin !== new URL(configuration.redirect).origin && (!origin || !SITE_ORIGINS.includes(origin))) return json({ error: "Origem n\xE3o permitida." }, 403);
       const polling = action === "link_status";
       if (await limited(db, `microsoft:${polling ? "status:" : ""}${await digest(request.headers.get("CF-Connecting-IP") || "local")}`, polling ? 60 : 900, polling ? 30 : 60)) return json({ error: "Muitas tentativas. Aguarde alguns minutos." }, 429);
     }

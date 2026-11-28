@@ -14,6 +14,20 @@ struct Reader {
     port: Option<u16>,
 }
 
+fn extract_port_token(value: &str) -> Option<u16> {
+    let token = value
+        .trim_start()
+        .split_whitespace()
+        .next()?
+        .trim_matches(|c: char| matches!(c, '[' | ']' | '(' | ')' | ',' | '.' | ';'));
+    let port_part = token.rsplit_once(':').map(|(_, p)| p).unwrap_or(token);
+    let digits = port_part
+        .trim_start_matches('[')
+        .split(|c: char| !c.is_ascii_digit())
+        .next()?;
+    digits.parse::<u16>().ok().filter(|port| *port != 0)
+}
+
 fn port_event(line: &str) -> Option<Option<u16>> {
     if line.contains("Stopping server") { return Some(None); }
     for marker in [
@@ -22,11 +36,16 @@ fn port_event(line: &str) -> Option<Option<u16>> {
         "Started a LAN server on port ",
         "Published LAN server on port ",
         "Local game hosted on port ",
+        "Jogo local hospedado na porta ",
+        "Juego local alojado en el puerto ",
+        "LAN server started on ",
+        "Listening on ",
         "[LUXMC_LAN] Opened world on port ",
     ] {
         if let Some((_, value)) = line.split_once(marker) {
-            let digits = value.trim_start_matches([' ', '[']).split(|value: char| !value.is_ascii_digit()).next()?;
-            if let Some(port) = digits.parse::<u16>().ok().filter(|port| *port != 0) { return Some(Some(port)); }
+            if let Some(port) = extract_port_token(value) {
+                return Some(Some(port));
+            }
         }
     }
     None

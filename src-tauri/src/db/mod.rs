@@ -28,22 +28,30 @@ impl Db {
         let opts = SqliteConnectOptions::new()
             .filename(&path)
             .create_if_missing(true)
-            .journal_mode(sqlx::sqlite::SqliteJournalMode::Delete)
-            .synchronous(sqlx::sqlite::SqliteSynchronous::Full)
+            .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+            .synchronous(sqlx::sqlite::SqliteSynchronous::Normal)
+            .busy_timeout(std::time::Duration::from_secs(5))
             .foreign_keys(true);
 
         let pool = SqlitePoolOptions::new()
-            .max_connections(1)
+            .max_connections(8)
             .connect_with(opts)
             .await
             .map_err(|e| AppError::Internal(format!("sqlite connect: {e}")))?;
 
         snapshots::verify(&pool).await?;
-        if path.exists() && tokio::fs::metadata(&path).await?.len() > 4096 {
-            if let Err(error) = snapshots::save(&pool, &path).await {
-                tracing::warn!("Database snapshot unavailable: {error}");
+        let snap_pool = pool.clone();
+        let snap_path = path.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+            if let Ok(meta) = tokio::fs::metadata(&snap_path).await {
+                if meta.len() > 4096 {
+                    if let Err(error) = snapshots::save(&snap_pool, &snap_path).await {
+                        tracing::warn!("Database snapshot unavailable: {error}");
+                    }
+                }
             }
-        }
+        });
 
         let mut migrator = sqlx::migrate!("./migrations");
         migrator.set_ignore_missing(true);

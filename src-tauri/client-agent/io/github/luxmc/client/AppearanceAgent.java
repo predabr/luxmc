@@ -121,9 +121,9 @@ public final class AppearanceAgent {
     }
 
     private static String fetchTexture(String name, String asset, String[] variant) throws Exception {
-        HttpURLConnection connection = (HttpURLConnection)new URL("https://luxmc-r92.pages.dev/api/appearance/" + name + "?asset=" + asset).openConnection();
-        connection.setConnectTimeout(1500);
-        connection.setReadTimeout(1500);
+        HttpURLConnection connection = (HttpURLConnection)new URL("https://luxmc-official-2.sldz.shop/api/appearance/" + name + "?asset=" + asset).openConnection();
+        connection.setConnectTimeout(1000);
+        connection.setReadTimeout(1000);
         connection.setInstanceFollowRedirects(false);
         try {
             if (connection.getResponseCode() != 200 || connection.getContentLengthLong() > 131072 || !"image/png".equals(connection.getContentType())) return null;

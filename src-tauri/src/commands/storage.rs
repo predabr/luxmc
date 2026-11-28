@@ -18,6 +18,23 @@ pub struct InstanceStorageInfo {
 pub struct StorageFullReport {
     pub total_bytes: u64, pub categories: Vec<StorageBreakdown>, pub instances: Vec<InstanceStorageInfo>,
     pub logs_bytes: u64, pub cache_bytes: u64, pub warnings: Vec<String>,
+    #[serde(default)]
+    pub disk_free_bytes: u64,
+    #[serde(default)]
+    pub disk_total_bytes: u64,
+    #[serde(default)]
+    pub reclaimable_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageOptimizeResult {
+    pub freed_bytes: u64,
+    pub deduplicated_files: u64,
+    pub removed_orphans: u64,
+    pub trimmed_backups: u64,
+    pub cleared_worker_bytes: u64,
+    pub database_compacted: bool,
 }
 
 #[derive(Default)]
@@ -165,6 +182,34 @@ fn storage_dirs() -> AppResult<directories::ProjectDirs> {
     directories::ProjectDirs::from("io", "github", "Luxmc").ok_or_else(|| AppError::InvalidState("Diretório de dados indisponível".into()))
 }
 
+fn webview_cache_roots() -> Vec<PathBuf> {
+    #[cfg(windows)]
+    {
+        let Ok(local_app) = std::env::var("LOCALAPPDATA") else { return Vec::new(); };
+        let eb = PathBuf::from(local_app).join("io.github.luxmc.Luxmc").join("EBWebView");
+        if !eb.is_dir() { return Vec::new(); }
+        let default_dir = eb.join("Default");
+        [
+            default_dir.join("Cache"),
+            default_dir.join("Code Cache"),
+            default_dir.join("GPUCache"),
+            default_dir.join("DawnGraphiteCache"),
+            default_dir.join("DawnWebGPUCache"),
+            default_dir.join("Service Worker").join("CacheStorage"),
+            eb.join("GrShaderCache"),
+            eb.join("GraphiteDawnCache"),
+            eb.join("ShaderCache"),
+        ]
+        .into_iter()
+        .filter(|p| p.is_dir())
+        .collect()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
 static REPORT: std::sync::LazyLock<tokio::sync::Mutex<Option<(std::time::Instant,StorageFullReport)>>> = std::sync::LazyLock::new(||tokio::sync::Mutex::new(None));
 static CLEANUP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 pub(crate) async fn invalidate_report() { *REPORT.lock().await = None; }
@@ -185,6 +230,10 @@ fn collect_report(base: &Path, config: &Path, cache: &Path, local: Option<&Path>
     }
     add(&mut scan,"configuration", config);
     add(&mut scan,"launcher_cache", cache);
+    let wv_roots = webview_cache_roots();
+    for wv in &wv_roots {
+        add(&mut scan, "webview_cache", wv);
+    }
     if let Some(local) = local { add(&mut scan,"launcher_data", local); }
     if let Some(path) = executable {
         add(&mut scan,"application", path);
@@ -215,8 +264,51 @@ fn collect_report(base: &Path, config: &Path, cache: &Path, local: Option<&Path>
     let categories: Vec<_> = grouped.into_values().collect();
     let cache_bytes: u64 = ["cache", "downloads", "migration-staging"].iter().map(|sub| scan.logical_size(&base.join(sub))).sum();
     let cache_bytes = if cache != base && !cache.starts_with(base) { cache_bytes.saturating_add(scan.logical_size(cache)) } else { cache_bytes };
-    let logs_bytes = log_roots.into_iter().filter_map(|path|path.canonicalize().ok()).collect::<HashSet<_>>().iter().map(|path|scan.logical_size(path)).sum();
-    StorageFullReport { total_bytes: categories.iter().map(|category| category.bytes as u64).sum(), categories, instances: instance_items, logs_bytes, cache_bytes, warnings: scan.warnings }
+    let wv_bytes: u64 = wv_roots.iter().map(|wv| scan.logical_size(wv)).sum();
+    let cache_bytes = cache_bytes.saturating_add(wv_bytes);
+    let mut logs_bytes: u64 = log_roots.into_iter().filter_map(|path|path.canonicalize().ok()).collect::<HashSet<_>>().iter().map(|path|scan.logical_size(path)).sum();
+    if let Ok(entries) = std::fs::read_dir(base) {
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().ends_with(".log") {
+                if let Ok(meta) = entry.metadata() {
+                    if meta.is_file() {
+                        logs_bytes = logs_bytes.saturating_add(meta.len());
+                    }
+                }
+            }
+        }
+    }
+    let worker_bytes = scan.logical_size(&base.join("server-worker"));
+    let reclaimable_bytes = cache_bytes.saturating_add(logs_bytes).saturating_add(worker_bytes);
+    let (disk_free_bytes, disk_total_bytes) = disk_space_for(base);
+    StorageFullReport {
+        total_bytes: categories.iter().map(|category| category.bytes as u64).sum(),
+        categories,
+        instances: instance_items,
+        logs_bytes,
+        cache_bytes,
+        warnings: scan.warnings,
+        disk_free_bytes,
+        disk_total_bytes,
+        reclaimable_bytes,
+    }
+}
+
+fn disk_space_for(target: &Path) -> (u64, u64) {
+    let canonical = target.canonicalize().unwrap_or_else(|_| target.to_path_buf());
+    let target_str = canonical.to_string_lossy().trim_start_matches(r"\\?\").to_lowercase();
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let mut best: Option<(usize, u64, u64)> = None;
+    for disk in disks.list() {
+        let mount = disk.mount_point().to_string_lossy().to_lowercase();
+        if !mount.is_empty() && target_str.starts_with(&mount) {
+            let len = mount.len();
+            if best.is_none_or(|(best_len, _, _)| len > best_len) {
+                best = Some((len, disk.available_space(), disk.total_space()));
+            }
+        }
+    }
+    best.map(|(_, free, total)| (free, total)).unwrap_or((0, 0))
 }
 
 #[tauri::command]
@@ -291,7 +383,21 @@ pub async fn storage_clear_logs() -> AppResult<u64> {
         let game_dir = if !profile.game_dir.is_empty() && configured.is_dir() { configured } else { base.join("instances").join(&profile.id).join(".minecraft") };
         roots.extend([game_dir.join("logs"), game_dir.join("crash-reports")]);
     }
-    tokio::task::spawn_blocking(move || clear_log_files(roots)).await.map_err(|error| AppError::Internal(error.to_string()))
+    tokio::task::spawn_blocking(move || {
+        let mut freed = clear_log_files(roots);
+        if let Ok(entries) = std::fs::read_dir(&base) {
+            for entry in entries.flatten() {
+                if entry.file_name().to_string_lossy().ends_with(".log") {
+                    if let Ok(meta) = entry.metadata() {
+                        if meta.is_file() && std::fs::remove_file(entry.path()).is_ok() {
+                            freed = freed.saturating_add(meta.len());
+                        }
+                    }
+                }
+            }
+        }
+        freed
+    }).await.map_err(|error| AppError::Internal(error.to_string()))
 }
 
 #[tauri::command]
@@ -313,6 +419,7 @@ pub async fn storage_clear_cache_core(state: &crate::state::AppState) -> AppResu
     let freed = tokio::task::spawn_blocking(move || {
         let mut roots: Vec<_> = ["cache", "downloads", "migration-staging"].iter().map(|sub| base_dir.join(sub)).collect();
         if cache_dir != base_dir { roots.push(cache_dir); }
+        roots.extend(webview_cache_roots());
         clear_log_files(roots)
     })
     .await
@@ -325,6 +432,228 @@ pub async fn storage_clear_cache_core(state: &crate::state::AppState) -> AppResu
 pub async fn storage_delete_instance(id: String) -> AppResult<()> {
     if crate::commands::bedrock::bedrock_state().await.is_ok_and(|bedrock| bedrock.instances.iter().any(|instance| instance.id == id)) { return crate::commands::bedrock::bedrock_remove(id).await; }
     crate::commands::profiles::profiles_delete(id).await
+}
+
+fn sha256_file(path: &Path) -> Option<[u8; 32]> {
+    use sha2::Digest;
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut hasher = sha2::Sha256::new();
+    let mut buf = [0u8; 65536];
+    loop {
+        let n = file.read(&mut buf).ok()?;
+        if n == 0 { break; }
+        hasher.update(&buf[..n]);
+    }
+    Some(hasher.finalize().into())
+}
+
+#[tauri::command]
+pub async fn storage_optimize(state: tauri::State<'_, crate::state::AppState>) -> AppResult<StorageOptimizeResult> {
+    let _cleanup = CLEANUP.try_lock().map_err(|_| AppError::InvalidState("Uma limpeza já está em andamento.".into()))?;
+    let _launch = state.launch_lock.try_lock().map_err(|_| AppError::InvalidState("Aguarde a abertura do Minecraft antes de otimizar.".into()))?;
+    let _import = state.import_lock.try_lock().map_err(|_| AppError::InvalidState("Aguarde a instalação antes de otimizar.".into()))?;
+    if state.import_job.load(std::sync::atomic::Ordering::SeqCst) || crate::core::launcher::get_active_game_pid() != 0 {
+        return Err(AppError::InvalidState("Feche o Minecraft e aguarde downloads antes de otimizar o armazenamento.".into()));
+    }
+    *REPORT.lock().await = None;
+
+    let dirs = storage_dirs()?;
+    let base_dir = dirs.data_dir().to_path_buf();
+    let cache_dir = dirs.cache_dir().to_path_buf();
+    let db = crate::db::shared_db().await?;
+    let profiles = crate::db::schema::profiles::list(&db).await?;
+    let local_server_active = crate::commands::local_servers::has_active();
+    let _migration_guard = crate::core::instance_paths::migration_guard().await;
+
+    let mut result = tokio::task::spawn_blocking(move || {
+        let mut freed_bytes = 0u64;
+        let mut deduplicated_files = 0u64;
+        let mut removed_orphans = 0u64;
+        let mut trimmed_backups = 0u64;
+        let mut cleared_worker_bytes = 0u64;
+
+        let mut cache_roots: Vec<PathBuf> = ["cache", "downloads", "migration-staging"].iter().map(|s| base_dir.join(s)).collect();
+        if cache_dir != base_dir { cache_roots.push(cache_dir); }
+        cache_roots.extend(webview_cache_roots());
+        freed_bytes = freed_bytes.saturating_add(clear_log_files(cache_roots));
+
+        let mut log_roots = vec![base_dir.join("logs")];
+        let mut active_ids = HashSet::new();
+        for profile in &profiles {
+            active_ids.insert(profile.id.clone());
+            let configured = PathBuf::from(&profile.game_dir);
+            let game_dir = if !profile.game_dir.is_empty() && configured.is_dir() {
+                configured
+            } else {
+                base_dir.join("instances").join(&profile.id).join(".minecraft")
+            };
+            log_roots.extend([game_dir.join("logs"), game_dir.join("crash-reports")]);
+
+            let storage_mods = base_dir.join("mods").join(&profile.id);
+            let instance_mods = game_dir.join("mods");
+            if storage_mods.is_dir() && instance_mods.is_dir() {
+                if let Ok(entries) = std::fs::read_dir(&storage_mods) {
+                    for entry in entries.flatten() {
+                        let stored_path = entry.path();
+                        let Ok(s_meta) = std::fs::symlink_metadata(&stored_path) else { continue; };
+                        if !s_meta.is_file() || is_link(&s_meta) { continue; }
+                        let inst_path = instance_mods.join(entry.file_name());
+                        let Ok(i_meta) = std::fs::symlink_metadata(&inst_path) else { continue; };
+                        if !i_meta.is_file() || is_link(&i_meta) || s_meta.len() != i_meta.len() { continue; }
+                        let s_id = file_identity(&stored_path, &s_meta);
+                        let i_id = file_identity(&inst_path, &i_meta);
+                        if s_id.is_some() && s_id == i_id { continue; }
+                        if sha256_file(&stored_path).is_some_and(|h| sha256_file(&inst_path) == Some(h)) {
+                            let tmp = stored_path.with_extension("luxmc-dedup");
+                            if std::fs::hard_link(&inst_path, &tmp).is_ok() {
+                                if std::fs::remove_file(&stored_path).is_ok() && std::fs::rename(&tmp, &stored_path).is_ok() {
+                                    freed_bytes = freed_bytes.saturating_add(s_meta.len());
+                                    deduplicated_files += 1;
+                                } else {
+                                    let _ = std::fs::remove_file(&tmp);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        freed_bytes = freed_bytes.saturating_add(clear_log_files(log_roots));
+
+        if let Ok(entries) = std::fs::read_dir(&base_dir) {
+            for entry in entries.flatten() {
+                if entry.file_name().to_string_lossy().ends_with(".log") {
+                    if let Ok(meta) = entry.metadata() {
+                        if meta.is_file() && std::fs::remove_file(entry.path()).is_ok() {
+                            freed_bytes = freed_bytes.saturating_add(meta.len());
+                        }
+                    }
+                }
+            }
+        }
+
+        let mods_root = base_dir.join("mods");
+        if let Ok(entries) = std::fs::read_dir(&mods_root) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    let id = entry.file_name().to_string_lossy().into_owned();
+                    if !active_ids.contains(&id) {
+                        let size = DiskScan::default().size(&path);
+                        if std::fs::remove_dir_all(&path).is_ok() {
+                            freed_bytes = freed_bytes.saturating_add(size);
+                            removed_orphans += 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        if !local_server_active {
+            let worker_dir = base_dir.join("server-worker");
+            if let Ok(entries) = std::fs::read_dir(&worker_dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        let size = DiskScan::default().size(&path);
+                        if std::fs::remove_dir_all(&path).is_ok() {
+                            cleared_worker_bytes = cleared_worker_bytes.saturating_add(size);
+                            freed_bytes = freed_bytes.saturating_add(size);
+                        }
+                    }
+                }
+            }
+        }
+
+        let backups_dir = base_dir.join("database-backups");
+        if let Ok(entries) = std::fs::read_dir(&backups_dir) {
+            let mut snapshots: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let Ok(meta) = entry.metadata() else { continue; };
+                if !meta.is_file() { continue; }
+                if name.ends_with(".tmp") {
+                    if std::fs::remove_file(&path).is_ok() {
+                        freed_bytes = freed_bytes.saturating_add(meta.len());
+                        trimmed_backups += 1;
+                    }
+                } else if name.starts_with("luxmc-") && name.ends_with(".db") {
+                    snapshots.push((path, meta.len(), meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH)));
+                }
+            }
+            if snapshots.len() > 5 {
+                snapshots.sort_by_key(|(_, _, m)| *m);
+                let excess = snapshots.len() - 5;
+                for (path, len, _) in snapshots.into_iter().take(excess) {
+                    if std::fs::remove_file(&path).is_ok() {
+                        freed_bytes = freed_bytes.saturating_add(len);
+                        trimmed_backups += 1;
+                    }
+                }
+            }
+        }
+
+        StorageOptimizeResult {
+            freed_bytes,
+            deduplicated_files,
+            removed_orphans,
+            trimmed_backups,
+            cleared_worker_bytes,
+            database_compacted: false,
+        }
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))?;
+
+    let wal_ok = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)").execute(db.pool()).await.is_ok();
+    let vac_ok = sqlx::query("VACUUM").execute(db.pool()).await.is_ok();
+    result.database_compacted = wal_ok && vac_ok;
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn storage_open_path(path: String) -> AppResult<()> {
+    let first = path.split(';').next().unwrap_or("").trim();
+    if first.is_empty() {
+        return Err(AppError::InvalidInput("Caminho inválido".into()));
+    }
+    let raw = PathBuf::from(first);
+    let target = if raw.is_file() {
+        raw.parent().map(Path::to_path_buf).unwrap_or(raw)
+    } else {
+        raw
+    };
+    let canonical = target.canonicalize().map_err(|_| AppError::NotFound("Pasta não encontrada no disco".into()))?;
+    let dirs = storage_dirs()?;
+    let mut allowed: Vec<PathBuf> = [
+        dirs.data_dir().to_path_buf(),
+        dirs.data_local_dir().to_path_buf(),
+        dirs.cache_dir().to_path_buf(),
+        dirs.config_dir().to_path_buf(),
+    ]
+    .into_iter()
+    .filter_map(|p| p.canonicalize().ok())
+    .collect();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent().and_then(|p| p.canonicalize().ok()) {
+            allowed.push(parent);
+        }
+    }
+    if let Ok(db) = crate::db::shared_db().await {
+        if let Ok(profiles) = crate::db::schema::profiles::list(&db).await {
+            for p in profiles {
+                if let Ok(dir) = PathBuf::from(&p.game_dir).canonicalize() {
+                    allowed.push(dir);
+                }
+            }
+        }
+    }
+    if !allowed.iter().any(|root| canonical.starts_with(root)) {
+        return Err(AppError::InvalidInput("Acesso negado a pasta fora do Luxmc".into()));
+    }
+    open::that_detached(&canonical).map_err(|e| AppError::Internal(format!("Falha ao abrir pasta: {e}")))
 }
 
 #[cfg(test)]

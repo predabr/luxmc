@@ -37,9 +37,11 @@ export function resolveWallpaperVideoUrl(value: string): string {
 	return convertFileSrc(path);
 }
 
-export function resolveWallpaperStreamUrl(value: string, port: number): string {
+export function resolveWallpaperStreamUrl(value: string, port: number, token = ""): string {
     const path = wallpaperLocalPath(value);
-    return path ? `http://127.0.0.1:${port}/media?path=${encodeURIComponent(path)}` : value;
+    if (!path) return value;
+    const tokenSuffix = token ? `&token=${encodeURIComponent(token)}` : "";
+    return `http://127.0.0.1:${port}/media?path=${encodeURIComponent(path)}${tokenSuffix}`;
 }
 
 export const wallpaperPosters = new Map<string, string>();

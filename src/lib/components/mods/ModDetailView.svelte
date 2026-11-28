@@ -136,7 +136,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				{/if}
 				<button
 					type="button"
-					class={launcherButton({ variant: "secondary", size: "lg", class: "w-full lg:w-auto from-brand-400 to-brand-400 hover:from-brand-400 hover:to-brand-400 flex items-center justify-center gap-2.5 disabled:opacity-50 shrink-0" })}
+					class={launcherButton({ variant: isInstalled ? "secondary" : "primary", size: "lg", class: "w-full lg:w-auto flex items-center justify-center gap-2.5 disabled:opacity-50 shrink-0" })}
 					onclick={onInstall}
 					disabled={isInstalling || isInstalled}
 				>
@@ -144,11 +144,13 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 						<Loader2 class="w-4 h-4 animate-spin text-brand-foreground" />
 						<span>{uiText("ui.b1e8e68efcbda240")}</span>
 					{:else if isInstalled}
-						<Check class="w-4 h-4 text-emerald-950 font-black" />
+						<Check class="w-4 h-4 text-success" />
 						<span>{uiText("ui.c885592faeb86f3b")}</span>
 					{:else if isModpack}
+						<PackagePlus class="w-4 h-4" />
 						<span>{uiText("ui.5c9690515c95c811")}</span>
 					{:else}
+						<Download class="w-4 h-4" />
 						<span>{uiText("ui.9951cba901a50134")}</span>
 					{/if}
 				</button>

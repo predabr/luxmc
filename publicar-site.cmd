@@ -1,8 +1,7 @@
 @echo off
-title Luxmc - Publicar site (comprovantes)
-cd /d "C:\Users\preda\OneDrive\Documenti\Luxmc"
-set "PATH=C:\Users\preda\AppData\Local\Luxmc-build\tools\node-v22.23.4-win-x64;%PATH%"
-"C:\Users\preda\AppData\Local\Luxmc-build\tools\node-v22.23.4-win-x64\node.exe" "C:\Users\preda\AppData\Local\Luxmc-build\tools\node_modules\pnpm\bin\pnpm.cjs" deploy:website
+title Luxmc - Publicar site (Owner + Chat de Voz)
+cd /d "%~dp0"
+call npx.cmd -y pnpm@10.30.3 deploy:website
 echo.
 echo ================================================
 echo Se o navegador pediu autorizacao do Cloudflare,

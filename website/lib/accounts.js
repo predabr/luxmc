@@ -7,15 +7,19 @@ const json = (value, status = 200, extra = {}) => new Response(JSON.stringify(va
 const publicAccount = (row) => ({ id: row.id, username: row.username, socialId: row.social_id, preferences: JSON.parse(row.preferences), revision: row.revision, ...row.auth_provider === "microsoft" ? { provider: "microsoft" } : {} });
 const validNickname = (value) => typeof value === "string" && /^[A-Za-z0-9_]{3,16}$/.test(value);
 const validPassword = (value) => typeof value === "string" && value.length >= 8 && value.length <= 128;
+const SITE_ORIGINS = [
+  "https://luxmc-official-2.sldz.shop",
+  "https://luxmc-r92.pages.dev",
+  "https://luxmc.top",
+  "https://www.luxmc.top"
+];
 const ALLOWED_ORIGIN_PATTERNS = [
   "tauri://localhost",
   "http://localhost:1420",
   "http://127.0.0.1:1420",
   "http://tauri.localhost",
   "https://tauri.localhost",
-  "https://luxmc-r92.pages.dev",
-  "https://luxmc.top",
-  "https://www.luxmc.top"
+  ...SITE_ORIGINS
 ];
 const sameOrigin = (request) => {
   if (request.headers.get("Sec-Fetch-Site") === "cross-site")
@@ -119,6 +123,7 @@ function preferences(value) {
 export {
   COOKIE,
   SESSION_SECONDS,
+  SITE_ORIGINS,
   authenticate,
   cookie,
   digest,

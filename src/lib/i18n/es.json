@@ -4329,5 +4329,9 @@
     "required": "Completa el nombre y el código.",
     "cover": "Portada",
     "publish": "Publicar en la comunidad"
+  },
+  "commandPalette": {
+    "triggerTitle": "Búsqueda rápida y lanzamiento (Ctrl+K)",
+    "triggerPlaceholder": "Buscar o jugar..."
   }
 }

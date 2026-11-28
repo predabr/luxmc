@@ -60,8 +60,10 @@ pub(crate) async fn token(id: &str) -> AppResult<String> {
 }
 
 async fn request(action: &str, body: serde_json::Value, bearer: Option<&str>) -> AppResult<serde_json::Value> {
-    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(20)).build()?;
-    let mut req = client.post(format!("{}/api/account/{action}", portal_base())).json(&body);
+    let mut req = crate::state::shared_no_redirect_http()
+        .post(format!("{}/api/account/{action}", portal_base()))
+        .timeout(std::time::Duration::from_secs(20))
+        .json(&body);
     if let Some(token) = bearer { req = req.bearer_auth(token); }
     let response = req.send().await?;
     let status = response.status();
@@ -72,13 +74,46 @@ async fn request(action: &str, body: serde_json::Value, bearer: Option<&str>) ->
 
 pub(super) async fn publish_appearance(id: &str, skin: &str, model: &str, cape: Option<&str>) -> AppResult<()> {
     let session = token(id).await?;
-    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(6)).build()?;
+    let client = crate::state::shared_http();
     async fn png(client: &reqwest::Client, source: &str, cape: bool) -> AppResult<String> {
         use base64::Engine;
         let bytes = super::skins::load_asset_bytes(client, source).await.ok_or_else(|| AppError::InvalidInput("Não foi possível ler a textura para publicar".into()))?;
         let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).map_err(|_| AppError::InvalidInput("PNG inválido".into()))?;
-        if bytes.len() > 131072 || if cape { image.width() > 512 || image.width() != image.height() * 2 } else { image.width() != 64 || ![32, 64].contains(&image.height()) } { return Err(AppError::InvalidInput("Dimensões ou tamanho da textura não compatíveis com compartilhamento".into())); }
-        Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+        let final_bytes = if cape {
+            let (cw, ch) = (image.width(), image.height());
+            let needs_norm = bytes.len() > 131072 || cw > 512 || cw != ch * 2;
+            if needs_norm {
+                let rgba = image.to_rgba8();
+                let target = if (cw == 22 && ch == 17) || (cw == 44 && ch == 34) {
+                    let scale = if cw == 22 { 1 } else { 2 };
+                    let mut canvas = image::RgbaImage::new(64 * scale, 32 * scale);
+                    image::imageops::overlay(&mut canvas, &rgba, 0, 0);
+                    canvas
+                } else {
+                    let target_w = if cw >= 128 && bytes.len() <= 131072 { 128 } else { 64 };
+                    let target_h = target_w / 2;
+                    image::imageops::resize(&rgba, target_w, target_h, image::imageops::FilterType::Nearest)
+                };
+                let mut buf = Vec::new();
+                target.write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png)
+                    .map_err(|_| AppError::InvalidInput("Falha ao normalizar capa para compartilhamento".into()))?;
+                if buf.len() > 131072 {
+                    let small = image::imageops::resize(&target, 64, 32, image::imageops::FilterType::Nearest);
+                    buf.clear();
+                    small.write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png)
+                        .map_err(|_| AppError::InvalidInput("Falha ao compactar capa para compartilhamento".into()))?;
+                }
+                buf
+            } else {
+                bytes
+            }
+        } else {
+            if bytes.len() > 131072 || image.width() != 64 || ![32, 64].contains(&image.height()) {
+                return Err(AppError::InvalidInput("Dimensões ou tamanho da textura não compatíveis com compartilhamento".into()));
+            }
+            bytes
+        };
+        Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(final_bytes)))
     }
     let skin = png(&client, skin, false).await?;
     let cape = match cape { Some(value) => Some(png(&client, value, true).await?), None => None };

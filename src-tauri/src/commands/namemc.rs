@@ -49,6 +49,13 @@ pub struct NameMcSkin {
     skin_url: String,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NameMcCape {
+    cape_id: String,
+    cape_url: String,
+}
+
 fn is_namemc_host(host: &str) -> bool {
     host == "namemc.com" || host.ends_with(".namemc.com")
 }
@@ -74,6 +81,27 @@ fn skin_id_from_url(source: &str) -> AppResult<String> {
     }
 }
 
+fn cape_id_from_url(source: &str) -> AppResult<String> {
+    let url = url::Url::parse(source.trim())
+        .map_err(|_| AppError::InvalidInput("Cole o link de uma capa do NameMC".into()))?;
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() || url.port().is_some() {
+        return Err(AppError::InvalidInput("Use um link HTTPS do NameMC".into()));
+    }
+    let host = url.host_str().unwrap_or_default();
+    let path = url.path().trim_end_matches('/');
+    let id = if host == "s.namemc.com" {
+        path.strip_prefix("/i/").and_then(|id| id.strip_suffix(".png"))
+    } else if is_namemc_host(host) {
+        path.strip_prefix("/cape/")
+    } else {
+        None
+    };
+    match id {
+        Some(id) if id.len() == 16 && id.bytes().all(|byte| byte.is_ascii_hexdigit()) => Ok(id.to_ascii_lowercase()),
+        _ => Err(AppError::InvalidInput("Abra uma capa no NameMC e copie o link da página".into())),
+    }
+}
+
 fn capture_skin_selection(app: &tauri::AppHandle, target: &url::Url) -> bool {
     if let Ok(id) = skin_id_from_url(target.as_str()) {
         if let Some(main) = app.get_webview_window("main") {
@@ -82,26 +110,33 @@ fn capture_skin_selection(app: &tauri::AppHandle, target: &url::Url) -> bool {
         }
         return false;
     }
+    if let Ok(id) = cape_id_from_url(target.as_str()) {
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = main.emit("namemc-cape-selected", format!("https://namemc.com/cape/{id}"));
+            let _ = main.set_focus();
+        }
+        return false;
+    }
     target.scheme() == "https" && target.host_str().is_some_and(is_namemc_host)
 }
 
-#[tauri::command]
-pub async fn namemc_open_picker(window: tauri::WebviewWindow) -> AppResult<()> {
+async fn open_namemc_url(window: tauri::WebviewWindow, initial_url: &str, title: &str) -> AppResult<()> {
     require_main_window(&window)?;
     let app = window.app_handle().clone();
-    if let Some(window) = app.get_webview_window(PICKER_LABEL) {
-        window.navigate(url::Url::parse("https://namemc.com/minecraft-skins").map_err(|error| AppError::Internal(error.to_string()))?)
+    let target = url::Url::parse(initial_url)
+        .map_err(|error| AppError::Internal(error.to_string()))?;
+    if let Some(existing) = app.get_webview_window(PICKER_LABEL) {
+        existing.navigate(target)
             .map_err(|error| AppError::Internal(error.to_string()))?;
-        window.show().map_err(|error| AppError::Internal(error.to_string()))?;
-        window.set_focus().map_err(|error| AppError::Internal(error.to_string()))?;
+        let _ = existing.set_title(title);
+        existing.show().map_err(|error| AppError::Internal(error.to_string()))?;
+        existing.set_focus().map_err(|error| AppError::Internal(error.to_string()))?;
         return Ok(());
     }
-    let target = url::Url::parse("https://namemc.com/minecraft-skins")
-        .map_err(|error| AppError::Internal(error.to_string()))?;
     let navigation_app = app.clone();
     let popup_app = app.clone();
     let builder = tauri::WebviewWindowBuilder::new(&app, PICKER_LABEL, tauri::WebviewUrl::External(target))
-        .title("NameMC · Lux MC")
+        .title(title)
         .inner_size(1100.0, 780.0)
         .min_inner_size(760.0, 540.0)
         .center()
@@ -125,6 +160,16 @@ pub async fn namemc_open_picker(window: tauri::WebviewWindow) -> AppResult<()> {
 }
 
 #[tauri::command]
+pub async fn namemc_open_picker(window: tauri::WebviewWindow) -> AppResult<()> {
+    open_namemc_url(window, "https://namemc.com/minecraft-skins", "NameMC Skins · Lux MC").await
+}
+
+#[tauri::command]
+pub async fn namemc_open_cape_picker(window: tauri::WebviewWindow) -> AppResult<()> {
+    open_namemc_url(window, "https://namemc.com/capes", "NameMC Capas · Lux MC").await
+}
+
+#[tauri::command]
 pub async fn namemc_close_picker(window: tauri::WebviewWindow) -> AppResult<()> {
     require_main_window(&window)?;
     let app = window.app_handle();
@@ -138,6 +183,54 @@ pub async fn namemc_close_picker(window: tauri::WebviewWindow) -> AppResult<()> 
 pub async fn namemc_import_skin(window: tauri::WebviewWindow, url: String) -> AppResult<NameMcSkin> {
     require_main_window(&window)?;
     namemc_import_skin_core(url).await
+}
+
+#[tauri::command]
+pub async fn namemc_import_cape(window: tauri::WebviewWindow, url: String) -> AppResult<NameMcCape> {
+    require_main_window(&window)?;
+    namemc_import_cape_core(url).await
+}
+
+pub async fn namemc_import_cape_core(url: String) -> AppResult<NameMcCape> {
+    let cape_id = cape_id_from_url(&url)?;
+    let http = reqwest::Client::builder()
+        .user_agent(concat!("Luxmc/", env!("CARGO_PKG_VERSION")))
+        .timeout(std::time::Duration::from_secs(12))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let mut response = http.get(format!("https://s.namemc.com/i/{cape_id}.png"))
+        .send().await?.error_for_status()?;
+    if response.content_length().unwrap_or_default() > 3 * 1024 * 1024 {
+        return Err(AppError::InvalidInput("A capa excede 3 MB".into()));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if bytes.len() + chunk.len() > 3 * 1024 * 1024 {
+            return Err(AppError::InvalidInput("A capa excede 3 MB".into()));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    validate_cape_png(&bytes)?;
+    Ok(NameMcCape {
+        cape_id,
+        cape_url: format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)),
+    })
+}
+
+fn validate_cape_png(bytes: &[u8]) -> AppResult<()> {
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err(AppError::InvalidInput("O NameMC não retornou uma capa PNG válida".into()));
+    }
+    let decoder = image::codecs::png::PngDecoder::new(std::io::Cursor::new(bytes))
+        .map_err(|_| AppError::InvalidInput("A capa PNG está incompleta".into()))?;
+    use image::ImageDecoder;
+    let (width, height) = decoder.dimensions();
+    if width < 22 || height < 17 || width > 2048 || height > 2048 {
+        return Err(AppError::InvalidInput("A imagem não usa o formato de uma capa Minecraft".into()));
+    }
+    image::DynamicImage::from_decoder(decoder)
+        .map_err(|_| AppError::InvalidInput("A capa PNG está incompleta".into()))?;
+    Ok(())
 }
 
 fn require_main_window(window: &tauri::WebviewWindow) -> AppResult<()> {

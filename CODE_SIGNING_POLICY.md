@@ -1,6 +1,10 @@
-# Code signing policy — Luxmc
+# Code signing policy — LuxMC
 
-Status: the maintainer supplied SignPath Foundation's rejection email. The project currently lacks the public adoption and independent references required by that program. No Foundation certificate has been approved or issued for Luxmc. Windows releases remain without Authenticode signing until a trusted provider is configured and all components are verified. The release's Ed25519 signatures do not establish Windows publisher trust.
+Status: LuxMC is an OSI-approved Open Source project licensed under the **GNU General Public License v3.0 (GPLv3)** (`LICENSE`). An earlier application to SignPath Foundation was declined while the project was still building public adoption and independent references. No Foundation certificate has been approved or issued yet. Windows releases remain without Authenticode signing until SignPath Foundation approves the project and all components are verified. The release's Ed25519 signatures verify download integrity and do not establish Windows publisher trust.
+
+## Open Source License
+
+LuxMC's original source code is licensed under **GNU GPLv3** (`GPL-3.0-or-later`), an OSI-approved Open Source license, in accordance with SignPath Foundation program requirements.
 
 ## Intended signing provider
 
@@ -24,7 +28,7 @@ Releases advertised as Authenticode-signed must require successful publisher sig
 
 ## Privacy
 
-See the [Luxmc privacy policy](https://luxmc-r92.pages.dev/privacidade). Application contact data is provided by the maintainer to SignPath for account administration and review under the [SignPath privacy policy](https://signpath.io/privacy-policy).
+See the [Luxmc privacy policy](https://luxmc-official-2.sldz.shop/privacidade). Application contact data is provided by the maintainer to SignPath for account administration and review under the [SignPath privacy policy](https://signpath.io/privacy-policy).
 
 Signing submissions are limited to public project build artifacts and build-origin metadata. They must not contain users' Microsoft or Luxmc tokens, passwords, worlds, private invitations, installed instances, or local account data. No runtime user telemetry is sent to SignPath by the launcher.
 

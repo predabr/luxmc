@@ -97,7 +97,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						<select
 							bind:value={selectedVersion}
 							aria-label={uiText("instances.version")}
-							class="w-full bg-bg-elevated border border-fg/10 rounded-xl px-3 py-2 text-xs font-semibold text-fg focus:outline-none focus:border-brand-500 appearance-none cursor-pointer pr-8"
+							class="w-full bg-bg-elevated border border-fg/12 rounded-sm px-3 py-2 text-xs font-semibold text-fg focus:outline-none focus:border-brand-500 appearance-none cursor-pointer pr-8"
 						>
 							{#each mcVersions as ver}
 								<option value={ver}>{ver === "Qualquer Versão" ? uiText("instances.allVersions") : ver}</option>
@@ -116,7 +116,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								<button
 									type="button"
 									aria-pressed={selectedLoader?.toLowerCase() === loader.name.toLowerCase()}
-									class="filter-choice loader-choice px-2.5 py-2 rounded-xl text-xs font-semibold transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer border flex items-center gap-1.5 {selectedLoader?.toLowerCase() === loader.name.toLowerCase() ? 'bg-brand-500/15 text-brand-action border-brand-400/45 font-bold' : 'bg-bg-elevated text-fg/80 border-fg/15 hover:border-fg/30 hover:text-fg'}"
+									class="filter-choice loader-choice px-2.5 py-2 rounded-sm text-xs font-semibold transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer border flex items-center gap-1.5 {selectedLoader?.toLowerCase() === loader.name.toLowerCase() ? 'bg-brand-500/15 text-brand-400 border-brand-400/50 font-bold' : 'bg-bg-elevated text-fg/80 border-fg/15 hover:border-fg/30 hover:text-fg'}"
 									onclick={() => selectedLoader = selectedLoader?.toLowerCase() === loader.name.toLowerCase() ? null : loader.name.toLowerCase()}
 								>
 									{#if selectedLoader?.toLowerCase() === loader.name.toLowerCase()}<Check class="h-3 w-3" />{:else}<LoaderLogo loader={loader.name} size={14} />{/if}
@@ -135,7 +135,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								<button
 									type="button"
 									aria-pressed={selectedCategory === cat.id}
-									class="filter-choice px-2.5 py-1 rounded-full text-[11px] font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {selectedCategory === cat.id ? 'bg-brand-500/15 text-brand-action border border-brand-400/45 font-bold' : 'bg-bg-elevated text-fg/80 border border-fg/15 hover:border-fg/30 hover:text-fg'}"
+									class="filter-choice px-2.5 py-1 rounded-xs text-[11px] font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {selectedCategory === cat.id ? 'bg-brand-500/15 text-brand-400 border border-brand-400/50 font-bold' : 'bg-bg-elevated text-fg/80 border border-fg/15 hover:border-fg/30 hover:text-fg'}"
 									onclick={() => selectedCategory = selectedCategory === cat.id ? null : cat.id}
 								>
 									{uiText(`catalogFilters.categories.${cat.id}`) || cat.label}

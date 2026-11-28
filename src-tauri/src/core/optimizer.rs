@@ -98,24 +98,55 @@ fn detect_gpu_uncached() -> GpuInfo {
 
     #[cfg(target_os = "windows")]
     {
-        let command = "Get-CimInstance Win32_VideoController | Select-Object -First 1 Name,DriverVersion | ConvertTo-Json -Compress";
-        if let Ok(output) = crate::core::process::std_command("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command", command])
-            .output()
+        if let Ok(class_key) = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
+            .open_subkey("SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}")
         {
-            if output.status.success() {
-                if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&output.stdout) {
-                    renderer = value.get("Name").and_then(serde_json::Value::as_str).unwrap_or("Driver Padrão").to_string();
-                    driver = value.get("DriverVersion").and_then(serde_json::Value::as_str).unwrap_or("Desconhecido").to_string();
-                    let lower = renderer.to_ascii_lowercase();
-                    if lower.contains("nvidia") {
-                        vendor = "NVIDIA".to_string();
+            for idx in ["0000", "0001", "0002", "0003"] {
+                if let Ok(sub) = class_key.open_subkey(idx) {
+                    let desc: String = sub.get_value("DriverDesc").unwrap_or_default();
+                    if desc.trim().is_empty() {
+                        continue;
+                    }
+                    let drv: String = sub.get_value("DriverVersion").unwrap_or_else(|_| "Desconhecido".to_string());
+                    let lower = desc.to_ascii_lowercase();
+                    let detected_vendor = if lower.contains("nvidia") {
+                        "NVIDIA"
                     } else if lower.contains("amd") || lower.contains("radeon") {
-                        vendor = "AMD".to_string();
-                        supports_zink = true;
+                        "AMD"
                     } else if lower.contains("intel") {
-                        vendor = "Intel".to_string();
-                        supports_zink = true;
+                        "Intel"
+                    } else {
+                        "Desconhecido"
+                    };
+                    if vendor == "Desconhecido" || (vendor == "Intel" && (detected_vendor == "NVIDIA" || detected_vendor == "AMD")) {
+                        vendor = detected_vendor.to_string();
+                        renderer = desc;
+                        driver = drv;
+                        supports_zink = detected_vendor == "AMD" || detected_vendor == "Intel";
+                    }
+                }
+            }
+        }
+        if vendor == "Desconhecido" {
+            let command = "Get-CimInstance Win32_VideoController | Select-Object -First 1 Name,DriverVersion | ConvertTo-Json -Compress";
+            if let Ok(output) = crate::core::process::std_command("powershell.exe")
+                .args(["-NoProfile", "-NonInteractive", "-Command", command])
+                .output()
+            {
+                if output.status.success() {
+                    if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&output.stdout) {
+                        renderer = value.get("Name").and_then(serde_json::Value::as_str).unwrap_or("Driver Padrão").to_string();
+                        driver = value.get("DriverVersion").and_then(serde_json::Value::as_str).unwrap_or("Desconhecido").to_string();
+                        let lower = renderer.to_ascii_lowercase();
+                        if lower.contains("nvidia") {
+                            vendor = "NVIDIA".to_string();
+                        } else if lower.contains("amd") || lower.contains("radeon") {
+                            vendor = "AMD".to_string();
+                            supports_zink = true;
+                        } else if lower.contains("intel") {
+                            vendor = "Intel".to_string();
+                            supports_zink = true;
+                        }
                     }
                 }
             }
@@ -233,16 +264,38 @@ pub fn generate_client_flags_for(ram_mb: u64, heavy_modpack: bool) -> Vec<String
     } else {
         (ram_mb / 4).clamp(256, 1024)
     };
+    let region_size = if ram_mb >= 8192 {
+        "-XX:G1HeapRegionSize=32M"
+    } else if ram_mb >= 4096 {
+        "-XX:G1HeapRegionSize=16M"
+    } else {
+        "-XX:G1HeapRegionSize=8M"
+    };
     vec![
         format!("-Xms{}M", initial_ram),
         format!("-Xmx{}M", ram_mb),
+        "-XX:+UnlockExperimentalVMOptions".into(),
         "-XX:+UseG1GC".into(),
         "-XX:+ParallelRefProcEnabled".into(),
+        "-XX:+DisableExplicitGC".into(),
         if heavy_modpack {
             "-XX:MaxGCPauseMillis=200".into()
         } else {
             "-XX:MaxGCPauseMillis=100".into()
         },
+        "-XX:G1NewSizePercent=30".into(),
+        "-XX:G1MaxNewSizePercent=40".into(),
+        region_size.into(),
+        "-XX:G1ReservePercent=15".into(),
+        "-XX:G1HeapWastePercent=5".into(),
+        "-XX:G1MixedGCCountTarget=4".into(),
+        "-XX:G1MixedGCLiveThresholdPercent=90".into(),
+        "-XX:G1RSetUpdatingPauseTimePercent=5".into(),
+        "-XX:InitiatingHeapOccupancyPercent=20".into(),
+        "-XX:SurvivorRatio=32".into(),
+        "-XX:MaxTenuringThreshold=1".into(),
+        "-XX:+PerfDisableSharedMem".into(),
+        "-XX:+OptimizeStringConcat".into(),
         "-XX:+UseStringDeduplication".into(),
     ]
 }

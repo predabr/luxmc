@@ -9,9 +9,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { loadFolderImages, saveFolderImage, prepareFolderImage } from "$lib/utils/folderImages";
     import LuxAccountForm from "$lib/components/profile/LuxAccountForm.svelte";
     import { appState } from "$lib/stores/app.svelte";
+    import { settings } from "$lib/stores/settings.svelte";
 	import { fade, slide, fly } from "svelte/transition";
 	import { onMount } from "svelte";
-    import { listenDownloadProgress } from "$lib/api/events";
+	import { listenDownloadProgress } from "$lib/api/events";
+	import { getSystemSpecs } from "$lib/api";
 	import { goto } from "$app/navigation";
 	import { preloadRoute } from "$lib/utils/preloadRoute";
 	import {
@@ -42,8 +44,12 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		Filter,
 		ArrowUpDown,
 		Home,
-		Square
+		Square,
+		Star,
+		Server,
+		Package
 	} from "lucide-svelte";
+	import { resolveProfileBanner } from "$lib/utils/curatedBanners";
 	import GlassSelect from "$lib/components/ui/GlassSelect.svelte";
 	import MicrosoftLogo from "$lib/components/ui/MicrosoftLogo.svelte";
 	import RightSidebar from "$lib/components/layout/RightSidebar.svelte";
@@ -80,6 +86,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		optimizerInstallPerfPack
 	} from "$lib/api";
 	import { handlePostLaunchActions } from "$lib/utils/launcherLifecycle";
+	import { lastSeenLabel } from "$lib/utils/lastSeen";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
 	import { openUrl } from "@tauri-apps/plugin-opener";
 
@@ -94,6 +101,25 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let appVersion = $state("");
 
 	let searchQuery = $state("");
+	let homeSearchInput = $state<HTMLInputElement | null>(null);
+
+	function handleHomeKeydown(event: KeyboardEvent) {
+		if (!account.value) return;
+		if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
+			if (!homeSearchInput) return;
+			event.preventDefault();
+			homeSearchInput.focus();
+		} else if (event.key === "Escape" && homeSearchInput && document.activeElement === homeSearchInput) {
+			searchQuery = "";
+			homeSearchInput.blur();
+		}
+	}
+
+	async function toggleHomeFavorite(inst: Profile) {
+		const nextFav = !inst.favorite;
+		profiles.update(inst.id, { favorite: nextFav });
+		void api.invoke("profiles_update", { input: { id: inst.id, favorite: nextFav } }).catch(() => {});
+	}
 	let selectedGroup = $state<string | null>(null);
 	let sortBy = $state<"lastPlayed" | "name" | "version">("lastPlayed");
 	let jumpInExpanded = $state(true);
@@ -106,6 +132,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let availableVersions = $state<Array<{ id: string; versionType: string; releaseTime: string }>>([]);
 	let versionsLoading = $state(false);
 	let systemRamMb = $state(8192);
+
+	onMount(() => {
+		void getSystemSpecs()
+			.then((specs) => {
+				if (specs?.totalRamMb && specs.totalRamMb > 0) systemRamMb = specs.totalRamMb;
+			})
+			.catch(() => {});
+	});
 
 	let customGroups = $state<string[]>([]);
     let folderImages = $state<Record<string, string>>({});
@@ -396,22 +430,35 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			gamingStats.onGameStart(targetProfile.id);
             appState.isGameRunning = true;
             appState.activeGameDetails = { profileId: targetProfile.id, name: targetProfile.name, version: verId, loader: targetProfile.loader };
+			const nextCount = (targetProfile.launchCount || 0) + 1;
 			profiles.setLastPlayed(targetProfile.id);
-
-			discordSetActivity({
-				inGame: true,
-				details: targetProfile.name,
-				state: `Minecraft ${verId} · ${targetProfile.loader.toUpperCase()}`,
-				largeText: targetProfile.name,
-				largeImage: targetProfile.icon || "grass",
-				smallImage: "grass",
-				smallText: `Luxmc · ${targetProfile.loader.toUpperCase()}`,
-				startTime: Math.floor(Date.now() / 1000),
-				buttons: [
-					{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-r92.pages.dev" },
-					{ label: uiText("ui.d4fb4e24ae3c7a8f"), url: "https://luxmc-r92.pages.dev" }
-				]
+			profiles.update(targetProfile.id, { launchCount: nextCount });
+			void api.invoke("profiles_update", {
+				input: {
+					id: targetProfile.id,
+					lastPlayed: new Date().toISOString(),
+					launchCount: nextCount
+				}
 			}).catch(() => {});
+
+			if (settings.value.discordRpc !== false) {
+				const privateMode = Boolean(settings.value.hideDiscordDetails || settings.value.streamerMode);
+				discordSetActivity({
+					inGame: true,
+					details: privateMode ? "Jogando Minecraft" : targetProfile.name,
+					state: privateMode ? "Luxmc Launcher" : `Minecraft ${verId} · ${targetProfile.loader.toUpperCase()}`,
+					largeText: privateMode ? "Minecraft via Luxmc" : targetProfile.name,
+					largeImage: privateMode ? "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png?v=4.1.0" : (targetProfile.icon || "grass"),
+					smallImage: "grass",
+					smallText: `Luxmc · ${targetProfile.loader.toUpperCase()}`,
+					startTime: Math.floor(Date.now() / 1000),
+					clientId: settings.value.discordClientId || undefined,
+					buttons: [
+						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-2.sldz.shop" },
+						{ label: uiText("ui.d4fb4e24ae3c7a8f"), url: "https://luxmc-official-2.sldz.shop/#download" }
+					]
+				}).catch(() => {});
+			}
 
             void handlePostLaunchActions(result.pid);
 		} catch (e) {
@@ -440,7 +487,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 
 	async function handleCreateInstance(input: {
-		name: string; version: string; loader: string; icon: string;
+		name: string; version: string; loader: string; loaderVersion?: string; icon: string;
 		ramGb: number; autoOptimize: boolean; useVulkan: boolean; installPerfPack: boolean;
 		resolutionW?: number; resolutionH?: number; fullscreen?: boolean;
 		javaPath?: string; jvmArgs?: string; gameDir?: string;
@@ -455,6 +502,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			}>("profiles_create", {
 				input: {
 					name: input.name, mcVersion: input.version, loader: input.loader,
+					loaderVersion: input.loaderVersion ?? null,
 					icon: input.icon, ramMb: input.ramGb * 1024,
 					autoOptimize: input.autoOptimize, useVulkan: input.useVulkan,
 					resolutionW: input.resolutionW ?? null,
@@ -535,15 +583,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         finally { deletingInstanceBusy = false; }
     }
 
-	function getLoaderBadgeColor(loader: string) {
-		const l = (loader || "").toLowerCase();
-		if (l.includes("fabric")) return "bg-sky-500/15 text-sky-400 border-sky-500/30";
-		if (l.includes("neoforge")) return "bg-orange-500/15 text-orange-400 border-orange-500/30";
-		if (l.includes("forge")) return "bg-amber-500/15 text-amber-400 border-amber-500/30";
-		if (l.includes("quilt")) return "bg-purple-500/15 text-purple-400 border-purple-500/30";
-		return "bg-emerald-500/15 text-emerald-400 border-emerald-500/30";
-	}
-
 	const filteredProfiles = $derived(
 		profiles.list
 			.filter(p => {
@@ -568,6 +607,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			.slice(0, 3)
 	);
 </script>
+
+<svelte:window onkeydown={handleHomeKeydown} />
 
 {#if !account.value}
 
@@ -753,6 +794,125 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				</div>
 			</header>
 
+			{#if jumpInInstances.length > 0}
+				{@const heroInst = jumpInInstances[0]}
+				{@const heroBanner = resolveProfileBanner(heroInst)}
+				{@const heroRunning = appState.isGameRunning && appState.activeGameDetails?.profileId === heroInst.id}
+				{@const heroLaunching = (isLaunching || appState.isLaunching) && (launchingProfileId === heroInst.id || appState.launchingProfileId === heroInst.id)}
+				{@const heroMins = gamingStats.profileMinutes(heroInst.id)}
+				<section class="relative overflow-hidden rounded-md border border-fg/12 bg-bg-elevated/85 shadow-elevated">
+					<img
+						src={heroBanner}
+						alt=""
+						aria-hidden="true"
+						decoding="async"
+						class="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-45"
+					/>
+					<div class="pointer-events-none absolute inset-0 bg-gradient-to-r from-bg-elevated/96 via-bg-elevated/82 to-bg-elevated/55"></div>
+					<div class="relative z-10 flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center">
+						<div class="flex min-w-0 items-center gap-4">
+							<a
+								href={`/instances/${heroInst.id}`}
+								onpointerenter={() => preloadRoute(`/instances/${heroInst.id}`)}
+								class="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-fg/14 bg-bg/70 shadow-soft"
+							>
+								<img
+									src={heroInst.icon && !heroInst.icon.includes("grass_block") ? heroInst.icon : "/grass_block.png"}
+									alt={heroInst.name}
+									decoding="async"
+									class={!heroInst.icon || heroInst.icon.includes("grass_block") || heroInst.icon.includes("bedrock_block") || heroInst.icon.includes("/branding/loaders/fabric") || heroInst.icon.includes("/branding/loaders/neoforge") ? "h-12 w-12 object-contain [image-rendering:pixelated]" : "h-full w-full object-cover"}
+								/>
+							</a>
+							<div class="min-w-0 space-y-1">
+								<div class="flex flex-wrap items-center gap-2">
+									<span class="rounded-xs border border-brand-400/35 bg-brand-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand-300">
+										Continuar jogando
+									</span>
+									{#if heroMins > 0}
+										<span class="inline-flex items-center gap-1 text-[11px] font-medium text-fg-muted">
+											<Clock class="h-3 w-3" />
+											{heroMins >= 60 ? `${Math.floor(heroMins / 60)}h ${heroMins % 60}m` : `${heroMins}m`}
+										</span>
+									{/if}
+								</div>
+								<a
+									href={`/instances/${heroInst.id}`}
+									onpointerenter={() => preloadRoute(`/instances/${heroInst.id}`)}
+									class="block truncate text-xl font-black tracking-tight text-fg transition-colors hover:text-brand-400"
+								>
+									{heroInst.name}
+								</a>
+								<div class="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-fg-muted">
+									<span>Total no Luxmc: <strong class="text-fg">{gamingStats.formattedTotalTime}</strong></span>
+									<span>·</span>
+									<span><strong class="text-fg">{profiles.list.length}</strong> {profiles.list.length === 1 ? "instância" : "instâncias"}</span>
+									{#if heroInst.ramMb && heroInst.ramMb > 0}
+										<span>·</span>
+										<span>{(heroInst.ramMb / 1024).toFixed(1)} GB RAM</span>
+									{/if}
+								</div>
+							</div>
+						</div>
+
+						<div class="flex flex-wrap items-center gap-2 shrink-0">
+							{#if heroRunning}
+								<button
+									type="button"
+									disabled={appState.isStopping}
+									onclick={handleStopGame}
+									class={launcherButton({ variant: "danger", size: "lg", class: "gap-2" })}
+								>
+									{#if appState.isStopping}
+										<Loader2 class="h-4 w-4 animate-spin" />
+										<span>{uiText("ui.ea90df15a5385905")}</span>
+									{:else}
+										<Square class="h-4 w-4 fill-current" />
+										<span>{uiText("ui.d36c5e504eb7c04c")}</span>
+									{/if}
+								</button>
+							{:else}
+								<button
+									type="button"
+									disabled={isLaunching || appState.isLaunching}
+									onclick={() => handleLaunch(heroInst)}
+									class={launcherButton({ variant: "primary", size: "lg", class: "gap-2 px-6" })}
+								>
+									{#if heroLaunching}
+										<Loader2 class="h-4 w-4 animate-spin" />
+										<span>{appState.launchStatusText || "Iniciando..."}</span>
+									{:else}
+										<Play class="h-4 w-4 fill-current" />
+										<span>{uiText("instances.play")}</span>
+									{/if}
+								</button>
+							{/if}
+							<a
+								href="/mods"
+								class={launcherButton({ variant: "secondary", size: "md", class: "gap-1.5" })}
+							>
+								<Package class="h-3.5 w-3.5 text-brand-400" />
+								<span>Mods</span>
+							</a>
+							<a
+								href="/friends"
+								class={launcherButton({ variant: "secondary", size: "md", class: "gap-1.5" })}
+							>
+								<Users class="h-3.5 w-3.5 text-success" />
+								<span>Amigos & LAN</span>
+							</a>
+							<a
+								href={`/hosting/server?profile=${encodeURIComponent(heroInst.id)}`}
+								class={launcherButton({ variant: "secondary", size: "md", class: "gap-1.5" })}
+								title="Criar ou abrir servidor local para esta instância"
+							>
+								<Server class="h-3.5 w-3.5 text-amber-400" />
+								<span>Servidor</span>
+							</a>
+						</div>
+					</div>
+				</section>
+			{/if}
+
 			<section class="space-y-3">
 				<div class="flex items-center justify-between">
 					<button
@@ -785,21 +945,22 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						<div class="space-y-2.5" transition:slide={{ easing: quintOut, duration: 240 }}>
 							{#each jumpInInstances as inst (inst.id)}
 								{@const tileCol = getInstanceTileColor(inst.id || inst.name)}
-								<div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-sm bg-bg/35 hover:bg-fg/10 backdrop-blur-xl border border-fg/[0.1] hover:border-fg/[0.2] transition-[color,background-color,border-color,box-shadow,transform,opacity] group shadow-sm ">
+								<div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-sm bg-bg-elevated/78 hover:bg-bg-elevated/92 border border-fg/[0.1] hover:border-brand-400/35 transition-[color,background-color,border-color,box-shadow] group shadow-sm">
 									<a href={`/instances/${inst.id}`} onpointerenter={() => preloadRoute(`/instances/${inst.id}`)} class="flex flex-1 items-center gap-3.5 min-w-[220px] rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
-										<div class="w-12 h-12 rounded-xl overflow-hidden shrink-0 flex items-center justify-center shadow-inner {inst.icon && !inst.icon.includes('grass_block') ? 'bg-black/40 border border-fg/10' : tileCol.bg}">
+										<div class="w-12 h-12 rounded-2xl overflow-hidden shrink-0 flex items-center justify-center shadow-inner {inst.icon && !inst.icon.includes('grass_block') ? 'bg-black/40 border border-fg/10' : tileCol.bg}">
 											{#if inst.icon && inst.icon !== '/grass_block.png' && !inst.icon.includes('grass_block')}
-												<img loading="lazy" decoding="async"
+												{@const listIsPixel = inst.icon.includes("bedrock_block") || inst.icon.includes("/branding/loaders/fabric") || inst.icon.includes("/branding/loaders/neoforge")}
+												<img loading="eager" decoding="async"
 													src={inst.icon}
 													alt={inst.name}
-													class="w-full h-full object-contain"
-													onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; (e.currentTarget as HTMLImageElement).className = 'w-10 h-10 object-contain [image-rendering:pixelated] drop-shadow'; }}
+													class={listIsPixel ? "w-full h-full object-contain p-1.5 [image-rendering:pixelated]" : "w-full h-full object-cover"}
+													onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; (e.currentTarget as HTMLImageElement).className = 'w-10 h-10 object-contain drop-shadow'; }}
 												/>
 											{:else}
-												<img loading="lazy" decoding="async"
+												<img loading="eager" decoding="async"
 													src="/grass_block.png"
 													alt={inst.name}
-													class="w-10 h-10 object-contain [image-rendering:pixelated] drop-shadow"
+													class="w-10 h-10 object-contain drop-shadow"
 												/>
 											{/if}
 										</div>
@@ -822,7 +983,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 												</span>
 												<span>•</span>
 												{#if inst.lastPlayed}
-													<span>{uiText("ui.9183147acd1e7a10")}</span>
+													<span>{lastSeenLabel(new Date(inst.lastPlayed > 1e11 ? inst.lastPlayed : inst.lastPlayed * 1000).toISOString())}</span>
 												{:else}
 													<span>{t("library.neverPlayed")}</span>
 												{/if}
@@ -944,11 +1105,22 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						<div class="relative min-w-[180px] flex-1">
 							<Search class="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-fg/30" />
 							<input
+								bind:this={homeSearchInput}
 								type="text"
-								placeholder={t("common.search")}
+								placeholder={`${t("common.search")} (Ctrl+F)`}
 								bind:value={searchQuery}
-								class="w-full bg-fg/[0.07] border border-fg/[0.08] rounded-sm pl-9 pr-3 py-2.5 text-xs text-fg placeholder:text-fg/30 outline-none focus:border-brand-500/60 transition-[color,background-color,border-color]"
+								class="w-full bg-fg/[0.07] border border-fg/[0.08] rounded-sm pl-9 pr-8 py-2.5 text-xs text-fg placeholder:text-fg/30 outline-none focus:border-brand-500/60 transition-[color,background-color,border-color]"
 							/>
+							{#if searchQuery}
+								<button
+									type="button"
+									aria-label="Limpar busca"
+									onclick={() => (searchQuery = "")}
+									class="absolute right-2.5 top-1/2 grid h-5 w-5 -translate-y-1/2 cursor-pointer place-items-center rounded-xs text-fg-muted hover:text-fg"
+								>
+									<X class="h-3 w-3" />
+								</button>
+							{/if}
 						</div>
 
 						<button
@@ -972,22 +1144,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 					<div class="flex items-center gap-2 flex-wrap">
                         <GlassSelect icon={ArrowUpDown} bind:value={sortBy} label={uiText("ui.bffb787c611dc6a7")} options={[{value:"lastPlayed",label:uiText("ui.3068eba03d591c16")},{value:"name",label:uiText("instances.sortName")},{value:"version",label:uiText("instances.sortVersion")}]} />
-
-
-						<button
-							type="button"
-							class={launcherButton({ variant: showNewGroupPrompt ? "ghostBrand" : "secondary", size: "sm" })}
-							onclick={() => showNewGroupPrompt = !showNewGroupPrompt}
-							title={uiText("ui.206f6d5e7122233e")}
-						>
-							<Filter class="w-3.5 h-3.5 text-fg/50" />
-							<span>{t("library.addFilter")}</span>
-						</button>
 					</div>
 				</div>
 
 
-                <p class="text-xs text-fg-muted">{uiText("refinement.gifHelp")}</p>
                 <input bind:this={folderImageInput} data-folder-image-input type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" tabindex="-1" onchange={uploadFolderImage} />
                 {#if selectedGroup !== null}
                     <div class="flex items-center gap-3" aria-label={uiText('library.folderPath')}>
@@ -1048,7 +1208,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
                                     ondragleave={() => groupHover=null} ondrop={event => dropIntoGroup(event,folder)} onclick={() => selectedGroup=folder}>
                                     <div class="relative mx-auto flex h-28 w-28 items-center justify-center overflow-hidden rounded-2xl bg-brand-500/10">
                                         <FolderOpen class="h-16 w-16 text-brand-400" />
-                                        {#if folderImage(folder)}<img data-folder-image src={folderImage(folder)} alt="" loading="lazy" decoding="async" class="absolute inset-0 h-full w-full rounded-2xl bg-bg-elevated object-contain" onload={event => { (event.currentTarget as HTMLImageElement).style.visibility='visible'; }} onerror={event => { (event.currentTarget as HTMLImageElement).style.visibility='hidden'; }} />{/if}
+                                        {#if folderImage(folder)}<img data-folder-image src={folderImage(folder)} alt="" loading="eager" decoding="async" class="absolute inset-0 h-full w-full rounded-2xl bg-bg-elevated object-contain" onload={event => { (event.currentTarget as HTMLImageElement).style.visibility='visible'; }} onerror={event => { (event.currentTarget as HTMLImageElement).style.visibility='hidden'; }} />{/if}
                                     </div>
                                     <span class="mt-5 block line-clamp-2 text-base font-bold text-fg">{folder}</span>
                                     <span class="mt-2 block text-xs text-fg-muted">{groupMembers(folder).length} · {uiText('library.folderItems')}</span>
@@ -1072,48 +1232,82 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								draggable={!movingProfile}
                                 ondragstart={event => { if (event.dataTransfer) { event.dataTransfer.setData('application/x-luxmc-instance',inst.id); event.dataTransfer.effectAllowed='move'; } }}
                                 ondragend={() => groupHover=null}
-                                class="home-instance-card focus-within:z-30 rounded-[12px] bg-bg/35 hover:bg-fg/10 backdrop-blur-xl border border-fg/[0.08] hover:border-brand-500/35 transition-[background-color,border-color,box-shadow,transform] p-5 flex flex-col justify-between group relative shadow-soft hover:shadow-elevated cursor-pointer min-h-[232px]"
+                                class="home-instance-card focus-within:z-30 rounded-[12px] bg-bg-elevated/78 hover:bg-bg-elevated/92 border border-fg/[0.1] hover:border-brand-400/40 transition-[background-color,border-color,box-shadow] p-5 flex flex-col justify-between group relative shadow-soft hover:shadow-elevated cursor-pointer min-h-[232px]"
 								onpointerenter={() => preloadRoute(`/instances/${inst.id}`)}
 								onpointerdown={event => { if (!(event.target instanceof Element && event.target.closest('button,a,input,select,textarea'))) preloadRoute(`/instances/${inst.id}`, true); }}
 								onclick={event => { if (event.target instanceof Element && event.target.closest("button,select,label,input,a")) return; void goto(`/instances/${inst.id}`); }}
 								onkeydown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); void goto(`/instances/${inst.id}`); } }}
 							>
 
+								<button
+									type="button"
+									aria-label={inst.favorite ? "Remover dos favoritos" : "Favoritar instância"}
+									title={inst.favorite ? "Remover dos favoritos" : "Favoritar instância"}
+									onclick={(e) => {
+										e.stopPropagation();
+										void toggleHomeFavorite(inst);
+									}}
+									class="absolute right-3 top-3 z-10 grid h-7 w-7 cursor-pointer place-items-center rounded-full border border-fg/10 bg-bg/65 text-fg-muted transition-colors hover:border-warning/45 hover:text-warning {inst.favorite ? 'text-warning' : 'opacity-0 group-hover:opacity-100'}"
+								>
+									<Star class="h-3.5 w-3.5 {inst.favorite ? 'fill-warning text-warning' : ''}" />
+								</button>
+
 								<div class="w-full flex-1 flex items-center justify-center relative my-2">
-									<div class="home-instance-icon w-28 h-28 rounded-2xl flex items-center justify-center overflow-hidden {inst.icon && !inst.icon.includes('grass_block') ? 'bg-fg/5 border border-fg/10' : tileCol.bg}">
+									<div class="home-instance-icon w-28 h-28 rounded-[24px] flex items-center justify-center overflow-hidden {inst.icon && !inst.icon.includes('grass_block') ? 'bg-fg/5 border border-fg/12' : tileCol.bg}">
 										{#if inst.icon && inst.icon !== '/grass_block.png' && !inst.icon.includes('grass_block')}
-											<img loading="lazy" decoding="async"
+											{@const tileIsPixel = inst.icon.includes("bedrock_block") || inst.icon.includes("/branding/loaders/fabric") || inst.icon.includes("/branding/loaders/neoforge")}
+											<img loading="eager" decoding="async"
 												src={inst.icon}
 												alt={inst.name}
-												class="w-full h-full object-contain"
-												onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; (e.currentTarget as HTMLImageElement).className = 'w-24 h-24 object-contain [image-rendering:pixelated] drop-shadow-md'; }}
+												class={tileIsPixel ? "w-full h-full object-contain p-2.5 [image-rendering:pixelated]" : "w-full h-full object-cover"}
+												onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; (e.currentTarget as HTMLImageElement).className = 'w-24 h-24 object-contain drop-shadow-md'; }}
 											/>
 										{:else}
-											<img loading="lazy" decoding="async"
+											<img loading="eager" decoding="async"
 												src="/grass_block.png"
 												alt={inst.name}
-												class="w-24 h-24 object-contain [image-rendering:pixelated] drop-shadow-md"
+												class="w-24 h-24 object-contain drop-shadow-md"
 											/>
 										{/if}
 									</div>
 
-									<button
-										type="button"
-										onclick={(e) => {
-											e.stopPropagation();
-											handleLaunch(inst);
-										}}
-										disabled={isLaunching || appState.isLaunching}
-										class={launcherButton({ variant: "play", size: "icon", class: "absolute bottom-0 right-0 h-11 w-11 rounded-full" })}
-										aria-label={`${uiText("instances.play")} ${inst.name}`}
-										title={isThisLaunching ? (appState.launchStatusText || uiText("ui.dc0546b3e22c8f9e")) : uiText("instances.play")}
-									>
-										{#if isThisLaunching}
-											<Loader2 class="w-4 h-4 animate-spin" />
-										{:else}
-											<Play class="w-4 h-4 fill-current ml-0.5" />
-										{/if}
-									</button>
+									{#if appState.isGameRunning && appState.activeGameDetails?.profileId === inst.id}
+										<button
+											type="button"
+											disabled={appState.isStopping}
+											onclick={(e) => {
+												e.stopPropagation();
+												void handleStopGame();
+											}}
+											class={launcherButton({ variant: "danger", size: "icon", class: "absolute bottom-0 right-0 h-11 w-11 rounded-full" })}
+											aria-label={`Parar ${inst.name}`}
+											title={uiText("ui.d36c5e504eb7c04c")}
+										>
+											{#if appState.isStopping}
+												<Loader2 class="w-4 h-4 animate-spin" />
+											{:else}
+												<Square class="w-4 h-4 fill-current" />
+											{/if}
+										</button>
+									{:else}
+										<button
+											type="button"
+											onclick={(e) => {
+												e.stopPropagation();
+												handleLaunch(inst);
+											}}
+											disabled={isLaunching || appState.isLaunching}
+											class={launcherButton({ variant: "play", size: "icon", class: "absolute bottom-0 right-0 h-11 w-11 rounded-full" })}
+											aria-label={`${uiText("instances.play")} ${inst.name}`}
+											title={isThisLaunching ? (appState.launchStatusText || uiText("ui.dc0546b3e22c8f9e")) : uiText("instances.play")}
+										>
+											{#if isThisLaunching}
+												<Loader2 class="w-4 h-4 animate-spin" />
+											{:else}
+												<Play class="w-4 h-4 fill-current ml-0.5" />
+											{/if}
+										</button>
+									{/if}
 								</div>
 
 								<div class="w-full space-y-1 text-center mt-2 px-1">

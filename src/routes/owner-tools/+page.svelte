@@ -1,5 +1,7 @@
 <script lang="ts">
     import { friendsState } from '$lib/stores/friends.svelte';
+    import { account } from '$lib/stores/account.svelte';
+    import { isOwnerRole } from '$lib/utils/owner';
     import { profiles } from '$lib/stores/profiles.svelte';
     import { appState } from '$lib/stores/app.svelte';
     import { ownerTools } from '$lib/api/owner';
@@ -10,17 +12,18 @@
     let busy = $state(false);
     let error = $state('');
     let result = $state<Record<string, unknown> | null>(null);
+    const isOwner = $derived(isOwnerRole(friendsState.ownProfile?.role ?? friendsState.me?.role));
     async function run(operation: 'diagnose' | 'repair') {
-        if (busy || !selected || friendsState.ownProfile?.role !== 'owner') return;
+        if (busy || !selected || !isOwner) return;
         busy = true; error = ''; result = null;
-        try { result = await ownerTools(friendsState.accountId, selected, operation); }
+        try { result = await ownerTools(friendsState.accountId || account.value?.id || '', selected, operation); }
         catch (cause) { error = String(cause); }
         finally { busy = false; }
     }
 </script>
 <div class="mx-auto w-full max-w-4xl space-y-6 p-6">
     <header class="product-header flex items-center gap-4"><div class="rounded-2xl border border-brand-400/25 bg-brand-400/10 p-4"><ShieldCheck class="h-7 w-7 text-brand-400" /></div><div><p class="page-eyebrow">{t('ownerTools.badge')}</p><h1 class="page-title">{t('ownerTools.title')}</h1></div></header>
-    {#if friendsState.ownProfile?.role !== 'owner'}<p class="rounded-2xl border border-border bg-bg-elevated p-6 text-sm text-fg-muted">{t('ownerTools.restricted')}</p>
+    {#if !isOwner}<p class="rounded-2xl border border-border bg-bg-elevated p-6 text-sm text-fg-muted">{t('ownerTools.restricted')}</p>
     {:else}
         <section class="space-y-5 rounded-3xl border border-border bg-bg-elevated p-6">
             <p class="text-sm leading-relaxed text-fg-muted">{t('ownerTools.description')}</p>

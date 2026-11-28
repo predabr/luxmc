@@ -112,10 +112,23 @@ pub async fn dependency_graph(profile_id: String) -> AppResult<Vec<DependencyNod
 pub async fn pc_recommendations() -> AppResult<Value> {
     let history = super::experience::performance_history().await?;
     let db = crate::db::shared_db().await?;
-    let profiles: Vec<ProfileRow> = sqlx::query_as("SELECT * FROM profiles").fetch_all(db.pool()).await?;
-    let mut system = sysinfo::System::new(); system.refresh_memory();
-    let total_mb = system.total_memory() / 1048576;
-    let available_mb = system.available_memory() / 1048576;
+    let (profiles, (total_mb, available_mb)) = tokio::try_join!(
+        async {
+            sqlx::query_as::<_, ProfileRow>("SELECT * FROM profiles")
+                .fetch_all(db.pool())
+                .await
+                .map_err(AppError::from)
+        },
+        async {
+            tokio::task::spawn_blocking(|| {
+                let mut system = sysinfo::System::new();
+                system.refresh_memory();
+                (system.total_memory() / 1048576, system.available_memory() / 1048576)
+            })
+            .await
+            .map_err(|error| AppError::Internal(error.to_string()))
+        }
+    )?;
     let budget = available_mb.saturating_sub(1536).min(total_mb.saturating_sub(2048));
     let mut items = Vec::new();
     for profile in profiles {
@@ -132,18 +145,39 @@ pub async fn pc_recommendations() -> AppResult<Value> {
 
 #[tauri::command]
 pub async fn launcher_resource_sample() -> AppResult<Value> {
-    let mut system=sysinfo::System::new();
-    let refresh=sysinfo::ProcessRefreshKind::nothing().with_cpu().with_memory();
-    system.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All,true,refresh);
+    let refresh = sysinfo::ProcessRefreshKind::nothing().with_cpu().with_memory();
+    let mut system = tokio::task::spawn_blocking(move || {
+        let mut system = sysinfo::System::new();
+        system.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, refresh);
+        system
+    })
+    .await
+    .map_err(|error| AppError::Internal(error.to_string()))?;
     tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-    system.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All,true,refresh);
-    let pid=sysinfo::Pid::from_u32(std::process::id());
-    let mut included=std::collections::HashSet::from([pid]);
-    loop {let previous=included.len();for (id,process) in system.processes(){if process.parent().is_some_and(|parent|included.contains(&parent)) && !process.name().to_string_lossy().to_lowercase().starts_with("java"){included.insert(*id);}}if included.len()==previous{break;}}
-    let memory:u64=included.iter().filter_map(|id|system.process(*id)).map(|process|process.memory()).sum();
-    let cpu:f32=included.iter().filter_map(|id|system.process(*id)).map(|process|process.cpu_usage()).sum();
-    let cores=std::thread::available_parallelism().map(|value|value.get()).unwrap_or(1) as f32;
-    Ok(json!({"ramMb":memory/1048576,"cpuPercent":cpu/cores,"processes":included.len(),"sampleMilliseconds":250}))
+    tokio::task::spawn_blocking(move || {
+        system.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, refresh);
+        let pid = sysinfo::Pid::from_u32(std::process::id());
+        let mut included = std::collections::HashSet::from([pid]);
+        loop {
+            let previous = included.len();
+            for (id, process) in system.processes() {
+                if process.parent().is_some_and(|parent| included.contains(&parent))
+                    && !process.name().to_string_lossy().to_lowercase().starts_with("java")
+                {
+                    included.insert(*id);
+                }
+            }
+            if included.len() == previous {
+                break;
+            }
+        }
+        let memory: u64 = included.iter().filter_map(|id| system.process(*id)).map(|process| process.memory()).sum();
+        let cpu: f32 = included.iter().filter_map(|id| system.process(*id)).map(|process| process.cpu_usage()).sum();
+        let cores = std::thread::available_parallelism().map(|value| value.get()).unwrap_or(1) as f32;
+        json!({"ramMb": memory / 1048576, "cpuPercent": cpu / cores, "processes": included.len(), "sampleMilliseconds": 250})
+    })
+    .await
+    .map_err(|error| AppError::Internal(error.to_string()))
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug)]

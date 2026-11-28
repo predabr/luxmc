@@ -78,7 +78,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.cd9d119904babd9d"),
 				uiText("ui.a0ff55212743dab4")
 			],
-			link: "https://luxmc-r92.pages.dev"
+			link: "https://luxmc-official-2.sldz.shop"
 		},
 		{
 			id: "v2.0.1",
@@ -96,7 +96,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.bf90e88095e4ecd8"),
 				uiText("ui.8a402f9eaeba58d2")
 			],
-			link: "https://luxmc-r92.pages.dev"
+			link: "https://luxmc-official-2.sldz.shop"
 		},
 		{
 			id: "v2.0.0",
@@ -114,7 +114,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.bb4ee284878ded9b"),
 				uiText("ui.19be1747280647d3")
 			],
-			link: "https://luxmc-r92.pages.dev/#destaques"
+			link: "https://luxmc-official-2.sldz.shop/#destaques"
 		},
 		{
 			id: "v1.9.2",
@@ -132,7 +132,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.8bbb8dcfb9e00775"),
 				uiText("ui.2fd10527b9912607")
 			],
-			link: "https://luxmc-r92.pages.dev/#destaques"
+			link: "https://luxmc-official-2.sldz.shop/#destaques"
 		},
 		{
 			id: "v1.7.7",
@@ -150,7 +150,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.c8c8b2f76ad805aa"),
 				uiText("ui.252cbc324c42d602")
 			],
-			link: "https://luxmc-r92.pages.dev/#destaques"
+			link: "https://luxmc-official-2.sldz.shop/#destaques"
 		},
 		{
 			id: "v1.7.6",
@@ -169,7 +169,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.dc34523bec6cd82f"),
 				"Consumo reduzido para menos de 85 MB de RAM em repouso"
 			],
-			link: "https://luxmc-r92.pages.dev/#destaques"
+			link: "https://luxmc-official-2.sldz.shop/#destaques"
 		},
 		{
 			id: "v1.7.5",
@@ -188,7 +188,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.db03c8d72fc71e64"),
 				uiText("ui.19da4f5cb0f4f908")
 			],
-			link: "https://luxmc-r92.pages.dev/#releases"
+			link: "https://luxmc-official-2.sldz.shop/#releases"
 		},
 		{
 			id: "v1.7.4",
@@ -206,7 +206,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.6ffca4c4426897c7"),
 				uiText("ui.fdb88223360e88a2")
 			],
-			link: "https://luxmc-r92.pages.dev/#releases"
+			link: "https://luxmc-official-2.sldz.shop/#releases"
 		},
 		{
 			id: "v1.7.3",
@@ -224,7 +224,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.1ddb12a965b032dc"),
 				uiText("ui.0a47ae1305f6e136")
 			],
-			link: "https://luxmc-r92.pages.dev/#releases"
+			link: "https://luxmc-official-2.sldz.shop/#releases"
 		},
 		{
 			id: "v1.7.2",
@@ -241,7 +241,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.2febcf68a5a44202"),
 				uiText("ui.a7a647bcdd203080")
 			],
-			link: "https://luxmc-r92.pages.dev"
+			link: "https://luxmc-official-2.sldz.shop"
 		},
 		{
 			id: "v1.7.0",
@@ -257,7 +257,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.942166f7fc3901ee"),
 				uiText("ui.5158d73a8ba1db05")
 			],
-			link: "https://luxmc-r92.pages.dev"
+			link: "https://luxmc-official-2.sldz.shop"
 		},
 		{
 			id: "v1.6.5",
@@ -273,7 +273,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.f549caaa9f79b580"),
 				uiText("ui.bb37364bf8f81835")
 			],
-			link: "https://luxmc-r92.pages.dev"
+			link: "https://luxmc-official-2.sldz.shop"
 		}
 	]);
 
@@ -284,7 +284,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
     })));
 
 	async function openWebsite(url?: string) {
-		const target = url || "https://luxmc-r92.pages.dev";
+		const target = url || "https://luxmc-official-2.sldz.shop";
 		try {
 			await openUrl(target);
 		} catch {
@@ -314,7 +314,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		<div class="flex items-center gap-3">
 			<button
 				type="button"
-				onclick={() => openWebsite("https://luxmc-r92.pages.dev")}
+				onclick={() => openWebsite("https://luxmc-official-2.sldz.shop")}
 				class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-2" })}
 			>
 				<Globe class="w-4 h-4 text-emerald-400" />
@@ -324,20 +324,23 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		</div>
 	</header>
 
-	<!-- Tabs -->
-	<div class="flex items-center gap-2 p-1.5 rounded-2xl bg-bg-elevated border border-fg/10 w-fit">
+	<div class="flex items-center gap-1.5 p-1.5 rounded-md bg-bg-elevated border border-fg/10 w-fit" role="tablist">
 		<button
 			type="button"
+			role="tab"
+			aria-selected={selectedTab === "news"}
 			onclick={() => selectedTab = "news"}
-			class="px-5 py-2 rounded-xl text-xs font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {selectedTab === 'news' ? 'bg-fg/15 text-fg shadow-sm' : 'text-fg/60 hover:text-fg'}"
+			class="px-4 py-2 rounded-sm text-xs font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {selectedTab === 'news' ? 'bg-brand-500/18 text-brand-300 shadow-sm' : 'text-fg/60 hover:text-fg'}"
 		>
 			{uiText("ui.71651d2d36a58ca8")}{newsState.items.length})
 		</button>
-        <button type="button" onclick={() => selectedTab = "launcher"} class="px-5 py-2 rounded-xl text-xs font-bold transition-colors {selectedTab === 'launcher' ? 'bg-fg/15 text-fg' : 'text-fg/60 hover:text-fg'}">{uiText("ui.c95fb566afc11204")}{launcherNews.length})</button>
+        <button type="button" role="tab" aria-selected={selectedTab === "launcher"} onclick={() => selectedTab = "launcher"} class="px-4 py-2 rounded-sm text-xs font-bold transition-colors cursor-pointer {selectedTab === 'launcher' ? 'bg-brand-500/18 text-brand-300' : 'text-fg/60 hover:text-fg'}">{uiText("ui.c95fb566afc11204")}{launcherNews.length})</button>
 		<button
 			type="button"
+			role="tab"
+			aria-selected={selectedTab === "changelog"}
 			onclick={() => selectedTab = "changelog"}
-			class="px-5 py-2 rounded-xl text-xs font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {selectedTab === 'changelog' ? 'bg-fg/15 text-fg shadow-sm' : 'text-fg/60 hover:text-fg'}"
+			class="px-4 py-2 rounded-sm text-xs font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {selectedTab === 'changelog' ? 'bg-brand-500/18 text-brand-300 shadow-sm' : 'text-fg/60 hover:text-fg'}"
 		>
 			{uiText("ui.287076c525481ecf")}
 		</button>
@@ -350,10 +353,9 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
                 <button type="button" class={launcherButton({ variant: "ghost", size: "sm", class: "luxmc-control" })} disabled={newsState.loading} onclick={() => newsState.load(true)}>{uiText("ui.8f1e47af1f2c6d7f")}</button>
             </div>
         {/if}
-		<!-- Featured Article -->
 		{#if officialNews.length > 0}
 			{@const featured = officialNews[0]}
-			<div class="rounded-3xl bg-bg-elevated border border-blue-500/30 shadow-2xl relative overflow-hidden group flex flex-col lg:flex-row">
+			<div class="rounded-lg bg-bg-elevated border border-brand-500/30 shadow-2xl relative overflow-hidden group flex flex-col lg:flex-row">
 				<div class="lg:w-1/2 h-56 lg:h-auto relative overflow-hidden">
 					<img loading="lazy" decoding="async" 
 						src={featured.image} 
@@ -366,19 +368,21 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				<div class="lg:w-1/2 p-6 md:p-8 relative z-10 space-y-4 flex flex-col justify-between">
 					<div class="space-y-3">
 						<div class="flex items-center gap-2.5 flex-wrap">
-							<span class="text-xs font-extrabold px-3 py-1 rounded-full {featured.tagColor}">
+							<span class="text-xs font-extrabold px-3 py-1 rounded-xs {featured.tagColor}">
 								{featured.tag}
 							</span>
-							<span class="text-xs font-mono font-bold bg-fg/10 px-2.5 py-0.5 rounded-full text-fg/90">
-								{featured.version}
-							</span>
+							{#if featured.version}
+								<span class="text-xs font-mono font-bold bg-fg/10 px-2.5 py-0.5 rounded-xs text-fg/90">
+									{featured.version}
+								</span>
+							{/if}
 							<span class="text-xs text-fg/40 flex items-center gap-1">
 								<Calendar class="w-3.5 h-3.5" />
 								{featured.date}
 							</span>
 						</div>
 
-						<h2 class="text-xl md:text-2xl font-black text-fg group-hover:text-blue-300 transition-colors">
+						<h2 class="text-xl md:text-2xl font-black text-fg group-hover:text-brand-300 transition-colors">
 							{featured.title}
 						</h2>
 
@@ -388,13 +392,13 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 
 						{#if featured.highlights.length > 0}
 						<div class="pt-2">
-							<h3 class="text-xs font-bold uppercase tracking-wider text-blue-400 mb-2.5 flex items-center gap-1.5">
+							<h3 class="text-xs font-bold uppercase tracking-wider text-brand-400 mb-2.5 flex items-center gap-1.5">
 								<Sparkles class="w-3.5 h-3.5" /> {uiText("ui.f3bec1b7ad6df31a")}
 							</h3>
 							<div class="grid grid-cols-1 gap-2">
 								{#each featured.highlights.slice(0, 3) as hl}
-									<div class="flex items-start gap-2 text-xs text-fg/80 bg-fg/[0.03] border border-fg/5 p-2.5 rounded-xl">
-										<CheckCircle2 class="w-3.5 h-3.5 text-blue-400 shrink-0 mt-0.5" />
+									<div class="flex items-start gap-2 text-xs text-fg/80 bg-fg/[0.03] border border-fg/5 p-2.5 rounded-sm">
+										<CheckCircle2 class="w-3.5 h-3.5 text-brand-400 shrink-0 mt-0.5" />
 										<span>{hl}</span>
 									</div>
 								{/each}

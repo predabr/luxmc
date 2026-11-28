@@ -227,5 +227,5 @@
 
 <canvas
 	bind:this={canvasEl}
-	class="fixed inset-0 pointer-events-none z-[-1] transform-gpu transition-opacity duration-700 {!isActive ? 'opacity-0' : 'opacity-100'}"
+	class="fixed inset-0 pointer-events-none z-[-1] transform-gpu transition-opacity duration-700 opacity-100"
 ></canvas>

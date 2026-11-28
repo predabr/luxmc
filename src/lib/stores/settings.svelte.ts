@@ -74,6 +74,8 @@ export interface AppSettings {
 	defaultResWidth?: number;
 	defaultResHeight?: number;
 	startFullscreen?: boolean;
+	activeAccountId?: string | null;
+	signedOut?: boolean;
 }
 
 const defaults: AppSettings = {

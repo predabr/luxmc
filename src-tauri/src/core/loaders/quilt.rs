@@ -2,6 +2,46 @@ use super::{LoaderVersion, PreparedLoader};
 use crate::error::AppResult;
 
 const QUILT_META: &str = "https://meta.quiltmc.org/v3";
+static GAME_VERSIONS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, Vec<String>)>>> = std::sync::LazyLock::new(Default::default);
+static LOADER_VERSIONS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(String, String), (std::time::Instant, Vec<LoaderVersion>)>>> = std::sync::LazyLock::new(Default::default);
+
+pub(super) async fn supported_game_versions(http: &reqwest::Client) -> AppResult<Vec<String>> {
+    supported_game_versions_from(http, QUILT_META).await
+}
+
+async fn supported_game_versions_from(http: &reqwest::Client, meta: &str) -> AppResult<Vec<String>> {
+    let ttl = std::time::Duration::from_secs(1800);
+    if let Some((at, versions)) = GAME_VERSIONS.lock().ok().and_then(|cache| cache.get(meta).cloned()) {
+        if at.elapsed() < ttl {
+            return Ok(versions);
+        }
+    }
+    let entries: Vec<serde_json::Value> = http
+        .get(format!("{meta}/versions/game"))
+        .timeout(std::time::Duration::from_secs(12))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    let versions: Vec<String> = entries
+        .iter()
+        .filter_map(|entry| entry.get("version").and_then(|value| value.as_str()))
+        .filter(|version| !version.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if versions.is_empty() {
+        return Err(crate::error::AppError::InvalidState("O provedor não informou as versões compatíveis. Tente novamente.".into()));
+    }
+    if let Ok(mut cache) = GAME_VERSIONS.lock() {
+        cache.retain(|_, (at, _)| at.elapsed() < ttl);
+        if cache.len() >= 64 {
+            cache.clear();
+        }
+        cache.insert(meta.to_owned(), (std::time::Instant::now(), versions.clone()));
+    }
+    Ok(versions)
+}
 
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct QuiltLibrary {
@@ -41,16 +81,46 @@ pub async fn fetch_versions(
     http: &reqwest::Client,
     mc_version: &str,
 ) -> AppResult<Vec<LoaderVersion>> {
-    let url = format!("{}/versions/loader/{}", QUILT_META, mc_version);
+    fetch_versions_from(http, mc_version, QUILT_META).await
+}
+
+async fn fetch_versions_from(
+    http: &reqwest::Client,
+    mc_version: &str,
+    meta: &str,
+) -> AppResult<Vec<LoaderVersion>> {
+    let ttl = std::time::Duration::from_secs(1800);
+    let cache_key = (meta.to_owned(), mc_version.to_owned());
+    if let Some((at, versions)) = LOADER_VERSIONS.lock().ok().and_then(|cache| cache.get(&cache_key).cloned()) {
+        if at.elapsed() < ttl {
+            return Ok(versions);
+        }
+    }
+    if !supported_game_versions_from(http, meta).await?.iter().any(|version| version == mc_version) {
+        return Ok(Vec::new());
+    }
+    let url = format!("{meta}/versions/loader/{mc_version}");
     let resp: Vec<serde_json::Value> = http
         .get(&url)
+        .timeout(std::time::Duration::from_secs(12))
         .send()
         .await?
         .error_for_status()?
         .json()
         .await?;
 
-    Ok(versions_from_response(&resp))
+    let versions = versions_from_response(&resp);
+    if !versions.is_empty() {
+        if let Ok(mut cache) = LOADER_VERSIONS.lock() {
+            cache.retain(|_, (at, _)| at.elapsed() < ttl);
+            if cache.len() >= 256 {
+                cache.clear();
+            }
+            cache.insert(cache_key, (std::time::Instant::now(), versions.clone()));
+        }
+    }
+
+    Ok(versions)
 }
 
 pub async fn prepare_quilt(
@@ -213,5 +283,54 @@ mod tests {
         assert_eq!(versions[0].id, "0.28.1");
         assert!(versions[0].stable);
         assert!(!versions[1].stable);
+    }
+
+    #[tokio::test]
+    async fn supported_game_versions_and_loader_versions_use_ttl_cache() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let meta = format!("http://{}/v3", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let started = std::time::Instant::now();
+            let mut paths = Vec::new();
+            while paths.len() < 2 && started.elapsed() < std::time::Duration::from_secs(5) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        stream.set_nonblocking(false).unwrap();
+                        stream.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
+                        let mut data = Vec::new();
+                        while !data.windows(4).any(|part| part == b"\r\n\r\n") {
+                            let mut buffer = [0; 1024];
+                            let size = stream.read(&mut buffer).unwrap();
+                            assert!(size > 0 && data.len() + size <= 8192);
+                            data.extend_from_slice(&buffer[..size]);
+                        }
+                        let request = String::from_utf8_lossy(&data);
+                        let path = request.lines().next().unwrap().split_whitespace().nth(1).unwrap().to_owned();
+                        let body = match path.as_str() {
+                            "/v3/versions/game" => r#"[{"version":"1.21.1","stable":true}]"#,
+                            "/v3/versions/loader/1.21.1" => r#"[{"loader":{"version":"0.28.1"}},{"loader":{"version":"0.29.0-beta.1"}}]"#,
+                            _ => panic!("Unexpected request: {path}"),
+                        };
+                        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+                        paths.push(path);
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(std::time::Duration::from_millis(5)),
+                    Err(error) => panic!("{error}"),
+                }
+            }
+            paths
+        });
+        let http = reqwest::Client::builder().no_proxy().timeout(std::time::Duration::from_secs(2)).build().unwrap();
+        assert_eq!(super::supported_game_versions_from(&http, &meta).await.unwrap(), vec!["1.21.1"]);
+        assert!(super::fetch_versions_from(&http, "1.8.9", &meta).await.unwrap().is_empty());
+        let first = super::fetch_versions_from(&http, "1.21.1", &meta).await.unwrap();
+        let second = super::fetch_versions_from(&http, "1.21.1", &meta).await.unwrap();
+        assert_eq!(first.len(), 2);
+        assert_eq!(first[0].id, "0.28.1");
+        assert!(first[0].stable);
+        assert_eq!(second.len(), 2);
+        assert_eq!(server.join().unwrap(), vec!["/v3/versions/game", "/v3/versions/loader/1.21.1"]);
     }
 }

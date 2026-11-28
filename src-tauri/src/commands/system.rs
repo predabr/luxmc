@@ -75,11 +75,12 @@ async fn fetch_mojang_textures(uuid: &str) -> Option<(String, Option<String>, Op
         return None;
     }
     let url = format!("https://sessionserver.mojang.com/session/minecraft/profile/{}", clean_uuid);
-    let client = reqwest::Client::builder()
+    let resp = crate::state::shared_http()
+        .get(&url)
         .timeout(std::time::Duration::from_secs(4))
-        .build()
+        .send()
+        .await
         .ok()?;
-    let resp = client.get(&url).send().await.ok()?;
     if !resp.status().is_success() {
         return None;
     }
@@ -124,31 +125,37 @@ pub async fn app_init_core(
     let stress_test = std::env::var("LUXMC_STRESS_TEST").unwrap_or_default() == "1";
     let db = crate::db::shared_db().await?;
 
-    let profiles = crate::db::schema::profiles::list(&db).await?;
-    let pack_profiles=profiles.clone();
-    tokio::spawn(async move {for profile in pack_profiles.into_iter().filter(|profile|profile.loader!="bedrock") {if let Err(error)=crate::core::luxmc_pack::prepare_java(std::path::Path::new(&profile.game_dir),&profile.mc_version).await {tracing::warn!(%error,"Luxmc Essentials preparation skipped");}}});
-
-    let settings: serde_json::Value = {
-        use sqlx::Row;
-        let row = sqlx::query("SELECT value FROM app_settings WHERE key = 'app'")
-            .fetch_optional(db.pool())
-            .await?;
-        match row {
-            Some(r) => {
-                let raw: String = r.try_get("value")?;
-                serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null)
-            }
-            None => serde_json::Value::Null,
+    let (profiles, settings) = tokio::try_join!(
+        crate::db::schema::profiles::list(&db),
+        async {
+            use sqlx::Row;
+            let row = sqlx::query("SELECT value FROM app_settings WHERE key = 'app'")
+                .fetch_optional(db.pool())
+                .await?;
+            let val = match row {
+                Some(r) => {
+                    let raw: String = r.try_get("value")?;
+                    serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null)
+                }
+                None => serde_json::Value::Null,
+            };
+            Ok::<serde_json::Value, crate::error::AppError>(val)
         }
-    };
-
+    )?;
     let _ = crate::commands::settings::apply_stored_download_limit(&db).await;
+
+    let signed_out = settings
+        .get("signedOut")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
 
     let active_account_id = settings
         .get("activeAccountId")
         .and_then(|v| v.as_str());
 
-    let mut account = if let Some(id) = active_account_id {
+    let mut account = if signed_out {
+        None
+    } else if let Some(id) = active_account_id {
         if let Ok(Some(acc)) = crate::db::schema::accounts::get_by_id(&db, id).await {
             Some(acc)
         } else {
@@ -160,7 +167,6 @@ pub async fn app_init_core(
 
     let mut token_warning: Option<String> = None;
 
-    // Auto-refresh token if expired or close to expiry for Microsoft accounts
     if let Some(ref acc) = account {
         if !acc.refresh_token.is_empty() {
             let now = chrono::Utc::now();
@@ -169,51 +175,102 @@ pub async fn app_init_core(
                 None => true,
             };
             if is_expired {
+                let auth = state.auth.clone();
+                let acc_snapshot = acc.clone();
                 let client_id = crate::commands::auth::get_configured_client_id().await;
-                match state.auth.refresh_account_with_client_id(&acc.refresh_token, Some(&client_id)).await {
-                Ok(mut refreshed) => {
-                    crate::commands::auth::preserve_local_appearance(&mut refreshed, acc);
-                    let is_custom_cape = acc.cape_url.as_deref().map(|c| {
-                        let trimmed = c.trim();
-                        !trimmed.is_empty()
-                            && !trimmed.starts_with("https://textures.minecraft.net/")
-                            && !trimmed.starts_with("http://textures.minecraft.net/")
-                    }).unwrap_or(false);
-                    let effective_cape = if is_custom_cape {
-                        acc.cape_url.clone()
-                    } else {
-                        refreshed.cape_url.or_else(|| acc.cape_url.clone())
+                let (tx, rx) = tokio::sync::oneshot::channel::<Result<AccountRow, String>>();
+                tokio::spawn(async move {
+                    let _guard = crate::core::auth::AUTH_REFRESH_LOCK.lock().await;
+                    let Ok(bg_db) = crate::db::shared_db().await else {
+                        let _ = tx.send(Err("Banco de dados indisponível".into()));
+                        return;
                     };
-
-                    let updated_row = AccountRow {
-                        id: refreshed.id.clone(),
-                        username: refreshed.username.clone(),
-                        uuid: refreshed.uuid.clone(),
-                        refresh_token: refreshed.refresh_token.clone(),
-                        access_token: Some(refreshed.access_token.clone()),
-                        expires_at: Some(chrono::DateTime::from_timestamp(refreshed.expires_at, 0).unwrap_or_default()),
-                        created_at: acc.created_at,
-                        updated_at: chrono::Utc::now(),
-                        skin_url: refreshed.skin_url.or_else(|| acc.skin_url.clone()),
-                        skin_variant: refreshed.skin_variant.or_else(|| acc.skin_variant.clone()),
-                        cape_url: effective_cape,
+                    let Some(latest) = crate::db::schema::accounts::get_by_id(&bg_db, &acc_snapshot.id).await.ok().flatten() else {
+                        return;
                     };
-                    if let Err(error) = crate::db::schema::accounts::upsert(&db, &updated_row).await {
-                        tracing::error!(
-                            target: "auth",
-                            "Falha ao persistir o refresh_token rotacionado para {}: {error}",
-                            updated_row.username
-                        );
+                    if latest.refresh_token.is_empty()
+                        || latest.refresh_token != acc_snapshot.refresh_token
+                        || latest.expires_at.is_some_and(|exp| exp > chrono::Utc::now() + chrono::Duration::minutes(30))
+                    {
+                        let _ = tx.send(Ok(latest));
+                        return;
                     }
-                    account = Some(updated_row);
-                }
-                Err(error) => {
-                    tracing::warn!(target: "auth", "Falha ao renovar a sessão Microsoft: {}", error);
-                    token_warning = Some(format!(
-                        "Não foi possível renovar a sessão Microsoft ({}). Faça login novamente se o Minecraft não iniciar.",
-                        error
-                    ));
-                }
+                    match auth.refresh_account_with_client_id(&latest.refresh_token, Some(&client_id)).await {
+                        Ok(mut refreshed) => {
+                            crate::commands::auth::preserve_local_appearance(&mut refreshed, &latest);
+                            let is_custom_cape = latest.cape_url.as_deref().map(|c| {
+                                let trimmed = c.trim();
+                                !trimmed.is_empty()
+                                    && !trimmed.starts_with("https://textures.minecraft.net/")
+                                    && !trimmed.starts_with("http://textures.minecraft.net/")
+                            }).unwrap_or(false);
+                            let effective_cape = if is_custom_cape {
+                                latest.cape_url.clone()
+                            } else {
+                                refreshed.cape_url.or_else(|| latest.cape_url.clone())
+                            };
+
+                            let updated_row = AccountRow {
+                                id: latest.id.clone(),
+                                username: refreshed.username.clone(),
+                                uuid: latest.uuid.clone(),
+                                refresh_token: refreshed.refresh_token.clone(),
+                                access_token: Some(refreshed.access_token.clone()),
+                                expires_at: Some(chrono::DateTime::from_timestamp(refreshed.expires_at, 0).unwrap_or_default()),
+                                created_at: latest.created_at,
+                                updated_at: chrono::Utc::now(),
+                                skin_url: refreshed.skin_url.or_else(|| latest.skin_url.clone()),
+                                skin_variant: refreshed.skin_variant.or_else(|| latest.skin_variant.clone()),
+                                cape_url: effective_cape,
+                            };
+                            match sqlx::query(
+                                "UPDATE accounts SET username = ?, refresh_token = ?, access_token = ?, expires_at = ?, updated_at = ?, skin_url = ?, skin_variant = ?, cape_url = ? WHERE id = ? AND refresh_token = ?",
+                            )
+                            .bind(&updated_row.username)
+                            .bind(&updated_row.refresh_token)
+                            .bind(&updated_row.access_token)
+                            .bind(&updated_row.expires_at)
+                            .bind(&updated_row.updated_at)
+                            .bind(&updated_row.skin_url)
+                            .bind(&updated_row.skin_variant)
+                            .bind(&updated_row.cape_url)
+                            .bind(&latest.id)
+                            .bind(&latest.refresh_token)
+                            .execute(bg_db.pool())
+                            .await
+                            {
+                                Ok(result) if result.rows_affected() > 0 => {
+                                    let _ = tx.send(Ok(updated_row));
+                                }
+                                Ok(_) => {}
+                                Err(error) => {
+                                    tracing::error!(
+                                        target: "auth",
+                                        "Falha ao persistir o refresh_token rotacionado para {}: {error}",
+                                        updated_row.username
+                                    );
+                                    let _ = tx.send(Ok(updated_row));
+                                }
+                            }
+                        }
+                        Err(error) => {
+                            tracing::warn!(target: "auth", "Falha ao renovar a sessão Microsoft: {}", error);
+                            let _ = tx.send(Err(error.to_string()));
+                        }
+                    }
+                });
+
+                match tokio::time::timeout(std::time::Duration::from_millis(900), rx).await {
+                    Ok(Ok(Ok(updated_row))) => {
+                        account = Some(updated_row);
+                    }
+                    Ok(Ok(Err(error))) => {
+                        token_warning = Some(format!(
+                            "Não foi possível renovar a sessão Microsoft ({}). Faça login novamente se o Minecraft não iniciar.",
+                            error
+                        ));
+                    }
+                    _ => {}
                 }
             }
         }
@@ -227,25 +284,36 @@ pub async fn app_init_core(
                 && !trimmed.starts_with("http://textures.minecraft.net/")
         }).unwrap_or(false);
 
-        if acc.skin_url.is_none() && !acc.refresh_token.is_empty() && !acc.uuid.is_empty() {
-            if let Some((skin_url, skin_variant, cape_url)) = fetch_mojang_textures(&acc.uuid).await {
-                if acc.skin_url.is_none() {
-                    acc.skin_url = Some(skin_url);
-                }
-                if acc.skin_variant.is_none() && skin_variant.is_some() {
-                    acc.skin_variant = skin_variant;
-                }
-                if !is_custom_cape && acc.cape_url.is_none() && cape_url.is_some() {
-                    acc.cape_url = cape_url;
-                }
-            }
-        }
+        let needs_mojang_skin = acc.skin_url.is_none() && !acc.refresh_token.is_empty() && !acc.uuid.is_empty();
+        let mut changed = false;
         if acc.skin_url.is_none() || acc.skin_url.as_deref().unwrap_or("").trim().is_empty() {
             acc.skin_url = Some(format!("https://minotar.net/skin/{}", acc.username));
+            changed = true;
         }
-        acc.updated_at = chrono::Utc::now();
-        if let Err(error) = crate::db::schema::accounts::upsert(&db, acc).await {
-            tracing::error!(target: "auth", "Falha ao salvar a conta {}: {error}", acc.username);
+        if changed {
+            acc.updated_at = chrono::Utc::now();
+            if let Err(error) = crate::db::schema::accounts::upsert(&db, acc).await {
+                tracing::error!(target: "auth", "Falha ao salvar a conta {}: {error}", acc.username);
+            }
+        }
+        if needs_mojang_skin {
+            let bg_acc = acc.clone();
+            tokio::spawn(async move {
+                if let Some((skin_url, skin_variant, cape_url)) = fetch_mojang_textures(&bg_acc.uuid).await {
+                    if let Ok(bg_db) = crate::db::shared_db().await {
+                        let mut updated = bg_acc;
+                        updated.skin_url = Some(skin_url);
+                        if updated.skin_variant.is_none() && skin_variant.is_some() {
+                            updated.skin_variant = skin_variant;
+                        }
+                        if !is_custom_cape && updated.cape_url.is_none() && cape_url.is_some() {
+                            updated.cape_url = cape_url;
+                        }
+                        updated.updated_at = chrono::Utc::now();
+                        let _ = crate::db::schema::accounts::upsert(&bg_db, &updated).await;
+                    }
+                }
+            });
         }
     }
 
@@ -303,12 +371,19 @@ pub struct NetworkThroughputSample {
 
 #[tauri::command]
 pub async fn network_throughput_sample() -> crate::error::AppResult<NetworkThroughputSample> {
-    let mut networks = sysinfo::Networks::new_with_refreshed_list();
+    let mut networks = tokio::task::spawn_blocking(sysinfo::Networks::new_with_refreshed_list)
+        .await
+        .map_err(|error| crate::error::AppError::Internal(error.to_string()))?;
     let sample_milliseconds: u64 = 400;
     tokio::time::sleep(std::time::Duration::from_millis(sample_milliseconds)).await;
-    networks.refresh(true);
-    let received: u64 = networks.iter().map(|(_, data)| data.received()).sum();
-    let transmitted: u64 = networks.iter().map(|(_, data)| data.transmitted()).sum();
+    let (received, transmitted) = tokio::task::spawn_blocking(move || {
+        networks.refresh(true);
+        let received: u64 = networks.iter().map(|(_, data)| data.received()).sum();
+        let transmitted: u64 = networks.iter().map(|(_, data)| data.transmitted()).sum();
+        (received, transmitted)
+    })
+    .await
+    .map_err(|error| crate::error::AppError::Internal(error.to_string()))?;
     Ok(NetworkThroughputSample {
         received_bytes_per_second: received * 1000 / sample_milliseconds,
         transmitted_bytes_per_second: transmitted * 1000 / sample_milliseconds,
@@ -327,20 +402,40 @@ pub struct SystemResourceSample {
 
 #[tauri::command]
 pub async fn system_resource_sample() -> SystemResourceSample {
-    let mut system = sysinfo::System::new();
-    system.refresh_cpu_all();
-    system.refresh_memory();
     let sample_milliseconds: u64 = 300;
+    let Ok(mut system) = tokio::task::spawn_blocking(|| {
+        let mut system = sysinfo::System::new();
+        system.refresh_cpu_all();
+        system.refresh_memory();
+        system
+    })
+    .await else {
+        return SystemResourceSample {
+            cpu_percent: 0.0,
+            used_memory_mb: 0,
+            total_memory_mb: 0,
+            sample_milliseconds,
+        };
+    };
     tokio::time::sleep(std::time::Duration::from_millis(sample_milliseconds)).await;
-    system.refresh_cpu_all();
-    system.refresh_memory();
-    let used_memory = system.total_memory().saturating_sub(system.available_memory());
-    SystemResourceSample {
-        cpu_percent: system.global_cpu_usage(),
-        used_memory_mb: used_memory / 1_048_576,
-        total_memory_mb: system.total_memory() / 1_048_576,
+    tokio::task::spawn_blocking(move || {
+        system.refresh_cpu_all();
+        system.refresh_memory();
+        let used_memory = system.total_memory().saturating_sub(system.available_memory());
+        SystemResourceSample {
+            cpu_percent: system.global_cpu_usage(),
+            used_memory_mb: used_memory / 1_048_576,
+            total_memory_mb: system.total_memory() / 1_048_576,
+            sample_milliseconds,
+        }
+    })
+    .await
+    .unwrap_or(SystemResourceSample {
+        cpu_percent: 0.0,
+        used_memory_mb: 0,
+        total_memory_mb: 0,
         sample_milliseconds,
-    }
+    })
 }
 
 fn collect_system_specs() -> SystemSpecs {
@@ -417,27 +512,87 @@ pub fn client_overlay_close(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+fn is_disallowed_remote_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            let o = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+                || (o[0] == 100 && (o[1] & 0b1100_0000) == 0b0100_0000)
+        }
+        std::net::IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+                || (v6.segments()[0] & 0xffc0) == 0xfe80
+                || v6.to_ipv4_mapped().is_some_and(|v4| is_disallowed_remote_ip(std::net::IpAddr::V4(v4)))
+        }
+    }
+}
+
+async fn validate_public_https_url(raw: &str) -> Option<reqwest::Url> {
+    let parsed = reqwest::Url::parse(raw).ok()?;
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return None;
+    }
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    if host.is_empty() || host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local") || host.ends_with(".internal") {
+        return None;
+    }
+    if let Ok(ip) = host.trim_start_matches('[').trim_end_matches(']').parse::<std::net::IpAddr>() {
+        if is_disallowed_remote_ip(ip) {
+            return None;
+        }
+    }
+    let port = parsed.port_or_known_default().unwrap_or(443);
+    let resolved: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host.as_str(), port)).await.ok()?.collect();
+    if resolved.is_empty() || resolved.iter().any(|addr| is_disallowed_remote_ip(addr.ip())) {
+        return None;
+    }
+    Some(parsed)
+}
+
 #[tauri::command]
-pub async fn util_image_data_url(state: State<'_, AppState>, url: String) -> crate::error::AppResult<Option<String>> {
+pub async fn util_image_data_url(_state: State<'_, AppState>, url: String) -> crate::error::AppResult<Option<String>> {
     let url = url.trim().to_string();
-    let rejected = url.len() > 2048
-        || !url.starts_with("https://")
-        || url.split_whitespace().count() != 1
-        || url.contains("localhost")
-        || url.contains("127.0.0.1")
-        || url.contains("0.0.0.0");
-    if rejected {
+    if url.len() > 2048 || url.split_whitespace().count() != 1 {
         return Ok(None);
     }
-    let response = match state
-        .http
-        .get(&url)
-        .timeout(std::time::Duration::from_secs(12))
-        .send()
-        .await
-    {
-        Ok(response) => response,
-        Err(_) => return Ok(None),
+    let mut current = match validate_public_https_url(&url).await {
+        Some(valid) => valid,
+        None => return Ok(None),
+    };
+    let client = crate::state::shared_no_redirect_http();
+    let mut response_opt = None;
+    for _ in 0..=3 {
+        let resp = match client.get(current.clone()).timeout(std::time::Duration::from_secs(12)).send().await {
+            Ok(resp) => resp,
+            Err(_) => return Ok(None),
+        };
+        if resp.status().is_redirection() {
+            let Some(loc) = resp.headers().get(reqwest::header::LOCATION).and_then(|v| v.to_str().ok()) else {
+                return Ok(None);
+            };
+            let Ok(next_url) = current.join(loc) else {
+                return Ok(None);
+            };
+            let Some(validated) = validate_public_https_url(next_url.as_str()).await else {
+                return Ok(None);
+            };
+            current = validated;
+            continue;
+        }
+        response_opt = Some(resp);
+        break;
+    }
+    let Some(response) = response_opt else {
+        return Ok(None);
     };
     if !response.status().is_success() {
         return Ok(None);

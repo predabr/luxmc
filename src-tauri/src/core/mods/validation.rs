@@ -298,6 +298,142 @@ pub fn repair_duplicates_cancellable(root: &Path, preferred: &HashSet<String>, c
     Ok(removed.len())
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateModFile {
+    pub file_name: String,
+    pub version: String,
+    pub size_bytes: u64,
+    pub modified_ms: u64,
+    pub recommended_keep: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateModGroup {
+    pub mod_id: String,
+    pub files: Vec<DuplicateModFile>,
+}
+
+fn version_sort_key(version: &str, file_name: &str) -> Vec<u64> {
+    let source = if version.trim().is_empty() { file_name } else { version };
+    let mut nums = Vec::new();
+    let mut current: Option<u64> = None;
+    for b in source.bytes() {
+        if b.is_ascii_digit() {
+            let digit = (b - b'0') as u64;
+            current = Some(current.unwrap_or(0).saturating_mul(10).saturating_add(digit));
+        } else if let Some(val) = current.take() {
+            nums.push(val);
+            if nums.len() >= 12 { break; }
+        }
+    }
+    if let Some(val) = current {
+        nums.push(val);
+    }
+    nums
+}
+
+pub fn find_duplicate_mods(root: &Path) -> AppResult<Vec<DuplicateModGroup>> {
+    let directory = root.join("mods");
+    if !directory.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut by_id: std::collections::BTreeMap<String, Vec<(String, String, u64, u64)>> = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(&directory)?.flatten() {
+        let path = entry.path();
+        if !entry.file_type().is_ok_and(|k| k.is_file()) {
+            continue;
+        }
+        if path.extension().is_none_or(|ext| ext != "jar") {
+            continue;
+        }
+        let file_name = entry.file_name().to_string_lossy().to_string();
+        let Some(metadata) = mod_metadata(&path) else { continue; };
+        let fs_meta = std::fs::metadata(&path).ok();
+        let size_bytes = fs_meta.as_ref().map(|m| m.len()).unwrap_or(0);
+        let modified_ms = fs_meta
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        for id in metadata.ids {
+            let ver = metadata.versions.get(&id).cloned().unwrap_or_default();
+            by_id.entry(id).or_default().push((file_name.clone(), ver, size_bytes, modified_ms));
+        }
+    }
+    let mut groups = Vec::new();
+    for (mod_id, mut items) in by_id {
+        if items.len() < 2 {
+            continue;
+        }
+        items.sort_by(|a, b| {
+            version_sort_key(&b.1, &b.0)
+                .cmp(&version_sort_key(&a.1, &a.0))
+                .then_with(|| b.3.cmp(&a.3))
+                .then_with(|| b.0.cmp(&a.0))
+        });
+        let files = items
+            .into_iter()
+            .enumerate()
+            .map(|(idx, (file_name, version, size_bytes, modified_ms))| DuplicateModFile {
+                file_name,
+                version,
+                size_bytes,
+                modified_ms,
+                recommended_keep: idx == 0,
+            })
+            .collect();
+        groups.push(DuplicateModGroup { mod_id, files });
+    }
+    Ok(groups)
+}
+
+pub fn resolve_duplicate_mods(root: &Path, keep_files: Option<&HashSet<String>>) -> AppResult<Vec<String>> {
+    let groups = find_duplicate_mods(root)?;
+    if groups.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mods_dir = root.join("mods");
+    let mut to_remove = std::collections::BTreeSet::<String>::new();
+    let mut kept_map = std::collections::BTreeMap::<String, String>::new();
+    for group in &groups {
+        let keeper = keep_files
+            .and_then(|set| group.files.iter().find(|f| set.contains(&f.file_name)))
+            .or_else(|| group.files.iter().find(|f| f.recommended_keep))
+            .or_else(|| group.files.first());
+        let Some(keeper) = keeper else { continue; };
+        for file in &group.files {
+            if file.file_name != keeper.file_name {
+                to_remove.insert(file.file_name.clone());
+                kept_map.insert(file.file_name.clone(), keeper.file_name.clone());
+            }
+        }
+    }
+    if to_remove.is_empty() {
+        return Ok(Vec::new());
+    }
+    let backup = root.join(".luxmc/removed-duplicates").join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&backup)?;
+    let mut removed = Vec::new();
+    let mut records = Vec::new();
+    for name in to_remove {
+        let src = mods_dir.join(&name);
+        if src.is_file() {
+            std::fs::rename(&src, backup.join(&name))?;
+            records.push(serde_json::json!({
+                "removed": name,
+                "retained": kept_map.get(&name).cloned().unwrap_or_default()
+            }));
+            removed.push(name);
+        }
+    }
+    if !records.is_empty() {
+        let _ = std::fs::write(backup.join("repair.json"), serde_json::to_vec_pretty(&records)?);
+    }
+    Ok(removed)
+}
+
 pub fn audit(root: &Path, deep: bool) -> AppResult<Audit> { audit_cancellable(root, deep, None) }
 
 fn inspect_archive(folder: &str, path: &Path, deep: bool, cancel: Option<&std::sync::atomic::AtomicBool>) -> AppResult<(Audit, HashMap<String,String>, Vec<(String,String)>)> {

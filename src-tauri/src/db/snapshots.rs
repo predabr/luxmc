@@ -29,7 +29,32 @@ pub(super) async fn save(pool: &SqlitePool, database: &Path) -> AppResult<()> {
         tokio::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600)).await?;
     }
     tokio::fs::rename(temporary, target).await?;
+    prune_old_snapshots(&folder, 5).await;
     Ok(())
+}
+
+async fn prune_old_snapshots(folder: &Path, keep: usize) {
+    let Ok(mut entries) = tokio::fs::read_dir(folder).await else { return; };
+    let mut backups: Vec<(std::path::PathBuf, std::time::SystemTime)> = Vec::new();
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let path = entry.path();
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if name_str.ends_with(".tmp") {
+            let _ = tokio::fs::remove_file(&path).await;
+            continue;
+        }
+        if name_str.starts_with("luxmc-") && name_str.ends_with(".db") {
+            let modified = entry.metadata().await.and_then(|m| m.modified()).unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            backups.push((path, modified));
+        }
+    }
+    if backups.len() <= keep { return; }
+    backups.sort_by_key(|(_, m)| *m);
+    let remove_count = backups.len().saturating_sub(keep);
+    for (path, _) in backups.into_iter().take(remove_count) {
+        let _ = tokio::fs::remove_file(path).await;
+    }
 }
 
 #[cfg(test)]

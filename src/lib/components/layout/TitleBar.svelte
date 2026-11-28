@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onMount } from "svelte";
+	import { Search } from "lucide-svelte";
+	import { account } from "$lib/stores/account.svelte";
 	import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	type WindowLike = {
@@ -11,7 +13,6 @@
 	};
 
 	let maximized = $state(false);
-	let version = $state("");
 	let controls = $state(false);
 	let active = $state(true);
 	let win: WindowLike | null = null;
@@ -59,10 +60,6 @@
 			} catch {
 				controls = false;
 			}
-			try {
-				const { getVersion } = await import("@tauri-apps/api/app");
-				version = await getVersion();
-			} catch { /* version unavailable */ }
 		})();
 		return () => {
 			disposed = true;
@@ -73,12 +70,24 @@
 	});
 </script>
 
-<header class="lux-titlebar" class:is-inactive={!active} data-tauri-drag-region>
-	<div class="lux-titlebar-brand" data-tauri-drag-region>
-		<img src="/logo.png" alt="" class="lux-titlebar-logo" draggable="false" data-tauri-drag-region />
-		<span class="lux-titlebar-name" data-tauri-drag-region>Luxmc</span>
-		{#if version}<span class="lux-titlebar-version" data-tauri-drag-region>{version}</span>{/if}
-	</div>
+<header class="lux-titlebar" class:is-inactive={!active}>
+	<div class="lux-titlebar-drag" data-tauri-drag-region></div>
+	{#if account.value}
+		<div class="lux-titlebar-search-hotspot">
+			<button
+				type="button"
+				onclick={() => window.dispatchEvent(new CustomEvent("luxmc-toggle-palette"))}
+				class="lux-titlebar-search hidden h-7 w-full max-w-[260px] cursor-pointer items-center justify-between gap-2.5 rounded-lg border border-fg/12 bg-bg-elevated/95 px-3 text-[11.5px] text-fg-muted shadow-lg backdrop-blur-xl hover:border-brand-400/45 hover:text-fg sm:inline-flex"
+				title={uiText("commandPalette.triggerTitle")}
+			>
+				<span class="inline-flex min-w-0 items-center gap-2">
+					<Search class="h-3.5 w-3.5 shrink-0 text-fg-subtle" />
+					<span class="truncate">{uiText("commandPalette.triggerPlaceholder")}</span>
+				</span>
+				<kbd class="shrink-0 rounded border border-fg/12 bg-fg/[0.06] px-1.5 py-0.5 font-mono text-[9.5px] leading-none text-fg-subtle">Ctrl+K</kbd>
+			</button>
+		</div>
+	{/if}
 	{#if controls}
 		<div class="lux-titlebar-actions">
 			<button type="button" class="lux-titlebar-button is-minimize" onclick={minimize} title={uiText("window.minimize")} aria-label={uiText("window.minimize")}>

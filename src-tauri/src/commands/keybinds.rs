@@ -123,12 +123,13 @@ pub async fn keybinds_list(profileId: String) -> AppResult<KeybindListResult> {
     for (id, val) in raw_map {
         let (category, label) = categorize_key(&id);
         let same_key_list = bound_count.get(&val);
-        let is_conflict = same_key_list.map_or(false, |list| list.len() > 1);
-        let conflicting_with = if is_conflict {
-            total_conflicts += 1;
-            same_key_list.unwrap().iter().filter(|&item| item != &id).cloned().collect()
-        } else {
-            Vec::new()
+        let is_conflict = same_key_list.is_some_and(|list| list.len() > 1);
+        let conflicting_with = match same_key_list {
+            Some(list) if list.len() > 1 => {
+                total_conflicts += 1;
+                list.iter().filter(|&item| item != &id).cloned().collect()
+            }
+            _ => Vec::new(),
         };
 
         keybinds.push(KeybindEntry {
@@ -189,8 +190,15 @@ pub async fn keybinds_update(
         new_lines.push(line.to_string());
     }
 
-    let result_str = new_lines.join("\n");
-    tokio::fs::write(&options_path, result_str.as_bytes()).await?;
+    let mut result_str = new_lines.join("\n");
+    result_str.push('\n');
+    let temp_path = options_path.with_extension("txt.luxmc.tmp");
+    tokio::fs::write(&temp_path, result_str.as_bytes()).await?;
+    if let Err(err) = tokio::fs::rename(&temp_path, &options_path).await {
+        tokio::fs::write(&options_path, result_str.as_bytes()).await?;
+        let _ = tokio::fs::remove_file(&temp_path).await;
+        let _ = err;
+    }
 
     Ok(true)
 }

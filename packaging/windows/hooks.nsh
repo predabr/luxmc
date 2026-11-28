@@ -1,7 +1,30 @@
+!macro NSIS_HOOK_PREINSTALL
+  Delete "$INSTDIR\luxmc-repair.exe"
+  Delete "$INSTDIR\Lux MC Launcher.exe"
+  Delete "$INSTDIR\icon.ico"
+  Delete "$INSTDIR\app-icon-*.ico"
+  Delete "$DESKTOP\Lux MC Launcher.lnk"
+  Delete "$SMPROGRAMS\Lux MC Launcher.lnk"
+  RMDir /r "$SMPROGRAMS\Lux MC Launcher"
+  ${If} $INSTDIR != "$LOCALAPPDATA\Lux MC Launcher"
+  ${AndIf} ${FileExists} "$LOCALAPPDATA\Lux MC Launcher\Lux MC Launcher.exe"
+    Delete "$LOCALAPPDATA\Lux MC Launcher\Lux MC Launcher.exe"
+    Delete "$LOCALAPPDATA\Lux MC Launcher\WebView2Loader.dll"
+    Delete "$LOCALAPPDATA\Lux MC Launcher\uninstall.exe"
+    RMDir "$LOCALAPPDATA\Lux MC Launcher"
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   WriteRegDWORD HKCU "${UNINSTKEY}" "LuxmcRevision" 0
   WriteRegStr HKCU "${UNINSTKEY}" "QuietUninstallString" "$\"$INSTDIR\uninstall.exe$\" /S"
+  WriteRegStr SHCTX "${UNINSTKEY}" "DisplayIcon" "$\"$INSTDIR\app-icon.ico$\",0"
   Delete "$INSTDIR\luxmc-repair.exe"
+  Delete "$INSTDIR\Lux MC Launcher.exe"
+  System::Call 'Shell32::SHChangeNotify(i 0x08000000, i 0x0000, p 0, p 0)'
+  nsExec::ExecToStack '"$SYSDIR\ie4uinit.exe" -show'
+  Pop $0
+  Pop $1
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL

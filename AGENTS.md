@@ -16,6 +16,12 @@
 
 Always run `pnpm check` after editing `.svelte` / `.ts` files, and `cargo check` after editing files under `src-tauri/`.
 
+### Disk Space & Build Hygiene
+
+- Whenever compiling or building anything (`cargo check`, `cargo test`, `cargo build`, `pnpm build`, `pnpm tauri build`, or installer scripts), always clean obsolete build/cache artifacts on the project drive (`D:`) so disk storage does not accumulate:
+  - Remove stale intermediate artifacts (`src-tauri/target/debug/incremental`, old hashed test binaries/PDBs in `src-tauri/target/debug/deps`, `src-tauri/target/debug/build`, `release-electron`, `.svelte-kit/output`, temporary caches) once verification/build finishes, or run `cargo clean` when full build artifacts are no longer needed (keeping `luxmc.exe` and `WebView2Loader.dll` if the launcher is actively running or requested).
+  - Check drive free space (`Get-PSDrive`) before and after heavy Rust/Tauri compilations.
+
 ## Project layout (high level)
 
 - `src/` — SvelteKit frontend (Svelte 5, runes, Tailwind).

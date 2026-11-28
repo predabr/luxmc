@@ -14,6 +14,8 @@ const FORGE_METADATA: &str =
     "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml";
 const FORGE_PROMOTIONS: &str =
     "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json";
+static PROMOTIONS_CACHE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, std::collections::HashMap<String, String>)>>> = std::sync::LazyLock::new(Default::default);
+static METADATA_CACHE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, String)>>> = std::sync::LazyLock::new(Default::default);
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ForgeArtifact {
@@ -71,27 +73,30 @@ fn versions_from_metadata(metadata: &str, mc_version: &str) -> Vec<String> {
         .map(str::trim)
         .filter_map(|version| version.strip_prefix(&prefix).map(str::to_string))
         .collect();
-    versions.sort_by(|a, b| compare_loader_versions(a, b));
+    versions.sort_by_cached_key(|version| std::cmp::Reverse((version_key(version), version.clone())));
     versions
 }
 
 fn version_key(version: &str) -> Vec<u64> {
     let mut key = Vec::new();
-    let mut digits = String::new();
-    for ch in version.chars() {
-        if ch.is_ascii_digit() {
-            digits.push(ch);
-        } else if !digits.is_empty() {
-            key.push(digits.parse::<u64>().unwrap_or(0));
-            digits.clear();
+    let bytes = version.as_bytes();
+    let mut start = None;
+    for (index, byte) in bytes.iter().enumerate() {
+        if byte.is_ascii_digit() {
+            if start.is_none() {
+                start = Some(index);
+            }
+        } else if let Some(s) = start.take() {
+            key.push(version[s..index].parse::<u64>().unwrap_or(0));
         }
     }
-    if !digits.is_empty() {
-        key.push(digits.parse::<u64>().unwrap_or(0));
+    if let Some(s) = start {
+        key.push(version[s..].parse::<u64>().unwrap_or(0));
     }
     key
 }
 
+#[allow(dead_code)]
 pub(crate) fn compare_loader_versions(a: &str, b: &str) -> std::cmp::Ordering {
     let (key_a, key_b) = (version_key(a), version_key(b));
     key_b
@@ -107,41 +112,101 @@ pub async fn fetch_versions(
 }
 
 async fn fetch_versions_from(http: &reqwest::Client, mc_version: &str, promotions_url: &str, metadata_url: &str) -> AppResult<Vec<LoaderVersion>> {
+    let ttl = std::time::Duration::from_secs(1800);
     let mut versions = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
     let rec_key = format!("{}-recommended", mc_version);
     let lat_key = format!("{}-latest", mc_version);
 
-    if let Ok(resp) = http.get(promotions_url).timeout(std::time::Duration::from_secs(12)).send().await.and_then(reqwest::Response::error_for_status) {
-        if let Ok(data) = resp.json::<ForgePromotions>().await {
-            if let Some(lat) = data.promos.get(&lat_key) {
-                if seen.insert(lat.clone()) {
-                    versions.push(LoaderVersion {
-                        id: lat.clone(),
-                        stable: data.promos.get(&rec_key) == Some(lat),
-                    });
+    let promos = if let Some((at, cached)) = PROMOTIONS_CACHE.lock().ok().and_then(|cache| cache.get(promotions_url).cloned()) {
+        if at.elapsed() < ttl {
+            Some(cached)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let promos = match promos {
+        Some(cached) => Some(cached),
+        None => {
+            if let Ok(resp) = http.get(promotions_url).timeout(std::time::Duration::from_secs(12)).send().await.and_then(reqwest::Response::error_for_status) {
+                if let Ok(data) = resp.json::<ForgePromotions>().await {
+                    if let Ok(mut cache) = PROMOTIONS_CACHE.lock() {
+                        cache.retain(|_, (at, _)| at.elapsed() < ttl);
+                        if cache.len() >= 64 {
+                            cache.clear();
+                        }
+                        cache.insert(promotions_url.to_owned(), (std::time::Instant::now(), data.promos.clone()));
+                    }
+                    Some(data.promos)
+                } else {
+                    None
                 }
+            } else {
+                None
             }
-            if let Some(rec) = data.promos.get(&rec_key) {
-                if seen.insert(rec.clone()) {
-                    versions.push(LoaderVersion {
-                        id: rec.clone(),
-                        stable: true,
-                    });
-                }
+        }
+    };
+
+    if let Some(promos) = promos {
+        if let Some(lat) = promos.get(&lat_key) {
+            if seen.insert(lat.clone()) {
+                versions.push(LoaderVersion {
+                    id: lat.clone(),
+                    stable: promos.get(&rec_key) == Some(lat),
+                });
+            }
+        }
+        if let Some(rec) = promos.get(&rec_key) {
+            if seen.insert(rec.clone()) {
+                versions.push(LoaderVersion {
+                    id: rec.clone(),
+                    stable: true,
+                });
             }
         }
     }
 
-    let metadata = async {
-        http.get(metadata_url).timeout(std::time::Duration::from_secs(12)).send().await?.error_for_status()?.text().await
-    }.await;
+    let cached_metadata = METADATA_CACHE
+        .lock()
+        .ok()
+        .and_then(|cache| cache.get(metadata_url).cloned())
+        .filter(|(at, _)| at.elapsed() < ttl)
+        .map(|(_, text)| text);
+
+    let from_cache = cached_metadata.is_some();
+    let metadata = match cached_metadata {
+        Some(text) => Ok(text),
+        None => async {
+            let text = http
+                .get(metadata_url)
+                .timeout(std::time::Duration::from_secs(12))
+                .send()
+                .await?
+                .error_for_status()?
+                .text()
+                .await?;
+            Ok::<_, reqwest::Error>(text)
+        }.await,
+    };
+
     match metadata {
         Ok(text) => {
             if !text.contains("<metadata") || !(text.contains("</metadata>") || text.contains("<metadata/>") || text.contains("<metadata />")) {
-                if versions.is_empty() { return Err(AppError::InvalidState("O serviÃ§o do Forge retornou metadados invÃ¡lidos. Tente novamente.".into())); }
+                if versions.is_empty() { return Err(AppError::InvalidState("O serviço do Forge retornou metadados inválidos. Tente novamente.".into())); }
                 return Ok(versions);
+            }
+            if !from_cache {
+                if let Ok(mut cache) = METADATA_CACHE.lock() {
+                    cache.retain(|_, (at, _)| at.elapsed() < ttl);
+                    if cache.len() >= 64 {
+                        cache.clear();
+                    }
+                    cache.insert(metadata_url.to_owned(), (std::time::Instant::now(), text.clone()));
+                }
             }
             for forge_ver in versions_from_metadata(&text, mc_version) {
                 if seen.insert(forge_ver.clone()) {
@@ -682,5 +747,62 @@ mod tests {
     fn reads_compact_maven_metadata_without_other_versions() {
         let xml = "<versions><version>1.20.1-47.4.20</version><version>1.21.4-54.1.0</version></versions>";
         assert_eq!(super::versions_from_metadata(xml, "1.21.4"), ["54.1.0"]);
+    }
+
+    #[test]
+    fn cached_key_sort_matches_compare_loader_versions_and_parses_digits() {
+        assert_eq!(super::version_key("47.4.10-beta2"), vec![47, 4, 10, 2]);
+        assert_eq!(super::version_key("14.23.5.2860"), vec![14, 23, 5, 2860]);
+        let mut expected = vec![
+            "47.1.0".to_string(),
+            "47.4.9".to_string(),
+            "47.4.10".to_string(),
+            "47.4.10-rc1".to_string(),
+            "47.10.2".to_string(),
+            "47.4.2".to_string(),
+        ];
+        expected.sort_by(|a, b| super::compare_loader_versions(a, b));
+        let xml = "<metadata><versions>\
+            <version>1.20.1-47.1.0</version>\
+            <version>1.20.1-47.4.9</version>\
+            <version>1.20.1-47.4.10</version>\
+            <version>1.20.1-47.4.10-rc1</version>\
+            <version>1.20.1-47.10.2</version>\
+            <version>1.20.1-47.4.2</version>\
+            </versions></metadata>";
+        assert_eq!(super::versions_from_metadata(xml, "1.20.1"), expected);
+    }
+
+    #[tokio::test]
+    async fn url_keyed_caches_serve_multiple_mc_versions_from_single_fetch() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let mut hits = 0usize;
+            for _ in 0..2 {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = [0; 2048];
+                let n = socket.read(&mut request).await.unwrap();
+                let req = String::from_utf8_lossy(&request[..n]);
+                let path = req.lines().next().unwrap().split_whitespace().nth(1).unwrap();
+                let body = if path == "/promotions" {
+                    r#"{"promos":{"1.20.1-recommended":"47.4.10","1.21.4-latest":"54.1.0"}}"#
+                } else {
+                    "<metadata><versions><version>1.20.1-47.4.11</version><version>1.21.4-54.1.1</version></versions></metadata>"
+                };
+                socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+                hits += 1;
+            }
+            hits
+        });
+        let http = reqwest::Client::new();
+        let promos = format!("http://{address}/promotions");
+        let meta = format!("http://{address}/metadata");
+        let v1 = super::fetch_versions_from(&http, "1.20.1", &promos, &meta).await.unwrap();
+        let v2 = super::fetch_versions_from(&http, "1.21.4", &promos, &meta).await.unwrap();
+        assert_eq!(v1.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), vec!["47.4.10", "47.4.11"]);
+        assert_eq!(v2.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), vec!["54.1.0", "54.1.1"]);
+        assert_eq!(server.await.unwrap(), 2);
     }
 }

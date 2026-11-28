@@ -16,6 +16,8 @@
     import ServerContentPanel from './ServerContentPanel.svelte';
 
     let pendingSetup = $state<{source:string;project:string;version:string}|null>(null);
+    let crossplay = $state<{installed:boolean;supported:boolean;loader:string;bedrockPort:number;files:string[]}|null>(null);
+    let installingCrossplay = $state(false);
     let sending = $state(false);
     let deleteOpen = $state(false); let deleteName = $state(''); let deleteDialog = $state<HTMLDialogElement>(); let creatorOpen = $state(false); let deletion = $state<{files:number;bytes:number}|null>(null); let checking = $state(false); let verifiedAddress = $state<string|null>(null);
     let overview = $state<LocalServerOverview>({ servers: [], active: null, warnings: [] });
@@ -38,7 +40,21 @@
 
     $effect(() => { if (!formDialog) return; if (formOpen && !formDialog.open) formDialog.showModal(); else if (!formOpen && formDialog.open) formDialog.close(); });
     $effect(() => { if (!deleteDialog) return; if (deleteOpen && !deleteDialog.open) deleteDialog.showModal(); else if (!deleteOpen && deleteDialog.open) deleteDialog.close(); });
-    $effect(() => { const id = creatorOpen ? '' : selected; const revision = contentRevision; let cancelled = false; pendingSetup = null; if (id && revision >= 0) void serverManage<typeof pendingSetup>({action:'catalog_pending',id}).then(value => { if (!cancelled && !disposed) pendingSetup = value; }).catch(() => {}); return () => { cancelled = true; }; });
+    $effect(() => { const id = creatorOpen ? '' : selected; const revision = contentRevision; let cancelled = false; pendingSetup = null; crossplay = null; if (id && revision >= 0) { void serverManage<typeof pendingSetup>({action:'catalog_pending',id}).then(value => { if (!cancelled && !disposed) pendingSetup = value; }).catch(() => {}); void serverManage<typeof crossplay>({action:'crossplay_status',id}).then(value => { if (!cancelled && !disposed) crossplay = value; }).catch(() => {}); } return () => { cancelled = true; }; });
+    async function installCrossplay() {
+        if (!config || installingCrossplay || running) return;
+        installingCrossplay = true;
+        error = '';
+        try {
+            crossplay = await serverManage<typeof crossplay>({ action: 'install_crossplay', id: config.id });
+            toast('Cross-Play Java + Bedrock (GeyserMC + Floodgate) instalado! Reinicie o servidor para ativar a porta 19132.', 'success');
+            contentRevision++;
+        } catch (cause) {
+            if (!disposed) error = message(cause);
+        } finally {
+            if (!disposed) installingCrossplay = false;
+        }
+    }
     async function resumeSetup() { if (!pendingSetup || !config) return; const request = {...pendingSetup}; const id = config.id; await act(async () => { await serverManage({action:'install_catalog_pack',id,...request}); pendingSetup = null; }); }
     async function removeServer() { if (!config || deleteName !== config.name) return; const id = config.id; await act(async () => { if (shared) { await serverManage({ action: 'stop_sharing' }); tunnel = null; } await serverManage({ action: 'delete_server', id, name: deleteName, deleteBackups: true }); selected = ''; deleteOpen = false; }); }
     function message(cause: unknown) { return String(cause).replace(/^(?:(?:Error|invalid state|invalid input|serialization error):\s*)+/i, ''); }
@@ -115,6 +131,38 @@
                             <div class="flex flex-wrap items-center justify-between gap-4"><div class="flex items-center gap-3"><div class="hosting-network-icon"><Wifi class="h-5 w-5" /></div><div><h3 class="font-semibold">{t('dedicatedP2P.title')}</h3><p class="mt-1 text-xs text-fg-muted">{t('hosting.noExternalAccount')}</p></div></div>
                             {#if shared}<button type="button" class={button({ variant: 'secondary', size: 'sm' })} disabled={busy} onclick={() => act(async () => { await serverManage({ action: 'stop_sharing' }); tunnel = null; })}>{t('serverPanel.stopSharing')}</button>{:else}<button type="button" class={button({ variant: 'primary' })} disabled={busy || sharing || serverState?.phase !== 'running' || !pro} onclick={share}>{#if sharing}<LoaderCircle class="h-4 w-4 animate-spin" />{:else}<Share2 class="h-4 w-4" />{/if}{t(sharing ? 'localServer.sharing' : 'localServer.share')}</button>{/if}</div>
                             <p class="mt-4 text-sm leading-6 text-fg-muted">{t('dedicatedP2P.help')}</p><div class="mt-4 border-t border-border pt-4">{#if shared}<div class="flex flex-wrap items-center gap-2"><button type="button" class={button({ variant: 'secondary', size: 'sm' })} onclick={() => copy(shared!.invitation || shared!.roomCode || '')}><Copy class="h-4 w-4" />{t('serverPanel.copyCode')}</button><span class="text-xs text-fg-muted">{shared.members.length} / {shared.maxPlayers} {t('serverPanel.tunnelMembers')}</span><a href="/hosting" class={button({variant:'primary',size:'sm'})}>{t('dedicatedP2P.manageRoom')}</a></div>{:else}<p class="text-sm leading-6 text-fg-muted">{t('dedicatedP2P.steps')}</p>{/if}</div>
+                        </section>
+                        <section class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border px-4 py-3">
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-2">
+                                    <Globe class="h-4 w-4 text-brand-400" />
+                                    <p class="text-xs font-semibold text-fg">Cross-Play Java + Bedrock (GeyserMC + Floodgate)</p>
+                                    {#if crossplay?.installed}
+                                        <span class="rounded-full border border-success/35 bg-success/15 px-2 py-0.5 text-[10px] font-bold text-success">Ativo · UDP {crossplay.bedrockPort}</span>
+                                    {/if}
+                                </div>
+                                <p class="mt-1 text-xs text-fg-muted">
+                                    {#if crossplay?.installed}
+                                        Jogadores no Bedrock (celular, console ou Windows) podem entrar usando a porta UDP <span class="font-mono font-bold text-fg">{crossplay.bedrockPort}</span>.
+                                    {:else if crossplay && !crossplay.supported}
+                                        Requer loader Fabric, Quilt, NeoForge ou Paper (atual: {crossplay.loader}).
+                                    {:else}
+                                        Instale GeyserMC + Floodgate em 1 clique para amigos do Bedrock entrarem no servidor.
+                                    {/if}
+                                </p>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                {#if crossplay?.installed}
+                                    <button type="button" class={button({ variant: 'secondary', size: 'sm' })} onclick={() => { void copy(String(crossplay?.bedrockPort ?? 19132)); toast('Porta Bedrock 19132 copiada!', 'info'); }}>
+                                        <Copy class="h-4 w-4" />Porta 19132
+                                    </button>
+                                {:else}
+                                    <button type="button" class={button({ variant: 'primary', size: 'sm' })} disabled={installingCrossplay || running || !pro || (crossplay !== null && !crossplay.supported)} onclick={installCrossplay}>
+                                        {#if installingCrossplay}<LoaderCircle class="h-4 w-4 animate-spin" />{:else}<Globe class="h-4 w-4" />{/if}
+                                        {installingCrossplay ? 'Instalando...' : 'Ativar Cross-Play'}
+                                    </button>
+                                {/if}
+                            </div>
                         </section>
                         <section class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border px-4 py-3"><div><p class="text-xs font-medium text-fg-muted">{t('serverPanel.lastSave')}</p><p class="mt-1 text-sm">{serverState?.lastSavedAt ? new Date(serverState.lastSavedAt).toLocaleString() : t('serverPanel.unconfirmedSave')}</p></div><button type="button" class={button({ variant: 'secondary', size: 'sm' })} disabled={sending || serverState?.phase !== 'running'} onclick={() => send('save-all flush')}><Save class="h-4 w-4" />{t('localServer.saveWorld')}</button></section>
 

@@ -23,6 +23,8 @@ pub struct LaunchRequest {
     pub cape_url: Option<String>,
     pub server_ip: Option<String>,
     pub server_port: Option<u16>,
+    #[serde(default)]
+    pub quick_play_singleplayer: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -44,7 +46,7 @@ pub(crate) async fn scan_before_launch(profile: &crate::db::models::ProfileRow, 
     let mods_dir = std::path::PathBuf::from(&profile.game_dir).join("mods");
     let mut result = tokio::task::spawn_blocking(move || crate::commands::shield::scan_mods_directory(&mods_dir))
         .await.map_err(|error| AppError::Internal(error.to_string()))?;
-    if crate::commands::shield::has_critical_threat(&result) && crate::commands::shield::purge_for_launch(profile, &result).await? {
+    if crate::commands::shield::has_confirmed_malware(&result) && crate::commands::shield::purge_for_launch(profile, &result).await? {
         crate::commands::shield::mark_result_purged(&mut result, profile);
     }
     if let Some(app) = app {
@@ -56,7 +58,7 @@ pub(crate) async fn scan_before_launch(profile: &crate::db::models::ProfileRow, 
         }
     }
     if result.purged {
-        return Err(AppError::InvalidState("Luxmc Shield detectou malware real: a instância infectada foi apagada por completo antes do lançamento. Baixe um modpack limpo de uma fonte confiável.".into()));
+        return Err(AppError::InvalidState("Luxmc Shield detectou e removeu arquivo(s) malicioso(s) da pasta mods antes do lançamento. Seus mundos e configurações foram preservados.".into()));
     }
     crate::commands::shield::enforce_scan(&result)
 }
@@ -204,7 +206,20 @@ async fn launch_game_inner(
         crate::commands::instances::repair_instance_duplicates(&profile).await?;
         let audit_root = std::path::PathBuf::from(&profile.game_dir);
         let deep = profile.force_full_verification;
-        let audit = tokio::task::spawn_blocking(move || crate::core::mods::validation::audit(&audit_root,deep)).await.map_err(|e| AppError::Internal(e.to_string()))??;
+        let mut audit = tokio::task::spawn_blocking({
+            let audit_root = audit_root.clone();
+            move || crate::core::mods::validation::audit(&audit_root, deep)
+        }).await.map_err(|e| AppError::Internal(e.to_string()))??;
+        if audit.errors.iter().any(|error| error.starts_with("Mod duplicado")) {
+            let removed = tokio::task::spawn_blocking({
+                let audit_root = audit_root.clone();
+                move || crate::core::mods::validation::resolve_duplicate_mods(&audit_root, None)
+            }).await.map_err(|e| AppError::Internal(e.to_string()))??;
+            if !removed.is_empty() {
+                emit_log(&format!("Luxmc removeu automaticamente {} mod(s) duplicado(s) antigo(s) para evitar falha ao iniciar (backup em .luxmc/removed-duplicates).", removed.len()));
+                audit = tokio::task::spawn_blocking(move || crate::core::mods::validation::audit(&audit_root, deep)).await.map_err(|e| AppError::Internal(e.to_string()))??;
+            }
+        }
         if !audit.errors.is_empty() { return Err(AppError::InvalidInput(audit.errors.join("\n"))); }
         for warning in audit.warnings { emit_log(&warning); }
         crate::core::launcher::launch_state::store(&profile)?;
@@ -331,7 +346,10 @@ async fn launch_game_inner(
     emit_log("Download verified. Validating version...");
     emit_log("Version validated.");
 
-    let mut launcher = GameLauncher::new(downloader, java).with_session(session.clone());
+    let launcher_defaults = load_launch_defaults(&db).await;
+    let mut launcher = GameLauncher::new(downloader, java)
+        .with_session(session.clone())
+        .with_defaults(launcher_defaults);
     phases.push(serde_json::json!({"name":"minecraftFiles","seconds":downloads_started.elapsed().as_secs_f64()}));
     let runtime_started=std::time::Instant::now();
     if let Some(ref a) = app {
@@ -344,37 +362,57 @@ async fn launch_game_inner(
 
 
     if !account.refresh_token.is_empty() && account.expires_at.map_or(true, |expiry| expiry <= chrono::Utc::now() + chrono::Duration::minutes(10)) {
-        let client_id = crate::commands::auth::get_configured_client_id().await;
-        match state.auth.refresh_account_with_client_id(&account.refresh_token, Some(&client_id)).await {
-            Ok(refreshed) => {
-                account.access_token = Some(refreshed.access_token.clone());
-                account.refresh_token = refreshed.refresh_token.clone();
-                account.expires_at = Some(chrono::DateTime::from_timestamp(refreshed.expires_at, 0).unwrap_or_default());
-                if account.skin_url.is_none() && refreshed.skin_url.is_some() {
-                    account.skin_url = refreshed.skin_url;
+        let _guard = crate::core::auth::AUTH_REFRESH_LOCK.lock().await;
+        if let Ok(Some(latest)) = crate::db::schema::accounts::get_by_id(&db, &account.id).await {
+            account = latest;
+        }
+        if !account.refresh_token.is_empty() && account.expires_at.map_or(true, |expiry| expiry <= chrono::Utc::now() + chrono::Duration::minutes(10)) {
+            let previous_refresh = account.refresh_token.clone();
+            let client_id = crate::commands::auth::get_configured_client_id().await;
+            match state.auth.refresh_account_with_client_id(&previous_refresh, Some(&client_id)).await {
+                Ok(refreshed) => {
+                    account.access_token = Some(refreshed.access_token.clone());
+                    account.refresh_token = refreshed.refresh_token.clone();
+                    account.expires_at = Some(chrono::DateTime::from_timestamp(refreshed.expires_at, 0).unwrap_or_default());
+                    if account.skin_url.is_none() && refreshed.skin_url.is_some() {
+                        account.skin_url = refreshed.skin_url;
+                    }
+                    if account.skin_variant.is_none() && refreshed.skin_variant.is_some() {
+                        account.skin_variant = refreshed.skin_variant;
+                    }
+                    account.updated_at = chrono::Utc::now();
+                    if let Err(error) = sqlx::query(
+                        "UPDATE accounts SET access_token = ?, refresh_token = ?, expires_at = ?, updated_at = ?, skin_url = ?, skin_variant = ? WHERE id = ? AND refresh_token = ?",
+                    )
+                    .bind(&account.access_token)
+                    .bind(&account.refresh_token)
+                    .bind(&account.expires_at)
+                    .bind(&account.updated_at)
+                    .bind(&account.skin_url)
+                    .bind(&account.skin_variant)
+                    .bind(&account.id)
+                    .bind(&previous_refresh)
+                    .execute(db.pool())
+                    .await
+                    {
+                        tracing::error!(
+                            target: "auth",
+                            "Falha ao persistir o refresh_token rotacionado para {}: {error}. A sessão pode exigir novo login na próxima execução.",
+                            account.username
+                        );
+                    }
                 }
-                if account.skin_variant.is_none() && refreshed.skin_variant.is_some() {
-                    account.skin_variant = refreshed.skin_variant;
-                }
-                account.updated_at = chrono::Utc::now();
-                if let Err(error) = crate::db::schema::accounts::upsert(&db, &account).await {
-                    tracing::error!(
-                        target: "auth",
-                        "Falha ao persistir o refresh_token rotacionado para {}: {error}. A sessão pode exigir novo login na próxima execução.",
-                        account.username
-                    );
-                }
-            }
-            Err(error) => {
-                emit_log(&format!("Aviso: falha ao renovar a sessão Microsoft: {}", error));
-                let expired = account
-                    .expires_at
-                    .map(|exp| exp <= chrono::Utc::now() - chrono::Duration::minutes(5))
-                    .unwrap_or(true);
-                if expired {
-                    return Err(AppError::InvalidState(
-                        "Sessão Microsoft expirada e não foi possível renová-la. Faça login novamente antes de jogar.".into(),
-                    ));
+                Err(error) => {
+                    emit_log(&format!("Aviso: falha ao renovar a sessão Microsoft: {}", error));
+                    let expired = account
+                        .expires_at
+                        .map(|exp| exp <= chrono::Utc::now() - chrono::Duration::minutes(5))
+                        .unwrap_or(true);
+                    if expired {
+                        return Err(AppError::InvalidState(
+                            "Sessão Microsoft expirada e não foi possível renová-la. Faça login novamente antes de jogar.".into(),
+                        ));
+                    }
                 }
             }
         }
@@ -442,6 +480,7 @@ async fn launch_game_inner(
             effective_cape_url.as_deref(),
             request.server_ip.as_deref(),
             request.server_port,
+            request.quick_play_singleplayer.as_deref(),
         )
         .await?;
 
@@ -469,11 +508,36 @@ pub async fn launch_game_daemon(
     launch_game_core(state, None, request).await
 }
 
+async fn load_launch_defaults(db: &crate::db::Db) -> crate::core::launcher::LaunchDefaults {
+    use sqlx::Row;
+    let Ok(Some(row)) = sqlx::query("SELECT value FROM app_settings WHERE key = 'app'")
+        .fetch_optional(db.pool())
+        .await
+    else {
+        return crate::core::launcher::LaunchDefaults::default();
+    };
+    let raw: String = row.try_get("value").unwrap_or_default();
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return crate::core::launcher::LaunchDefaults::default();
+    };
+    crate::core::launcher::LaunchDefaults {
+        ram_mb: value.get("maxRamMb").and_then(|v| v.as_i64()).filter(|v| *v >= 256),
+        min_ram_mb: value.get("minRamMb").and_then(|v| v.as_i64()).filter(|v| *v > 0),
+        java_path: value.get("javaPath").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned),
+        jvm_args: value.get("jvmArgs").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned),
+        mangohud: value.get("mangohud").and_then(|v| v.as_bool()),
+    }
+}
+
 async fn is_process_alive(pid: u32) -> bool {
-    let spid = sysinfo::Pid::from_u32(pid);
-    let mut sys = sysinfo::System::new();
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[spid]), true);
-    sys.process(spid).is_some()
+    tokio::task::spawn_blocking(move || {
+        let spid = sysinfo::Pid::from_u32(pid);
+        let mut sys = sysinfo::System::new();
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[spid]), true);
+        sys.process(spid).is_some()
+    })
+    .await
+    .unwrap_or(false)
 }
 
 #[derive(Debug, Serialize)]
@@ -481,6 +545,43 @@ async fn is_process_alive(pid: u32) -> bool {
 pub struct GameLaunchStatus {
     running: bool,
     window_ready: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveGameMetrics {
+    pub pid: u32,
+    pub memory_mb: f64,
+    pub cpu_percent: f32,
+    pub uptime_secs: u64,
+}
+
+static GAME_METRICS_SYS: std::sync::LazyLock<std::sync::Mutex<sysinfo::System>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(sysinfo::System::new()));
+
+#[tauri::command]
+pub async fn active_game_metrics() -> AppResult<Option<ActiveGameMetrics>> {
+    let pid = crate::core::launcher::get_active_game_pid();
+    if pid == 0 {
+        return Ok(None);
+    }
+    tokio::task::spawn_blocking(move || {
+        let spid = sysinfo::Pid::from_u32(pid);
+        let mut sys = GAME_METRICS_SYS.lock().unwrap_or_else(|e| e.into_inner());
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[spid]), true);
+        let Some(proc) = sys.process(spid) else {
+            return None;
+        };
+        let cores = sysinfo::System::physical_core_count().unwrap_or(1).max(1) as f32;
+        Some(ActiveGameMetrics {
+            pid,
+            memory_mb: (proc.memory() as f64) / (1024.0 * 1024.0),
+            cpu_percent: (proc.cpu_usage() / cores).clamp(0.0, 100.0),
+            uptime_secs: proc.run_time(),
+        })
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))
 }
 
 #[tauri::command]

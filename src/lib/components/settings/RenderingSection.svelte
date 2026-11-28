@@ -28,7 +28,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     </div>
     <label class="flex items-center justify-between gap-4 text-sm text-fg">
         <span>{t("settings.renderingOptions.pauseOnBlur")}</span>
-        <input type="checkbox" checked={settings.value.pauseWallpaperOnBlur === true} onchange={e => update({ pauseWallpaperOnBlur: e.currentTarget.checked })} class="h-5 w-5 rounded border-border accent-brand-500" />
+        <input type="checkbox" checked={settings.value.pauseWallpaperOnBlur !== false} onchange={e => update({ pauseWallpaperOnBlur: e.currentTarget.checked })} class="h-5 w-5 rounded border-border accent-brand-500" />
     </label>
     <label class="flex items-center justify-between gap-4 text-sm text-fg">
         <span>{t("settings.renderingOptions.animatedBlur")} <small class="block mt-1 text-fg-muted">{t("settings.renderingOptions.animatedBlurDesc")}</small></span>

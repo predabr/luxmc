@@ -9,6 +9,7 @@ import { account } from "./account.svelte";
 import { appState } from "./app.svelte";
 
 import { activeProfileImage } from '$lib/utils/profileStyle';
+import { resolveRole } from '$lib/utils/owner';
 
 let list = $state<Friend[]>([]);
 let me = $state<SocialIdentity | null>(null);
@@ -35,7 +36,8 @@ let refreshingProfile: { run: number; promise: Promise<void> } | null = null;
 
 function withProfile(friend: Friend): Friend {
     const profile = profileCache.get(friend.id)?.profile;
-    return profile && friend.status !== 'pending' ? { ...friend, displayName: friend.displayName ?? profile.displayName, avatarUrl: activeProfileImage(profile.portrait, friend.membership?.plan || profile.membership?.plan || 'free') || friend.avatarUrl, role: friend.role ?? profile.role, tags: friend.tags ?? profile.tags, profileStatus: friend.profileStatus ?? profile.status, profileStyle: friend.profileStyle ?? profile.profileStyle, cardBackground: profile.profileStyle.cardBackground === 'cover' ? profile.banner : undefined } : friend;
+    const role = resolveRole(friend.role ?? profile?.role);
+    return profile && friend.status !== 'pending' ? { ...friend, displayName: friend.displayName ?? profile.displayName, avatarUrl: activeProfileImage(profile.portrait, friend.membership?.plan || profile.membership?.plan || 'free') || friend.avatarUrl, role, tags: friend.tags ?? profile.tags, profileStatus: friend.profileStatus ?? profile.status, profileStyle: friend.profileStyle ?? profile.profileStyle, cardBackground: profile.profileStyle.cardBackground === 'cover' ? profile.banner : undefined } : { ...friend, role };
 }
 
 async function loadFriendProfiles() {
@@ -117,9 +119,10 @@ async function refreshNow(run: number) {
 		}, presenceSession);
 		if (run !== generation) return;
         applyFriends(result.friends);
-        me = result.me;
+        const normalizedMe: SocialIdentity = { ...result.me, role: resolveRole(result.me.role) };
+        me = normalizedMe;
         if (!ownProfile || Date.now() - profileRefreshedAt > 60000) void refreshProfile().catch(() => {});
-        if (ownProfile) ownProfile = {...ownProfile,profileStyle:result.me.profileStyle ?? ownProfile.profileStyle,membership:result.me.membership ?? ownProfile.membership,role:result.me.role ?? ownProfile.role,tags:result.me.tags ?? ownProfile.tags};
+        if (ownProfile) ownProfile = {...ownProfile,profileStyle:normalizedMe.profileStyle ?? ownProfile.profileStyle,membership:normalizedMe.membership ?? ownProfile.membership,role:resolveRole(normalizedMe.role ?? ownProfile.role),tags:normalizedMe.tags ?? ownProfile.tags};
 		error = "";
 	} catch (cause) {
 		if (run !== generation) return;
@@ -138,7 +141,7 @@ function refresh(run = generation): Promise<void> {
 
 async function poll(run: number) {
 	await refresh(run);
-	if (run === generation) { clearTimeout(timer); timer = setTimeout(() => void poll(run), error ? 5000 : presenceSession ? 20000 : document.hidden ? 25000 : socket?.readyState === WebSocket.OPEN ? 25000 : 5000); }
+	if (run === generation) { clearTimeout(timer); timer = setTimeout(() => void poll(run), error ? 5000 : (document.hidden || appState.isGameRunning) ? 30000 : presenceSession ? 8000 : socket?.readyState === WebSocket.OPEN ? 12000 : 5000); }
 }
 
 function refreshProfile(): Promise<void> {
@@ -147,7 +150,7 @@ function refreshProfile(): Promise<void> {
     if (!accountId) return Promise.resolve();
     if (refreshingProfile?.run === run) return refreshingProfile.promise;
     const promise = socialPublicProfile(accountId).then(profile => {
-        if (run === generation && accountId === identity) { ownProfile = profile; profileRefreshedAt = Date.now(); }
+        if (run === generation && accountId === identity) { ownProfile = { ...profile, role: resolveRole(profile.role) }; profileRefreshedAt = Date.now(); }
     });
     refreshingProfile = { run, promise };
     void promise.then(() => { if (refreshingProfile?.promise === promise) refreshingProfile = null; }, () => { if (refreshingProfile?.promise === promise) refreshingProfile = null; });
@@ -184,7 +187,7 @@ export const friendsState = {
 		try {
 			const result = await socialRegister(identity, current.username);
 			if (run !== generation) return;
-			me = result;
+			me = { ...result, role: resolveRole(result.role) };
             const accountId = identity;
             const sessionId = crypto.randomUUID();
             let stop: (() => void) | undefined;
@@ -193,8 +196,8 @@ export const friendsState = {
                     if (run !== generation || event.sessionId !== presenceSession) return;
                     if (event.snapshot) {
                         applyFriends(event.snapshot.friends);
-                        me = event.snapshot.me;
-                        if (ownProfile) ownProfile = { ...ownProfile, profileStyle:me.profileStyle ?? ownProfile.profileStyle,membership:me.membership ?? ownProfile.membership,role: me.role ?? ownProfile.role, tags: me.tags ?? ownProfile.tags };
+                        me = { ...event.snapshot.me, role: resolveRole(event.snapshot.me.role) };
+                        if (ownProfile) ownProfile = { ...ownProfile, profileStyle:me.profileStyle ?? ownProfile.profileStyle,membership:me.membership ?? ownProfile.membership,role: resolveRole(me.role ?? ownProfile.role), tags: me.tags ?? ownProfile.tags };
                         error = "";
                     } else if (event.error) error = event.error;
                 });

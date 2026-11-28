@@ -344,7 +344,7 @@ pub fn open_folder_safe(path: &std::path::Path) -> AppResult<()> {
         gio_cmd.args(["open", &path.to_string_lossy()]);
         scrub_appimage_env(&mut gio_cmd);
         if let Ok(mut child) = gio_cmd.spawn() {
-            tokio::spawn(async move {
+            tokio::task::spawn_blocking(move || {
                 let _ = child.wait();
             });
             return Ok(());
@@ -354,7 +354,7 @@ pub fn open_folder_safe(path: &std::path::Path) -> AppResult<()> {
         xdg_cmd.arg(path);
         scrub_appimage_env(&mut xdg_cmd);
         if let Ok(mut child) = xdg_cmd.spawn() {
-            tokio::spawn(async move {
+            tokio::task::spawn_blocking(move || {
                 let _ = child.wait();
             });
             return Ok(());
@@ -365,7 +365,7 @@ pub fn open_folder_safe(path: &std::path::Path) -> AppResult<()> {
             fm_cmd.arg(path);
             scrub_appimage_env(&mut fm_cmd);
             if let Ok(mut child) = fm_cmd.spawn() {
-                tokio::spawn(async move {
+                tokio::task::spawn_blocking(move || {
                     let _ = child.wait();
                 });
                 return Ok(());
@@ -380,7 +380,7 @@ pub fn open_folder_safe(path: &std::path::Path) -> AppResult<()> {
         cmd.arg(path);
         cmd.creation_flags(0x08000000);
         if let Ok(mut child) = cmd.spawn() {
-            tokio::spawn(async move {
+            tokio::task::spawn_blocking(move || {
                 let _ = child.wait();
             });
             return Ok(());
@@ -398,7 +398,7 @@ pub fn open_url_safe(url: &str) -> AppResult<()> {
         gio_cmd.args(["open", url]);
         scrub_appimage_env(&mut gio_cmd);
         if let Ok(mut child) = gio_cmd.spawn() {
-            tokio::spawn(async move {
+            tokio::task::spawn_blocking(move || {
                 let _ = child.wait();
             });
             return Ok(());
@@ -408,7 +408,7 @@ pub fn open_url_safe(url: &str) -> AppResult<()> {
         xdg_cmd.arg(url);
         scrub_appimage_env(&mut xdg_cmd);
         if let Ok(mut child) = xdg_cmd.spawn() {
-            tokio::spawn(async move {
+            tokio::task::spawn_blocking(move || {
                 let _ = child.wait();
             });
             return Ok(());
@@ -422,7 +422,7 @@ pub fn open_url_safe(url: &str) -> AppResult<()> {
         cmd.args(["url.dll,FileProtocolHandler", url]);
         cmd.creation_flags(0x08000000);
         if let Ok(mut child) = cmd.spawn() {
-            tokio::spawn(async move {
+            tokio::task::spawn_blocking(move || {
                 let _ = child.wait();
             });
             return Ok(());
@@ -993,7 +993,11 @@ pub(crate) async fn download_cf_mod_file(
                     pack::atomic_write(target, &bytes).await?;
                     crate::core::mods::validation::remember_verified_mod_archive(target, &bytes);
                     let storage = pack::destination(storage_mods_dir, &info.file_name)?;
-                    pack::atomic_write(&storage, &bytes).await?;
+                    if let Some(parent) = storage.parent() { let _ = tokio::fs::create_dir_all(parent).await; }
+                    let _ = tokio::fs::remove_file(&storage).await;
+                    if tokio::fs::hard_link(target, &storage).await.is_err() {
+                        pack::atomic_write(&storage, &bytes).await?;
+                    }
                     let mut persisted = info.clone();
                     persisted.size = Some(bytes.len() as u64);
                     pack::atomic_write(&metadata_path, &serde_json::to_vec(&persisted)?).await?;
@@ -1057,7 +1061,11 @@ pub(crate) async fn download_cf_mod_file(
                 pack::atomic_write(target, &bytes).await?;
                 if info.sha1.is_some() { crate::core::mods::validation::remember_verified_mod_archive(target, &bytes); }
                 let storage = pack::destination(storage_mods_dir, &info.file_name)?;
-                pack::atomic_write(&storage, &bytes).await?;
+                if let Some(parent) = storage.parent() { let _ = tokio::fs::create_dir_all(parent).await; }
+                let _ = tokio::fs::remove_file(&storage).await;
+                if tokio::fs::hard_link(target, &storage).await.is_err() {
+                    pack::atomic_write(&storage, &bytes).await?;
+                }
                 if let Some(cache) = shared_cache.as_ref() { pack::cache_verified_content(cache, &bytes, info.sha1.as_deref(), None).await; }
                 let mut persisted = info.clone();
                 persisted.sha1 = info.sha1.clone().or_else(|| Some(format!("{:x}", sha1::Sha1::digest(&bytes))));
@@ -1184,19 +1192,19 @@ pub fn instance_import_modpack_core<'a>(
         .trim_matches('/')
         .trim_matches('\\');
 
-    let full_overrides_prefix = format!("{}{}/", root_prefix, overrides_folder).to_lowercase();
-    let fallback_overrides_prefix = format!("{}overrides/", root_prefix).to_lowercase();
-    let fallback_client_prefix = format!("{}client-overrides/", root_prefix).to_lowercase();
-    let fallback_client_dir = format!("{}client/", root_prefix).to_lowercase();
-    let kubejs_prefix = format!("{}kubejs/", root_prefix).to_lowercase();
-    let config_prefix = format!("{}config/", root_prefix).to_lowercase();
-    let defaultconfigs_prefix = format!("{}defaultconfigs/", root_prefix).to_lowercase();
-    let scripts_prefix = format!("{}scripts/", root_prefix).to_lowercase();
-    let patchouli_prefix = format!("{}patchouli_books/", root_prefix).to_lowercase();
-    let openloader_prefix = format!("{}openloader/", root_prefix).to_lowercase();
-    let resourcepacks_prefix = format!("{}resourcepacks/", root_prefix).to_lowercase();
-    let shaderpacks_prefix = format!("{}shaderpacks/", root_prefix).to_lowercase();
-    let mods_prefix = format!("{}mods/", root_prefix).to_lowercase();
+    let full_overrides_prefix = format!("{}{}/", root_prefix, overrides_folder).to_ascii_lowercase();
+    let fallback_overrides_prefix = format!("{}overrides/", root_prefix).to_ascii_lowercase();
+    let fallback_client_prefix = format!("{}client-overrides/", root_prefix).to_ascii_lowercase();
+    let fallback_client_dir = format!("{}client/", root_prefix).to_ascii_lowercase();
+    let kubejs_prefix = format!("{}kubejs/", root_prefix).to_ascii_lowercase();
+    let config_prefix = format!("{}config/", root_prefix).to_ascii_lowercase();
+    let defaultconfigs_prefix = format!("{}defaultconfigs/", root_prefix).to_ascii_lowercase();
+    let scripts_prefix = format!("{}scripts/", root_prefix).to_ascii_lowercase();
+    let patchouli_prefix = format!("{}patchouli_books/", root_prefix).to_ascii_lowercase();
+    let openloader_prefix = format!("{}openloader/", root_prefix).to_ascii_lowercase();
+    let resourcepacks_prefix = format!("{}resourcepacks/", root_prefix).to_ascii_lowercase();
+    let shaderpacks_prefix = format!("{}shaderpacks/", root_prefix).to_ascii_lowercase();
+    let mods_prefix = format!("{}mods/", root_prefix).to_ascii_lowercase();
 
     let (override_paths, extracted_count) = tokio::task::block_in_place(
         || -> AppResult<(std::collections::HashSet<String>, usize)> {
@@ -1208,7 +1216,7 @@ pub fn instance_import_modpack_core<'a>(
             if let Ok(mut file) = archive.by_index(i) {
                 let raw_name = file.name().replace('\\', "/");
                 let clean_name = raw_name.trim_start_matches('/');
-                let lower_name = clean_name.to_lowercase();
+                let lower_name = clean_name.to_ascii_lowercase();
 
                 let rel_str = if lower_name.starts_with(&full_overrides_prefix) {
                     clean_name.get(full_overrides_prefix.len()..)
@@ -1747,7 +1755,7 @@ pub async fn instance_health_check(
     let natives_ok = match tokio::fs::read(&version_path).await {
         Ok(bytes) => match serde_json::from_slice::<crate::core::minecraft::VersionDetail>(&bytes) {
             Ok(detail) if detail.id == row.mc_version => {
-                let manager = crate::core::downloader::DownloadManager::new(reqwest::Client::new(), data_dir.to_path_buf());
+                let manager = crate::core::downloader::DownloadManager::new(crate::state::shared_http().clone(), data_dir.to_path_buf());
                 manager.natives_ready(&detail).await?
             }
             _ => false,
@@ -2826,7 +2834,8 @@ pub fn instance_import_mrpack_core<'a>(
             for i in 0..archive.len() {
                 pack::cancelled(Some(&state.import_cancel))?;
                 let mut file = archive.by_index(i)?;
-                let name = file.name().replace('\\', "/");
+                let raw_name = file.name().replace('\\', "/");
+                let name = raw_name.trim_start_matches('/');
                 let name_lower = name.to_ascii_lowercase();
                 let relative = if name_lower.starts_with(&prefix_lower) && name.len() > prefix.len() {
                     &name[prefix.len()..]

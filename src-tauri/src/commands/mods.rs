@@ -914,62 +914,184 @@ pub async fn mods_check_updates_core(
                 crate::error::AppError::NotFound(format!("profile {profile_id} not found"))
             })?;
 
-    let client = ModrinthClient::new(state.http.clone());
-    let loader = profile.loader.as_str();
-    let loaders: Vec<&str> = match loader {
-        "fabric" | "legacyfabric" | "babric" => vec!["fabric"],
-        "forge" => vec!["forge"],
-        "neoforge" => vec!["neoforge"],
-        "quilt" => vec!["quilt"],
-        _ => vec!["fabric", "forge", "neoforge", "quilt"],
-    };
+    let loader_owned = profile.loader.to_lowercase();
+    if loader_owned == "vanilla" {
+        return Ok(Vec::new());
+    }
 
-    let mut updates = Vec::new();
-    for mod_row in &installed {
-        if mod_row.source == "curseforge" {
-            if let Ok(versions) = curseforge::get_mod_versions(&state.http, &mod_row.project_id, &profile.mc_version).await {
-                if let Some(latest) = versions.first() {
-                    if latest.id != mod_row.version_id {
-                        let dl_url = latest.files.first().map(|f| f.url.clone()).unwrap_or_default();
-                        updates.push(ModUpdate {
-                            project_id: mod_row.project_id.clone(),
-                            project_name: latest.name.clone(),
-                            current_version_id: mod_row.version_id.clone(),
-                            latest_version_id: latest.id.clone(),
-                            latest_version_number: latest.version_number.clone(),
-                            download_url: dl_url,
-                            file_name: Some(mod_row.file_name.clone()),
-                        });
+    let mods_dir = std::path::PathBuf::from(&profile.game_dir).join("mods");
+    let existing_files: std::collections::HashSet<String> = tokio::task::spawn_blocking(move || {
+        let mut set = std::collections::HashSet::new();
+        if let Ok(entries) = std::fs::read_dir(&mods_dir) {
+            for entry in entries.flatten() {
+                if let Some(name) = entry.file_name().to_str() {
+                    let lower = name.to_lowercase();
+                    set.insert(lower.clone());
+                    if let Some(stripped) = lower.strip_suffix(".disabled") {
+                        set.insert(stripped.to_string());
                     }
                 }
             }
-            continue;
         }
+        set
+    })
+    .await
+    .unwrap_or_default();
 
-        if let Ok(Some((latest_id, latest_num, download_url))) = client
-            .get_latest_version(&mod_row.project_id, &profile.mc_version, &loaders)
-            .await
-        {
-            if latest_id != mod_row.version_id {
-                let project_name = client
-                    .get_mod_versions(&mod_row.project_id, &profile.mc_version)
+    let candidates: Vec<_> = installed
+        .into_iter()
+        .filter(|m| {
+            let safe = safe_file_name(&m.file_name).to_lowercase();
+            existing_files.contains(&safe) || existing_files.contains(&format!("{safe}.disabled"))
+        })
+        .collect();
+
+    let loaders: Vec<String> = match loader_owned.as_str() {
+        "fabric" | "legacyfabric" | "babric" => vec!["fabric".into()],
+        "forge" => vec!["forge".into()],
+        "neoforge" => vec!["neoforge".into()],
+        "quilt" => vec!["quilt".into(), "fabric".into()],
+        _ => vec!["fabric".into(), "forge".into(), "neoforge".into(), "quilt".into()],
+    };
+
+    let http = state.http.clone();
+    let mc_version = profile.mc_version.clone();
+
+    let results: Vec<Option<ModUpdate>> = futures_util::stream::iter(candidates)
+        .map(|mod_row| {
+            let http = http.clone();
+            let mc_version = mc_version.clone();
+            let loader_owned = loader_owned.clone();
+            let loaders = loaders.clone();
+            async move {
+                let installed_name = safe_file_name(&mod_row.file_name).to_lowercase();
+                let installed_sha1 = mod_row.sha1.trim().to_lowercase();
+
+                if mod_row.source == "curseforge" {
+                    let versions = curseforge::get_mod_versions_for_loader(
+                        &http,
+                        &mod_row.project_id,
+                        &mc_version,
+                        &loader_owned,
+                    )
                     .await
-                    .ok()
-                    .and_then(|v| v.first().map(|v| v.name.clone()))
-                    .unwrap_or_else(|| mod_row.project_id.clone());
+                    .ok()?;
+                    let latest = versions.first()?;
+                    if latest.id == mod_row.version_id {
+                        return None;
+                    }
+                    let primary = latest.files.first()?;
+                    if primary.url.is_empty() {
+                        return None;
+                    }
+                    if safe_file_name(&primary.filename).to_lowercase() == installed_name {
+                        return None;
+                    }
+                    if !installed_sha1.is_empty()
+                        && !primary.sha1.is_empty()
+                        && primary.sha1.eq_ignore_ascii_case(&installed_sha1)
+                    {
+                        return None;
+                    }
+                    return Some(ModUpdate {
+                        project_id: mod_row.project_id,
+                        project_name: latest.name.clone(),
+                        current_version_id: mod_row.version_id,
+                        latest_version_id: latest.id.clone(),
+                        latest_version_number: latest.version_number.clone(),
+                        download_url: primary.url.clone(),
+                        file_name: Some(mod_row.file_name),
+                    });
+                }
 
-                updates.push(ModUpdate {
-                    project_id: mod_row.project_id.clone(),
+                let loader_list: String = loaders
+                    .iter()
+                    .map(|l| format!("\"{}\"", l))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let url = format!(
+                    "https://api.modrinth.com/v2/project/{}/version?game_versions=[\"{}\"]&loaders=[{}]",
+                    mod_row.project_id, mc_version, loader_list
+                );
+                let versions: Vec<serde_json::Value> = http
+                    .get(&url)
+                    .timeout(std::time::Duration::from_secs(15))
+                    .send()
+                    .await
+                    .ok()?
+                    .error_for_status()
+                    .ok()?
+                    .json()
+                    .await
+                    .ok()?;
+
+                let latest = versions
+                    .iter()
+                    .find(|v| v.get("version_type").and_then(|t| t.as_str()) == Some("release"))
+                    .or_else(|| versions.first())?;
+
+                let latest_id = latest.get("id").and_then(|v| v.as_str())?.to_string();
+                if latest_id == mod_row.version_id {
+                    return None;
+                }
+                let files = latest.get("files").and_then(|f| f.as_array())?;
+                let primary = files
+                    .iter()
+                    .find(|f| f.get("primary").and_then(|p| p.as_bool()) == Some(true))
+                    .or_else(|| files.first())?;
+                let download_url = primary.get("url").and_then(|u| u.as_str())?.to_string();
+                if download_url.is_empty() {
+                    return None;
+                }
+                let latest_filename = primary
+                    .get("filename")
+                    .and_then(|n| n.as_str())
+                    .unwrap_or("");
+                if !latest_filename.is_empty()
+                    && safe_file_name(latest_filename).to_lowercase() == installed_name
+                {
+                    return None;
+                }
+                let latest_sha1 = primary
+                    .pointer("/hashes/sha1")
+                    .and_then(|s| s.as_str())
+                    .unwrap_or("");
+                if !installed_sha1.is_empty()
+                    && !latest_sha1.is_empty()
+                    && latest_sha1.eq_ignore_ascii_case(&installed_sha1)
+                {
+                    return None;
+                }
+
+                let latest_num = latest
+                    .get("version_number")
+                    .and_then(|n| n.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let project_name = latest
+                    .get("name")
+                    .and_then(|n| n.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&mod_row.project_id)
+                    .to_string();
+
+                Some(ModUpdate {
+                    project_id: mod_row.project_id,
                     project_name,
-                    current_version_id: mod_row.version_id.clone(),
+                    current_version_id: mod_row.version_id,
                     latest_version_id: latest_id,
                     latest_version_number: latest_num,
                     download_url,
-                    file_name: Some(mod_row.file_name.clone()),
-                });
+                    file_name: Some(mod_row.file_name),
+                })
             }
-        }
-    }
+        })
+        .buffer_unordered(3)
+        .collect()
+        .await;
+
+    let mut updates: Vec<ModUpdate> = results.into_iter().flatten().collect();
+    updates.sort_by(|a, b| a.project_name.to_lowercase().cmp(&b.project_name.to_lowercase()));
 
     Ok(updates)
 }
@@ -1018,63 +1140,109 @@ pub async fn mods_update_core(
     let mods_dir = base_dir.data_dir().join("mods").join(&profile_id);
     tokio::fs::create_dir_all(&mods_dir).await?;
 
-    if let Some(ref old_mod) = old {
-        let old_path = mods_dir.join(safe_file_name(&old_mod.file_name));
-        let _ = tokio::fs::remove_file(&old_path).await;
-    }
-
     let (file_url, file_name, file_sha1) = match source.as_str() {
         "curseforge" => {
-            let versions = curseforge::get_mod_versions(&state.http, &project_id, "").await?;
-            let version = versions
-                .iter()
-                .find(|v| v.id == version_id)
-                .ok_or_else(|| {
-                    crate::error::AppError::NotFound("CurseForge mod version not found".into())
-                })?;
+            let version = curseforge::get_version_metadata(&state.http, &project_id, &version_id).await?;
             let file = version.files.first().ok_or_else(|| {
                 crate::error::AppError::NotFound("CurseForge mod file not found".into())
             })?;
             (file.url.clone(), file.filename.clone(), file.sha1.clone())
         }
         _ => {
-            let client = ModrinthClient::new(state.http.clone());
-            let versions = client.get_mod_versions(&project_id, "").await?;
-            let version = versions
+            let url = format!("https://api.modrinth.com/v2/version/{version_id}");
+            let version: serde_json::Value = state
+                .http
+                .get(&url)
+                .timeout(std::time::Duration::from_secs(20))
+                .send()
+                .await?
+                .error_for_status()?
+                .json()
+                .await?;
+            let files = version
+                .get("files")
+                .and_then(|f| f.as_array())
+                .ok_or_else(|| crate::error::AppError::NotFound("Modrinth mod files not found".into()))?;
+            let file = files
                 .iter()
-                .find(|v| v.id == version_id)
-                .ok_or_else(|| {
-                    crate::error::AppError::NotFound("Modrinth mod version not found".into())
-                })?;
-            let file = version.files.first().ok_or_else(|| {
-                crate::error::AppError::NotFound("Modrinth mod file not found".into())
-            })?;
-            (file.url.clone(), file.filename.clone(), file.sha1.clone())
+                .find(|f| f.get("primary").and_then(|p| p.as_bool()) == Some(true))
+                .or_else(|| files.first())
+                .ok_or_else(|| crate::error::AppError::NotFound("Modrinth mod file not found".into()))?;
+            let dl_url = file
+                .get("url")
+                .and_then(|u| u.as_str())
+                .ok_or_else(|| crate::error::AppError::NotFound("Modrinth download url missing".into()))?
+                .to_string();
+            let fname = file
+                .get("filename")
+                .and_then(|n| n.as_str())
+                .ok_or_else(|| crate::error::AppError::NotFound("Modrinth filename missing".into()))?
+                .to_string();
+            let sha1 = file
+                .pointer("/hashes/sha1")
+                .and_then(|s| s.as_str())
+                .unwrap_or("")
+                .to_string();
+            (dl_url, fname, sha1)
         }
     };
     let file_name = safe_file_name(&file_name);
 
-    let resp = state.http.get(&file_url).send().await?.error_for_status()?;
+    let resp = state
+        .http
+        .get(&file_url)
+        .timeout(std::time::Duration::from_secs(60))
+        .send()
+        .await?
+        .error_for_status()?;
     let file_path = mods_dir.join(&file_name);
+    let temp_path = mods_dir.join(format!("{file_name}.part"));
     let mut file_stream = resp.bytes_stream();
-    let mut dest_file = tokio::fs::File::create(&file_path).await?;
+    let mut dest_file = tokio::fs::File::create(&temp_path).await?;
+    let mut written: u64 = 0;
     while let Some(chunk) = file_stream.next().await {
         let chunk = chunk?;
+        written += chunk.len() as u64;
         dest_file.write_all(&chunk).await?;
     }
     dest_file.flush().await?;
     drop(dest_file);
 
+    if written == 0 {
+        let _ = tokio::fs::remove_file(&temp_path).await;
+        return Err(crate::error::AppError::InvalidState("Downloaded mod file is empty".into()));
+    }
+    tokio::fs::rename(&temp_path, &file_path).await?;
+
     let prof_mods_dir = std::path::PathBuf::from(&profile.game_dir).join("mods");
     tokio::fs::create_dir_all(&prof_mods_dir).await?;
+
+    let was_disabled = old
+        .as_ref()
+        .map(|old_mod| {
+            let old_file_name = safe_file_name(&old_mod.file_name);
+            prof_mods_dir.join(format!("{old_file_name}.disabled")).exists()
+                && !prof_mods_dir.join(&old_file_name).exists()
+        })
+        .unwrap_or(false);
+
+    let target_name = if was_disabled {
+        format!("{file_name}.disabled")
+    } else {
+        file_name.clone()
+    };
+    let target_temp = prof_mods_dir.join(format!("{target_name}.part"));
+    tokio::fs::copy(&file_path, &target_temp).await?;
+    tokio::fs::rename(&target_temp, prof_mods_dir.join(&target_name)).await?;
+
     if let Some(ref old_mod) = old {
         let old_file_name = safe_file_name(&old_mod.file_name);
-        let old_game_path = prof_mods_dir.join(&old_file_name);
-        let _ = tokio::fs::remove_file(&old_game_path).await;
-        let old_disabled_path = prof_mods_dir.join(format!("{}.disabled", old_file_name));
-        let _ = tokio::fs::remove_file(&old_disabled_path).await;
+        if old_file_name != file_name {
+            let _ = tokio::fs::remove_file(mods_dir.join(&old_file_name)).await;
+            let _ = tokio::fs::remove_file(prof_mods_dir.join(&old_file_name)).await;
+            let _ = tokio::fs::remove_file(prof_mods_dir.join(format!("{old_file_name}.disabled"))).await;
+        }
     }
-    tokio::fs::copy(&file_path, prof_mods_dir.join(&file_name)).await?;
 
     let mod_row = crate::db::schema::mods::ModRow {
         profile_id: profile_id.clone(),
@@ -1721,6 +1889,161 @@ pub async fn mods_resolve_icons(
     profile_id: String,
 ) -> AppResult<u32> {
     mods_resolve_icons_core(&state, profile_id).await
+}
+
+#[tauri::command]
+#[allow(non_snake_case)]
+pub async fn mods_find_duplicates(profileId: String) -> AppResult<Vec<crate::core::mods::validation::DuplicateModGroup>> {
+    let db = crate::db::shared_db().await?;
+    let row = sqlx::query_as::<_, crate::db::models::ProfileRow>("SELECT * FROM profiles WHERE id = ?")
+        .bind(&profileId)
+        .fetch_optional(db.pool())
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("profile {profileId} not found")))?;
+    let root = std::path::PathBuf::from(&row.game_dir);
+    tokio::task::spawn_blocking(move || crate::core::mods::validation::find_duplicate_mods(&root))
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?
+}
+
+#[tauri::command]
+#[allow(non_snake_case)]
+pub async fn mods_resolve_duplicates(profileId: String, keepFiles: Option<Vec<String>>) -> AppResult<Vec<String>> {
+    if crate::core::launcher::get_active_game_pid() != 0 {
+        return Err(AppError::InvalidState("Feche o Minecraft antes de remover mods duplicados".into()));
+    }
+    let db = crate::db::shared_db().await?;
+    let row = sqlx::query_as::<_, crate::db::models::ProfileRow>("SELECT * FROM profiles WHERE id = ?")
+        .bind(&profileId)
+        .fetch_optional(db.pool())
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("profile {profileId} not found")))?;
+    let root = std::path::PathBuf::from(&row.game_dir);
+    let keep_set: Option<std::collections::HashSet<String>> = keepFiles.map(|list| list.into_iter().collect());
+    tokio::task::spawn_blocking(move || crate::core::mods::validation::resolve_duplicate_mods(&root, keep_set.as_ref()))
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModRollbackInfo {
+    pub created_at: String,
+    pub mod_count: usize,
+}
+
+#[tauri::command]
+#[allow(non_snake_case)]
+pub async fn mods_rollback_snapshot(profileId: String) -> AppResult<ModRollbackInfo> {
+    let db = crate::db::shared_db().await?;
+    let row = sqlx::query_as::<_, crate::db::models::ProfileRow>("SELECT * FROM profiles WHERE id = ?")
+        .bind(&profileId)
+        .fetch_optional(db.pool())
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("profile {profileId} not found")))?;
+
+    let game_dir = std::path::PathBuf::from(&row.game_dir);
+    tokio::task::spawn_blocking(move || -> AppResult<ModRollbackInfo> {
+        let mods_dir = game_dir.join("mods");
+        let rollback_dir = game_dir.join(".luxmc-mod-rollback");
+        if rollback_dir.exists() {
+            let _ = std::fs::remove_dir_all(&rollback_dir);
+        }
+        std::fs::create_dir_all(&rollback_dir)?;
+        let mut count = 0usize;
+        if mods_dir.is_dir() {
+            for entry in std::fs::read_dir(&mods_dir)?.flatten() {
+                let path = entry.path();
+                if !path.is_file() {
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.ends_with(".jar") || name.ends_with(".jar.disabled") {
+                    std::fs::copy(&path, rollback_dir.join(&name))?;
+                    count += 1;
+                }
+            }
+        }
+        let info = ModRollbackInfo {
+            created_at: chrono::Local::now().format("%d/%m/%Y %H:%M").to_string(),
+            mod_count: count,
+        };
+        std::fs::write(rollback_dir.join("snapshot.json"), serde_json::to_vec(&info)?)?;
+        Ok(info)
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))?
+}
+
+#[tauri::command]
+#[allow(non_snake_case)]
+pub async fn mods_rollback_status(profileId: String) -> AppResult<Option<ModRollbackInfo>> {
+    let db = crate::db::shared_db().await?;
+    let row = sqlx::query_as::<_, crate::db::models::ProfileRow>("SELECT * FROM profiles WHERE id = ?")
+        .bind(&profileId)
+        .fetch_optional(db.pool())
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("profile {profileId} not found")))?;
+
+    let meta_path = std::path::PathBuf::from(&row.game_dir)
+        .join(".luxmc-mod-rollback")
+        .join("snapshot.json");
+    if !meta_path.is_file() {
+        return Ok(None);
+    }
+    let raw = tokio::fs::read_to_string(&meta_path).await?;
+    let info = serde_json::from_str::<ModRollbackInfo>(&raw).ok();
+    Ok(info)
+}
+
+#[tauri::command]
+#[allow(non_snake_case)]
+pub async fn mods_rollback_restore(profileId: String) -> AppResult<usize> {
+    if crate::core::launcher::get_active_game_pid() != 0 {
+        return Err(AppError::InvalidState("Feche o Minecraft antes de reverter os mods".into()));
+    }
+    let db = crate::db::shared_db().await?;
+    let row = sqlx::query_as::<_, crate::db::models::ProfileRow>("SELECT * FROM profiles WHERE id = ?")
+        .bind(&profileId)
+        .fetch_optional(db.pool())
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("profile {profileId} not found")))?;
+
+    let game_dir = std::path::PathBuf::from(&row.game_dir);
+    let restored = tokio::task::spawn_blocking(move || -> AppResult<usize> {
+        let rollback_dir = game_dir.join(".luxmc-mod-rollback");
+        if !rollback_dir.is_dir() {
+            return Err(AppError::NotFound("Nenhum snapshot de rollback encontrado".into()));
+        }
+        let mods_dir = game_dir.join("mods");
+        std::fs::create_dir_all(&mods_dir)?;
+        for entry in std::fs::read_dir(&mods_dir)?.flatten() {
+            let path = entry.path();
+            if path.is_file() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.ends_with(".jar") || name.ends_with(".jar.disabled") {
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+        }
+        let mut count = 0usize;
+        for entry in std::fs::read_dir(&rollback_dir)?.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.ends_with(".jar") || name.ends_with(".jar.disabled") {
+                std::fs::copy(&path, mods_dir.join(&name))?;
+                count += 1;
+            }
+        }
+        let _ = std::fs::remove_dir_all(&rollback_dir);
+        Ok(count)
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))??;
+    Ok(restored)
 }
 
 #[cfg(test)]

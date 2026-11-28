@@ -10,18 +10,30 @@ let tourAnimation = null;
 let screenRequest = 0;
 let pointerRequest = 0;
 let pointerX = 0, pointerY = 0;
-const capture = document.querySelector(".hero-capture");
+let tiltX = 1, tiltY = -3;
+const capture = document.querySelector(".hero-capture, .plans-capture");
 const finePointer = matchMedia("(min-width: 901px) and (hover: hover) and (pointer: fine)");
 const detailAnimations = /* @__PURE__ */ new Set();
 const motionAllowed = () => !paused && !reducedMotion.matches && !document.hidden;
 const buttonAnimations = /* @__PURE__ */ new WeakMap();
-const surfaceSelector = ".hero-capture,.plans-capture,.product-step,.download-card,.project-card,.plan-card,.feature-strip article,.party-card,.performance-readout article";
+const surfaceSelector = ".hero-capture,.plans-capture,.product-step,.download-card,.project-card,.plan-card,.feature-strip article,.party-card,.performance-readout article,.roadmap-card,.faq-item";
 let activeSurface = null;
 let surfaceRequest = 0;
 let surfaceX = 0, surfaceY = 0;
 let preloadTimer;
+let tourRaf = 0;
+let tourHovered = false;
+let tourStartAt = 0;
+let activeScreenIndex = 0;
+let productVisible = false;
 const visibleObserver = new IntersectionObserver((entries) => {
-  for (const entry of entries) entry.target.classList.toggle("motion-visible", entry.isIntersecting);
+  for (const entry of entries) {
+    entry.target.classList.toggle("motion-visible", entry.isIntersecting);
+    if (entry.target.classList.contains("product-section")) {
+      productVisible = entry.isIntersecting;
+      syncTourAutoCycle();
+    }
+  }
 }, { rootMargin: "40px" });
 document.addEventListener("click", (event) => {
   if (!motionAllowed()) return;
@@ -56,6 +68,15 @@ function clearPointer() {
   pointerY = 0;
   capture?.style.removeProperty("--capture-x");
   capture?.style.removeProperty("--capture-y");
+  capture?.style.removeProperty("--tilt-x");
+  capture?.style.removeProperty("--tilt-y");
+}
+function stopTourAutoCycle() {
+  if (tourRaf) {
+    cancelAnimationFrame(tourRaf);
+    tourRaf = 0;
+  }
+  document.querySelectorAll(".product-step").forEach((step) => step.style.removeProperty("--tour-progress"));
 }
 const text = (key, fallback) => window.LuxI18n?.t(key) || fallback;
 function updateMotion() {
@@ -70,6 +91,7 @@ function updateMotion() {
   if (stopped) {
     clearPointer();
     clearSurface();
+    stopTourAutoCycle();
     detailAnimations.forEach((animation) => animation.cancel());
     detailAnimations.clear();
     tourAnimation?.cancel();
@@ -80,6 +102,8 @@ function updateMotion() {
       line.style.opacity = "1";
       line.style.transform = "";
     });
+  } else {
+    syncTourAutoCycle();
   }
 }
 toggle?.addEventListener("click", () => {
@@ -90,15 +114,9 @@ toggle?.addEventListener("click", () => {
   }
   updateMotion();
 }, { signal: events.signal });
-reducedMotion.addEventListener("change", updateMotion, {
-  signal: events.signal
-});
-document.addEventListener("visibilitychange", updateMotion, {
-  signal: events.signal
-});
-window.addEventListener("luxmc-language-changed", updateMotion, {
-  signal: events.signal
-});
+reducedMotion.addEventListener("change", updateMotion, { signal: events.signal });
+document.addEventListener("visibilitychange", updateMotion, { signal: events.signal });
+window.addEventListener("luxmc-language-changed", updateMotion, { signal: events.signal });
 finePointer.addEventListener("change", () => {
   clearPointer();
   clearSurface();
@@ -109,13 +127,13 @@ const revealObserver = new IntersectionObserver((entries) => {
       entry.target.classList.add("motion-entered");
       revealObserver.unobserve(entry.target);
     }
-}, { threshold: 0.15 });
-const revealTargets = ".hero-kicker,.hero-title,.hero-copy,.hero-capture,.section-heading,.diagnostic-copy,.social-copy,.download-card,.product-step,.feature-strip article,.party-card,.performance-readout article,.faq-item,.project-card,.plan-card,.plans-intro,.plans-capture,.plans-kicker,.hero-facts > span,.membership-summary,.social-card,.commerce-panel";
+}, { threshold: 0.12 });
+const revealTargets = ".hero-kicker,.hero-title,.hero-copy,.hero-capture,.section-heading,.diagnostic-copy,.social-copy,.download-card,.product-step,.feature-strip article,.party-card,.performance-readout article,.faq-item,.project-card,.plan-card,.plans-intro,.plans-capture,.plans-kicker,.hero-facts > span,.membership-summary,.social-card,.commerce-panel,.roadmap-card,.discord-band,.support-strip";
 function observeReveals(root) {
   root.querySelectorAll(revealTargets).forEach((element, index) => {
     if (element.classList.contains("motion-item")) return;
     element.classList.add("motion-item");
-    element.style.setProperty("--motion-delay", `${index % 4 * 65}ms`);
+    element.style.setProperty("--motion-delay", `${index % 4 * 55}ms`);
     revealObserver.observe(element);
   });
   root.querySelectorAll(surfaceSelector).forEach((element) => {
@@ -124,7 +142,7 @@ function observeReveals(root) {
   });
 }
 observeReveals(document);
-document.querySelectorAll(".hero-section,.plans-hero").forEach((element) => visibleObserver.observe(element));
+document.querySelectorAll(".hero-section,.plans-hero,.product-section").forEach((element) => visibleObserver.observe(element));
 const catalog = document.getElementById("modsGrid");
 const catalogObserver = new MutationObserver((records) => {
   for (const record of records) for (const node of record.removedNodes) {
@@ -160,14 +178,20 @@ document.addEventListener("pointerleave", clearSurface, { signal: events.signal 
 capture?.addEventListener("pointermove", (event) => {
   if (!motionAllowed() || !finePointer.matches) return;
   const bounds = capture.getBoundingClientRect();
-  pointerX = ((event.clientX - bounds.left) / bounds.width - 0.5) * 12;
-  pointerY = ((event.clientY - bounds.top) / bounds.height - 0.5) * 10;
+  const relX = (event.clientX - bounds.left) / bounds.width - 0.5;
+  const relY = (event.clientY - bounds.top) / bounds.height - 0.5;
+  pointerX = relX * 10;
+  pointerY = relY * 8;
+  tiltX = -relY * 5;
+  tiltY = relX * 6;
   if (pointerRequest) return;
   pointerRequest = requestAnimationFrame(() => {
     pointerRequest = 0;
     if (!motionAllowed()) return;
-    capture.style.setProperty("--capture-x", `${pointerX}px`);
-    capture.style.setProperty("--capture-y", `${pointerY}px`);
+    capture.style.setProperty("--capture-x", `${pointerX.toFixed(1)}px`);
+    capture.style.setProperty("--capture-y", `${pointerY.toFixed(1)}px`);
+    capture.style.setProperty("--tilt-x", `${tiltX.toFixed(2)}deg`);
+    capture.style.setProperty("--tilt-y", `${tiltY.toFixed(2)}deg`);
   });
 }, { passive: true, signal: events.signal });
 capture?.addEventListener("pointerleave", clearPointer, { signal: events.signal });
@@ -176,7 +200,7 @@ document.querySelectorAll(".faq-item,.plans-page .faq details").forEach((details
     if (!details.open || !motionAllowed()) return;
     const content = details.querySelector("p");
     if (!content) return;
-    const animation = content.animate([{ opacity: 0, translate: "0 -8px" }, { opacity: 1, translate: "0 0" }], { duration: 300, easing: "cubic-bezier(.16,1,.3,1)" });
+    const animation = content.animate([{ opacity: 0, translate: "0 -8px" }, { opacity: 1, translate: "0 0" }], { duration: 280, easing: "cubic-bezier(.16,1,.3,1)" });
     detailAnimations.add(animation);
     animation.onfinish = () => {
       animation.cancel();
@@ -184,7 +208,9 @@ document.querySelectorAll(".faq-item,.plans-page .faq details").forEach((details
     };
   }, { signal: events.signal });
 });
-const buttons = [...document.querySelectorAll("[data-product-screen]")], image = document.getElementById("productTourImage");
+const buttons = [...document.querySelectorAll("[data-product-screen]")];
+const image = document.getElementById("productTourImage");
+const productLayoutEl = document.querySelector(".product-layout");
 const decodedScreens = /* @__PURE__ */ new Map();
 function decodeScreen(source) {
   const previous = decodedScreens.get(source);
@@ -210,18 +236,24 @@ async function selectScreen(index) {
     return;
   }
   if (request !== screenRequest) return;
+  activeScreenIndex = index;
+  tourStartAt = performance.now();
   tourAnimation?.cancel();
   image.src = source;
   image.alt = selected.dataset.productAlt || "";
-  buttons.forEach((button) => button.setAttribute("aria-pressed", String(button === selected)));
+  buttons.forEach((button) => {
+    const isCurrent = button === selected;
+    button.setAttribute("aria-pressed", String(isCurrent));
+    if (!isCurrent) button.closest(".product-step")?.style.removeProperty("--tour-progress");
+  });
   const label = document.getElementById("productScreenLabel");
   if (label)
-    label.textContent = selected.dataset.productLabel || ["01 / INSTANCES", "02 / CONTENT", "03 / FRIENDS"][index] || "";
+    label.textContent = selected.dataset.productLabel || ["01 / INSTANCES", "02 / CONTENT", "03 / FRIENDS", "04 / HOME"][index] || "";
   if (motionAllowed()) {
     tourAnimation = image.animate([
-      { opacity: 0.15, transform: "translateY(18px) scale(.985)" },
+      { opacity: 0.2, transform: "translateY(12px) scale(.988)" },
       { opacity: 1, transform: "translateY(0) scale(1)" }
-    ], { duration: 480, easing: "cubic-bezier(.16,1,.3,1)" });
+    ], { duration: 420, easing: "cubic-bezier(.16,1,.3,1)" });
     const animation = tourAnimation;
     animation.onfinish = () => {
       animation.cancel();
@@ -229,8 +261,44 @@ async function selectScreen(index) {
     };
   }
 }
+function syncTourAutoCycle() {
+  if (!productLayoutEl || buttons.length < 2 || !productVisible || tourHovered || !motionAllowed()) {
+    if (tourRaf) {
+      cancelAnimationFrame(tourRaf);
+      tourRaf = 0;
+    }
+    return;
+  }
+  if (tourRaf) return;
+  tourStartAt = performance.now();
+  const duration = 5600;
+  const stepFrame = (now) => {
+    if (!productVisible || tourHovered || !motionAllowed()) {
+      tourRaf = 0;
+      return;
+    }
+    const progress = Math.min(1, Math.max(0, (now - tourStartAt) / duration));
+    const activeStep = buttons[activeScreenIndex]?.closest(".product-step");
+    activeStep?.style.setProperty("--tour-progress", progress.toFixed(3));
+    if (progress >= 1) {
+      tourStartAt = now;
+      const nextIdx = (activeScreenIndex + 1) % buttons.length;
+      void selectScreen(nextIdx);
+    }
+    tourRaf = requestAnimationFrame(stepFrame);
+  };
+  tourRaf = requestAnimationFrame(stepFrame);
+}
+productLayoutEl?.addEventListener("pointerenter", () => {
+  tourHovered = true;
+  syncTourAutoCycle();
+}, { signal: events.signal });
+productLayoutEl?.addEventListener("pointerleave", () => {
+  tourHovered = false;
+  syncTourAutoCycle();
+}, { signal: events.signal });
 buttons.forEach((button, index) => button.addEventListener("click", () => {
-  selectScreen(index);
+  void selectScreen(index);
 }, { signal: events.signal }));
 buttons.forEach((button, index) => button.addEventListener("keydown", (event) => {
   const next = event.key === "ArrowRight" || event.key === "ArrowDown" ? (index + 1) % buttons.length : event.key === "ArrowLeft" || event.key === "ArrowUp" ? (index - 1 + buttons.length) % buttons.length : event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : -1;
@@ -255,23 +323,16 @@ if (buttons.length && !connection?.saveData && !/^(slow-)?2g$/.test(connection?.
   }, 1200);
 }
 function scrollFrame() {
-  if (scrollRequest)
-    return;
+  if (scrollRequest) return;
   scrollRequest = requestAnimationFrame(() => {
     scrollRequest = 0;
     const distance = document.documentElement.scrollHeight - innerHeight;
     document.body.style.setProperty("--reading-progress", String(distance > 0 ? scrollY / distance : 0));
   });
 }
-window.addEventListener("scroll", scrollFrame, {
-  passive: true,
-  signal: events.signal
-});
+window.addEventListener("scroll", scrollFrame, { passive: true, signal: events.signal });
 window.addEventListener("scroll", clearSurface, { passive: true, signal: events.signal });
-window.addEventListener("resize", scrollFrame, {
-  passive: true,
-  signal: events.signal
-});
+window.addEventListener("resize", scrollFrame, { passive: true, signal: events.signal });
 const diagnostic = document.getElementById("diagnosticBody");
 let diagnosticTimers = [];
 function revealDiagnostic() {
@@ -282,14 +343,13 @@ function revealDiagnostic() {
   ].entries()) {
     line.style.opacity = "1";
     line.style.transform = "";
-    if (!motionAllowed())
-      continue;
+    if (!motionAllowed()) continue;
     line.style.opacity = "0";
-    line.style.transform = "translateX(-5px)";
+    line.style.transform = "translateX(-6px)";
     diagnosticTimers.push(setTimeout(() => {
       line.style.opacity = "1";
       line.style.transform = "";
-    }, 150 + index * 260));
+    }, 140 + index * 240));
   }
 }
 const diagnosticObserver = new IntersectionObserver((entries) => {
@@ -298,15 +358,14 @@ const diagnosticObserver = new IntersectionObserver((entries) => {
     diagnosticObserver.disconnect();
   }
 }, { threshold: 0.5 });
-if (diagnostic)
-  diagnosticObserver.observe(diagnostic);
+if (diagnostic) diagnosticObserver.observe(diagnostic);
 document.getElementById("replayDiagnostic")?.addEventListener("click", revealDiagnostic, { signal: events.signal });
 window.addEventListener("pagehide", (event) => {
-  if (event.persisted)
-    return;
+  if (event.persisted) return;
   events.abort();
   ++screenRequest;
   tourAnimation?.cancel();
+  stopTourAutoCycle();
   cancelAnimationFrame(scrollRequest);
   clearTimeout(preloadTimer);
   diagnosticTimers.forEach(clearTimeout);

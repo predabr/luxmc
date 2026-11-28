@@ -7,10 +7,10 @@ export const microsoftCookie = (token: string, age = 600, state = '') => `${micr
 export const microsoftBrowser = (request: Request, state = '') => request.headers.get('Cookie')?.split(';').map(value => value.trim()).find(value => value.startsWith(`${microsoftCookieName(state)}=`))?.slice(microsoftCookieName(state).length + 1) || '';
 export function microsoftConfiguration(env: SiteEnvironment) {
     if (!env.MICROSOFT_CLIENT_ID || !/^[a-f0-9-]{36}$/i.test(env.MICROSOFT_CLIENT_ID) || !env.MICROSOFT_CLIENT_SECRET) return null;
-    const redirect = env.MICROSOFT_REDIRECT_URI || 'https://luxmc-r92.pages.dev/api/microsoft/callback';
+    const redirect = env.MICROSOFT_REDIRECT_URI || 'https://luxmc-official-2.sldz.shop/api/microsoft/callback';
     let url: URL;
     try { url = new URL(redirect); } catch { return null; }
-    if (url.protocol !== 'https:' || !['luxmc-r92.pages.dev', 'luxmc.top', 'www.luxmc.top'].includes(url.hostname) || url.pathname !== '/api/microsoft/callback' || url.search || url.hash || url.port || url.username || url.password) return null;
+    if (url.protocol !== 'https:' || !['luxmc-official-2.sldz.shop', 'luxmc-r92.pages.dev', 'luxmc.top', 'www.luxmc.top'].includes(url.hostname) || url.pathname !== '/api/microsoft/callback' || url.search || url.hash || url.port || url.username || url.password) return null;
     return { clientId: env.MICROSOFT_CLIENT_ID.toLowerCase(), secret: env.MICROSOFT_CLIENT_SECRET, redirect };
 }
 export async function microsoftJson(url: string, options: RequestInit): Promise<Record<string, any>> {
@@ -18,7 +18,7 @@ export async function microsoftJson(url: string, options: RequestInit): Promise<
     let response: Response;
     const headers = new Headers(options.headers);
     headers.set('Accept', 'application/json');
-    headers.set('User-Agent', 'Luxmc-Website/4.0.1 (+https://luxmc-r92.pages.dev)');
+    headers.set('User-Agent', 'Luxmc-Website/4.1.0 (+https://luxmc-official-2.sldz.shop)');
     try { response = await fetch(url, { ...options, headers, redirect: 'manual', signal: AbortSignal.timeout(10000) }); }
     catch { throw Object.assign(new Error('Microsoft authentication unavailable'), { reason: 'unavailable', service, status: 0 }); }
     if (!response.ok) {

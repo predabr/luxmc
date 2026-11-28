@@ -2,7 +2,7 @@ use crate::error::AppResult;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const PORT: u16 = 38457;
-const ORIGINS: [&str; 3] = ["https://luxmc-r92.pages.dev", "https://luxmc.top", "https://www.luxmc.top"];
+const ORIGINS: [&str; 4] = ["https://luxmc-official-2.sldz.shop", "https://luxmc-r92.pages.dev", "https://luxmc.top", "https://www.luxmc.top"];
 
 pub(crate) async fn portal_url(path: &str) -> AppResult<String> {
     let base = format!("{}{}", super::lux_account::portal_base(), path);

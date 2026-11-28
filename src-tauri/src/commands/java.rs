@@ -118,7 +118,7 @@ pub async fn java_uninstall(major: u32) -> AppResult<()> {
     if java_dir.exists() {
         tokio::fs::remove_dir_all(&java_dir).await?;
     }
-    JavaRuntimeManager::new(reqwest::Client::new(), base_dir.data_dir().to_path_buf()).forget_verification(major);
+    JavaRuntimeManager::new(crate::state::shared_http().clone(), base_dir.data_dir().to_path_buf()).forget_verification(major);
     Ok(())
 }
 

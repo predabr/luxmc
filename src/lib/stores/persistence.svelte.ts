@@ -69,12 +69,14 @@ export async function persistNow(options: { throwOnError?: boolean } = {}): Prom
 			const s = getStore();
 			const toSave = {
 				...settings.value,
+				javaPath: settings.value.javaPath ?? null,
+				jvmArgs: settings.value.jvmArgs ?? null,
 				activeProfileId: profiles.activeId || settings.value.activeProfileId
 			};
 			const currentStr = JSON.stringify(toSave);
 			if (currentStr === lastSaved) return;
 			const dated = { ...toSave, settingsSavedAt: Date.now() };
-			await settingsSet(dated);
+			await settingsSet(dated as Partial<typeof settings.value>);
 			await s.set(STORE_KEY, dated);
 			await s.save();
 			lastSaved = currentStr;

@@ -10,54 +10,94 @@ pub struct UpnpPortMappingResult {
     pub message: String,
 }
 
+fn is_non_public_ipv4(ip: std::net::Ipv4Addr) -> bool {
+    let octets = ip.octets();
+    ip.is_private()
+        || ip.is_loopback()
+        || ip.is_link_local()
+        || (octets[0] == 100 && (octets[1] & 0b1100_0000) == 0b0100_0000)
+}
+
+fn gateway_search_options(local_ip: Option<std::net::Ipv4Addr>) -> igd_next::SearchOptions {
+    let mut opts = igd_next::SearchOptions::default();
+    if let Some(ip) = local_ip {
+        opts.bind_addr = std::net::SocketAddr::V4(SocketAddrV4::new(ip, 0));
+    }
+    opts
+}
+
 pub async fn open_port_upnp(local_port: u16, lease_duration_secs: u32) -> UpnpPortMappingResult {
-    tokio::task::spawn_blocking(move || match igd_next::search_gateway(Default::default()) {
-        Ok(gateway) => {
-            let local_ip = match local_ip_address() {
-                Some(ip) => ip,
-                None => {
-                    return UpnpPortMappingResult {
-                        success: false,
-                        external_ip: None,
-                        port: local_port,
-                        message: "Não foi possível determinar o endereço IP local".into(),
-                    };
-                }
-            };
+    tokio::task::spawn_blocking(move || {
+        let local_ip = match local_ip_address() {
+            Some(ip) => ip,
+            None => {
+                return UpnpPortMappingResult {
+                    success: false,
+                    external_ip: None,
+                    port: local_port,
+                    message: "Não foi possível determinar o endereço IP local".into(),
+                };
+            }
+        };
+        let gateway = match igd_next::search_gateway(gateway_search_options(Some(local_ip)))
+            .or_else(|_| igd_next::search_gateway(Default::default()))
+        {
+            Ok(gw) => gw,
+            Err(e) => {
+                return UpnpPortMappingResult {
+                    success: false,
+                    external_ip: None,
+                    port: local_port,
+                    message: format!("Roteador/Gateway UPnP não encontrado: {e}"),
+                };
+            }
+        };
 
-            let local_addr = SocketAddrV4::new(local_ip, local_port);
-            let desc = "Luxmc Minecraft server";
-
-            match gateway.add_port(
+        let local_addr = SocketAddrV4::new(local_ip, local_port);
+        let desc = "Luxmc Minecraft server";
+        let add_result = gateway
+            .add_port(
                 igd_next::PortMappingProtocol::TCP,
                 local_port,
                 std::net::SocketAddr::V4(local_addr),
                 lease_duration_secs,
                 desc,
-            ) {
-                Ok(()) => {
-                    let ext_ip = gateway.get_external_ip().ok().map(|ip| ip.to_string());
-                    UpnpPortMappingResult {
-                        success: true,
-                        external_ip: ext_ip,
-                        port: local_port,
-                        message: format!("Porta {} aberta com sucesso via UPnP!", local_port),
+            )
+            .or_else(|err| match err {
+                igd_next::AddPortError::OnlyPermanentLeasesSupported => gateway.add_port(
+                    igd_next::PortMappingProtocol::TCP,
+                    local_port,
+                    std::net::SocketAddr::V4(local_addr),
+                    0,
+                    desc,
+                ),
+                other => Err(other),
+            });
+
+        match add_result {
+            Ok(()) => {
+                let raw_ip = gateway.get_external_ip().ok();
+                let ext_ip = raw_ip.map(|ip| ip.to_string());
+                let cgnat_warning = match raw_ip {
+                    Some(std::net::IpAddr::V4(v4)) if is_non_public_ipv4(v4) => {
+                        " (Aviso: sua operadora usa CGNAT/duplo NAT; prefira a Sala LAN P2P do Luxmc para jogar sem abrir portas)"
                     }
-                }
-                Err(e) => UpnpPortMappingResult {
-                    success: false,
-                    external_ip: None,
+                    _ => "",
+                };
+                UpnpPortMappingResult {
+                    success: true,
+                    external_ip: ext_ip,
                     port: local_port,
-                    message: format!("Falha ao adicionar redirecionamento UPnP: {e}"),
-                },
+                    message: format!("Porta {} aberta com sucesso via UPnP!{}", local_port, cgnat_warning),
+                }
             }
+            Err(e) => UpnpPortMappingResult {
+                success: false,
+                external_ip: None,
+                port: local_port,
+                message: format!("Falha ao adicionar redirecionamento UPnP: {e}"),
+            },
         }
-        Err(e) => UpnpPortMappingResult {
-            success: false,
-            external_ip: None,
-            port: local_port,
-            message: format!("Roteador/Gateway UPnP não encontrado: {e}"),
-        },
     })
     .await
     .unwrap_or_else(|e| UpnpPortMappingResult {

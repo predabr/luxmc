@@ -55,17 +55,20 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { account, saveCurrentAccount, loadCurrentAccount } from "$lib/stores/account.svelte";
 	import { cloudAccount } from "$lib/stores/cloudAccount.svelte";
     import { friendsState } from "$lib/stores/friends.svelte";
+    import { voiceChat } from "$lib/stores/voiceChat.svelte";
+    import VoiceCallBanner from "$lib/components/friends/VoiceCallBanner.svelte";
+    import ActiveGameMonitor from "$lib/components/ui/ActiveGameMonitor.svelte";
 	const socialAccountId = $derived(account.value?.id);
 	const cloudAccountId = $derived(account.value && (account.value.id.startsWith('luxmc:') || account.value.minecraftToken.length > 64) ? account.value.id : null);
 	$effect(() => {
         const id = socialAccountId;
         const cloudId = cloudAccountId;
         untrack(() => {
-            friendsState.disconnect(); cloudAccount.disconnect(); membershipState.disconnect();
+            friendsState.disconnect(); cloudAccount.disconnect(); membershipState.disconnect(); voiceChat.stopListener();
             if (cloudId) cloudAccount.connect(cloudId);
-            if (id) { void friendsState.connect(); membershipState.connect(id); }
+            if (id) { void friendsState.connect(); membershipState.connect(id); voiceChat.startListener(); }
         });
-        return () => { cloudAccount.disconnect(); friendsState.disconnect(); membershipState.disconnect(); };
+        return () => { cloudAccount.disconnect(); friendsState.disconnect(); membershipState.disconnect(); voiceChat.stopListener(); };
     });
     $effect(() => {
         const ready = cloudAccount.ready;
@@ -78,7 +81,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         if (ready) untrack(() => membershipState.schedule(preferences));
     });
     import { profiles } from "$lib/stores/profiles.svelte";
-	import { appState } from "$lib/stores/app.svelte";
+	import { appState, gameLogs } from "$lib/stores/app.svelte";
     $effect(() => {
         appState.isGameRunning;
         appState.activeGameDetails?.name;
@@ -144,12 +147,12 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		};
 		window.addEventListener("resize", onResize, { passive: true });
 		window.addEventListener("luxmc:force-repaint", onResize);
+		let unlistenResized: (() => void) | undefined;
+		let disposedResize = false;
 		void import("@tauri-apps/api/window").then(async ({ getCurrentWindow }) => {
 			const current = getCurrentWindow();
 			let mode = "windowed";
 			try { mode = (await current.isMaximized()) ? "maximized" : "windowed"; } catch { return; }
-			let stop: (() => void) | undefined;
-			let disposed = false;
 			const unlisten = await current.onResized(async () => {
 				let next = mode;
 				try { next = (await current.isMaximized()) ? "maximized" : "windowed"; } catch { return; }
@@ -157,10 +160,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				mode = next;
 				onResize();
 			});
-			if (disposed) unlisten(); else stop = unlisten;
-			return () => { disposed = true; stop?.(); };
+			if (disposedResize) unlisten(); else unlistenResized = unlisten;
 		}).catch(() => {});
 		return () => {
+			disposedResize = true;
+			unlistenResized?.();
 			window.removeEventListener("resize", onResize);
 			window.removeEventListener("luxmc:force-repaint", onResize);
 			if (frame) cancelAnimationFrame(frame);
@@ -178,8 +182,19 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		let frames = 0;
 		let windowStart = performance.now();
 		let slowWindows = 0;
+		let totalWindows = 0;
 		let raf = 0;
+		const stop = () => {
+			if (raf) {
+				cancelAnimationFrame(raf);
+				raf = 0;
+			}
+		};
 		const sample = (now: number) => {
+			if (document.hidden || appState.isGameRunning || settings.value.performanceMode || totalWindows >= 3) {
+				raf = 0;
+				return;
+			}
 			raf = requestAnimationFrame(sample);
 			frames += 1;
 			const elapsed = now - windowStart;
@@ -187,20 +202,35 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			const fps = (frames * 1000) / elapsed;
 			frames = 0;
 			windowStart = now;
-			if (appState.isLaunching || appState.isGameRunning || document.hidden) { slowWindows = 0; return; }
-			if (fps >= 45 || settings.value.performanceMode) { slowWindows = 0; return; }
+			if (appState.isLaunching) { slowWindows = 0; return; }
+			totalWindows += 1;
+			if (fps >= 45) { slowWindows = 0; return; }
 			slowWindows += 1;
 			if (slowWindows < 2 || storing) return;
 			storing = true;
 			appState.performanceMode = true;
 			settings.patch({ performanceMode: true });
 			toast(uiText("perfGuard.activated"), "info");
-			cancelAnimationFrame(raf);
+			stop();
 		};
-		raf = requestAnimationFrame(sample);
-		const stop = () => { if (raf) cancelAnimationFrame(raf); };
-		document.addEventListener("visibilitychange", () => { frames = 0; windowStart = performance.now(); });
-		return () => { stop(); if (settings.value.performanceMode === false) { try { localStorage.setItem(optOutKey, "1"); } catch {} } };
+		const start = () => {
+			if (!raf && !document.hidden && !appState.isGameRunning && !settings.value.performanceMode && totalWindows < 3) {
+				frames = 0;
+				windowStart = performance.now();
+				raf = requestAnimationFrame(sample);
+			}
+		};
+		start();
+		const onVisibility = () => {
+			if (document.hidden) stop();
+			else start();
+		};
+		document.addEventListener("visibilitychange", onVisibility);
+		return () => {
+			stop();
+			document.removeEventListener("visibilitychange", onVisibility);
+			if (settings.value.performanceMode === false) { try { localStorage.setItem(optOutKey, "1"); } catch {} }
+		};
 	});
 	const { t } = useTranslation();
 	$effect(() => {
@@ -227,13 +257,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		setToastInstance(toastsInstance);
 		return () => setToastInstance(null);
 	});
-    const LUXMC_PRESENCE_IMAGE = "https://raw.githubusercontent.com/predabr/luxmc/main/static/branding/luxmc-emblem.png";
+    const LUXMC_PRESENCE_IMAGE = "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png?v=4.1.0";
 
     let latestDiscordActivity: Exclude<Parameters<typeof discordSetActivity>[0], string | undefined> | null = null;
     function updateDiscordActivity(activity: Exclude<Parameters<typeof discordSetActivity>[0], string | undefined>) {
         latestDiscordActivity = activity;
         const privateMode = settings.value.hideDiscordDetails || settings.value.streamerMode;
-        return discordSetActivity({ ...activity, ...(privateMode ? { details: activity.inGame ? "Jogando Minecraft" : "No Luxmc", state: "Luxmc Launcher", largeText: "Minecraft via Luxmc", largeImage: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png" } : {}), clientId: settings.value.discordClientId || undefined });
+        return discordSetActivity({ ...activity, ...(privateMode ? { details: activity.inGame ? "Jogando Minecraft" : "No Luxmc", state: "Luxmc Launcher", largeText: "Minecraft via Luxmc", largeImage: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png?v=4.1.0" } : {}), clientId: settings.value.discordClientId || undefined });
     }
 	const launcherStartTime = Math.floor(Date.now() / 1000);
 	const LAUNCH_STAGE_LABELS: Record<string, string> = $derived({
@@ -321,10 +351,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			document.documentElement.classList.add("settings-ready");
 			document.dispatchEvent(new Event("luxmc-settings-ready"));
 		});
-		void profiles.refresh();
 		void platform.refreshServers();
 
-		const warmRoutes = ["/hosting/server", "/friends", "/instances", "/mods", "/skins", "/settings", "/news", "/screenshots", "/"];
+		const warmRoutes = ["/instances", "/friends", "/mods", "/settings", "/skins", "/hosting/server", "/news", "/screenshots", "/"];
 		let warmIndex = 0;
 		const warmTimer = setInterval(() => {
 			if (!initialized || document.hidden || appState.isLaunching || appState.isGameRunning || appState.isScrolling) return;
@@ -333,11 +362,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				return;
 			}
 			preloadRoute(warmRoutes[warmIndex++], true);
-		}, 1500);
+		}, 450);
 
 		const initTimer = setTimeout(() => {
 			initialized = true;
-		}, 2500);
+		}, 1200);
 		const ready = appInit().then((init) => {
 			clearTimeout(initTimer);
 			initialized = true;
@@ -462,7 +491,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					details: "No Menu Principal",
 					state: `Luxmc v${APP_VERSION}`,
 					largeText: "Luxmc Launcher",
-					largeImage: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png",
+					largeImage: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png?v=4.1.0",
 					smallImage: "grass",
 					smallText: `Luxmc v${APP_VERSION}`,
 					startTime: launcherStartTime,
@@ -563,7 +592,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					details: "No Menu Principal",
 					state: `Luxmc v${APP_VERSION}`,
 					largeText: "Luxmc Launcher",
-					largeImage: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png",
+					largeImage: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png?v=4.1.0",
 					smallImage: "grass",
 					smallText: `Luxmc v${APP_VERSION}`,
 					startTime: launcherStartTime,
@@ -635,8 +664,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				smallText: cover ? `${pName} · ${loader}` : `Luxmc · ${loader}`,
 				startTime: gameStartTime || launcherStartTime,
 				buttons: [
-					{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-r92.pages.dev" },
-					{ label: uiText("common.download"), url: "https://luxmc-r92.pages.dev/#download" }
+					{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-2.sldz.shop" },
+					{ label: uiText("common.download"), url: "https://luxmc-official-2.sldz.shop/#download" }
 				]
 			}).catch(() => {});
 		});
@@ -695,6 +724,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 		const launcherLogPromise = listenLauncherLog((message) => {
 			if (disposed) return;
+			gameLogs.add("system", message);
 			appendLogSession("launcher", "INFO", message);
 		});
 		launcherLogPromise.then((unlisten) => {
@@ -704,6 +734,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 		const gameLogPromise = listenGameLog((entry) => {
 			if (disposed) return;
+			gameLogs.add((entry.stream === "stderr" ? "stderr" : entry.stream === "stdout" ? "stdout" : "game"), entry.message);
 			appendLogSession(entry.stream, entry.stream === "stderr" ? "WARN" : "INFO", entry.message);
 		});
 		gameLogPromise.then((unlisten) => {
@@ -751,14 +782,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					details,
 					state,
 					largeText: "Luxmc Launcher",
-					largeImage: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png",
+					largeImage: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png?v=4.1.0",
 					smallImage: "grass",
 					smallText: `Luxmc v${APP_VERSION}`,
 					startTime: launcherStartTime,
 					inGame: false,
 					buttons: [
-						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-r92.pages.dev" },
-						{ label: uiText("common.download"), url: "https://luxmc-r92.pages.dev/#download" }
+						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-2.sldz.shop" },
+						{ label: uiText("common.download"), url: "https://luxmc-official-2.sldz.shop/#download" }
 					]
 				}).catch(() => {});
 			}
@@ -880,14 +911,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				details,
 				state,
 				largeText: "Luxmc Launcher",
-				largeImage: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png",
+				largeImage: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png?v=4.1.0",
 				smallImage: "grass",
 				smallText: `Luxmc v${APP_VERSION}`,
 				startTime: launcherStartTime,
 				inGame: false,
 				buttons: [
-					{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-r92.pages.dev" },
-					{ label: uiText("common.download"), url: "https://luxmc-r92.pages.dev/#download" }
+					{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-2.sldz.shop" },
+					{ label: uiText("common.download"), url: "https://luxmc-official-2.sldz.shop/#download" }
 				]
 			}).catch(() => {});
 		}, 300);
@@ -1024,7 +1055,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	</div>
 {/if}
 <UpdateModal />
-<div class="pointer-events-none fixed left-1/2 top-4 z-[150] flex w-[min(520px,calc(100vw-32px))] -translate-x-1/2 flex-col gap-2">
+<div class="pointer-events-none fixed left-1/2 top-12 z-[150] flex w-[min(520px,calc(100vw-32px))] -translate-x-1/2 flex-col gap-2">
     <div class="pointer-events-auto"><ModpackDownloadStatus /></div>
     <div class="pointer-events-auto"><DownloadProgressBar /></div>
 </div>
@@ -1032,21 +1063,21 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 <PlanRequiredModal />
 {#if shieldInfection}
 	<div class="fixed inset-0 z-[160] flex items-center justify-center bg-black/85 p-6 backdrop-blur-md" role="alertdialog" aria-modal="true" aria-label={uiText("ui.7ce1252e5213d251")}>
-		<div class="w-full max-w-lg rounded-3xl border border-red-500/40 bg-bg-elevated p-8 text-center shadow-2xl">
-			<div class="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-red-500/40 bg-red-500/20">
+		<div class="w-full max-w-lg rounded-lg border border-red-500/40 bg-bg-elevated p-8 text-center shadow-2xl">
+			<div class="mx-auto flex h-16 w-16 items-center justify-center rounded-md border border-red-500/40 bg-red-500/20">
 				<ShieldAlert class="h-8 w-8 text-red-400" />
 			</div>
 			<h2 class="mt-4 text-xl font-black text-red-100">{uiText("ui.7ce1252e5213d251")}</h2>
 			<p class="mt-2 text-sm leading-relaxed text-red-200/90">{uiText("ui.af287dc454f68b57", {arg0: shieldInfection.instanceName ?? uiText("ui.dca9c88d7ff49ac9")})}</p>
 			<ul class="mt-4 max-h-40 space-y-1.5 overflow-y-auto text-left">
 				{#each shieldInfection.threats as threat}
-					<li class="rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-[11px] text-red-200/90"><span class="font-bold break-all">{threat.fileName}</span> — {threat.threatType}</li>
+					<li class="rounded-sm border border-red-500/20 bg-red-500/10 px-3 py-2 text-[11px] text-red-200/90"><span class="font-bold break-all">{threat.fileName}</span> — {threat.threatType}</li>
 				{/each}
 			</ul>
 			<p class="mt-3 text-[11px] leading-relaxed text-red-300/80">{uiText("ui.f0500719756fc632")}</p>
 			<div class="mt-6 flex flex-wrap items-center justify-center gap-3">
-				<button type="button" class="rounded-xl border border-red-500/50 bg-red-500/25 px-5 py-2.5 text-sm font-bold text-red-100 transition hover:bg-red-500/35" onclick={dismissInfectionToCatalog}>{uiText("ui.88e27f9304a23fbf")}</button>
-				<button type="button" class="rounded-xl border border-border px-5 py-2.5 text-sm font-semibold text-fg-muted transition hover:text-fg" onclick={() => shieldInfection = null}>{uiText("ui.5ad3dbd1242a4cea")}</button>
+				<button type="button" class="cursor-pointer rounded-sm border border-red-500/50 bg-red-500/25 px-5 py-2.5 text-sm font-bold text-red-100 transition hover:bg-red-500/35" onclick={dismissInfectionToCatalog}>{uiText("ui.88e27f9304a23fbf")}</button>
+				<button type="button" class="cursor-pointer rounded-sm border border-border px-5 py-2.5 text-sm font-semibold text-fg-muted transition hover:text-fg" onclick={() => shieldInfection = null}>{uiText("ui.5ad3dbd1242a4cea")}</button>
 			</div>
 		</div>
 	</div>
@@ -1057,27 +1088,29 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 <ClientOverlayModal />
 {#if appState.showProfileModal}
     {#await import('$lib/components/profile/ProfileModal.svelte')}
-        <div role="status" class="fixed right-5 top-5 z-[100] flex items-center gap-4 rounded-xl border border-border bg-bg-elevated p-4 text-sm text-fg">{uiText('performance.profileLoading')}<button type="button" onclick={()=>appState.showProfileModal=false}>{uiText('performance.close')}</button></div>
+        <div role="status" class="fixed right-5 top-12 z-[100] flex items-center gap-4 rounded-sm border border-border bg-bg-elevated p-4 text-sm text-fg">{uiText('performance.profileLoading')}<button type="button" onclick={()=>appState.showProfileModal=false}>{uiText('performance.close')}</button></div>
     {:then module}
         <module.default onClose={() => appState.showProfileModal = false} />
     {:catch}
-        <div role="alert" class="fixed right-5 top-5 z-[100] flex items-center gap-4 rounded-xl border border-border bg-bg-elevated p-4 text-sm text-fg">{uiText('performance.profileFailed')}<button type="button" onclick={()=>appState.showProfileModal=false}>{uiText('performance.close')}</button></div>
+        <div role="alert" class="fixed right-5 top-12 z-[100] flex items-center gap-4 rounded-sm border border-border bg-bg-elevated p-4 text-sm text-fg">{uiText('performance.profileFailed')}<button type="button" onclick={()=>appState.showProfileModal=false}>{uiText('performance.close')}</button></div>
     {/await}
 {/if}
+
+{#if publicProfile.open || publicProfileLoaded}
+    {#await loadPublicProfile()}
+        {#if publicProfile.open}<div role="status" class="fixed right-5 top-12 z-[100] flex items-center gap-4 rounded-sm border border-border bg-bg-elevated p-4 text-sm text-fg">{uiText('performance.profileLoading')}<button type="button" onclick={()=>publicProfile.close()}>{uiText('performance.close')}</button></div>{/if}
+    {:then module}
+        <module.default />
+    {:catch}
+        {#if publicProfile.open}<div role="alert" class="fixed right-5 top-12 z-[100] flex items-center gap-4 rounded-sm border border-border bg-bg-elevated p-4 text-sm text-fg">{uiText('performance.profileFailed')}<button type="button" onclick={()=>publicProfile.close()}>{uiText('performance.close')}</button></div>{/if}
+    {/await}
+{/if}
+<VoiceCallBanner />
+<ActiveGameMonitor />
 
 </ErrorBoundary>
 
 <ModpackUpdateStatus />
 <BedrockDownloadStatus />
 <RoomPreparationStatus />
-
-{#if publicProfile.open || publicProfileLoaded}
-    {#await loadPublicProfile()}
-        {#if publicProfile.open}<div role="status" class="fixed right-5 top-5 z-[100] flex items-center gap-4 rounded-xl border border-border bg-bg-elevated p-4 text-sm text-fg">{uiText('performance.profileLoading')}<button type="button" onclick={()=>publicProfile.close()}>{uiText('performance.close')}</button></div>{/if}
-    {:then module}
-        <module.default />
-    {:catch}
-        {#if publicProfile.open}<div role="alert" class="fixed right-5 top-5 z-[100] flex items-center gap-4 rounded-xl border border-border bg-bg-elevated p-4 text-sm text-fg">{uiText('performance.profileFailed')}<button type="button" onclick={()=>publicProfile.close()}>{uiText('performance.close')}</button></div>{/if}
-    {/await}
-{/if}
 
