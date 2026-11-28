@@ -6,9 +6,9 @@ const path = require('node:path');
 const base = process.env.LUXMC_SITE_URL || 'http://127.0.0.1:8790/';
 const output = process.env.LUXMC_SITE_LANGUAGE_OUTPUT;
 const languages = {
-    pt: { titles: ['Sua biblioteca.', 'Seus mods.', 'Sua turma.', 'Seu espaço.'], friends: 'Perfis públicos, favoritos e convites.', space: 'Crie pastas com nome e imagem', cta: 'Encontre seu plano', heading: 'Seu mundo.', download: 'Baixar LuxMC' },
-    en: { titles: ['Your library.', 'Your mods.', 'Your friends.', 'Your space.'], friends: 'Public profiles, favourites and invitations.', space: 'Create folders with a name and image', cta: 'Find your plan', heading: 'Your world.', download: 'Download LuxMC' },
-    es: { titles: ['Tu biblioteca.', 'Tus mods.', 'Tus amigos.', 'Tu espacio.'], friends: 'Perfiles públicos, favoritos e invitaciones.', space: 'Crea carpetas con nombre e imagen', cta: 'Encuentra tu plan', heading: 'Tu mundo.', download: 'Descargar LuxMC' }
+    pt: { titles: ['Sua biblioteca.', 'Seus mods.', 'Sua turma.', 'Seu espaço.'], friends: 'Chat de voz HD com supressor de ruído', space: 'Crie pastas com nome e imagem', cta: 'Encontre seu plano', heading: 'Seu mundo.', download: 'Baixar LuxMC' },
+    en: { titles: ['Your library.', 'Your mods.', 'Your friends.', 'Your space.'], friends: 'HD voice chat with noise suppression', space: 'Create folders with a name and image', cta: 'Find your plan', heading: 'Your world.', download: 'Download LuxMC' },
+    es: { titles: ['Tu biblioteca.', 'Tus mods.', 'Tus amigos.', 'Tu espacio.'], friends: 'Chat de voz HD con supresor de ruido', space: 'Crea carpetas con nombre e imagen', cta: 'Encuentra tu plan', heading: 'Tu mundo.', download: 'Descargar LuxMC' }
 };
 
 (async () => {
