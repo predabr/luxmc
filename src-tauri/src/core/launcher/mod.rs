@@ -2334,7 +2334,8 @@ mod tests {
         profile.ram_mb = Some(0);
         profile.jvm_args = Some("-Xms512M".into());
         let args = launcher.build_jvm_args(&detail, &[], &path, &path, &profile, &[]).unwrap();
-        assert_ne!(args.iter().find(|arg| arg.starts_with("-Xmx")).map(String::as_str), Some("-Xmx3072M"));
+        let auto_xmx = format!("-Xmx{}M", launcher.compute_auto_ram(false, false, 0).max(256));
+        assert_eq!(args.iter().find(|arg| arg.starts_with("-Xmx")).map(String::as_str), Some(auto_xmx.as_str()));
         assert_eq!(args.iter().filter(|arg| arg.starts_with("-Xms")).collect::<Vec<_>>(), vec!["-Xms512M"]);
     }
 

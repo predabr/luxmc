@@ -196,10 +196,6 @@ fn file_stamp(meta: &std::fs::Metadata) -> Option<String> {
     Some(format!("{}:{}", meta.len(), mtime))
 }
 
-fn cache_entry_matches_stamp(entry: &str, stamp: &str) -> bool {
-    entry.strip_prefix(stamp).is_some_and(|rest| rest.starts_with(':'))
-}
-
 fn cache_entry_hash(entry: &str) -> &str {
     entry.rsplit(':').next().unwrap_or(entry)
 }
@@ -234,12 +230,6 @@ fn scan_file(
                 .get(&path_key)
                 .cloned()
         });
-    if let (Some(ref stamp_val), Some(ref entry)) = (&stamp, &previous_entry) {
-        if cache_entry_matches_stamp(entry, stamp_val) {
-            cache_update(path, Some(entry.clone()));
-            return Ok(Vec::new());
-        }
-    }
     let mut sha256 = Sha256::new();
     let mut sha1 = Sha1::new();
     let mut chunk = [0u8; 64 * 1024];

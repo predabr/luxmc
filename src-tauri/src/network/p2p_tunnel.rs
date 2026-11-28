@@ -987,6 +987,8 @@ mod tests {
     use super::*;
     use tokio::net::UdpSocket;
 
+    static LAN_PORT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     #[tokio::test]
     async fn dedicated_resource_pack_is_delivered_to_a_separate_guest_process_over_quic() {
         let temporary=tempfile::tempdir().unwrap();let path=temporary.path().join("pack.zip");tokio::fs::write(&path,b"encrypted-resource-pack-fixture").await.unwrap();
@@ -1053,6 +1055,7 @@ mod tests {
 
     #[tokio::test]
     async fn lan_discovery_on_physical_interface_connects_to_encrypted_proxy() {
+        let _lan_port_guard = LAN_PORT_LOCK.lock().await;
         let interfaces = super::super::lan_advertiser::interfaces();
         let physical = interfaces.iter().any(|ip| !ip.is_loopback());
         let socket = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::DGRAM, Some(socket2::Protocol::UDP)).unwrap();
@@ -1152,6 +1155,7 @@ mod tests {
 
     #[tokio::test]
     async fn automatic_room_follows_world_changes_without_rejoining() {
+        let _lan_port_guard = LAN_PORT_LOCK.lock().await;
         async fn world() -> (u16, JoinHandle<()>, JoinHandle<()>) {
             let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
             let port = listener.local_addr().unwrap().port();
