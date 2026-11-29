@@ -33,11 +33,21 @@ await cp(website, join(output, "website"), {
         const parts = source.split(/[\\/]/);
         const name = parts[parts.length - 1];
         if (excluded.has(name)) return false;
-        if (parts.includes("benchmarks")) return false;
+        if (parts.includes("benchmarks") || parts.includes(".wrangler")) return false;
         if (name === ".DS_Store") return false;
         return true;
     }
 });
+
+async function pruneEmpty(directory) {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const path = join(directory, entry.name);
+        await pruneEmpty(path);
+        if (!(await readdir(path)).length) await rm(path, { recursive: true, force: true });
+    }
+}
+await pruneEmpty(output);
 
 let files = 0;
 let bytes = 0;
@@ -56,12 +66,13 @@ await measure(output);
 console.log(`Pacote criado em ${output}`);
 console.log(`${files} arquivos, ${(bytes / 1024 / 1024).toFixed(2)} MiB`);
 
+const roots = await readdir(output);
 let zipped = false;
 if (process.platform === "win32") {
-    const result = spawnSync("powershell", ["-NoProfile", "-Command", `Compress-Archive -Path '${output}\\*' -DestinationPath '${archive}' -Force`], { stdio: "inherit", windowsHide: true });
+    const result = spawnSync("tar", ["-a", "-cf", archive, "-C", output, ...roots], { stdio: "inherit", windowsHide: true });
     zipped = result.status === 0;
 } else {
-    const result = spawnSync("zip", ["-qr", archive, "."], { cwd: output, stdio: "inherit" });
+    const result = spawnSync("zip", ["-qr", archive, ...roots], { cwd: output, stdio: "inherit" });
     zipped = result.status === 0;
 }
 

@@ -1,11 +1,29 @@
-import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { digest, randomToken } from './accounts.js';
 import { microsoftJson, type microsoftConfiguration } from './microsoft.js';
 import type { Database } from './types.js';
 
 const consumerTenant = '9188040d-6c67-4c5b-b112-36a304b66dad';
 const issuer = `https://login.microsoftonline.com/${consumerTenant}/v2.0`;
-const keys = createRemoteJWKSet(new URL('https://login.microsoftonline.com/consumers/discovery/v2.0/keys'), { timeoutDuration: 8000 });
+const keysUrl = 'https://login.microsoftonline.com/consumers/discovery/v2.0/keys';
+let cachedKeys: { values: any[]; at: number } | null = null;
+
+async function signingKeys() {
+    const now = Date.now();
+    if (cachedKeys && now - cachedKeys.at < 300000) return cachedKeys.values;
+    const response = await fetch(keysUrl, { headers: { Accept: 'application/json' } });
+    if (!response.ok) throw new Error('Microsoft key discovery unavailable');
+    const document: any = await response.json();
+    if (!Array.isArray(document?.keys)) throw new Error('Microsoft key set invalid');
+    cachedKeys = { values: document.keys, at: now };
+    return cachedKeys.values;
+}
+
+function decodeBase64Url(value: string) {
+    if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error('Invalid token encoding');
+    const base64 = value.replace(/-/g, '+').replace(/_/g, '/');
+    const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='));
+    return Uint8Array.from(binary, character => character.charCodeAt(0));
+}
 export const MICROSOFT_LINK_COOKIE = '__Host-luxmc-microsoft-link';
 export const microsoftNonce = (verifier: string) => digest(`luxmc-microsoft-identity:${verifier}`);
 export const microsoftLinkCookie = (value: string, age = 7 * 86400) => `${MICROSOFT_LINK_COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
@@ -22,11 +40,25 @@ export async function verifiedMicrosoftIdentity(code: string, verifier: string, 
 
 export async function verifyMicrosoftToken(token: unknown, nonce: string, configuration: NonNullable<ReturnType<typeof microsoftConfiguration>>) {
     if (typeof token !== 'string' || token.length > 32000) throw new Error('Missing Microsoft identity token');
-    const { payload } = await jwtVerify(token, keys, {
-        issuer, audience: configuration.clientId, algorithms: ['RS256'],
-        requiredClaims: ['sub', 'exp', 'iat', 'nonce', 'tid'], clockTolerance: 60, maxTokenAge: '15m'
-    });
-    if (payload.tid !== consumerTenant || payload.nonce !== nonce || typeof payload.sub !== 'string' || !payload.sub || payload.sub.length > 255) throw new Error('Invalid Microsoft identity');
+    const parts = token.split('.');
+    if (parts.length !== 3) throw new Error('Invalid Microsoft identity token');
+    let header: any;
+    let payload: any;
+    try {
+        header = JSON.parse(new TextDecoder().decode(decodeBase64Url(parts[0])));
+        payload = JSON.parse(new TextDecoder().decode(decodeBase64Url(parts[1])));
+    }
+    catch {
+        throw new Error('Invalid Microsoft identity token');
+    }
+    if (header?.alg !== 'RS256' || typeof header.kid !== 'string' || header.kid.length > 128) throw new Error('Unsupported Microsoft token');
+    const jwk = (await signingKeys()).find((candidate: any) => candidate?.kid === header.kid && candidate.alg === 'RS256' && candidate.use === 'sig');
+    if (!jwk) throw new Error('Microsoft signing key unavailable');
+    const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    const signatureValid = await crypto.subtle.verify({ name: 'RSASSA-PKCS1-v1_5' }, key, decodeBase64Url(parts[2]), new TextEncoder().encode(`${parts[0]}.${parts[1]}`));
+    if (!signatureValid) throw new Error('Invalid Microsoft token signature');
+    const now = Math.floor(Date.now() / 1000);
+    if (payload?.iss !== issuer || payload?.aud !== configuration.clientId || payload?.tid !== consumerTenant || payload?.nonce !== nonce || typeof payload?.sub !== 'string' || !payload.sub || payload.sub.length > 255 || !Number.isFinite(payload?.exp) || !Number.isFinite(payload?.iat) || payload.exp <= now - 60 || payload.iat >= now + 60 || now - payload.iat > 960 || payload.exp <= payload.iat) throw new Error('Invalid Microsoft identity');
     const label = (typeof payload.preferred_username === 'string' ? payload.preferred_username : typeof payload.name === 'string' ? payload.name : 'Microsoft').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 200);
     return { subject: await digest(`${issuer}\n${configuration.clientId}\n${payload.sub}`), label };
 }
