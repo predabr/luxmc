@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # Luxmc Launcher - Linux & Arch Linux Auto-Installer
-# https://luxmc.pages.dev
+# https://luxmc-official-3.sldz.shop
 # ==============================================================================
 
 set -euo pipefail
