@@ -109,6 +109,10 @@ class NodeSqliteDatabase {
             run: async () => {
                 const result = statement.run();
                 return { success: true, meta: { changes: Number(result.changes), last_row_id: Number(result.lastInsertRowid ?? 0) } };
+            },
+            execute: () => {
+                const result = statement.run();
+                return { success: true, meta: { changes: Number(result.changes), last_row_id: Number(result.lastInsertRowid ?? 0) } };
             }
         };
     }

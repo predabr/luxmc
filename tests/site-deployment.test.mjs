@@ -113,6 +113,10 @@ test("site host serves the website, API and migrations from a persistent SQLite 
         assert.equal(session.status, 200);
         assert.deepEqual(await session.json(), { user: null });
 
+        const tunnels = await fetch(`${origin}/api/tunnels/list`);
+        assert.equal(tunnels.status, 200);
+        assert.deepEqual((await tunnels.json()).servers, []);
+
         const social = await fetch(`${origin}/api/social/register`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
         assert.equal(social.status, 401);
         assert.equal((await social.json()).error, "Authentication required");
