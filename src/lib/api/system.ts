@@ -189,7 +189,7 @@ export async function deleteFileOrDir(path: string): Promise<void> {
 }
 
 export async function openPortalAccount(mode: "login" | "register" | "recover"): Promise<void> {
-    const url = `https://luxmc-official-2.sldz.shop/conta.html?mode=${mode}`;
+    const url = `https://luxmc-official-3.sldz.shop/conta.html?mode=${mode}`;
     if (typeof window !== "undefined" && window.electronAPI) {
         await api.invoke<boolean>("open_url", { url });
     } else {

@@ -1,0 +1,13 @@
+{
+  "name": "luxmc-site-host",
+  "version": "4.1.1",
+  "private": true,
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

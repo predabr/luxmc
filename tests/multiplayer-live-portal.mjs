@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes, createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 
-const base = "https://luxmc-r92.pages.dev";
+const base = "https://luxmc-official-3.sldz.shop";
 const users = [];
 let socket;
 let snapshots = [];

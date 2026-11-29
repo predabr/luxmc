@@ -8,13 +8,7 @@ export const json = (value: any, status: any = 200, extra: any = {}) => new Resp
 export const publicAccount = (row: any) => ({ id: row.id, username: row.username, socialId: row.social_id, preferences: JSON.parse(row.preferences), revision: row.revision, ...(row.auth_provider === 'microsoft' ? { provider: 'microsoft' } : {}) });
 export const validNickname = (value: any) => typeof value === "string" && /^[A-Za-z0-9_]{3,16}$/.test(value);
 export const validPassword = (value: any) => typeof value === "string" && value.length >= 8 && value.length <= 128;
-export const SITE_ORIGINS = [
-    "https://luxmc-official-2.sldz.shop",
-    "https://https-luxmc-official-2.sldz.shop",
-    "https://luxmc-r92.pages.dev",
-    "https://luxmc.top",
-    "https://www.luxmc.top"
-];
+export const SITE_ORIGINS = ["https://luxmc-official-3.sldz.shop"];
 const ALLOWED_ORIGIN_PATTERNS = [
     "tauri://localhost",
     "http://localhost:1420",
@@ -30,8 +24,6 @@ export const sameOrigin = (request: any) => {
     if (!origin)
         return true;
     if (ALLOWED_ORIGIN_PATTERNS.includes(origin))
-        return true;
-    if (/^https:\/\/([a-z0-9-]+\.)?luxmc-r92\.pages\.dev$/i.test(origin) || /^https:\/\/[a-z0-9-]*luxmc[a-z0-9-]*\.sldz\.shop$/i.test(origin))
         return true;
     try {
         const reqOrigin = new URL(request.url).origin;

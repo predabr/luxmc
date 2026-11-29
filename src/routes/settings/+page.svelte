@@ -966,7 +966,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					</div>
 					<button
 						type="button"
-						onclick={() => openUrl("https://luxmc-r92.pages.dev")}
+						onclick={() => openUrl("https://luxmc-official-3.sldz.shop")}
 						class={launcherButton({ variant: "primary", size: "sm", class: "flex shrink-0 items-center gap-2 rounded-sm" })}
 					>
 						<span>{t("settings.openWebPortal")}</span>

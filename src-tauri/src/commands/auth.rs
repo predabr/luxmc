@@ -720,7 +720,7 @@ pub async fn auth_resolve_texture(url: String) -> AppResult<String> {
     let http = crate::state::shared_no_redirect_http();
     let mut target = url::Url::parse(&url).map_err(|_| AppError::InvalidInput("URL de textura inválida".into()))?;
     for _ in 0..4 {
-        if target.scheme() != "https" || !target.username().is_empty() || target.password().is_some() || !matches!(target.host_str(), Some("mineskin.eu" | "mc-heads.net" | "minotar.net" | "crafatar.com" | "textures.minecraft.net" | "s.namemc.com" | "luxmc-r92.pages.dev" | "luxmc-official-2.sldz.shop")) {
+        if target.scheme() != "https" || !target.username().is_empty() || target.password().is_some() || !matches!(target.host_str(), Some("mineskin.eu" | "mc-heads.net" | "minotar.net" | "crafatar.com" | "textures.minecraft.net" | "s.namemc.com" | "luxmc-official-3.sldz.shop")) {
             return Err(AppError::InvalidInput("Provedor de textura não permitido".into()));
         }
         let response = http.get(target.clone()).timeout(std::time::Duration::from_secs(6)).send().await?;

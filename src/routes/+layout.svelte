@@ -663,8 +663,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				smallText: cover ? `${pName} · ${loader}` : `Luxmc · ${loader}`,
 				startTime: gameStartTime || launcherStartTime,
 				buttons: [
-					{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-2.sldz.shop" },
-					{ label: uiText("common.download"), url: "https://luxmc-official-2.sldz.shop/#download" }
+					{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
+					{ label: uiText("common.download"), url: "https://luxmc-official-3.sldz.shop/#download" }
 				]
 			}).catch(() => {});
 		});
@@ -787,8 +787,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					startTime: launcherStartTime,
 					inGame: false,
 					buttons: [
-						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-2.sldz.shop" },
-						{ label: uiText("common.download"), url: "https://luxmc-official-2.sldz.shop/#download" }
+						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
+						{ label: uiText("common.download"), url: "https://luxmc-official-3.sldz.shop/#download" }
 					]
 				}).catch(() => {});
 			}
@@ -916,8 +916,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				startTime: launcherStartTime,
 				inGame: false,
 				buttons: [
-					{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-2.sldz.shop" },
-					{ label: uiText("common.download"), url: "https://luxmc-official-2.sldz.shop/#download" }
+					{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
+					{ label: uiText("common.download"), url: "https://luxmc-official-3.sldz.shop/#download" }
 				]
 			}).catch(() => {});
 		}, 300);

@@ -778,7 +778,7 @@ pub fn plugins_publish(id: String, publicBase: Option<String>) -> AppResult<Publ
     let root = plugins_root()?;
     let base = publicBase
         .filter(|value| value.starts_with("https://"))
-        .unwrap_or_else(|| "https://luxmc-official-2.sldz.shop/plugins".to_string());
+        .unwrap_or_else(|| "https://luxmc-official-3.sldz.shop/plugins".to_string());
     publish_at(&root, &id, &base)
 }
 

@@ -8,7 +8,7 @@ function database() {
     async run() { if(sql.startsWith("INSERT OR IGNORE")) {const [key,kind,payload,expires_at]=args; if(rows.has(key)) return {meta:{changes:0}}; rows.set(key,{kind,payload,expires_at});} return {meta:{changes:1}}; }
   };}};}};
 }
-const request = (db,code,body) => onRequest({request:new Request(`https://luxmc-r92.pages.dev/api/invites/${code}`,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),params:{code},env:{SOCIAL_DB:db}});
+const request = (db,code,body) => onRequest({request:new Request(`https://luxmc-official-3.sldz.shop/api/invites/${code}`,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),params:{code},env:{SOCIAL_DB:db}});
 test("short room and instance codes resolve without account and expire",async()=>{
   const db=database(); const codes=[];
   for(const [kind,payload] of [["room","LUX-1234|luxmc-world:fixture"],["instance",JSON.stringify({name:"Fixture",mcVersion:"1.21.4",loader:"vanilla",mods:[]})]]) {

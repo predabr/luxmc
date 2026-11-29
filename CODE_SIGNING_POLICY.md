@@ -28,7 +28,7 @@ Releases advertised as Authenticode-signed must require successful publisher sig
 
 ## Privacy
 
-See the [Luxmc privacy policy](https://luxmc-official-2.sldz.shop/privacidade). Application contact data is provided by the maintainer to SignPath for account administration and review under the [SignPath privacy policy](https://signpath.io/privacy-policy).
+See the [Luxmc privacy policy](https://luxmc-official-3.sldz.shop/privacidade). Application contact data is provided by the maintainer to SignPath for account administration and review under the [SignPath privacy policy](https://signpath.io/privacy-policy).
 
 Signing submissions are limited to public project build artifacts and build-origin metadata. They must not contain users' Microsoft or Luxmc tokens, passwords, worlds, private invitations, installed instances, or local account data. No runtime user telemetry is sent to SignPath by the launcher.
 

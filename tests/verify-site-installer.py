@@ -9,7 +9,7 @@ version = json.loads(Path('package.json').read_text(encoding='utf-8'))['version'
 local = Path('release-windows/Lux MC Launcher.exe')
 expected = hashlib.sha256(local.read_bytes()).hexdigest()
 local_bytes = local.read_bytes()
-url = 'https://luxmc-r92.pages.dev/download/windows?validation=' + str(time.time_ns())
+url = 'https://luxmc-official-3.sldz.shop/download/windows?validation=' + str(time.time_ns())
 headers = {'User-Agent':'Luxmc-delivery-validation/' + version,'Cache-Control':'no-cache'}
 with urllib.request.urlopen(urllib.request.Request(url, headers=headers, method='HEAD'), timeout=60) as response:
     assert response.status == 200

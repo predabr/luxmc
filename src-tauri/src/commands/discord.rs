@@ -365,7 +365,7 @@ pub async fn discord_set_activity(
             }
         } else {
             activity_obj["buttons"] = serde_json::json!([
-                { "label": "Baixar Luxmc", "url": "https://luxmc-official-2.sldz.shop" }
+                { "label": "Baixar Luxmc", "url": "https://luxmc-official-3.sldz.shop" }
             ]);
         }
 
@@ -434,7 +434,7 @@ mod tests {
         assert_eq!(activity_text("Playing\nMinecraft",128), "Playing Minecraft");
         let buttons = activity_buttons(vec![
             DiscordButton {label:"Invalid".into(),url:"https://user:secret@example.com".into()},
-            DiscordButton {label:"Download".into(),url:"https://luxmc-official-2.sldz.shop".into()},
+            DiscordButton {label:"Download".into(),url:"https://luxmc-official-3.sldz.shop".into()},
             DiscordButton {label:"Project".into(),url:"https://modrinth.com".into()},
             DiscordButton {label:"Extra".into(),url:"https://example.com".into()},
         ]);

@@ -39,7 +39,7 @@ def call(command, args=None):
             return response['result']
 
 def modrinth(path):
-    request = urllib.request.Request('https://api.modrinth.com/v2/'+path, headers={'User-Agent':'Luxmc-validation/3.0.2 (https://luxmc-r92.pages.dev)'})
+    request = urllib.request.Request('https://api.modrinth.com/v2/'+path, headers={'User-Agent':'Luxmc-validation/4.1.1 (https://luxmc-official-3.sldz.shop)'})
     with urllib.request.urlopen(request, timeout=30) as response:
         return json.load(response)
 

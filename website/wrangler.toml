@@ -6,9 +6,3 @@ pages_build_output_dir = "."
 WINDOWS_LOCAL_VERSION = "4.1.1"
 WINDOWS_LOCAL_BUILD = "4.0.1-build.40981660048.1"
 OWNER_SOCIAL_ID = "c92226ee-89f7-47c1-83f4-48874455aea6"
-SOCIAL_STREAM_URL = "wss://luxmc-social-stream.waydroid917.workers.dev/connect"
-
-[[d1_databases]]
-binding = "SOCIAL_DB"
-database_name = "luxmc-social"
-database_id = "05cc2118-70ab-4b39-8937-4789d59b57b4"

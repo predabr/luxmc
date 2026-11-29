@@ -376,7 +376,7 @@ ipcMain.handle("luxmc:invoke", async (event, { command, args }: { command: strin
   if (command === "open_portal") {
     const paths: Record<string, string> = { home: "", catalog: "#mods", news: "#changelog", skins: "skins.html" };
     if (typeof args?.section !== "string" || !Object.hasOwn(paths, args.section)) throw new Error("Página do portal inválida");
-    await shell.openExternal(`https://luxmc-official-2.sldz.shop/${paths[args.section]}`);
+    await shell.openExternal(`https://luxmc-official-3.sldz.shop/${paths[args.section]}`);
     return;
   }
   if (command === "ping") {

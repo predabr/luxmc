@@ -14,7 +14,7 @@ public class SharedAppearanceProbe {
                 if (!"https".equals(protocol)) return null;
                 return new URLStreamHandler() {
                     protected URLConnection openConnection(URL url) throws IOException {
-                        if (!"luxmc-r92.pages.dev".equals(url.getHost()) || !url.getPath().equals("/api/appearance/LuxmcPeer")) throw new IOException("Unexpected address");
+                        if (!"luxmc-official-3.sldz.shop".equals(url.getHost()) || !url.getPath().equals("/api/appearance/LuxmcPeer")) throw new IOException("Unexpected address");
                         return new HttpURLConnection(url) {
                             public void connect() {}
                             public void disconnect() {}

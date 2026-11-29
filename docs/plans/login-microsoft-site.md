@@ -22,13 +22,13 @@ O botão em `/conta` usa autorização com código e PKCE, com estado de dez min
 
 No cadastro Microsoft Entra do aplicativo Luxmc, habilitar contas Microsoft pessoais e cadastrar a plataforma **Web**, com retorno exato:
 
-`https://luxmc-r92.pages.dev/api/microsoft/callback`
+`https://luxmc-official-3.sldz.shop/api/microsoft/callback`
 
 No Cloudflare Pages, projeto `luxmc`, configurar em produção:
 
 - `MICROSOFT_CLIENT_ID`: ID do aplicativo cadastrado no Entra.
 - `MICROSOFT_CLIENT_SECRET`: segredo desse aplicativo, exclusivamente como secret do Cloudflare. Nunca incluir no repositório, frontend ou conversa.
-- `MICROSOFT_REDIRECT_URI`: opcional; o endereço acima é o padrão. Domínios próprios permitidos: `luxmc.top` e `www.luxmc.top`, sempre HTTPS e mesmo caminho.
+- `MICROSOFT_REDIRECT_URI`: opcional; o endereço acima é o padrão. O único domínio aceito é `luxmc-official-3.sldz.shop`, sempre HTTPS e mesmo caminho.
 
 Aplicar a migração `website/migrations/0017_microsoft_login.sql` antes do deploy. Sem configuração, o servidor retorna 503 com explicação; não há simulação de login.
 

@@ -43,7 +43,7 @@ pub(crate) fn portal_base() -> String {
             }
         }
     }
-    "https://luxmc-r92.pages.dev".into()
+    "https://luxmc-official-3.sldz.shop".into()
 }
 
 fn session_path(id: &str) -> AppResult<PathBuf> {

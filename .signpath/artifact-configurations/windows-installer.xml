@@ -5,7 +5,7 @@
   </parameters>
   <zip-file>
     <pe-file path="Lux MC Launcher.exe" product-name="Luxmc" product-version="${version}">
-      <authenticode-sign description="Luxmc Launcher" description-url="https://luxmc-r92.pages.dev" />
+      <authenticode-sign description="Luxmc Launcher" description-url="https://luxmc-official-3.sldz.shop" />
     </pe-file>
   </zip-file>
 </artifact-configuration>

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # Luxmc Launcher - Linux Complete Uninstaller
-# https://luxmc-r92.pages.dev
+# https://luxmc-official-3.sldz.shop
 # ==============================================================================
 set -e
 

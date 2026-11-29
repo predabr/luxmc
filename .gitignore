@@ -12,6 +12,9 @@ vite.config.ts.timestamp-*
 dist-electron
 release-electron
 /release-windows/
+/dist/luxmc-site-host/
+/dist/luxmc-site-host.zip
+/site-host/data/
 /website/releases/*.exe
 /Luxmc.exe
 *.log

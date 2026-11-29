@@ -9,9 +9,9 @@ import { officialNicknameExists } from "../website/lib/nicknames.js";
 import { sameOrigin } from "../website/lib/accounts.js";
 
 test('account mutations reject unrelated Pages sites and forged official origins', () => {
-  const check = origin => sameOrigin(new Request('https://luxmc-r92.pages.dev/api/account/preferences', { headers: { Origin: origin } }));
-  for (const origin of ['https://evil.pages.dev', 'https://luxmc-r92.pages.dev.evil.example', 'https://evil.luxmc.top', 'http://luxmc.top', 'http://localhost:9999']) assert.equal(check(origin), false, origin);
-  for (const origin of ['https://luxmc-r92.pages.dev', 'https://luxmc.top', 'http://tauri.localhost', 'tauri://localhost', 'http://localhost:1420']) assert.equal(check(origin), true, origin);
+  const check = origin => sameOrigin(new Request('https://luxmc-official-3.sldz.shop/api/account/preferences', { headers: { Origin: origin } }));
+  for (const origin of ['https://evil.pages.dev', 'https://luxmc-official-3.sldz.shop.evil.example', 'https://evil.luxmc.top', 'http://luxmc-official-3.sldz.shop', 'http://localhost:9999']) assert.equal(check(origin), false, origin);
+  for (const origin of ['https://luxmc-official-3.sldz.shop', 'http://tauri.localhost', 'tauri://localhost', 'http://localhost:1420']) assert.equal(check(origin), true, origin);
 });
 
 test.beforeEach(context => {

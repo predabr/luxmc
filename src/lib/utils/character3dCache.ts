@@ -3,7 +3,7 @@ import type { Mesh, MeshStandardMaterial, Texture } from "three";
 import { authResolveTexture } from "$lib/api/auth";
 import { loadTextureImage, textureCanvas, inferSkinModelType, classifyTexture } from "$lib/utils/textureImage";
 
-const PORTAL_APPEARANCE_BASE = "https://luxmc-r92.pages.dev/api/appearance";
+const PORTAL_APPEARANCE_BASE = "https://luxmc-official-3.sldz.shop/api/appearance";
 
 const renderCache = new Map<string, string>();
 const inFlight = new Map<string, Promise<string>>();

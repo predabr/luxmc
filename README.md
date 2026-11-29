@@ -3,9 +3,9 @@
   <h1>LuxMC Launcher 4.1</h1>
   <p><strong>Launcher gratuito de Minecraft para Windows, Linux e macOS.</strong><br />Instâncias isoladas, Modrinth &amp; CurseForge, chat de voz HD com supressor de ruído, transmissão 60 FPS, skins/capas NameMC e salas LAN P2P.</p>
   <p>
-    <a href="https://luxmc-official-2.sldz.shop">Site oficial</a> ·
+    <a href="https://luxmc-official-3.sldz.shop">Site oficial</a> ·
     <a href="https://github.com/predabr/luxmc/releases/latest">Downloads</a> ·
-    <a href="https://luxmc-official-2.sldz.shop/planos">Planos Plus &amp; Pro</a> ·
+    <a href="https://luxmc-official-3.sldz.shop/planos">Planos Plus &amp; Pro</a> ·
     <a href="https://discord.gg/CBVEXQ9t">Discord oficial</a> ·
     <a href="SECURITY.md">Segurança</a>
   </p>
@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="https://github.com/predabr/luxmc/releases/latest"><img src="https://img.shields.io/badge/vers%C3%A3o-4.1.0-3b82f6?style=flat-square" alt="Versão 4.1.0" /></a>
-  <a href="https://luxmc-official-2.sldz.shop"><img src="https://img.shields.io/badge/site-luxmc--official--2.sldz.shop-10b981?style=flat-square" alt="Site oficial do LuxMC" /></a>
+  <a href="https://luxmc-official-3.sldz.shop"><img src="https://img.shields.io/badge/site-luxmc--official--3.sldz.shop-10b981?style=flat-square" alt="Site oficial do LuxMC" /></a>
   <a href="https://discord.gg/CBVEXQ9t"><img src="https://img.shields.io/badge/Discord-Comunidade-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord oficial do LuxMC" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-GPLv3%20(Open%20Source%20OSI)-22c55e?style=flat-square" alt="Licença Open Source GNU GPLv3" /></a>
   <img src="https://img.shields.io/badge/desktop-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey?style=flat-square" alt="Desktop Windows, Linux e macOS" />
@@ -23,7 +23,7 @@
 
 **LuxMC** é um launcher de Minecraft moderno feito em **Rust + Tauri 2** no backend e **Svelte 5 + TypeScript + Tailwind CSS** na interface. Reúne gestão de instâncias Java, catálogos **Modrinth** e **CurseForge**, diagnóstico de crashes (**CrashDoctor**), verificação **Mod Shield**, **chat de voz HD**, **transmissão de tela 1080p 60 FPS**, **skins/capas via NameMC** e **salas LAN P2P / servidores dedicados**.
 
-**Linha atual: 4.1.0.** As correções da linha 4.1 recebem uma identificação própria de build. O código em `main` pode conter mudanças ainda não incluídas nos instaladores públicos; confira a [última release publicada](https://github.com/predabr/luxmc/releases/latest) ou baixe pelo [site oficial](https://luxmc-official-2.sldz.shop/#download).
+**Linha atual: 4.1.0.** As correções da linha 4.1 recebem uma identificação própria de build. O código em `main` pode conter mudanças ainda não incluídas nos instaladores públicos; confira a [última release publicada](https://github.com/predabr/luxmc/releases/latest) ou baixe pelo [site oficial](https://luxmc-official-3.sldz.shop/#download).
 
 **Open Source (OSI) sob GNU GPLv3.** O código-fonte do LuxMC é licenciado sob a [GNU General Public License v3.0 (GPLv3)](LICENSE), uma licença Open Source aprovada pela OSI — qualquer pessoa pode usar, estudar, modificar e redistribuir o projeto livremente respeitando os termos copyleft da GPLv3. Componentes e marcas de terceiros mantêm suas próprias licenças.
 
@@ -51,7 +51,7 @@
 
 ## Instalação
 
-- **Windows:** [instalador oficial](https://luxmc-official-2.sldz.shop/download/windows).
+- **Windows:** [instalador oficial](https://luxmc-official-3.sldz.shop/download/windows).
 - **Linux:** escolha AppImage, DEB, RPM ou pacote Arch nas [releases](https://github.com/predabr/luxmc/releases/latest). Use o formato correspondente à sua distribuição.
 - **macOS:** consulte os artefatos da release. A disponibilidade de um pacote não equivale a uma validação de todas as funções naquele sistema.
 
@@ -144,7 +144,7 @@ O site oferece QR Pix com valor e referência por pedido. O dono confere o créd
 | Efeitos do perfil | — | — | Brilho na capa, contorno e luzes animados |
 | Perfis de aparência sincronizados | — | 6 | 20 |
 
-Confira os [benefícios e valores no site](https://luxmc-official-2.sldz.shop/planos). A disponibilidade segue o plano confirmado pelo serviço. Wallpapers e o gerenciamento principal do Minecraft continuam gratuitos.
+Confira os [benefícios e valores no site](https://luxmc-official-3.sldz.shop/planos). A disponibilidade segue o plano confirmado pelo serviço. Wallpapers e o gerenciamento principal do Minecraft continuam gratuitos.
 
 ## Bedrock no Windows
 
@@ -188,4 +188,4 @@ Bibliotecas, componentes de rede, conteúdo dos packs, imagens dos usuários e m
 
 O projeto é Open Source sob **GPLv3** e segue os requisitos técnicos do programa gratuito da **SignPath Foundation** (repositório público, builds reproduzíveis via GitHub Actions com lockfiles e revisão manual antes de assinar). Uma candidatura anterior foi recusada enquanto o projeto ainda construía adoção pública; nenhum certificado Authenticode foi emitido até o momento. Assim que aprovado pela SignPath Foundation, a declaração oficial será: *"Free code signing provided by SignPath.io, certificate by SignPath Foundation"*.
 
-Enquanto isso, os instaladores Windows continuam sem assinatura Authenticode e contam com verificação Ed25519 e SHA-256 nos manifestos de download. Veja a [política de assinatura](CODE_SIGNING_POLICY.md), a [política de privacidade](https://luxmc-official-2.sldz.shop/privacidade) e a [página de assinatura no site](https://luxmc-official-2.sldz.shop/assinatura).
+Enquanto isso, os instaladores Windows continuam sem assinatura Authenticode e contam com verificação Ed25519 e SHA-256 nos manifestos de download. Veja a [política de assinatura](CODE_SIGNING_POLICY.md), a [política de privacidade](https://luxmc-official-3.sldz.shop/privacidade) e a [página de assinatura no site](https://luxmc-official-3.sldz.shop/assinatura).

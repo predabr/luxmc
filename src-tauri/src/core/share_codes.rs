@@ -1,6 +1,6 @@
 use crate::error::{AppError, AppResult};
 use serde::Deserialize;
-const PORTAL: &str = "https://luxmc-r92.pages.dev/api/invites";
+const PORTAL: &str = "https://luxmc-official-3.sldz.shop/api/invites";
 fn error(message: impl std::fmt::Display) -> AppError { AppError::InvalidState(format!("Código Luxmc: {message}")) }
 pub fn is_short_code(value: &str) -> bool { value.strip_prefix("LUXMC1-").is_some_and(|digits| digits.len() == 16 && digits.bytes().all(|b| b.is_ascii_digit())) }
 #[derive(Deserialize)]

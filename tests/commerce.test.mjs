@@ -39,7 +39,7 @@ test('owner panel rejects another account, spoofed role, missing credentials and
     for(const action of ['owner_queue','owner_updates','owner_review','owner_grant','owner_config','owner_find']) assert.equal((await f.call(action,alice,{owner:true,targetId:owner,username:'Owner',role:'owner'})).status,403);
     assert.equal((await f.call('status','unknown')).status,401);
     assert.equal((await f.call('status',owner,{}, {'Sec-Fetch-Site':'cross-site',Origin:'https://evil.test'})).status,403);
-    assert.equal((await f.call('status',owner,{}, {Origin:'https://luxmc-official-2.sldz.shop'})).status,200);
+    assert.equal((await f.call('status',owner,{}, {Origin:'https://luxmc-official-3.sldz.shop'})).status,200);
     const ticket=(await f.call('portal_ticket',alice,{owner:true})).body; assert.equal(ticket.path,'/planos');
     const competing=await Promise.all([f.call('exchange','unknown',{ticket:ticket.ticket}),f.call('exchange','unknown',{ticket:ticket.ticket})]);assert.deepEqual(competing.map(item=>item.status).sort(),[200,401]);
     const exchanged=competing.find(item=>item.status===200); assert.match(exchanged.headers.get('set-cookie'),/HttpOnly; Secure; SameSite=Strict/);

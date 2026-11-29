@@ -9,9 +9,9 @@ export async function onRequest({ request, env, params, waitUntil }: SiteContext
         if (!sameOrigin(request))
             return json({ error: "Origem não permitida." }, 403);
         if (!env || !env.SOCIAL_DB)
-            return json({ error: "O banco D1 (SOCIAL_DB) não está vinculado às Funções no painel do Cloudflare Pages. Vincule o D1 em Settings -> Functions -> D1 Bindings e faça um novo deploy." }, 503);
+            return json({ error: "O banco de dados do site não está configurado. Defina DB_PATH (ou SQLITE_PATH) no ambiente da hospedagem e reinicie a aplicação." }, 503);
         if (typeof env.AUTH_PEPPER !== "string" || env.AUTH_PEPPER.length < 32)
-            return json({ error: "A variável AUTH_PEPPER (segredo com no mínimo 32 caracteres) não está configurada no Cloudflare Pages. Adicione em Settings -> Environment Variables e faça um novo deploy." }, 503);
+            return json({ error: "A variável AUTH_PEPPER (segredo com no mínimo 32 caracteres) não está configurada no ambiente da hospedagem." }, 503);
         const db = env.SOCIAL_DB;
         const pepper = env.AUTH_PEPPER;
         const action = params.action;

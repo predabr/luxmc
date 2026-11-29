@@ -2,7 +2,7 @@ use crate::error::AppResult;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const PORT: u16 = 38457;
-const ORIGINS: [&str; 4] = ["https://luxmc-official-2.sldz.shop", "https://luxmc-r92.pages.dev", "https://luxmc.top", "https://www.luxmc.top"];
+const ORIGINS: [&str; 1] = ["https://luxmc-official-3.sldz.shop"];
 
 pub(crate) async fn portal_url(path: &str) -> AppResult<String> {
     let base = format!("{}{}", super::lux_account::portal_base(), path);
@@ -119,12 +119,12 @@ mod tests {
 
     #[test]
     fn portal_preserves_public_access_when_session_transfer_is_unavailable() {
-        let base = "https://luxmc-r92.pages.dev/#mods";
+        let base = "https://luxmc-official-3.sldz.shop/#mods";
         assert_eq!(transfer_url(base, None), base);
         assert_eq!(transfer_url(base, Some(&serde_json::json!({"ticket":"invalid"}))), base);
         assert_eq!(transfer_url(base, Some(&serde_json::json!({"ticket":"A".repeat(64)}))), base);
         let ticket = "a".repeat(64);
-        assert_eq!(transfer_url(base, Some(&serde_json::json!({"ticket":ticket}))), format!("https://luxmc-r92.pages.dev/#launcher_ticket={ticket}&section=mods"));
+        assert_eq!(transfer_url(base, Some(&serde_json::json!({"ticket":ticket}))), format!("https://luxmc-official-3.sldz.shop/#launcher_ticket={ticket}&section=mods"));
     }
 
     #[test]

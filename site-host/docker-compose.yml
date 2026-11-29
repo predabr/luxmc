@@ -1,0 +1,13 @@
+services:
+  luxmc-site:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      DATA_DIR: /app/data
+      DB_PATH: /app/data/luxmc.sqlite
+    volumes:
+      - ./data:/app/data

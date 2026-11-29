@@ -78,7 +78,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.cd9d119904babd9d"),
 				uiText("ui.a0ff55212743dab4")
 			],
-			link: "https://luxmc-official-2.sldz.shop"
+			link: "https://luxmc-official-3.sldz.shop"
 		},
 		{
 			id: "v2.0.1",
@@ -96,7 +96,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.bf90e88095e4ecd8"),
 				uiText("ui.8a402f9eaeba58d2")
 			],
-			link: "https://luxmc-official-2.sldz.shop"
+			link: "https://luxmc-official-3.sldz.shop"
 		},
 		{
 			id: "v2.0.0",
@@ -114,7 +114,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.bb4ee284878ded9b"),
 				uiText("ui.19be1747280647d3")
 			],
-			link: "https://luxmc-official-2.sldz.shop/#destaques"
+			link: "https://luxmc-official-3.sldz.shop/#destaques"
 		},
 		{
 			id: "v1.9.2",
@@ -132,7 +132,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.8bbb8dcfb9e00775"),
 				uiText("ui.2fd10527b9912607")
 			],
-			link: "https://luxmc-official-2.sldz.shop/#destaques"
+			link: "https://luxmc-official-3.sldz.shop/#destaques"
 		},
 		{
 			id: "v1.7.7",
@@ -150,7 +150,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.c8c8b2f76ad805aa"),
 				uiText("ui.252cbc324c42d602")
 			],
-			link: "https://luxmc-official-2.sldz.shop/#destaques"
+			link: "https://luxmc-official-3.sldz.shop/#destaques"
 		},
 		{
 			id: "v1.7.6",
@@ -169,7 +169,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.dc34523bec6cd82f"),
 				"Consumo reduzido para menos de 85 MB de RAM em repouso"
 			],
-			link: "https://luxmc-official-2.sldz.shop/#destaques"
+			link: "https://luxmc-official-3.sldz.shop/#destaques"
 		},
 		{
 			id: "v1.7.5",
@@ -188,7 +188,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.db03c8d72fc71e64"),
 				uiText("ui.19da4f5cb0f4f908")
 			],
-			link: "https://luxmc-official-2.sldz.shop/#releases"
+			link: "https://luxmc-official-3.sldz.shop/#releases"
 		},
 		{
 			id: "v1.7.4",
@@ -206,7 +206,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.6ffca4c4426897c7"),
 				uiText("ui.fdb88223360e88a2")
 			],
-			link: "https://luxmc-official-2.sldz.shop/#releases"
+			link: "https://luxmc-official-3.sldz.shop/#releases"
 		},
 		{
 			id: "v1.7.3",
@@ -224,7 +224,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.1ddb12a965b032dc"),
 				uiText("ui.0a47ae1305f6e136")
 			],
-			link: "https://luxmc-official-2.sldz.shop/#releases"
+			link: "https://luxmc-official-3.sldz.shop/#releases"
 		},
 		{
 			id: "v1.7.2",
@@ -241,7 +241,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.2febcf68a5a44202"),
 				uiText("ui.a7a647bcdd203080")
 			],
-			link: "https://luxmc-official-2.sldz.shop"
+			link: "https://luxmc-official-3.sldz.shop"
 		},
 		{
 			id: "v1.7.0",
@@ -257,7 +257,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.942166f7fc3901ee"),
 				uiText("ui.5158d73a8ba1db05")
 			],
-			link: "https://luxmc-official-2.sldz.shop"
+			link: "https://luxmc-official-3.sldz.shop"
 		},
 		{
 			id: "v1.6.5",
@@ -273,7 +273,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				uiText("ui.f549caaa9f79b580"),
 				uiText("ui.bb37364bf8f81835")
 			],
-			link: "https://luxmc-official-2.sldz.shop"
+			link: "https://luxmc-official-3.sldz.shop"
 		}
 	]);
 
@@ -284,7 +284,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
     })));
 
 	async function openWebsite(url?: string) {
-		const target = url || "https://luxmc-official-2.sldz.shop";
+		const target = url || "https://luxmc-official-3.sldz.shop";
 		try {
 			await openUrl(target);
 		} catch {
@@ -314,7 +314,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		<div class="flex items-center gap-3">
 			<button
 				type="button"
-				onclick={() => openWebsite("https://luxmc-official-2.sldz.shop")}
+				onclick={() => openWebsite("https://luxmc-official-3.sldz.shop")}
 				class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-2" })}
 			>
 				<Globe class="w-4 h-4 text-emerald-400" />

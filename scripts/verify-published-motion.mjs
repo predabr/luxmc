@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 
-const origin = 'https://luxmc-r92.pages.dev';
+const origin = 'https://luxmc-official-3.sldz.shop';
 const hashes = [];
 for (const file of ['revision.css', 'cinematic.js']) {
     const local = await readFile(`website/${file}`);

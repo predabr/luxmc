@@ -500,8 +500,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					startTime: Math.floor(Date.now() / 1000),
 					clientId: settings.value.discordClientId || undefined,
 					buttons: [
-						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-2.sldz.shop" },
-						{ label: uiText("ui.d4fb4e24ae3c7a8f"), url: "https://luxmc-official-2.sldz.shop/#download" }
+						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
+						{ label: uiText("ui.d4fb4e24ae3c7a8f"), url: "https://luxmc-official-3.sldz.shop/#download" }
 					]
 				}).catch(() => {});
 			}
