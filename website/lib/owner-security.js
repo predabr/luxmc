@@ -1,5 +1,6 @@
 import { digest, equalHash, json, limited, passwordHash, randomToken, sessionToken } from "./accounts.js";
 import { COMMERCE_COOKIE, fail, nowSeconds } from "./membership.js";
+import { primaryOwnerId } from "./owner.js";
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 function base32(bytes) {
   let output = "", bits = 0, value = 0;
@@ -69,11 +70,12 @@ async function requireOwnerSession(request, db, ownerId, fresh = false) {
   return session;
 }
 async function ownerCredentials(request, env, password, otp) {
-  if (!env.AUTH_PEPPER || env.AUTH_PEPPER.length < 32 || !env.OWNER_SOCIAL_ID) return fail("Acesso temporariamente indispon\xEDvel.", 503);
+  const ownerId = primaryOwnerId(env.OWNER_SOCIAL_ID);
+  if (!env.AUTH_PEPPER || env.AUTH_PEPPER.length < 32 || !ownerId) return fail("Acesso temporariamente indispon\xEDvel.", 503);
   const db = env.SOCIAL_DB;
   if (await limited(db, `owner-auth:${await digest(request.headers.get("CF-Connecting-IP") || "local")}`, 60, 5) || await limited(db, "owner-auth-global", 600, 30)) return fail("Aguarde antes de tentar novamente.", 429);
   if (typeof password !== "string" || password.length < 14 || password.length > 128) return fail("Senha ou c\xF3digo inv\xE1lido.", 401);
-  const config = await db.prepare("SELECT c.* FROM lux_commerce_config c JOIN social_users u ON u.id = ? WHERE c.id = 1 AND u.removed_at = 0").bind(env.OWNER_SOCIAL_ID).first();
+  const config = await db.prepare("SELECT c.* FROM lux_commerce_config c JOIN social_users u ON u.id = ? WHERE c.id = 1 AND u.removed_at = 0").bind(ownerId).first();
   if (!config?.owner_password_hash || !equalHash(await passwordHash(password, config.owner_password_salt, env.AUTH_PEPPER), config.owner_password_hash)) return fail("Senha ou c\xF3digo inv\xE1lido.", 401);
   if (config.owner_totp_secret) {
     const code = typeof otp === "string" ? otp.replace(/[\s-]/g, "").toUpperCase() : "";
@@ -92,21 +94,22 @@ async function ownerCredentials(request, env, password, otp) {
       const hash = await digest(`luxmc-owner-recovery:${code}`);
       if (hashes.includes(hash)) consumed = Boolean((await db.prepare("UPDATE lux_commerce_config SET owner_recovery_hashes = ? WHERE id = 1 AND owner_recovery_hashes = ? AND owner_totp_secret = ?").bind(JSON.stringify(hashes.filter((item) => item !== hash)), config.owner_recovery_hashes, config.owner_totp_secret).run()).meta.changes);
       if (consumed) await db.batch([
-        db.prepare("DELETE FROM lux_commerce_sessions WHERE social_id = ?").bind(env.OWNER_SOCIAL_ID),
-        db.prepare("DELETE FROM lux_commerce_tickets WHERE social_id = ?").bind(env.OWNER_SOCIAL_ID),
-        db.prepare("INSERT INTO lux_purchase_audit(id, social_id, actor, action, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), env.OWNER_SOCIAL_ID, env.OWNER_SOCIAL_ID, "security", "C\xF3digo de recupera\xE7\xE3o utilizado; outras sess\xF5es encerradas", nowSeconds())
+        db.prepare("DELETE FROM lux_commerce_sessions WHERE social_id = ?").bind(ownerId),
+        db.prepare("DELETE FROM lux_commerce_tickets WHERE social_id = ?").bind(ownerId),
+        db.prepare("INSERT INTO lux_purchase_audit(id, social_id, actor, action, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), ownerId, ownerId, "security", "C\xF3digo de recupera\xE7\xE3o utilizado; outras sess\xF5es encerradas", nowSeconds())
       ]);
     }
     if (!consumed) return fail("Senha ou c\xF3digo inv\xE1lido. Aguarde um c\xF3digo novo do autenticador.", 401);
   }
 }
-async function newOwnerSession(request, env, action) {
+async function newOwnerSession(request, env, action, targetOwnerId) {
+  const ownerId = targetOwnerId || primaryOwnerId(env.OWNER_SOCIAL_ID);
   const now = nowSeconds(), token = randomToken();
   const old = commerceCookie(request);
   const statements = [];
   if (old) statements.push(env.SOCIAL_DB.prepare("DELETE FROM lux_commerce_sessions WHERE token_hash = ?").bind(await digest(old)));
-  statements.push(env.SOCIAL_DB.prepare("INSERT INTO lux_commerce_sessions(token_hash, social_id, expires_at, verified_at, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?)").bind(await digest(token), env.OWNER_SOCIAL_ID, now + 900, now, now, now));
-  statements.push(env.SOCIAL_DB.prepare("INSERT INTO lux_purchase_audit(id, social_id, actor, action, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), env.OWNER_SOCIAL_ID, env.OWNER_SOCIAL_ID, "security", action, now));
+  statements.push(env.SOCIAL_DB.prepare("INSERT INTO lux_commerce_sessions(token_hash, social_id, expires_at, verified_at, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?)").bind(await digest(token), ownerId, now + 900, now, now, now));
+  statements.push(env.SOCIAL_DB.prepare("INSERT INTO lux_purchase_audit(id, social_id, actor, action, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), ownerId, ownerId, "security", action, now));
   await env.SOCIAL_DB.batch(statements);
   const response = json({ ok: true, csrfToken: await csrfFor(token) }, 200, { "Set-Cookie": `${COMMERCE_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=900` });
   response.headers.append("Set-Cookie", "__Host-luxmc=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0");

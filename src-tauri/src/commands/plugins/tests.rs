@@ -200,6 +200,21 @@ fn tampered_plugin_is_blocked_on_reenable() {
 }
 
 #[test]
+fn bundled_official_plugins_are_clean_and_installable() {
+    let root = temp_root("bundled-official");
+    let catalog = bundled_catalog().unwrap();
+    for plugin in &catalog.plugins {
+        let download_url = plugin.download_url.as_deref().unwrap_or_default();
+        let archive = bundled_archive(download_url).unwrap_or_else(|| panic!("missing archive for {}", plugin.id));
+        let record = install_at(&root, archive, None).unwrap_or_else(|error| panic!("{} failed: {error}", plugin.id));
+        assert_eq!(record.manifest.id, plugin.id);
+        assert!(record.scan.clean, "{} was blocked by Shield", plugin.id);
+        assert!(record.manifest.permissions.iter().all(|permission| PERMISSIONS.contains(&permission.as_str())));
+    }
+    assert_eq!(list_at(&root).unwrap().len(), catalog.plugins.len());
+}
+
+#[test]
 fn create_at_writes_manifest_and_source() {
     let root = temp_root("create");
     let record = create_at(&root, "my-tool", "Minha Ferramenta", "Pedro", "Teste", &["storage".to_string()], "window.Luxmc.ui.mount('<p>oi</p>');").unwrap();

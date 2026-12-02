@@ -18,6 +18,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		Settings as SettingsIcon,
 		Github,
 		Globe,
+		Download as DownloadIcon,
 		Server as ServerIcon
 	} from "lucide-svelte";
 	import { openUrl } from "@tauri-apps/plugin-opener";
@@ -34,11 +35,19 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { preloadRoute } from '$lib/utils/preloadRoute';
     import { catalogTypes } from '$lib/utils/catalogTypes';
     import { catalogTypeState, setCatalogType, catalogTypeQuery } from '$lib/stores/catalogType.svelte';
+    import { downloadActivity } from '$lib/stores/downloadActivity.svelte';
+    import { modpackInstallation } from '$lib/stores/modpackInstallation.svelte';
+    import { formatSpeed } from '$lib/utils/downloadFormat';
 
 	let { notificationCount = 0 }: { notificationCount?: number } = $props();
 	const { t } = useTranslation();
     let expanded = $state(false);
-    onMount(() => { try { expanded = localStorage.getItem("luxmc_sidebar_expanded") === "true"; } catch {} const media=matchMedia("(max-width: 700px)");const adapt=()=>{if(media.matches)expanded=false;};adapt();media.addEventListener("change",adapt);return()=>media.removeEventListener("change",adapt); });
+    onMount(() => {
+        downloadActivity.start();
+        void modpackInstallation.initialize().then(() => modpackInstallation.continueQueue()).catch(() => {});
+        try { expanded = localStorage.getItem("luxmc_sidebar_expanded") === "true"; } catch {}
+        const media=matchMedia("(max-width: 700px)");const adapt=()=>{if(media.matches)expanded=false;};adapt();media.addEventListener("change",adapt);return()=>media.removeEventListener("change",adapt);
+    });
     function toggleSidebar() { expanded = !expanded; try { localStorage.setItem("luxmc_sidebar_expanded", String(expanded)); } catch {} }
 
 	type Item = { href: string; labelKey: string; icon: typeof import("lucide-svelte").Circle; title: string };
@@ -49,6 +58,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		{ href: "/skins", labelKey: "nav.skins", title: uiText("ui.786fa4f02a1a0dfc"), icon: Shirt },
 		{ href: "/friends", labelKey: "nav.friends", title: uiText("ui.30b21c1ed5a0967b"), icon: Users },
 		{ href: "/instances", labelKey: "nav.instances", title: uiText("library.title"), icon: Layers },
+		{ href: "/downloads", labelKey: "nav.downloads", title: uiText("downloadsDesign.pageTitle"), icon: DownloadIcon },
 	]);
 
 	const isHomeActive = $derived(page.url.pathname === "/");
@@ -66,7 +76,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	const accountStatus = $derived(getAccountStatus(account.value));
 </script>
 
-<aside use:navigationMotion={page.url.pathname} class="launcher-sidebar flex h-full min-h-0 {expanded ? 'w-60' : 'w-[66px]'} shrink-0 flex-col items-center py-3 bg-bg-elevated/80 backdrop-blur-2xl border-r border-fg/[0.08] transition-[width] duration-200 z-40 relative select-none">
+<aside use:navigationMotion={page.url.pathname} class="launcher-sidebar flex h-full min-h-0 {expanded ? 'w-60' : 'w-[66px]'} shrink-0 flex-col items-center py-3 bg-bg-elevated/94 border-r border-fg/[0.08] transition-[width] duration-150 z-40 relative select-none">
 	
     <button class={launcherButton({ variant: "secondary", size: "sm", class: `mb-3 flex items-center gap-3 ${expanded ? 'w-[calc(100%_-_1.5rem)] justify-between' : ''}` })} aria-label={uiText(expanded ? "design.collapseMenu" : "design.expandMenu")} aria-expanded={expanded} onclick={toggleSidebar}>
         {#if expanded}<PanelLeftClose class="h-4 w-4" /><span class="font-semibold tracking-wide text-fg">LUXMC</span>{:else}<PanelLeftOpen class="h-4 w-4" />{/if}
@@ -106,6 +116,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				>
 					<item.icon class="h-5 w-5 shrink-0" strokeWidth={active ? 2.2 : 1.8} />
                     {#if expanded}<span class="text-sm font-medium">{t(item.labelKey) || item.title}</span>{/if}
+                    {#if item.href === "/downloads" && downloadActivity.active}
+                        {#if expanded}
+                            <span class="ml-auto rounded-md border border-brand-400/30 bg-brand-500/12 px-1.5 py-0.5 font-mono text-[9px] font-bold text-brand-300 tabular-nums">{formatSpeed(downloadActivity.speedBps)}</span>
+                        {:else}
+                            <span class="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-bg bg-brand-400 animate-pulse"></span>
+                        {/if}
+                    {/if}
 					{#if item.href === "/friends"}
 						{#if incomingFriendCount > 0}
 							<span class="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-warning px-1 font-mono text-[9px] font-bold text-bg shadow-sm">
@@ -259,8 +276,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		<button 
 			type="button" 
 			title={`${uiText("ui.93e27c44e7cbee87")}${accountStatus.label})`}
-			class={launcherButton({ variant: "ghost", size: "lg", class: `relative group ${expanded ? 'w-[calc(100%_-_1.5rem)] justify-start px-2' : 'px-0'}` })}
-			onclick={() => appState.showProfileModal = true}
+			class="relative group flex cursor-pointer items-center gap-2.5 rounded-xl py-1.5 transition-colors hover:bg-fg/[0.07] {expanded ? 'w-[calc(100%_-_1.5rem)] justify-start px-2' : 'w-11 justify-center px-0'}"
+			onclick={() => (appState.showProfileModal = true)}
 		>
 			<div class="h-10 w-10 rounded-full overflow-hidden bg-fg/[0.04] border border-fg/10 group-hover:border-brand-500 transition-[border-color] duration-150 shadow-sm flex items-center justify-center p-0.5">
 				<img loading="lazy" decoding="async" 

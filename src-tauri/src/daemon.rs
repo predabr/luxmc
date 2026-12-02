@@ -184,6 +184,14 @@ async fn dispatch_command(
         },
         "minecraft_news" => crate::commands::news::minecraft_news_core(&state).await.map_err(|error| error.to_string()),
         "ping" => Ok(Value::String("pong".into())),
+        "app_restart" => {
+            let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+            std::process::Command::new(exe)
+                .args(std::env::args_os().skip(1))
+                .spawn()
+                .map_err(|error| error.to_string())?;
+            Ok(Value::Null)
+        },
         "app_data_directory" => Ok(Value::String(crate::commands::system::app_data_directory().map_err(|error| error.to_string())?)),
         "app_open_data_directory" => {
             crate::commands::system::app_open_data_directory().map_err(|error| error.to_string())?;
@@ -373,6 +381,11 @@ async fn dispatch_command(
             let sub_path = args.get("subPath").or_else(|| args.get("sub_path")).and_then(|v| v.as_str()).map(|s| s.to_string());
             let res = crate::commands::instances::instance_file_tree(profile_id, sub_path).await.map_err(|e| e.to_string())?;
             Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)
+        },
+        "instance_sync_mod_count" => {
+            let profile_id = args.get("profileId").or_else(|| args.get("profile_id")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let count = crate::commands::instances::instance_sync_mod_count_core(profile_id).await.map_err(|error| error.to_string())?;
+            Ok(Value::Number(count.into()))
         },
         "instance_export" => {
             let profile_id = args.get("profileId").or_else(|| args.get("profile_id")).and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -833,6 +846,23 @@ async fn dispatch_command(
             Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)
         },
 
+        "storage_list_drives" => {
+            let res = crate::commands::storage::storage_list_drives();
+            Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)
+        },
+        "storage_download_root" => {
+            let res = crate::commands::storage::storage_download_root();
+            Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)
+        },
+        "storage_set_download_root" => {
+            let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let res = crate::commands::storage::storage_set_download_root(path).await.map_err(|e| e.to_string())?;
+            Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)
+        },
+        "storage_reset_download_root" => {
+            let res = crate::commands::storage::storage_reset_download_root().await.map_err(|e| e.to_string())?;
+            Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)
+        },
         "storage_breakdown" => {
             let res = crate::commands::storage::storage_breakdown().await.map_err(|e| e.to_string())?;
             Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)

@@ -215,11 +215,11 @@
 	{/if}
 
 	{#if viewMode === "grid"}
-		<div class="relative h-32 overflow-hidden rounded-t-md bg-bg-subtle/60">
+		<div class="relative h-36 overflow-hidden rounded-t-md bg-bg-subtle/60">
 			<img
 				src={banner}
 				alt=""
-				class="instance-card-artwork h-full w-full transition-transform duration-300 {bannerIsLogo || banner === resolvedIcon
+				class="instance-card-artwork h-full w-full transition-transform duration-200 group-hover:scale-[1.03] {bannerIsLogo || banner === resolvedIcon
 					? 'bg-bg-subtle/80 object-contain p-3'
 					: 'object-cover object-center'}"
 				class:instance-card-logo={bannerIsLogo || banner === resolvedIcon}
@@ -234,13 +234,21 @@
 					bannerFailed = true;
 				}}
 			/>
-			<div class="absolute inset-0 bg-gradient-to-t from-bg-elevated/85 via-transparent to-transparent"></div>
+			<div class="absolute inset-0 bg-gradient-to-t from-bg-elevated via-bg-elevated/25 to-transparent"></div>
+			<div class="absolute left-3 top-3 z-10 flex items-center gap-1.5">
+				<span class="rounded-[8px] border border-fg/15 bg-bg-elevated/85 px-2 py-0.5 font-mono text-[10px] font-bold text-fg">
+					{profile.mcVersion}
+				</span>
+				<span class="rounded-[8px] border border-brand-400/30 bg-brand-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-brand-200">
+					{profile.loader}
+				</span>
+			</div>
 			<div class="absolute right-3 top-3 z-10">{@render selection()}</div>
 			{#if showAvatarIcon}
 				<img
 					src={resolvedIcon}
 					alt={profile.name}
-					class="absolute bottom-2.5 left-3 z-10 h-11 w-11 rounded-2xl border border-fg/15 bg-bg-elevated/92 shadow-elevated {isPixelIcon ? 'p-1.5 object-contain [image-rendering:pixelated]' : 'object-cover'}"
+					class="absolute bottom-2.5 left-3.5 z-10 h-12 w-12 rounded-[14px] border border-fg/15 bg-bg-elevated/95 shadow-elevated {isPixelIcon ? 'p-1.5 object-contain [image-rendering:pixelated]' : 'object-cover'}"
 					loading="eager"
 					decoding="async"
 					onerror={(e) => {
@@ -375,12 +383,12 @@
 {/snippet}
 
 {#snippet controls()}
-	<div class="flex items-center gap-1.5">
+	<div class="flex items-center gap-1">
 		{#if onDelete}
 			<LuxTooltip text={uiText("refinement.removeInstance", { name: profile.name })}>
 				<button
 					type="button"
-					class="grid h-9 w-9 cursor-pointer place-items-center rounded-sm border border-danger/40 bg-danger/15 text-danger transition-colors hover:border-danger/60 hover:bg-danger/25 disabled:opacity-40"
+					class="grid h-8 w-8 cursor-pointer place-items-center rounded-[10px] text-fg-muted transition-colors hover:bg-danger/15 hover:text-danger disabled:opacity-40"
 					aria-label={uiText("refinement.removeInstance", { name: profile.name })}
 					disabled={isRunningThis || isLaunchingThis}
 					onclick={() => onDelete?.(profile)}
@@ -393,7 +401,7 @@
 		<LuxTooltip text="Abrir painel da instância">
 			<button
 				type="button"
-				class="grid h-9 w-9 cursor-pointer place-items-center rounded-sm border border-fg/20 bg-fg/[0.08] text-fg/85 transition-colors hover:border-fg/35 hover:bg-fg/[0.14] hover:text-fg"
+				class="grid h-8 w-8 cursor-pointer place-items-center rounded-[10px] text-fg-muted transition-colors hover:bg-fg/10 hover:text-fg"
 				aria-label={`Gerenciar ${profile.name}`}
 				onclick={() => onSelect?.(profile.id)}
 			>
@@ -404,7 +412,7 @@
 		<LuxTooltip text={uiText("ui.6c5b8d86c6726795")}>
 			<button
 				type="button"
-				class="grid h-9 w-9 cursor-pointer place-items-center rounded-sm border border-fg/20 bg-fg/[0.08] text-fg/85 transition-colors hover:border-fg/35 hover:bg-fg/[0.14] hover:text-fg"
+				class="grid h-8 w-8 cursor-pointer place-items-center rounded-[10px] text-fg-muted transition-colors hover:bg-fg/10 hover:text-fg"
 				aria-label={`Configurar ${profile.name}`}
 				onclick={() => onEdit?.(profile)}
 			>
@@ -419,7 +427,7 @@
 		<button
 			type="button"
 			disabled={appState.isStopping}
-			class="inline-flex h-9 min-w-[6.75rem] cursor-pointer items-center justify-center gap-1.5 rounded-sm border border-danger/50 bg-danger px-4 text-xs font-bold uppercase tracking-wide text-brand-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+			class="inline-flex h-9 min-w-[6.75rem] cursor-pointer items-center justify-center gap-1.5 rounded-[10px] bg-danger px-4 text-xs font-bold uppercase tracking-wide text-brand-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
 			onclick={async () => {
 				try {
 					appState.isStopping = true;
@@ -446,7 +454,7 @@
 	{:else}
 		<button
 			type="button"
-			class="inline-flex h-9 min-w-[7.5rem] cursor-pointer items-center justify-center gap-1.5 rounded-sm bg-brand-500 px-4 text-xs font-bold uppercase tracking-wide text-brand-foreground shadow-sm transition-colors hover:bg-brand-400 disabled:opacity-50"
+			class="inline-flex h-9 min-w-[7.5rem] cursor-pointer items-center justify-center gap-1.5 rounded-[10px] bg-brand-500 px-4 text-xs font-bold uppercase tracking-wide text-brand-foreground shadow-sm transition-colors hover:bg-brand-400 disabled:opacity-50"
 			onclick={() => onQuickPlay?.(profile)}
 			disabled={isLaunchingThis || appState.isLaunching}
 			aria-label={uiText("ui.1172eaaf58da8c29", { arg0: profile.name })}

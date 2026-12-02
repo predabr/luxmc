@@ -346,24 +346,61 @@ pub async fn prepare_forge(
     };
 
     let clean_chosen = chosen_version.strip_prefix("forge-").unwrap_or(&chosen_version);
-    let full_version = if clean_chosen.starts_with(mc_version) {
+    let mut full_version = if clean_chosen.starts_with(mc_version) {
         clean_chosen.to_string()
     } else {
         format!("{}-{}", mc_version, clean_chosen)
     };
 
-    let installer_url = format!(
-        "{}/net/minecraftforge/forge/{}/forge-{}-installer.jar",
-        FORGE_MAVEN, full_version, full_version
-    );
+    let build_installer_paths = |ver: &str| {
+        let url = format!("{}/net/minecraftforge/forge/{}/forge-{}-installer.jar", FORGE_MAVEN, ver, ver);
+        let rel = format!("net/minecraftforge/forge/{}/forge-{}-installer.jar", ver, ver);
+        (url, libraries_dir.join(&rel))
+    };
 
-    let installer_rel = format!(
-        "net/minecraftforge/forge/{}/forge-{}-installer.jar",
-        full_version, full_version
-    );
-    let installer_dest = libraries_dir.join(&installer_rel);
-
-    crate::core::downloader::ensure_artifact(http, &installer_dest, &installer_url, 0, "").await?;
+    let (installer_url, mut installer_dest) = build_installer_paths(&full_version);
+    if let Err(first_err) = crate::core::downloader::ensure_artifact(http, &installer_dest, &installer_url, 0, "").await {
+        let mut candidates = Vec::new();
+        let suffixed = format!("{}-{}", full_version, mc_version);
+        if !full_version.ends_with(&format!("-{}", mc_version)) {
+            candidates.push(suffixed);
+        }
+        let cached_xml = METADATA_CACHE
+            .lock()
+            .ok()
+            .and_then(|c| c.get(FORGE_METADATA).map(|(_, xml)| xml.clone()));
+        let metadata_xml = match cached_xml {
+            Some(xml) => Some(xml),
+            None => match http.get(FORGE_METADATA).send().await {
+                Ok(resp) if resp.status().is_success() => resp.text().await.ok(),
+                _ => None,
+            },
+        };
+        if let Some(xml) = metadata_xml {
+            let prefix = format!("{}-", full_version);
+            for raw in xml.split("<version>").skip(1) {
+                if let Some((ver, _)) = raw.split_once("</version>") {
+                    let ver = ver.trim();
+                    if ver.starts_with(&prefix) && !candidates.iter().any(|c| c == ver) {
+                        candidates.push(ver.to_string());
+                    }
+                }
+            }
+        }
+        let mut resolved = false;
+        for cand in candidates {
+            let (cand_url, cand_dest) = build_installer_paths(&cand);
+            if crate::core::downloader::ensure_artifact(http, &cand_dest, &cand_url, 0, "").await.is_ok() {
+                full_version = cand;
+                installer_dest = cand_dest;
+                resolved = true;
+                break;
+            }
+        }
+        if !resolved {
+            return Err(first_err);
+        }
+    }
 
     let data_dir = libraries_dir.parent().unwrap_or(libraries_dir);
     let client_rel = format!(
@@ -452,7 +489,8 @@ pub async fn prepare_forge(
         }
 
         let legacy_self_forge = lib.downloads.is_none()
-            && lib.name == format!("net.minecraftforge:forge:{}", full_version);
+            && (lib.name == format!("net.minecraftforge:forge:{}", full_version)
+                || lib.name.starts_with("net.minecraftforge:forge:"));
 
         let (mut rel_path_str, primary_url) = if let Some(ref d) = lib.downloads {
             if let Some(ref art) = d.artifact {
@@ -618,11 +656,7 @@ pub async fn prepare_forge(
         jvm_args.push(format!("-DignoreList=client-extra,{}.jar,{}", mc_version, mc_version));
     }
 
-    let java_major = match mc_version {
-        v if v.starts_with("1.20.5") || v.starts_with("1.20.6") || v.starts_with("1.21") || v.starts_with("2") => 21,
-        v if v.starts_with("1.17") || v.starts_with("1.18") || v.starts_with("1.19") || v.starts_with("1.20") => 17,
-        _ => 8,
-    };
+    let java_major = crate::core::minecraft::detect_java_major_from_version_id(mc_version);
     if java_major >= 17 {
         if !jvm_args.iter().any(|a| a.contains("java.base/java.lang")) {
             jvm_args.push("--add-opens=java.base/java.lang=ALL-UNNAMED".to_string());

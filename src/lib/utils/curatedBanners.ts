@@ -17,12 +17,20 @@ export function isCatalogIcon(value: string): boolean {
 	} catch { return false; }
 }
 
+export function isCurseForgeAvatarIcon(value: string): boolean {
+	try {
+		const url = new URL(value);
+		return ['media.forgecdn.net', 'mediafilez.forgecdn.net'].includes(url.hostname) && url.pathname.startsWith('/avatars/');
+	} catch { return false; }
+}
+
 export function isProjectArtwork(image: { url: string; title?: string | null; description?: string | null; link?: string }): boolean {
 	if (!isRenderableBanner(image.url)) return false;
 	try {
 		const url = new URL(image.url);
 		if (url.protocol === 'https:' && ['bisecthosting.com', 'www.bisecthosting.com'].includes(url.hostname) && /^\/images\/CF\/[^/]+\/BH_[^/]+_Header\.(?:webp|png|jpe?g)$/i.test(url.pathname)) return true;
 	} catch {}
+	if (isCatalogIcon(image.url)) return true;
 	const metadata = `${image.title || ''} ${image.description || ''} ${image.link || ''}`;
 	return !/(?:nodecraft|promocard|donation|sponsor|badge|\/partners\/|shields\.io|_important|_summary|_features)/i.test(image.url)
 		&& !/(?:\b(?:sponsor(?:ed)?|partner(?:ship)?|advertisement|discount|coupon|donate|donation|hosting|patrocin(?:ador|ado)|desconto|cupom)\b|nodecraft|bisecthosting|apexhosting|server\.pro)/i.test(metadata);
@@ -68,6 +76,7 @@ export function matchesCatalogBanner(name: string, slug: string, key: string): b
 export function projectLandscape(item: { source?: string; sourceId?: string; iconUrl?: string | null }): string | null {
 	const rlcraft = 'https://bisecthosting.com/images/CF/RLCraft/BH_RL_Header.webp';
 	if (item.source === 'curseforge' && item.sourceId === '285109') return rlcraft;
+	if (item.source === 'curseforge' && item.sourceId === '1148445') return '/cinema/cherry.webp';
 	const presets: Record<string, string> = {
 		modpack_fo: "/modpack_fo.webp",
 		"/modpack_fo_icon.png": "/modpack_fo.webp",
@@ -82,6 +91,7 @@ export function projectLandscape(item: { source?: string; sourceId?: string; ico
 	try {
 		const url = new URL(item.iconUrl || "");
 		if (['media.forgecdn.net', 'mediafilez.forgecdn.net'].includes(url.hostname) && /^\/avatars\/(?:thumbnails\/)?468\/243\//.test(url.pathname)) return rlcraft;
+		if (['media.forgecdn.net', 'mediafilez.forgecdn.net'].includes(url.hostname) && /^\/avatars\/(?:thumbnails\/)?1182\/438\//.test(url.pathname)) return '/cinema/cherry.webp';
 		if (url.hostname === "cdn.modrinth.com" && /^\/data\/1KVo5zza\//.test(url.pathname)) return "/modpack_fo.webp";
 	} catch {}
 	return null;
@@ -113,7 +123,7 @@ export function resolveProfileBanner(profile?: {
 		profile.banner !== "/grass_block.png" &&
 		profile.banner !== "grass_block" &&
 		profile.banner !== "/bg_day.jpg" &&
-		!isCatalogIcon(profile.banner)
+		!isCurseForgeAvatarIcon(profile.banner)
 	) {
 		return profile.banner;
 	}
@@ -122,10 +132,13 @@ export function resolveProfileBanner(profile?: {
 		const landscape = projectLandscape({ iconUrl: profile.icon });
 		if (landscape) return landscape;
 		if (
-			profile.icon.startsWith("http://") ||
-			profile.icon.startsWith("https://") ||
-			profile.icon.startsWith("data:image/") ||
-			profile.icon.startsWith("/modpack_")
+			!isCurseForgeAvatarIcon(profile.icon) &&
+			(
+				profile.icon.startsWith("http://") ||
+				profile.icon.startsWith("https://") ||
+				profile.icon.startsWith("data:image/") ||
+				profile.icon.startsWith("/modpack_")
+			)
 		) {
 			return profile.icon;
 		}

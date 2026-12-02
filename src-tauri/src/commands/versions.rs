@@ -150,10 +150,7 @@ pub async fn versions_download_core(
 
     let detail = minecraft::fetch_version_detail(http, &row.url).await?;
 
-    let base_dir = directories::ProjectDirs::from("io", "github", "Luxmc").ok_or_else(|| {
-        crate::error::AppError::InvalidState("could not determine data dir".into())
-    })?;
-    let data_dir = base_dir.data_dir().to_path_buf();
+    let data_dir = crate::core::download_root::data_root();
 
     let major = detail.java_major_version();
     let java = JavaRuntimeManager::new(http.clone(), data_dir.clone());
@@ -188,10 +185,7 @@ pub async fn versions_download(
     .ok();
     let detail = minecraft::fetch_version_detail(&state.http, &row.url).await?;
 
-    let base_dir = directories::ProjectDirs::from("io", "github", "Luxmc").ok_or_else(|| {
-        crate::error::AppError::InvalidState("could not determine data dir".into())
-    })?;
-    let data_dir = base_dir.data_dir().to_path_buf();
+    let data_dir = crate::core::download_root::data_root();
 
     let major = detail.java_major_version();
     app.emit(
@@ -221,11 +215,8 @@ pub async fn versions_download(
 
 pub async fn versions_check_installed_core(id: &str) -> AppResult<bool> {
     let clean = id.trim().trim_matches('\'').trim_matches('"');
-    let base_dir = directories::ProjectDirs::from("io", "github", "Luxmc").ok_or_else(|| {
-        crate::error::AppError::InvalidState("could not determine data dir".into())
-    })?;
-    let client_jar = base_dir
-        .data_dir()
+    let data_dir = crate::core::download_root::data_root();
+    let client_jar = data_dir
         .join("versions")
         .join(clean)
         .join(format!("{}.jar", clean));

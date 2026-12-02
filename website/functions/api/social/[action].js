@@ -36,10 +36,10 @@ async function onRequest({ request, env, params, waitUntil }) {
     return respond({ error: "O servi\xE7o social ainda n\xE3o foi configurado no portal." }, 503);
   if (!request.headers.get("Content-Type")?.startsWith("application/json"))
     return respond({ error: "JSON required" }, 415);
-  if (Number(request.headers.get("Content-Length")) > (params.action === "profile_save" ? 195e4 : params.action === "voice_signal" ? 65536 : 4096))
+  if (Number(request.headers.get("Content-Length")) > (params.action === "profile_save" ? 195e4 : params.action === "appearance_save" ? 3e6 : params.action === "voice_signal" ? 65536 : 4096))
     return respond({ error: "Request too large" }, 413);
   const action = params.action;
-  if (!["register", "sync", "search", "invite", "accept", "remove", "block", "unblock", "room_create", "room_join", "room_close", "stream_ticket", "profile_get", "profile_save", "owner_users", "owner_tags", "owner_delete", "voice_invite", "voice_signal", "voice_poll", "voice_leave"].includes(action))
+  if (!["register", "sync", "search", "invite", "accept", "remove", "block", "unblock", "room_create", "room_join", "room_close", "stream_ticket", "profile_get", "profile_save", "appearance_save", "owner_users", "owner_tags", "owner_plan", "owner_delete", "voice_invite", "voice_signal", "voice_poll", "voice_leave"].includes(action))
     return respond({ error: "Unknown action" }, 404);
   const bearer = sessionToken(request);
   if (!bearer)
@@ -57,7 +57,7 @@ async function onRequest({ request, env, params, waitUntil }) {
         if (done)
           break;
         byteCount += value.byteLength;
-        if (byteCount > (params.action === "profile_save" ? 195e4 : params.action === "voice_signal" ? 65536 : 4096)) {
+        if (byteCount > (params.action === "profile_save" ? 195e4 : params.action === "appearance_save" ? 3e6 : params.action === "voice_signal" ? 65536 : 4096)) {
           await reader.cancel();
           return respond({ error: "Request too large" }, 413);
         }
@@ -75,7 +75,8 @@ async function onRequest({ request, env, params, waitUntil }) {
       return respond({ error: "Invalid body" }, 400);
     const tokenHash = await digest(bearer);
     const ipHash = await digest(request.headers.get("CF-Connecting-IP") || "local");
-    if (await limited(db, `ip:${ipHash}`, now, 60, 120))
+    const isVoiceAction = action === "voice_poll" || action === "voice_signal";
+    if (await limited(db, isVoiceAction ? `voice:${ipHash}` : `ip:${ipHash}`, now, 60, isVoiceAction ? 600 : 120))
       return respond({ error: "Tente novamente em um minuto." }, 429);
     if (Math.random() < 0.01)
       waitUntil(db.prepare("DELETE FROM social_limits WHERE expires_at < ?").bind(now).run());
@@ -101,7 +102,7 @@ async function onRequest({ request, env, params, waitUntil }) {
     }
     if (!me)
       return respond({ error: "Perfil social n\xE3o registrado." }, 401);
-    if (action === "owner_users" || action === "owner_tags" || action === "owner_delete") {
+    if (action === "owner_users" || action === "owner_tags" || action === "owner_plan" || action === "owner_delete") {
       if (!isOwnerIdentity(env.OWNER_SOCIAL_ID, me.id))
         return respond({ error: "Acesso restrito ao dono do Luxmc." }, 403);
       if (action === "owner_delete") {
@@ -121,6 +122,30 @@ async function onRequest({ request, env, params, waitUntil }) {
         ]);
         return respond({ ok: true });
       }
+      if (action === "owner_plan") {
+        if (typeof body.targetId !== "string" || !/^[a-f0-9-]{36}$/.test(body.targetId))
+          return respond({ error: "Usu\xE1rio inv\xE1lido." }, 400);
+        const plan = body.plan === "pro" || body.plan === "plus" || body.plan === "free" ? body.plan : null;
+        if (!plan)
+          return respond({ error: "Plano inv\xE1lido. Use free, plus ou pro." }, 400);
+        const target2 = await db.prepare("SELECT id FROM social_users WHERE id = ? AND removed_at = 0").bind(body.targetId).first();
+        if (!target2) return respond({ error: "Usu\xE1rio n\xE3o encontrado." }, 404);
+        let expiresAt = null;
+        if (plan === "free") {
+          await db.prepare("DELETE FROM lux_memberships WHERE social_id = ?").bind(target2.id).run();
+        } else {
+          const rawDays = Number(body.days);
+          const days = Number.isFinite(rawDays) && rawDays >= 1 && rawDays <= 3650 ? Math.floor(rawDays) : 30;
+          expiresAt = now + days * 86400;
+          await db.prepare("INSERT INTO lux_memberships(social_id, plan, expires_at, revision, change_id) VALUES (?, ?, ?, 1, ?) ON CONFLICT(social_id) DO UPDATE SET plan = excluded.plan, expires_at = excluded.expires_at, revision = lux_memberships.revision + 1, change_id = excluded.change_id").bind(target2.id, plan, expiresAt, `owner:${me.id}:${now}`).run();
+        }
+        const existingTagsRow = await db.prepare("SELECT tags FROM social_user_tags WHERE user_id = ?").bind(target2.id).first();
+        const currentTags = JSON.parse(existingTagsRow?.tags || "[]");
+        const filteredTags = currentTags.filter((t) => !["pro", "plus", "luxmc pro", "luxmc plus"].includes(t.toLowerCase()));
+        const nextTags = plan === "pro" ? [...filteredTags, "Pro"].slice(0, 5) : plan === "plus" ? [...filteredTags, "Plus"].slice(0, 5) : filteredTags;
+        await db.prepare("INSERT INTO social_user_tags(user_id, tags, updated_by, updated_at) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM social_users WHERE id = ? AND removed_at = 0) ON CONFLICT(user_id) DO UPDATE SET tags = excluded.tags, updated_by = excluded.updated_by, updated_at = excluded.updated_at").bind(target2.id, JSON.stringify(nextTags), me.id, now, target2.id).run();
+        return respond({ ok: true, plan, expiresAt, tags: nextTags });
+      }
       if (action === "owner_tags") {
         if (typeof body.targetId !== "string" || !/^[a-f0-9-]{36}$/.test(body.targetId) || !Array.isArray(body.tags) || body.tags.length > 5 || body.tags.some((tag) => typeof tag !== "string" || !/^[\p{L}\p{N} _-]{1,24}$/u.test(tag)))
           return respond({ error: "Use at\xE9 5 tags com no m\xE1ximo 24 caracteres." }, 400);
@@ -128,6 +153,18 @@ async function onRequest({ request, env, params, waitUntil }) {
         if (!target2) return respond({ error: "Usu\xE1rio n\xE3o encontrado." }, 404);
         const tags = [...new Set(body.tags.map((tag) => tag.trim()).filter(Boolean))];
         await db.prepare("INSERT INTO social_user_tags(user_id, tags, updated_by, updated_at) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM social_users WHERE id = ? AND removed_at = 0) ON CONFLICT(user_id) DO UPDATE SET tags = excluded.tags, updated_by = excluded.updated_by, updated_at = excluded.updated_at").bind(target2.id, JSON.stringify(tags), me.id, now, target2.id).run();
+        const lowerTags = tags.map((tag) => tag.toLowerCase());
+        const autoPlan = lowerTags.includes("pro") || lowerTags.includes("luxmc pro") ? "pro" : lowerTags.includes("plus") || lowerTags.includes("luxmc plus") ? "plus" : null;
+        if (autoPlan) {
+          const existing = await db.prepare("SELECT plan, expires_at FROM lux_memberships WHERE social_id = ?").bind(target2.id).first();
+          const currentExpires = Number(existing?.expires_at || 0);
+          const hasLongerSamePlan = existing?.plan === autoPlan && currentExpires >= now + 29 * 86400;
+          const hasActivePro = existing?.plan === "pro" && currentExpires > now && autoPlan === "plus";
+          if (!hasLongerSamePlan && !hasActivePro) {
+            const nextExpires = Math.max(now, existing?.plan === autoPlan ? currentExpires : now) + 30 * 86400;
+            await db.prepare("INSERT INTO lux_memberships(social_id, plan, expires_at, revision, change_id) VALUES (?, ?, ?, 1, ?) ON CONFLICT(social_id) DO UPDATE SET plan = excluded.plan, expires_at = excluded.expires_at, revision = lux_memberships.revision + 1, change_id = excluded.change_id").bind(target2.id, autoPlan, nextExpires, `owner-tag:${me.id}:${now}`).run();
+          }
+        }
         return respond({ ok: true, tags });
       }
       const offset = body.offset ?? 0;
@@ -138,8 +175,23 @@ async function onRequest({ request, env, params, waitUntil }) {
       const stats = await db.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(last_seen > ? AND activity != 'offline'), 0) AS online, COALESCE(SUM(last_seen > ? AND activity = 'in_game'), 0) AS playing FROM social_users WHERE removed_at = 0").bind(now - 75, now - 75).first();
       const filter = "WHERE u.removed_at = 0 AND (u.username LIKE ? ESCAPE '!' COLLATE NOCASE OR COALESCE(p.display_name, '') LIKE ? ESCAPE '!' COLLATE NOCASE)";
       const count = await db.prepare(`SELECT COUNT(*) AS total FROM social_users u LEFT JOIN social_public_profiles p ON p.user_id = u.id ${filter}`).bind(search, search).first();
-      const { results } = await db.prepare(`SELECT u.id, u.username, u.avatar_url AS avatarUrl, u.last_seen, u.activity, COALESCE(p.display_name, '') AS displayName, COALESCE(t.tags, '[]') AS tags FROM social_users u LEFT JOIN social_public_profiles p ON p.user_id = u.id LEFT JOIN social_user_tags t ON t.user_id = u.id ${filter} ORDER BY u.last_seen DESC, u.id LIMIT 24 OFFSET ?`).bind(search, search, offset).all();
-      return respond({ stats, users: results.map((user) => ({ id: user.id, username: user.username, displayName: user.displayName, avatarUrl: user.avatarUrl || null, status: user.last_seen > now - 75 ? user.activity : "offline", lastSeen: user.last_seen ? new Date(user.last_seen * 1e3).toISOString() : null, tags: JSON.parse(user.tags) })), total: count?.total || 0, nextOffset: offset + results.length < (count?.total || 0) ? offset + results.length : null });
+      const { results } = await db.prepare(`SELECT u.id, u.username, u.avatar_url AS avatarUrl, u.last_seen, u.activity, COALESCE(p.display_name, '') AS displayName, COALESCE(t.tags, '[]') AS tags, m.plan AS plan, m.expires_at AS planExpiresAt FROM social_users u LEFT JOIN social_public_profiles p ON p.user_id = u.id LEFT JOIN social_user_tags t ON t.user_id = u.id LEFT JOIN lux_memberships m ON m.social_id = u.id ${filter} ORDER BY u.last_seen DESC, u.id LIMIT 24 OFFSET ?`).bind(search, search, offset).all();
+      return respond({ stats, users: results.map((user) => {
+        const activePlan = user.plan && Number(user.planExpiresAt || 0) > now ? user.plan : "free";
+        return { id: user.id, username: user.username, displayName: user.displayName, avatarUrl: user.avatarUrl || null, status: user.last_seen > now - 75 ? user.activity : "offline", lastSeen: user.last_seen ? new Date(user.last_seen * 1e3).toISOString() : null, tags: JSON.parse(user.tags), plan: activePlan, planExpiresAt: activePlan === "free" ? null : Number(user.planExpiresAt) };
+      }), total: count?.total || 0, nextOffset: offset + results.length < (count?.total || 0) ? offset + results.length : null });
+    }
+    if (action === "appearance_save") {
+      if (await limited(db, `appearance:${me.id}`, now, 60, 12))
+        return respond({ error: "Aguarde antes de publicar sua skin novamente." }, 429);
+      const validDataPng = (value) => typeof value === "string" && value.startsWith("data:image/png;base64,") && value.length <= 28e5;
+      const skin = validDataPng(body.skin) ? body.skin : null;
+      const cape = body.cape === null || body.cape === void 0 ? null : validDataPng(body.cape) ? body.cape : void 0;
+      const model = body.model === "slim" ? "slim" : "classic";
+      if (!skin || cape === void 0) return respond({ error: "Textura PNG inv\xE1lida." }, 400);
+      await db.prepare("CREATE TABLE IF NOT EXISTS social_appearance (social_id TEXT PRIMARY KEY, username TEXT NOT NULL, skin TEXT, cape TEXT, model TEXT NOT NULL DEFAULT 'classic', updated_at INTEGER NOT NULL)").run();
+      await db.prepare("INSERT INTO social_appearance(social_id, username, skin, cape, model, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(social_id) DO UPDATE SET username = excluded.username, skin = excluded.skin, cape = excluded.cape, model = excluded.model, updated_at = excluded.updated_at").bind(me.id, me.username, skin, cape, model, now).run();
+      return respond({ ok: true });
     }
     if (action === "profile_save") {
       if (await limited(db, `profile:${me.id}`, now, 60, 8))

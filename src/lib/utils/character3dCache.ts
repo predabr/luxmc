@@ -7,8 +7,24 @@ const PORTAL_APPEARANCE_BASE = "https://luxmc-official-3.sldz.shop/api/appearanc
 
 const renderCache = new Map<string, string>();
 const inFlight = new Map<string, Promise<string>>();
-const skinDataCache = new Map<string, { at: number; dataUrl: string; slim?: boolean }>();
-const skinDataInFlight = new Map<string, Promise<{ dataUrl: string; slim?: boolean }>>();
+const skinDataCache = new Map<string, { at: number; dataUrl: string; slim?: boolean; headDataUrl?: string }>();
+const skinDataInFlight = new Map<string, Promise<{ dataUrl: string; slim?: boolean; headDataUrl?: string }>>();
+
+function extractSkinHeadDataUrl(skinCanvas: HTMLCanvasElement): string | undefined {
+	try {
+		const head = document.createElement("canvas");
+		head.width = 64;
+		head.height = 64;
+		const ctx = head.getContext("2d");
+		if (!ctx) return undefined;
+		ctx.imageSmoothingEnabled = false;
+		ctx.drawImage(skinCanvas, 8, 8, 8, 8, 0, 0, 64, 64);
+		ctx.drawImage(skinCanvas, 40, 8, 8, 8, 0, 0, 64, 64);
+		return head.toDataURL("image/png");
+	} catch {
+		return undefined;
+	}
+}
 let sharedViewer: SkinViewer | null = null;
 let sharedCanvas: HTMLCanvasElement | null = null;
 let queue: Promise<unknown> = Promise.resolve();
@@ -39,14 +55,88 @@ function applyStudioSkinMaterial(objectRoot: SkinViewer["playerObject"]["skin"])
 	});
 }
 
-async function ensureSharedViewer(): Promise<SkinViewer> {
-	if (sharedViewer && !sharedViewer.disposed) return sharedViewer;
-	const mod = await import("skinview3d");
-	if (!sharedCanvas) {
-		sharedCanvas = document.createElement("canvas");
-		sharedCanvas.width = 180;
-		sharedCanvas.height = 240;
+function hasVisiblePixels(source: HTMLCanvasElement): boolean {
+	try {
+		const probe = document.createElement("canvas");
+		probe.width = 24;
+		probe.height = 32;
+		const ctx = probe.getContext("2d", { willReadFrequently: true });
+		if (!ctx) return true;
+		ctx.drawImage(source, 0, 0, 24, 32);
+		const data = ctx.getImageData(0, 0, 24, 32).data;
+		for (let i = 3; i < data.length; i += 4) {
+			if (data[i] > 16) return true;
+		}
+		return false;
+	} catch {
+		return true;
 	}
+}
+
+function renderFallbackBody2D(img: HTMLImageElement, slim: boolean): string {
+	const canvas = document.createElement("canvas");
+	canvas.width = 16;
+	canvas.height = 32;
+	const ctx = canvas.getContext("2d");
+	if (!ctx) return "";
+	ctx.imageSmoothingEnabled = false;
+	const armWidth = slim ? 3 : 4;
+	const isModern = img.naturalHeight === img.naturalWidth;
+	const scale = img.naturalWidth / 64;
+	const draw = (sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number) =>
+		ctx.drawImage(img, sx * scale, sy * scale, sw * scale, sh * scale, dx, dy, dw, dh);
+	draw(8, 8, 8, 8, 4, 0, 8, 8);
+	draw(40, 8, 8, 8, 4, 0, 8, 8);
+	draw(20, 20, 8, 12, 4, 8, 8, 12);
+	if (isModern) draw(20, 36, 8, 12, 4, 8, 8, 12);
+	const rightArmX = slim ? 1 : 0;
+	draw(44, 20, 4, 12, rightArmX, 8, armWidth, 12);
+	if (isModern) draw(44, 36, 4, 12, rightArmX, 8, armWidth, 12);
+	const leftArmX = 12;
+	if (isModern) {
+		draw(36, 52, 4, 12, leftArmX, 8, armWidth, 12);
+		draw(52, 52, 4, 12, leftArmX, 8, armWidth, 12);
+	} else {
+		ctx.save();
+		ctx.scale(-1, 1);
+		draw(44, 20, 4, 12, -(leftArmX + armWidth), 8, armWidth, 12);
+		ctx.restore();
+	}
+	draw(4, 20, 4, 12, 4, 20, 4, 12);
+	if (isModern) {
+		draw(4, 36, 4, 12, 4, 20, 4, 12);
+		draw(20, 52, 4, 12, 8, 20, 4, 12);
+		draw(4, 52, 4, 12, 8, 20, 4, 12);
+	} else {
+		ctx.save();
+		ctx.scale(-1, 1);
+		draw(4, 20, 4, 12, -12, 20, 4, 12);
+		ctx.restore();
+	}
+	return canvas.toDataURL("image/png");
+}
+
+function resetSharedViewer() {
+	if (sharedViewer) {
+		try { sharedViewer.dispose(); } catch {}
+		sharedViewer = null;
+	}
+	sharedCanvas = null;
+}
+
+async function ensureSharedViewer(): Promise<SkinViewer> {
+	if (sharedViewer && !sharedViewer.disposed) {
+		try {
+			if (!sharedViewer.renderer.getContext().isContextLost()) {
+				return sharedViewer;
+			}
+		} catch {}
+		resetSharedViewer();
+	}
+	const mod = await import("skinview3d");
+	sharedCanvas = document.createElement("canvas");
+	sharedCanvas.width = 180;
+	sharedCanvas.height = 240;
 	const viewer = new mod.SkinViewer({
 		canvas: sharedCanvas,
 		width: 180,
@@ -56,7 +146,7 @@ async function ensureSharedViewer(): Promise<SkinViewer> {
 		pixelRatio: 2,
 		enableControls: false
 	});
-	viewer.controls.dispose();
+	try { viewer.controls?.dispose(); } catch {}
 	viewer.renderer.setClearColor(0, 0);
 	viewer.cameraLight.intensity = 1.25;
 	viewer.globalLight.intensity = 1.5;
@@ -109,7 +199,7 @@ function shortKey(value?: string | null): string {
 	return `${value.length}:${(hash >>> 0).toString(16)}`;
 }
 
-function storeSkinCache(key: string, entry: { dataUrl: string; slim?: boolean }) {
+function storeSkinCache(key: string, entry: { dataUrl: string; slim?: boolean; headDataUrl?: string }) {
 	if (skinDataCache.size >= 160) {
 		const oldest = skinDataCache.keys().next().value;
 		if (oldest) skinDataCache.delete(oldest);
@@ -120,34 +210,52 @@ function storeSkinCache(key: string, entry: { dataUrl: string; slim?: boolean })
 async function fetchPortalAppearance(
 	username: string,
 	parentSignal: AbortSignal
-): Promise<{ dataUrl: string; slim?: boolean } | null> {
+): Promise<{ dataUrl: string; slim?: boolean; headDataUrl?: string } | null> {
+	const url = `${PORTAL_APPEARANCE_BASE}/${encodeURIComponent(username)}?asset=skin`;
 	const timeoutCtrl = new AbortController();
 	const onParentAbort = () => timeoutCtrl.abort();
 	parentSignal.addEventListener("abort", onParentAbort, { once: true });
 	const timer = setTimeout(() => timeoutCtrl.abort(), 4500);
 	try {
-		const res = await fetch(`${PORTAL_APPEARANCE_BASE}/${encodeURIComponent(username)}?asset=skin`, {
+		const res = await fetch(url, {
 			method: "GET",
 			mode: "cors",
 			signal: timeoutCtrl.signal
 		});
-		if (!res.ok) return null;
-		const modelHeader = res.headers.get("X-Luxmc-Model");
-		const buffer = await res.arrayBuffer();
-		if (!buffer.byteLength || buffer.byteLength > 2 * 1024 * 1024) return null;
-		const bytes = new Uint8Array(buffer);
-		if (bytes.length < 8 || bytes[0] !== 0x89 || bytes[1] !== 0x50) return null;
-		const dataUrl = bytesToBase64DataUrl(bytes);
-		const img = await loadTextureImage(dataUrl, timeoutCtrl.signal, 3500);
-		if (classifyTexture(textureCanvas(img)) !== "skin") return null;
-		const slim = modelHeader === "slim" ? true : modelHeader === "classic" ? false : undefined;
-		return { dataUrl, slim };
+		if (res.ok) {
+			const modelHeader = res.headers.get("X-Luxmc-Model");
+			const buffer = await res.arrayBuffer();
+			if (buffer.byteLength && buffer.byteLength <= 2 * 1024 * 1024) {
+				const bytes = new Uint8Array(buffer);
+				if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50) {
+					const dataUrl = bytesToBase64DataUrl(bytes);
+					const img = await loadTextureImage(dataUrl, timeoutCtrl.signal, 3500);
+					const canvas = textureCanvas(img);
+					if (classifyTexture(canvas) === "skin") {
+						const slim = modelHeader === "slim" ? true : modelHeader === "classic" ? false : inferSkinModelType(canvas) === "alex";
+						return { dataUrl, slim, headDataUrl: extractSkinHeadDataUrl(canvas) };
+					}
+				}
+			}
+		}
 	} catch {
-		return null;
 	} finally {
 		clearTimeout(timer);
 		parentSignal.removeEventListener("abort", onParentAbort);
 	}
+
+	try {
+		const resolved = await authResolveTexture(url);
+		if (resolved) {
+			const img = await loadTextureImage(resolved, parentSignal, 4000);
+			const canvas = textureCanvas(img);
+			if (classifyTexture(canvas) === "skin") {
+				const slim = inferSkinModelType(canvas) === "alex";
+				return { dataUrl: canvas.toDataURL("image/png"), slim, headDataUrl: extractSkinHeadDataUrl(canvas) };
+			}
+		}
+	} catch {}
+	return null;
 }
 
 async function buildAvatarCompositedSkin(
@@ -222,19 +330,19 @@ export async function resolveRemotePlayerSkin(
 	username: string,
 	explicitSkinUrl?: string | null,
 	avatarUrl?: string | null
-): Promise<{ dataUrl: string; slim?: boolean }> {
+): Promise<{ dataUrl: string; slim?: boolean; headDataUrl?: string }> {
 	const avatarKey = shortKey(avatarUrl);
 	const skinKey = shortKey(explicitSkinUrl);
 	const cacheKey = `${username.toLowerCase()}|${skinKey}|${avatarKey}`;
 	const cached = skinDataCache.get(cacheKey);
 	const ttl = cached?.dataUrl === "/steve.png" ? 90000 : 180000;
 	if (cached && Date.now() - cached.at < ttl) {
-		return { dataUrl: cached.dataUrl, slim: cached.slim };
+		return { dataUrl: cached.dataUrl, slim: cached.slim, headDataUrl: cached.headDataUrl };
 	}
 	const inflight = skinDataInFlight.get(cacheKey);
 	if (inflight) return inflight;
 
-	const task = (async (): Promise<{ dataUrl: string; slim?: boolean }> => {
+	const task = (async (): Promise<{ dataUrl: string; slim?: boolean; headDataUrl?: string }> => {
 		const controller = new AbortController();
 		if (explicitSkinUrl) {
 			try {
@@ -245,7 +353,7 @@ export async function resolveRemotePlayerSkin(
 				const canvas = textureCanvas(img);
 				if (classifyTexture(canvas) === "skin") {
 					const slim = inferSkinModelType(canvas) === "alex";
-					const result = { dataUrl: canvas.toDataURL("image/png"), slim };
+					const result = { dataUrl: canvas.toDataURL("image/png"), slim, headDataUrl: extractSkinHeadDataUrl(canvas) };
 					storeSkinCache(cacheKey, result);
 					return result;
 				}
@@ -262,6 +370,7 @@ export async function resolveRemotePlayerSkin(
 			const encoded = encodeURIComponent(username);
 			const steveSig = avatarUrl ? await getSteveFaceSignature(controller.signal) : "";
 			for (const remoteUrl of [
+				`https://mc-heads.net/skin/${encoded}`,
 				`https://mineskin.eu/skin/${encoded}`,
 				`https://minotar.net/skin/${encoded}`
 			]) {
@@ -280,7 +389,7 @@ export async function resolveRemotePlayerSkin(
 							}
 						}
 						const slim = inferSkinModelType(canvas) === "alex";
-						const result = { dataUrl: canvas.toDataURL("image/png"), slim };
+						const result = { dataUrl: canvas.toDataURL("image/png"), slim, headDataUrl: extractSkinHeadDataUrl(canvas) };
 						storeSkinCache(cacheKey, result);
 						return result;
 					}
@@ -335,26 +444,54 @@ export function renderCharacter3D(
 		const renderStep = queue
 			.catch(() => {})
 			.then(async (): Promise<string> => {
-				const viewer = await ensureSharedViewer();
-				await viewer.loadSkin(img, { model: useSlim ? "slim" : "default" });
-				viewer.playerObject.skin.visible = true;
-				viewer.playerObject.skin.setOuterLayerVisible(true);
-				applyStudioSkinMaterial(viewer.playerObject.skin);
-				viewer.playerWrapper.rotation.set(0, 0.34, 0);
-				viewer.playerObject.rotation.set(0.05, 0, 0);
-				viewer.playerObject.skin.head.rotation.set(-0.04, -0.14, 0);
-				viewer.playerObject.skin.leftArm.rotation.set(0.32, 0, 0.08);
-				viewer.playerObject.skin.rightArm.rotation.set(-0.28, 0, -0.08);
-				viewer.playerObject.skin.leftLeg.rotation.set(-0.24, 0, 0);
-				viewer.playerObject.skin.rightLeg.rotation.set(0.24, 0, 0);
-				viewer.renderer.setRenderTarget(null);
-				viewer.renderer.render(viewer.scene, viewer.camera);
-				const dataUrl = sharedCanvas!.toDataURL("image/png");
-				if (renderCache.size >= 140) {
-					const firstKey = renderCache.keys().next().value;
-					if (firstKey) renderCache.delete(firstKey);
+				const attemptRender = async (): Promise<string> => {
+					const viewer = await ensureSharedViewer();
+					await viewer.loadSkin(img, { model: useSlim ? "slim" : "default" });
+					viewer.playerObject.visible = true;
+					viewer.playerObject.skin.visible = true;
+					viewer.playerObject.skin.setOuterLayerVisible(true);
+					applyStudioSkinMaterial(viewer.playerObject.skin);
+					viewer.playerWrapper.rotation.set(0, 0.34, 0);
+					viewer.playerObject.rotation.set(0.05, 0, 0);
+					viewer.playerObject.skin.head.rotation.set(-0.04, -0.14, 0);
+					viewer.playerObject.skin.leftArm.rotation.set(0.32, 0, 0.08);
+					viewer.playerObject.skin.rightArm.rotation.set(-0.28, 0, -0.08);
+					viewer.playerObject.skin.leftLeg.rotation.set(-0.24, 0, 0);
+					viewer.playerObject.skin.rightLeg.rotation.set(0.24, 0, 0);
+					viewer.camera.updateMatrixWorld();
+					viewer.scene.updateMatrixWorld(true);
+					viewer.renderer.setRenderTarget(null);
+					viewer.renderer.render(viewer.scene, viewer.camera);
+					if (!sharedCanvas || !hasVisiblePixels(sharedCanvas)) {
+						return "";
+					}
+					return sharedCanvas.toDataURL("image/png");
+				};
+
+				let dataUrl = "";
+				try {
+					dataUrl = await attemptRender();
+					if (!dataUrl) {
+						resetSharedViewer();
+						dataUrl = await attemptRender();
+					}
+				} catch {
+					resetSharedViewer();
+					try {
+						dataUrl = await attemptRender();
+					} catch {}
 				}
-				renderCache.set(key, dataUrl);
+
+				if (!dataUrl) {
+					dataUrl = renderFallbackBody2D(img, useSlim);
+				}
+				if (dataUrl) {
+					if (renderCache.size >= 140) {
+						const firstKey = renderCache.keys().next().value;
+						if (firstKey) renderCache.delete(firstKey);
+					}
+					renderCache.set(key, dataUrl);
+				}
 				return dataUrl;
 			});
 		queue = renderStep;

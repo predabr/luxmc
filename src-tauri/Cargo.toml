@@ -1,6 +1,6 @@
 [package]
 name = "luxmc"
-version = "4.1.1"
+version = "4.1.2"
 description = "Linux-first Minecraft launcher"
 authors = ["Luxmc contributors"]
 edition = "2021"

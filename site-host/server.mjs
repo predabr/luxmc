@@ -227,6 +227,15 @@ function headersFor(pathname) {
     return result;
 }
 
+async function ownerSessionAllowed(request) {
+    const allowedIds = effectiveOwnerSocialId.split(",").map(item => item.trim().toLowerCase()).filter(Boolean);
+    if (!allowedIds.length) return false;
+    const token = String(request.headers.get?.("cookie") || "").split(";").map(part => part.trim()).find(part => part.startsWith("__Host-luxmc-commerce="))?.slice("__Host-luxmc-commerce=".length);
+    if (!token || !/^[a-f0-9]{64}$/.test(token)) return false;
+    const session = await db.prepare("SELECT s.social_id, s.expires_at FROM lux_commerce_sessions s JOIN social_users u ON u.id = s.social_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.removed_at = 0").bind(digest(token), Math.floor(Date.now() / 1000)).first();
+    return Boolean(session?.social_id && allowedIds.includes(String(session.social_id).trim().toLowerCase()));
+}
+
 const redirectRules = new Map();
 {
     const file = join(siteRoot, "_redirects");
@@ -319,6 +328,23 @@ async function fileResponse(request, file, info, status, extra) {
 }
 
 async function serveStatic(request, pathname) {
+    if (pathname === "/index.html") {
+        return new Response(null, { status: 301, headers: { Location: "/", "Cache-Control": "public, max-age=3600" } });
+    }
+    if (pathname.endsWith(".html") && !/^\/(?:google[a-f0-9]+\.html|404\.html|painel-luxmc\.html)$/i.test(pathname)) {
+        const cleanPath = pathname.slice(0, -5) || "/";
+        const candidate = safeFile(pathname);
+        if (candidate && (await stat(candidate).catch(() => null))?.isFile()) {
+            return new Response(null, { status: 301, headers: { Location: cleanPath, "Cache-Control": "public, max-age=3600" } });
+        }
+    }
+    if (pathname.length > 1 && pathname.endsWith("/")) {
+        const trimmed = pathname.replace(/\/+$/, "");
+        const htmlCandidate = safeFile(`${trimmed}.html`);
+        if (htmlCandidate && (await stat(htmlCandidate).catch(() => null))?.isFile()) {
+            return new Response(null, { status: 301, headers: { Location: trimmed, "Cache-Control": "public, max-age=3600" } });
+        }
+    }
     let file = safeFile(pathname === "/" ? "/index.html" : pathname);
     if (!file) return new Response("Forbidden", { status: 403 });
     let info = await stat(file).catch(() => null);
@@ -337,7 +363,12 @@ async function serveStatic(request, pathname) {
         if (notFoundInfo?.isFile()) return fileResponse(request, notFound, notFoundInfo, 404, headersFor(pathname));
         return new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
     }
-    return fileResponse(request, file, info, 200, headersFor(pathname));
+    const extraHeaders = { ...headersFor(pathname) };
+    if (extname(file).toLowerCase() === ".html" && !/^\/(?:404|painel-luxmc)(?:\.html)?$/i.test(pathname)) {
+        const canonicalPath = pathname === "/" ? "/" : pathname.replace(/\.html$/i, "").replace(/\/+$/, "");
+        extraHeaders["Link"] = `<${canonicalOrigin}${canonicalPath}>; rel="canonical"`;
+    }
+    return fileResponse(request, file, info, 200, extraHeaders);
 }
 
 const assets = {
@@ -351,10 +382,16 @@ const assets = {
     }
 };
 
+const configuredOwnerIds = [
+    ...(value("OWNER_SOCIAL_ID") || "c92226ee-89f7-47c1-83f4-48874455aea6").split(","),
+    "eb8ae030-9372-4403-a612-64fb73104826"
+].map(item => item.trim()).filter(Boolean);
+const effectiveOwnerSocialId = [...new Set(configuredOwnerIds)].join(",");
+
 const env = {
     SOCIAL_DB: db,
     AUTH_PEPPER: value("AUTH_PEPPER"),
-    OWNER_SOCIAL_ID: value("OWNER_SOCIAL_ID"),
+    OWNER_SOCIAL_ID: effectiveOwnerSocialId,
     MICROSOFT_CLIENT_ID: value("MICROSOFT_CLIENT_ID"),
     MICROSOFT_CLIENT_SECRET: value("MICROSOFT_CLIENT_SECRET"),
     MICROSOFT_REDIRECT_URI: value("MICROSOFT_REDIRECT_URI"),
@@ -534,6 +571,11 @@ const server = createServer(async (incoming, outgoing) => {
             return;
         }
         const request = new Request(url, { method: incoming.method || "GET", headers: webHeaders(incoming.headers) });
+        if (/^\/painel-luxmc(?:\/|$)/.test(pathname) && !(await ownerSessionAllowed(request))) {
+            outgoing.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" });
+            outgoing.end("Not found");
+            return;
+        }
         const response = await serveStatic(request, pathname);
         sendResponse(response, incoming, outgoing);
     } catch (error) {
@@ -607,7 +649,7 @@ server.on("upgrade", async (incoming, socket) => {
         socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
         socket.setNoDelay(true);
         const userId = String(ticketRow.user_id);
-        const connection = { socket, userId, last: "", timer: undefined, sending: false, closed: false };
+        const connection = { socket, userId, last: "", timer: undefined, pingTimer: undefined, sending: false, closed: false };
         const group = streams.get(userId) || new Set();
         if (group.size >= 4) closeStream([...group][0].socket, 1008, "Connection limit");
         group.add(connection);
@@ -616,6 +658,7 @@ server.on("upgrade", async (incoming, socket) => {
             if (connection.closed) return;
             connection.closed = true;
             clearInterval(connection.timer);
+            clearInterval(connection.pingTimer);
             group.delete(connection);
             if (!group.size && streams.get(userId) === group) streams.delete(userId);
         };
@@ -638,6 +681,11 @@ server.on("upgrade", async (incoming, socket) => {
             }
         };
         connection.timer = setInterval(() => void push(), 5000);
+        connection.pingTimer = setInterval(() => {
+            if (!connection.closed && !socket.destroyed) {
+                try { sendFrame(socket, 0x9, Buffer.alloc(0)); } catch { cleanup(); }
+            }
+        }, 25000);
         socket.on("close", cleanup);
         socket.on("error", cleanup);
         socket.on("end", cleanup);

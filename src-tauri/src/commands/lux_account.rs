@@ -121,6 +121,31 @@ pub(super) async fn publish_appearance(id: &str, skin: &str, model: &str, cape: 
     Ok(())
 }
 
+pub(super) async fn publish_social_appearance(account_id: &str, skin: &str, model: &str, cape: Option<&str>) -> AppResult<()> {
+    use base64::Engine;
+    let bearer = super::social::site_token(account_id).await?;
+    let client = crate::state::shared_http();
+    let skin_bytes = super::skins::load_asset_bytes(&client, skin).await
+        .ok_or_else(|| AppError::InvalidInput("Não foi possível ler a skin".into()))?;
+    let skin_data = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&skin_bytes));
+    let cape_data = match cape {
+        Some(value) => super::skins::load_asset_bytes(&client, value).await
+            .map(|bytes| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes))),
+        None => None,
+    };
+    let response = crate::state::shared_no_redirect_http()
+        .post(format!("{}/api/social/appearance_save", portal_base()))
+        .timeout(std::time::Duration::from_secs(15))
+        .bearer_auth(bearer)
+        .json(&serde_json::json!({ "skin": skin_data, "cape": cape_data, "model": model }))
+        .send()
+        .await?;
+    if !response.status().is_success() {
+        return Err(AppError::InvalidState("Falha ao publicar skin social".into()));
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn lux_account_login(username: String, password: String) -> AppResult<AuthAccount> {
     if username.len() < 3 || username.len() > 16 || !username.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') || password.len() < 8 || password.len() > 512 {
@@ -170,8 +195,11 @@ pub async fn lux_account_sync(account_id: String, preferences: Option<Preference
 
 #[tauri::command]
 pub async fn lux_account_logout(account_id: String) -> AppResult<()> {
-    let session = token(&account_id).await?;
-    request("logout", serde_json::json!({}), Some(&session)).await?;
-    tokio::fs::remove_file(session_path(&account_id)?).await?;
+    if let Ok(session) = token(&account_id).await {
+        let _ = request("logout", serde_json::json!({}), Some(&session)).await;
+    }
+    if let Ok(path) = session_path(&account_id) {
+        let _ = tokio::fs::remove_file(path).await;
+    }
     Ok(())
 }

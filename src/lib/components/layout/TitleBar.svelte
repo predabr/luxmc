@@ -25,7 +25,7 @@
 	}
 
 	async function minimize() {
-		try { await (await windowApi()).minimize(); } catch { /* window api unavailable */ }
+		try { await (await windowApi()).minimize(); } catch {}
 	}
 
 	async function toggleMaximize() {
@@ -33,11 +33,11 @@
 			const current = await windowApi();
 			await current.toggleMaximize();
 			maximized = await current.isMaximized();
-		} catch { /* window api unavailable */ }
+		} catch {}
 	}
 
 	async function closeWindow() {
-		try { await (await windowApi()).close(); } catch { /* window api unavailable */ }
+		try { await (await windowApi()).close(); } catch {}
 	}
 
 	onMount(() => {
@@ -52,13 +52,14 @@
 			try {
 				const current = await windowApi();
 				maximized = await current.isMaximized();
-				controls = true;
+				if (!disposed) controls = true;
 				const unlisten = await current.onResized(async () => {
-					try { maximized = await current.isMaximized(); } catch { /* ignore */ }
+					try { maximized = await current.isMaximized(); } catch {}
 				});
-				if (disposed) unlisten(); else stop = unlisten;
+				if (disposed) unlisten();
+				else stop = unlisten;
 			} catch {
-				controls = false;
+				if (!disposed) controls = false;
 			}
 		})();
 		return () => {
@@ -71,7 +72,7 @@
 </script>
 
 <header class="lux-titlebar" class:is-inactive={!active}>
-	<div class="lux-titlebar-drag" data-tauri-drag-region></div>
+	<div class="lux-titlebar-drag" role="presentation" data-tauri-drag-region ondblclick={toggleMaximize}></div>
 	{#if account.value}
 		<div class="lux-titlebar-search-hotspot">
 			<button

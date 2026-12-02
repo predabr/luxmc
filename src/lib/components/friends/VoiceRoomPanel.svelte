@@ -132,22 +132,26 @@
 	});
 
 	function attachStream(node: HTMLVideoElement, stream: MediaStream | null) {
+		const tryPlay = () => {
+			if (!node.srcObject) return;
+			void node.play().catch(() => {});
+		};
+		node.addEventListener("loadedmetadata", tryPlay);
+		node.addEventListener("canplay", tryPlay);
 		if (node.srcObject !== stream) {
 			node.srcObject = stream;
 		}
-		if (stream) {
-			void node.play().catch(() => {});
-		}
+		if (stream) tryPlay();
 		return {
 			update(nextStream: MediaStream | null) {
 				if (node.srcObject !== nextStream) {
 					node.srcObject = nextStream;
 				}
-				if (nextStream) {
-					void node.play().catch(() => {});
-				}
+				if (nextStream) tryPlay();
 			},
 			destroy() {
+				node.removeEventListener("loadedmetadata", tryPlay);
+				node.removeEventListener("canplay", tryPlay);
 				node.srcObject = null;
 			}
 		};
@@ -366,7 +370,7 @@
 											use:attachStream={item.stream}
 											autoplay
 											playsinline
-											muted={item.isLocal}
+											muted
 											ondblclick={(e) => requestElementFullscreen(e.currentTarget)}
 											class="h-full w-full object-contain"
 										></video>
@@ -473,7 +477,7 @@
 									use:attachStream={focusedEntry.stream}
 									autoplay
 									playsinline
-									muted={focusedEntry.isLocal}
+									muted
 									class="h-full w-full object-contain"
 								></video>
 							</div>

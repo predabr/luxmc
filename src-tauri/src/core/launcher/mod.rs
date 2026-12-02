@@ -607,7 +607,13 @@ impl GameLauncher {
                 }
 
                 if loader == "neoforge" {
-                    let is_modern = clean_mc_ver.starts_with("1.20.4")
+                    let is_year_based = clean_mc_ver
+                        .split('.')
+                        .next()
+                        .and_then(|s| s.parse::<u32>().ok())
+                        .is_some_and(|year| year >= 26);
+                    let is_modern = is_year_based
+                        || clean_mc_ver.starts_with("1.20.4")
                         || clean_mc_ver.starts_with("1.20.5")
                         || clean_mc_ver.starts_with("1.20.6")
                         || clean_mc_ver.starts_with("1.21")
@@ -722,7 +728,16 @@ impl GameLauncher {
             Ok::<(), AppError>(())
         };
         let appearance_started = std::time::Instant::now();
-        tokio::try_join!(Box::pin(appearance_preparation), crate::commands::launch::scan_before_launch(profile, &self.app))?;
+        let shield_profile = profile.clone();
+        let skip_shield_scan = tokio::task::spawn_blocking(move || crate::core::launcher::launch_state::is_valid(&shield_profile))
+            .await
+            .unwrap_or(false);
+        if skip_shield_scan {
+            self.emit_log("Fast Launch: Luxmc Shield reutilizou a verificação íntegra dos mods.");
+            appearance_preparation.await?;
+        } else {
+            tokio::try_join!(Box::pin(appearance_preparation), crate::commands::launch::scan_before_launch(profile, &self.app))?;
+        }
         self.emit_log(&format!("Aparência e Shield preparados em {:.2}s.",appearance_started.elapsed().as_secs_f64()));
         let verified_profile = profile.clone();
         tokio::task::spawn_blocking(move || crate::core::launcher::launch_state::store(&verified_profile))
@@ -1963,8 +1978,6 @@ impl GameLauncher {
             matches!(arg.as_str(), "-XX:+UseZGC" | "-XX:+UseShenandoahGC" | "-XX:+UseParallelGC" | "-XX:+UseSerialGC"));
         let mut generated_flags = if custom_collector {
             vec![format!("-Xms{}M", ram_mb.min(1024)), format!("-Xmx{}M", ram_mb)]
-        } else if profile.auto_optimize {
-            crate::core::optimizer::generate_optimized_flags(ram_mb.max(0) as u64, effective_java_major, is_heavy_modded)
         } else {
             crate::core::optimizer::generate_standard_flags(ram_mb.max(0) as u64)
         };

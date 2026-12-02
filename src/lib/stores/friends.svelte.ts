@@ -33,11 +33,36 @@ const visibleProfiles = new Map<string,number>();
 const profileAttempts = new Map<string,number>();
 let profileRefreshedAt = 0;
 let refreshingProfile: { run: number; promise: Promise<void> } | null = null;
+let consecutiveFailures = 0;
+let lastSyncSuccessAt = 0;
+
+function isFatalAuthError(message: string): boolean {
+    const lower = message.toLowerCase();
+    return lower.includes("sessão expirou") || lower.includes("entre novamente") || lower.includes("removido") || lower.includes("não registrado");
+}
+
+function recordSyncError(message: string) {
+    if (isFatalAuthError(message)) {
+        consecutiveFailures = 3;
+        error = message;
+        return;
+    }
+    consecutiveFailures += 1;
+    if (consecutiveFailures >= 3 || !me) {
+        error = message;
+    }
+}
+
+function clearSyncError() {
+    consecutiveFailures = 0;
+    lastSyncSuccessAt = Date.now();
+    error = "";
+}
 
 function withProfile(friend: Friend): Friend {
     const profile = profileCache.get(friend.id)?.profile;
     const role = resolveRole(friend.role ?? profile?.role);
-    return profile && friend.status !== 'pending' ? { ...friend, displayName: friend.displayName ?? profile.displayName, avatarUrl: activeProfileImage(profile.portrait, friend.membership?.plan || profile.membership?.plan || 'free') || friend.avatarUrl, role, tags: friend.tags ?? profile.tags, profileStatus: friend.profileStatus ?? profile.status, profileStyle: friend.profileStyle ?? profile.profileStyle, cardBackground: profile.profileStyle.cardBackground === 'cover' ? profile.banner : undefined } : { ...friend, role };
+    return profile && friend.status !== 'pending' ? { ...friend, displayName: friend.displayName ?? profile.displayName, avatarUrl: activeProfileImage(profile.portrait, friend.membership?.plan || profile.membership?.plan || 'free') || friend.avatarUrl, role, tags: friend.tags ?? profile.tags, profileStatus: friend.profileStatus ?? profile.status, profileStyle: friend.profileStyle ?? profile.profileStyle, cardBackground: profile.banner || undefined } : { ...friend, role };
 }
 
 async function loadFriendProfiles() {
@@ -119,14 +144,15 @@ async function refreshNow(run: number) {
 		}, presenceSession);
 		if (run !== generation) return;
         applyFriends(result.friends);
-        const normalizedMe: SocialIdentity = { ...result.me, role: resolveRole(result.me.role) };
+        const resolvedRole = resolveRole(result.me.role ?? ownProfile?.role ?? me?.role);
+        const normalizedMe: SocialIdentity = { ...result.me, role: resolvedRole };
         me = normalizedMe;
         if (!ownProfile || Date.now() - profileRefreshedAt > 60000) void refreshProfile().catch(() => {});
-        if (ownProfile) ownProfile = {...ownProfile,profileStyle:normalizedMe.profileStyle ?? ownProfile.profileStyle,membership:normalizedMe.membership ?? ownProfile.membership,role:resolveRole(normalizedMe.role ?? ownProfile.role),tags:normalizedMe.tags ?? ownProfile.tags};
-		error = "";
+        if (ownProfile) ownProfile = {...ownProfile,profileStyle:normalizedMe.profileStyle ?? ownProfile.profileStyle,membership:normalizedMe.membership ?? ownProfile.membership,role:resolvedRole === "owner" || ownProfile.role === "owner" ? "owner" : resolvedRole,tags:normalizedMe.tags ?? ownProfile.tags};
+		clearSyncError();
 	} catch (cause) {
 		if (run !== generation) return;
-		error = String(cause);
+		recordSyncError(String(cause));
 	}
 }
 
@@ -196,10 +222,11 @@ export const friendsState = {
                     if (run !== generation || event.sessionId !== presenceSession) return;
                     if (event.snapshot) {
                         applyFriends(event.snapshot.friends);
-                        me = { ...event.snapshot.me, role: resolveRole(event.snapshot.me.role) };
-                        if (ownProfile) ownProfile = { ...ownProfile, profileStyle:me.profileStyle ?? ownProfile.profileStyle,membership:me.membership ?? ownProfile.membership,role: resolveRole(me.role ?? ownProfile.role), tags: me.tags ?? ownProfile.tags };
-                        error = "";
-                    } else if (event.error) error = event.error;
+                        const nextRole = resolveRole(event.snapshot.me.role ?? ownProfile?.role ?? me?.role);
+                        me = { ...event.snapshot.me, role: nextRole };
+                        if (ownProfile) ownProfile = { ...ownProfile, profileStyle:me.profileStyle ?? ownProfile.profileStyle,membership:me.membership ?? ownProfile.membership,role: nextRole === "owner" || ownProfile.role === "owner" ? "owner" : nextRole, tags: me.tags ?? ownProfile.tags };
+                        clearSyncError();
+                    } else if (event.error) recordSyncError(event.error);
                 });
                 const started = await socialPresenceStart(accountId, sessionId);
                 if (run !== generation) {
@@ -214,15 +241,17 @@ export const friendsState = {
             void refreshProfile().catch(() => {});
 			try { const saved: unknown = JSON.parse(localStorage.getItem(`luxmc_social_favourites_${identity}`) || "[]"); favourites = Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string") : []; } catch { favourites = []; }
 			void connectStream(run);
-            wake = () => { if (!document.hidden && run === generation) { clearTimeout(timer); void poll(run); } };
+            wake = () => { if (!document.hidden && run === generation && Date.now() - lastSyncSuccessAt > 10000) { clearTimeout(timer); void poll(run); } };
             window.addEventListener("focus", wake);
             document.addEventListener("visibilitychange", wake);
 			await poll(run);
-		} catch (cause) { if (run === generation) { error = String(cause); timer = setTimeout(() => void friendsState.connect(), 15000); } }
+		} catch (cause) { if (run === generation) { recordSyncError(String(cause)); timer = setTimeout(() => void friendsState.connect(), 15000); } }
 		finally { if (run === generation) busy = false; }
 	},
 	disconnect() {
 		generation += 1;
+        consecutiveFailures = 0;
+        lastSyncSuccessAt = 0;
         if (presenceSession && identity) void socialPresenceStop(identity, presenceSession).catch(() => {});
         presenceSession = undefined;
         stopPresenceListener?.(); stopPresenceListener = undefined;

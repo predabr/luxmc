@@ -31,7 +31,7 @@ async function onRequest({ request, env, params, waitUntil }) {
       if (!ticket) return fail("Link usado ou expirado. Abra novamente pelo launcher.", 401);
       const token = randomToken();
       const tokenHash = await digest(token);
-      const age = ticket.social_id === env.OWNER_SOCIAL_ID ? 900 : 3600;
+      const age = isOwnerIdentity(env.OWNER_SOCIAL_ID, ticket.social_id) ? 900 : 3600;
       const results = await db.batch([
         db.prepare("INSERT INTO lux_commerce_sessions(token_hash, social_id, expires_at, created_at, last_activity_at) SELECT ?, social_id, ?, ?, ? FROM lux_commerce_tickets WHERE token_hash = ? AND expires_at > ?").bind(tokenHash, now + age, now, now, hash, now),
         db.prepare("DELETE FROM lux_commerce_tickets WHERE token_hash = ?").bind(hash)
@@ -54,7 +54,7 @@ async function onRequest({ request, env, params, waitUntil }) {
     if (action.startsWith("owner_") && !owner) return fail("Acesso restrito ao dono do Luxmc.", 403);
     if (action === "owner_unlock") {
       await ownerCredentials(request, env, body.password, body.otp);
-      return newOwnerSession(request, env, "Senha confirmada para a\xE7\xF5es da central");
+      return newOwnerSession(request, env, "Senha confirmada para a\xE7\xF5es da central", me.id);
     }
     if (action.startsWith("owner_") && action !== "owner_password") await requireOwnerSession(request, db, me.id, !["owner_queue", "owner_updates", "owner_find", "owner_touch", "owner_totp_begin", "owner_totp_disable"].includes(action));
     if (action === "owner_touch") {
@@ -228,9 +228,11 @@ async function onRequest({ request, env, params, waitUntil }) {
       return newOwnerSession(request, env, "Autentica\xE7\xE3o em duas etapas desativada; outras sess\xF5es encerradas");
     }
     if (action === "owner_config") {
-      if (typeof body.enabled !== "boolean" || body.bank !== "Nubank" || !validPixKey(body.pixKey)) return fail("Confira o banco e a chave Pix.");
+      const bank = typeof body.bank === "string" ? body.bank.trim() : "";
+      const pixKey = typeof body.pixKey === "string" ? body.pixKey.trim() : "";
+      if (typeof body.enabled !== "boolean" || bank.length < 2 || bank.length > 40 || !validPixKey(pixKey)) return fail("Confira o banco e a chave Pix.");
       await db.batch([
-        db.prepare("UPDATE lux_commerce_config SET enabled = ?, bank = ?, pix_key = ?, updated_at = ? WHERE id = 1").bind(Number(body.enabled), body.bank, body.pixKey, now),
+        db.prepare("INSERT INTO lux_commerce_config(id, enabled, bank, pix_key, updated_at) VALUES (1, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled, bank = excluded.bank, pix_key = excluded.pix_key, updated_at = excluded.updated_at").bind(Number(body.enabled), bank, pixKey, now),
         db.prepare("INSERT INTO lux_purchase_audit(id, social_id, actor, action, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), me.id, me.id, "config", body.enabled ? "Pedidos abertos" : "Pedidos pausados", now)
       ]);
       return json({ ok: true });

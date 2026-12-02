@@ -566,28 +566,28 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 </script>
 
 <div class="settings-page mx-auto flex w-full max-w-6xl flex-col gap-4 pb-8">
-	<div class="settings-shell">
-		<header class="flex flex-wrap items-center justify-between gap-4 border-b border-fg/[0.08] bg-bg/20 px-5 py-4 sm:px-6">
+	<div class="settings-shell overflow-hidden">
+		<header class="flex flex-wrap items-center justify-between gap-4 border-b border-fg/[0.07] bg-gradient-to-r from-brand-500/[0.07] via-transparent to-transparent px-6 py-4">
 			<div class="flex items-center gap-3.5">
-				<span class="grid h-10 w-10 shrink-0 place-items-center rounded-sm border border-brand-400/25 bg-brand-500/12 text-brand-300">
+				<span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-brand-400/25 bg-brand-500/14 text-brand-300 shadow-soft">
 					<SlidersHorizontal class="h-5 w-5" />
 				</span>
 				<div>
-					<p class="text-[10px] font-bold uppercase tracking-[0.16em] text-brand-300">Luxmc</p>
+					<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-brand-300/90">Luxmc</p>
 					<h1 class="text-lg font-bold tracking-tight text-fg sm:text-xl">{uiText("settings.refinement.settingsTitle")}</h1>
 				</div>
 			</div>
 			<div class="flex items-center gap-2">
 				<a
 					href="/workshop"
-					class="inline-flex h-9 items-center gap-2 rounded-sm border border-fg/14 bg-bg/55 px-3.5 text-xs font-semibold text-fg transition-colors hover:border-brand-400/50 hover:bg-bg-subtle"
+					class="inline-flex h-9 items-center gap-2 rounded-xl border border-fg/12 bg-bg/50 px-3.5 text-xs font-semibold text-fg transition-colors hover:border-brand-400/45 hover:bg-bg-subtle"
 				>
 					{uiText("workshop.title")}
 				</a>
 				<button
 					type="button"
 					onclick={() => goto("/")}
-					class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm border border-fg/14 bg-bg/55 px-3.5 text-xs font-semibold text-fg transition-colors hover:border-fg/25 hover:bg-bg-subtle"
+					class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-fg/12 bg-bg/50 px-3.5 text-xs font-semibold text-fg transition-colors hover:border-fg/25 hover:bg-bg-subtle"
 				>
 					<ArrowLeft class="h-3.5 w-3.5" />
 					Voltar

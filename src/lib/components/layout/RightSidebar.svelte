@@ -84,12 +84,14 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
     $effect(() => { if (pendingFriends.length) pendingExpanded = true; });
 
 	async function handleLogout() {
-		if (account.value?.id.startsWith("luxmc:")) {
-			try { await luxAccountLogout(account.value.id); } catch (cause) { toast(String(cause), "error"); return; }
+		const id = account.value?.id;
+		showAccountMenu = false;
+		if (id?.startsWith("luxmc:")) {
+			try { await luxAccountLogout(id); } catch {}
 		}
+		void voiceChat.leaveCall().catch(() => {});
 		friendsState.disconnect();
 		account.clear();
-		showAccountMenu = false;
 	}
 
 	const isMicrosoft = $derived(
@@ -101,7 +103,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	);
 </script>
 
-<aside style:width={collapsed ? "64px" : `${settings.value.rightSidebarWidth || 320}px`} class="launcher-right-sidebar shrink-0 sticky top-0 self-start flex flex-col gap-3.5 select-none h-[calc(100dvh-3.25rem)] min-h-0 mt-10 mb-3 mr-3 rounded-2xl overflow-y-auto custom-scrollbar border border-fg/10 bg-bg-elevated/92 shadow-elevated backdrop-blur-2xl transition-[width,padding] duration-200 {collapsed ? 'w-16 px-2 py-3' : 'px-3.5 py-3.5'}">
+<aside style:width={collapsed ? "64px" : `${settings.value.rightSidebarWidth || 320}px`} class="launcher-right-sidebar shrink-0 sticky top-0 self-start flex flex-col gap-3.5 select-none h-[calc(100dvh-3.25rem)] min-h-0 mt-10 mb-3 mr-3 rounded-2xl overflow-y-auto custom-scrollbar border border-fg/10 bg-bg-elevated/94 shadow-elevated transition-[width,padding] duration-150 {collapsed ? 'w-16 px-2 py-3' : 'px-3.5 py-3.5'}">
 	<div class="flex items-center justify-between gap-2">
 		<button type="button" class="flex-1 inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-xl border border-fg/10 bg-fg/[0.04] px-3 text-xs font-semibold text-fg transition-colors hover:border-fg/20 hover:bg-fg/[0.08]" onclick={() => collapsed = !collapsed} aria-label={collapsed ? uiText("ui.7a6bd25d922200a5") : uiText("ui.64ea1d5c74a216b5")} aria-expanded={!collapsed}>
 			<Users class="h-4 w-4 text-brand-400" />
@@ -160,7 +162,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 
 			{#if showAccountMenu}
 				<div 
-					class="absolute top-full left-0 right-0 mt-1 bg-bg/92 backdrop-blur-xl border border-fg/10 rounded-xl shadow-2xl py-1 z-30 space-y-0.5"
+					class="absolute top-full left-0 right-0 mt-1.5 bg-bg-elevated border border-fg/15 rounded-xl shadow-elevated p-1.5 z-50 space-y-1"
 					transition:fly={{ y: -6, easing: quintOut, duration: 150 }}
 				>
                     {#if isOwnerRole(friendsState.ownProfile?.role ?? friendsState.me?.role)}<a href="/owner-tools" class={launcherButton({variant:'ghost',size:'sm',class:'w-full justify-start'})} onclick={() => showAccountMenu = false}><Sliders class="h-3.5 w-3.5" />{uiText('ownerTools.title')}</a>{/if}

@@ -46,10 +46,17 @@ pub async fn verify_pack_download(state: tauri::State<'_, crate::state::AppState
     verify_pack_download_core(path,size,sha1,Some(state.import_cancel.clone())).await
 }
 
+fn pack_cache_roots() -> Vec<std::path::PathBuf> {
+    let mut roots = vec![crate::core::download_root::data_root().join("cache").join("modpacks")];
+    if let Some(base) = directories::ProjectDirs::from("io", "github", "Luxmc") {
+        let legacy = base.cache_dir().join("modpacks");
+        if !roots.iter().any(|root| root == &legacy) { roots.push(legacy); }
+    }
+    roots
+}
+
 pub async fn verify_pack_download_core(path: String, size: u64, sha1: String, cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>) -> AppResult<()> {
-    let base = directories::ProjectDirs::from("io","github","Luxmc").ok_or_else(|| AppError::InvalidState("Cache indisponível".into()))?;
-    let cache = base.cache_dir().join("modpacks");
-    let target = tokio::task::spawn_blocking(move || checked_pack_path(&cache, std::path::Path::new(&path))).await.map_err(|error| AppError::Internal(error.to_string()))??;
+    let target = tokio::task::spawn_blocking(move || checked_pack_path(std::path::Path::new(&path))).await.map_err(|error| AppError::Internal(error.to_string()))??;
     if !sha1.is_empty() && (sha1.len() != 40 || !sha1.chars().all(|c| c.is_ascii_hexdigit())) { return Err(AppError::InvalidInput("Hash do provedor inválido".into())); }
     if !crate::core::mods::pack_download::verify_existing_cancellable(&target, (size > 0).then_some(size), (!sha1.is_empty()).then_some(sha1.as_str()), None, true, cancel.clone()).await {
         crate::core::mods::pack_download::cancelled(cancel.as_deref())?;
@@ -59,16 +66,22 @@ pub async fn verify_pack_download_core(path: String, size: u64, sha1: String, ca
     Ok(())
 }
 
-fn checked_pack_path(root: &std::path::Path, path: &std::path::Path) -> AppResult<std::path::PathBuf> {
-    let root = root.canonicalize()?;
+fn checked_pack_path_within(roots: &[std::path::PathBuf], path: &std::path::Path) -> AppResult<std::path::PathBuf> {
     let target = path.canonicalize()?;
     if !target.is_file() { return Err(AppError::InvalidInput("O download não é um arquivo".into())); }
-    #[cfg(windows)]
-    let contained = target.ancestors().skip(1).any(|parent| same_file::is_same_file(parent, &root).unwrap_or(false));
-    #[cfg(not(windows))]
-    let contained = target.starts_with(&root);
+    let canonical_roots: Vec<_> = roots.iter().filter_map(|root| root.canonicalize().ok()).collect();
+    let contained = canonical_roots.iter().any(|root| {
+        #[cfg(windows)]
+        { target.ancestors().skip(1).any(|parent| same_file::is_same_file(parent, root).unwrap_or(false)) }
+        #[cfg(not(windows))]
+        { target.starts_with(root) }
+    });
     if !contained { return Err(AppError::InvalidInput("O arquivo não pertence ao cache de modpacks. Retome a instalação para baixar uma cópia no local correto.".into())); }
     Ok(target)
+}
+
+fn checked_pack_path(path: &std::path::Path) -> AppResult<std::path::PathBuf> {
+    checked_pack_path_within(&pack_cache_roots(), path)
 }
 
 #[tauri::command]
@@ -79,18 +92,20 @@ pub async fn discard_pack_download(state: tauri::State<'_, crate::state::AppStat
 pub async fn discard_pack_download_core(state: &crate::state::AppState, path: String, operation_id: Option<&str>) -> AppResult<()> {
     super::instances::instance_check_import_job(state, operation_id).await?;
     let _import = state.import_lock.try_lock().map_err(|_| AppError::InvalidState("Outra instalação está em andamento.".into()))?;
-    let base = directories::ProjectDirs::from("io", "github", "Luxmc").ok_or_else(|| AppError::InvalidState("Cache indisponível".into()))?;
-    let cache = base.cache_dir().join("modpacks");
-    tokio::task::spawn_blocking(move || discard_cached_package(&cache, std::path::Path::new(&path))).await.map_err(|error| AppError::Internal(error.to_string()))??;
+    tokio::task::spawn_blocking(move || discard_cached_package(std::path::Path::new(&path))).await.map_err(|error| AppError::Internal(error.to_string()))??;
     crate::commands::storage::invalidate_report().await;
     Ok(())
 }
 
-fn discard_cached_package(root: &std::path::Path, path: &std::path::Path) -> AppResult<()> {
-    let target = checked_pack_path(root, path)?;
+fn discard_cached_package_within(roots: &[std::path::PathBuf], path: &std::path::Path) -> AppResult<()> {
+    let target = checked_pack_path_within(roots, path)?;
     if !matches!(target.file_name().and_then(|name| name.to_str()), Some("package.zip" | "package.mrpack")) { return Err(AppError::InvalidInput("Arquivo temporário de modpack inválido".into())); }
     std::fs::remove_file(target)?;
     Ok(())
+}
+
+fn discard_cached_package(path: &std::path::Path) -> AppResult<()> {
+    discard_cached_package_within(&pack_cache_roots(), path)
 }
 
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -248,9 +263,9 @@ mod tests {
         std::fs::write(&world,b"world").unwrap();
         let partial = cache.join("job/package.mrpack.part");
         std::fs::write(&partial,b"partial").unwrap();
-        assert!(super::discard_cached_package(&cache,&world).is_err());
-        assert!(super::discard_cached_package(&cache,&partial).is_err());
-        super::discard_cached_package(&cache,&package).unwrap();
+        assert!(super::discard_cached_package_within(std::slice::from_ref(&cache),&world).is_err());
+        assert!(super::discard_cached_package_within(std::slice::from_ref(&cache),&partial).is_err());
+        super::discard_cached_package_within(std::slice::from_ref(&cache),&package).unwrap();
         assert!(!package.exists());
         assert_eq!(std::fs::read(world).unwrap(),b"world");
         assert_eq!(std::fs::read(partial).unwrap(),b"partial");
@@ -271,13 +286,13 @@ mod tests {
         std::fs::create_dir_all(cache.join("job")).unwrap();
         let file = cache.join("job/pack.mrpack");
         std::fs::write(&file, b"fixture").unwrap();
-        assert!(super::checked_pack_path(&cache, &file).is_ok());
+        assert!(super::checked_pack_path_within(std::slice::from_ref(&cache), &file).is_ok());
         #[cfg(windows)]
-        assert!(super::checked_pack_path(&cache, &std::path::PathBuf::from(file.to_string_lossy().to_uppercase())).is_ok());
+        assert!(super::checked_pack_path_within(std::slice::from_ref(&cache), &std::path::PathBuf::from(file.to_string_lossy().to_uppercase())).is_ok());
         let outside = temporary.path().join("other.mrpack");
         std::fs::write(&outside, b"fixture").unwrap();
-        assert!(super::checked_pack_path(&cache, &outside).is_err());
-        assert!(super::checked_pack_path(&cache, &cache).is_err());
+        assert!(super::checked_pack_path_within(std::slice::from_ref(&cache), &outside).is_err());
+        assert!(super::checked_pack_path_within(std::slice::from_ref(&cache), &cache).is_err());
     }
     #[test]
     fn themes_do_not_import_account_or_execution_settings() {

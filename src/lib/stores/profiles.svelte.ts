@@ -1,4 +1,4 @@
-import { isCatalogIcon, isProjectArtwork } from "$lib/utils/curatedBanners";
+import { isCatalogIcon, isProjectArtwork, isCurseForgeAvatarIcon } from "$lib/utils/curatedBanners";
 
 export interface Profile {
 	id: string;
@@ -68,10 +68,15 @@ function savedBanner(id: string): string | undefined {
         if (!stored) return undefined;
         if (!isRenderableBanner(stored)) {
             localStorage.removeItem(`luxmc_banner_${id}`);
+            if (!custom) localStorage.removeItem(`luxmc_catalog_banner_${id}`);
             return undefined;
         }
         if (!custom && !isProjectArtwork({ url: stored })) {
             localStorage.removeItem(`luxmc_catalog_banner_${id}`);
+            return undefined;
+        }
+        if (custom && isCurseForgeAvatarIcon(stored)) {
+            localStorage.removeItem(`luxmc_banner_${id}`);
             return undefined;
         }
         return stored;
@@ -109,7 +114,11 @@ function createProfileStore() {
 					if (!current || current.banner && current.banner !== current.icon && !isCatalogIcon(current.banner)) return;
 					const landscape = projectLandscape({ source: reference?.source, sourceId: reference?.projectId, iconUrl: current.icon })
 						|| (reference ? await firstLandscape(await catalogGallery(reference.source, reference.projectId)) : undefined);
-					if (landscape) setCatalogBanner(profile.id, landscape);
+					if (landscape) {
+						setCatalogBanner(profile.id, landscape);
+					} else if (current.icon && current.icon !== current.banner && isProjectArtwork({ url: current.icon })) {
+						setCatalogBanner(profile.id, current.icon);
+					}
 				}
 			} catch {}
 		}

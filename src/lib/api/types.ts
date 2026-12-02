@@ -244,6 +244,18 @@ export interface InstanceStorageInfo {
 	path: string;
 }
 
+export interface DriveInfo {
+	path: string;
+	label: string;
+	freeBytes: number;
+	totalBytes: number;
+}
+
+export interface DownloadRootInfo {
+	path: string;
+	configured: boolean;
+}
+
 export interface StorageFullReport {
 	totalBytes: number;
 	categories: StorageBreakdown[];
@@ -254,6 +266,7 @@ export interface StorageFullReport {
 	diskFreeBytes?: number;
 	diskTotalBytes?: number;
 	reclaimableBytes?: number;
+	downloadRoot?: string;
 }
 
 export interface StorageOptimizeResult {

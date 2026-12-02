@@ -83,12 +83,15 @@ const config: Config = {
 				}
 			},
 			borderRadius: {
+				DEFAULT: "var(--radius-md)",
 				xs: "var(--radius-xs)",
 				sm: "var(--radius-sm)",
 				md: "var(--radius-md)",
 				lg: "var(--radius-lg)",
 				xl: "var(--radius-xl)",
-				"2xl": "var(--radius-2xl)"
+				"2xl": "var(--radius-2xl)",
+				"3xl": "var(--radius-2xl)",
+				full: "9999px"
 			},
 			fontFamily: {
 				sans: [

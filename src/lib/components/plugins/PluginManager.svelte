@@ -41,6 +41,11 @@
 
 	const busy = $derived(plugins.busyId);
 	const premium = $derived(membershipState.owner || membershipState.paid || membershipState.current?.plan === "plus" || membershipState.current?.plan === "pro");
+	const catalogPlugins = $derived([...(plugins.registry?.plugins ?? [])].sort((first, second) => {
+		const firstScore = Number(plugins.installedId(first.id)) * 2 + Number(first.tags.includes("oficial"));
+		const secondScore = Number(plugins.installedId(second.id)) * 2 + Number(second.tags.includes("oficial"));
+		return secondScore - firstScore || first.name.localeCompare(second.name);
+	}));
 
 	async function pickCover(id: string) {
 		if (!premium) {
@@ -117,7 +122,7 @@
 
 			{#if plugins.records.length === 0}
 				<div class="plugin-empty-state">
-					<p class="plugin-empty">{t("plugins.empty")}</p>
+					<p class="plugin-empty">{t("plugins.empty")} Instale um plugin oficial no catálogo abaixo para começar.</p>
 					<button type="button" class={launcherButton({ variant: "primary", size: "sm", class: "gap-2" })} onclick={() => goto("/plugins/editor")}>
 						<Plus class="h-3.5 w-3.5" /> {t("plugins.create")}
 					</button>
@@ -203,16 +208,16 @@
 
 		{#if plugins.registryLoading}
 			<p class="plugin-empty inline-flex items-center gap-2"><Loader2 class="h-3.5 w-3.5 animate-spin" /> {t("plugins.scanning")}</p>
-		{:else if plugins.registry && plugins.registry.plugins.length > 0}
+		{:else if catalogPlugins.length > 0}
 			<ul class="plugin-catalog">
-				{#each plugins.registry.plugins as plugin (plugin.id)}
+				{#each catalogPlugins as plugin (plugin.id)}
 					{@const installed = plugins.installedId(plugin.id)}
 					<li class="plugin-card">
 						<div class="plugin-card-head">
 							<span class="plugin-icon"><Puzzle class="h-4 w-4" /></span>
 							<div class="min-w-0">
 								<p class="plugin-name">{plugin.name}<span class="plugin-version">v{plugin.version || "1.0.0"}</span></p>
-								<p class="plugin-meta"><span>{t("plugins.author")} {plugin.author || "—"}</span></p>
+								<p class="plugin-meta"><span>{t("plugins.author")} {plugin.author || "—"}</span>{#if plugin.tags.includes("oficial")}<span class="plugin-dot">·</span><span class="plugin-official">Oficial</span>{/if}</p>
 							</div>
 						</div>
 						{#if covers[plugin.id]}<img class="plugin-card-cover" src={covers[plugin.id]} alt="" />{/if}
@@ -326,6 +331,7 @@
 	.plugin-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
 	.plugin-name { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; font-weight: 700; color: rgb(var(--fg)); }
 	.plugin-version { font-size: 10.5px; font-weight: 600; color: rgb(var(--fg) / 0.45); }
+	.plugin-official { font-size: 10px; font-weight: 700; color: rgb(var(--brand-400)); }
 	.plugin-badge { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; letter-spacing: 0.02em; background: rgb(var(--brand-500) / 0.18); color: rgb(var(--brand-400)); text-transform: uppercase; }
 	.plugin-badge.is-blocked { background: rgb(var(--danger) / 0.18); color: rgb(var(--danger)); }
 	.plugin-badge.is-off { background: rgb(var(--fg) / 0.1); color: rgb(var(--fg) / 0.55); }

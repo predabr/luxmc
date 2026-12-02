@@ -84,6 +84,11 @@
 				case "storage:set":
 					writeStorage(pluginId, data.payload.key, data.payload.value);
 					break;
+				case "navigate": {
+					const route = data.payload;
+					if (typeof route === "string" && /^\/[a-zA-Z0-9/_-]*$/.test(route) && !route.startsWith("//")) void goto(route);
+					break;
+				}
 				case "resize":
 					break;
 			}

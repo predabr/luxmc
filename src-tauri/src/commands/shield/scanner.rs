@@ -10,9 +10,9 @@ use std::sync::Mutex;
 const CACHE_MAX: usize = 8192;
 const PERSISTED_CACHE_MAX: usize = 4096;
 const MAX_JAR_BYTES: u64 = 8 * 1024 * 1024 * 1024;
-const MAX_CLASS_BYTES: u64 = 4 * 1024 * 1024;
-const MAX_SCAN_BYTES: u64 = 128 * 1024 * 1024;
-const MAX_ENTRIES: usize = 100_000;
+const MAX_CLASS_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_SCAN_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_ENTRIES: usize = 750_000;
 const BUFFER_BYTES: u64 = 16 * 1024 * 1024;
 static CLEAN_CACHE: Mutex<Option<HashMap<PathBuf, String>>> = Mutex::new(None);
 
@@ -309,14 +309,14 @@ pub fn scan_mods_directory(mods_dir: &Path) -> ShieldScanResult {
         Ok(entries) => for entry in entries {
             let entry = match entry {
                 Ok(entry) => entry,
-                Err(error) => { threats.push(threat(mods_dir, "critical", "Verificação incompleta", error.to_string())); continue; }
+                Err(error) => { threats.push(threat(mods_dir, "warning", "Verificação incompleta", error.to_string())); continue; }
             };
             let path = entry.path();
             if !path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("jar")) { continue; }
             paths.push(path);
         },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
-        Err(error) => threats.push(threat(mods_dir, "critical", "Verificação incompleta", error.to_string())),
+        Err(error) => threats.push(threat(mods_dir, "warning", "Verificação incompleta", error.to_string())),
     }
     paths.sort();
     let persisted_path = persisted_cache_path(mods_dir);
@@ -337,7 +337,7 @@ pub fn scan_mods_directory(mods_dir: &Path) -> ShieldScanResult {
                     Err(error) => {
                         persisted_forget(&persisted, &persisted_dirty, path);
                         cache_update(path, None);
-                        vec![threat(path, "critical", "Verificação incompleta", error)]
+                        vec![threat(path, "warning", "Verificação incompleta", error)]
                     }
                     });
                 }
@@ -346,7 +346,7 @@ pub fn scan_mods_directory(mods_dir: &Path) -> ShieldScanResult {
             for handle in handles {
                 match handle.join() {
                     Ok(findings) => threats.extend(findings),
-                    Err(_) => threats.push(threat(mods_dir, "critical", "Verificação incompleta", "Uma tarefa de verificação foi interrompida. Tente novamente.".into())),
+                    Err(_) => threats.push(threat(mods_dir, "warning", "Verificação incompleta", "Uma tarefa de verificação foi interrompida. Tente novamente.".into())),
                 }
             }
         });

@@ -118,10 +118,10 @@ describe("InstanceCard", () => {
 		const badgeTexts = Array.from(container.querySelectorAll("span")).map((el) =>
 			el.textContent?.trim().toLowerCase()
 		);
-		expect(badgeTexts).not.toContain("fabric");
+		expect(badgeTexts).toContain("1.21.1");
 	});
 
-	it("renders upgraded h-9 action buttons and dispatches click handlers in grid and list views", async () => {
+	it("renders compact action buttons and dispatches click handlers in grid and list views", async () => {
 		const onSelect = vi.fn();
 		const onQuickPlay = vi.fn();
 		const onEdit = vi.fn();
@@ -144,12 +144,12 @@ describe("InstanceCard", () => {
 		const playBtn = screen.getByRole("button", { name: /Jogar Survival Fabric/i });
 		const menuTrigger = container.querySelector("[data-dropdown-menu-trigger]") as HTMLButtonElement | null;
 
-		expect(deleteBtn.className).toContain("h-9");
-		expect(deleteBtn.className).toContain("w-9");
-		expect(manageBtn.className).toContain("h-9");
-		expect(manageBtn.className).toContain("w-9");
-		expect(editBtn.className).toContain("h-9");
-		expect(editBtn.className).toContain("w-9");
+		expect(deleteBtn.className).toContain("h-8");
+		expect(deleteBtn.className).toContain("w-8");
+		expect(manageBtn.className).toContain("h-8");
+		expect(manageBtn.className).toContain("w-8");
+		expect(editBtn.className).toContain("h-8");
+		expect(editBtn.className).toContain("w-8");
 		expect(playBtn.className).toContain("h-9");
 		if (menuTrigger) {
 			expect(menuTrigger.className).toContain("h-9");

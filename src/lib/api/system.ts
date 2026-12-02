@@ -5,10 +5,16 @@ import type {
 	StorageFullReport,
 	StorageOptimizeResult,
 	ChangelogEntry,
+	DriveInfo,
+	DownloadRootInfo,
 } from "./types";
 
 export async function ping(): Promise<string> {
 	return api.invoke<string>("ping");
+}
+
+export async function appRestart(): Promise<void> {
+	return api.invoke<void>("app_restart");
 }
 
 export async function appSystemLocale(): Promise<string | null> {
@@ -142,6 +148,22 @@ export async function storageBreakdown(): Promise<StorageBreakdown[]> {
 
 export async function storageFullReport(refresh = false): Promise<StorageFullReport> {
 	return api.invoke<StorageFullReport>("storage_full_report", {refresh});
+}
+
+export async function storageListDrives(): Promise<DriveInfo[]> {
+	return api.invoke<DriveInfo[]>("storage_list_drives");
+}
+
+export async function storageDownloadRoot(): Promise<DownloadRootInfo> {
+	return api.invoke<DownloadRootInfo>("storage_download_root");
+}
+
+export async function storageSetDownloadRoot(path: string): Promise<DownloadRootInfo> {
+	return api.invoke<DownloadRootInfo>("storage_set_download_root", { path });
+}
+
+export async function storageResetDownloadRoot(): Promise<DownloadRootInfo> {
+	return api.invoke<DownloadRootInfo>("storage_reset_download_root");
 }
 
 export async function storageClearLogs(): Promise<number> {

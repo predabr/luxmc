@@ -32,7 +32,7 @@ export async function modsSearch(
     if (pending) return pending;
     const request = api.invoke<ModSearchResultItem[]>("mods_search", args).then(items => {
         if (searchCache.size >= 48) searchCache.delete(searchCache.keys().next().value!);
-        searchCache.set(key, { items, expires: Date.now() + 120_000 });
+        searchCache.set(key, { items, expires: Date.now() + 300_000 });
         return items;
     }).finally(() => pendingSearches.delete(key));
     pendingSearches.set(key, request);
@@ -87,6 +87,7 @@ export async function modsList(profileId: string): Promise<Array<{
 	sha1: string;
 	source: string;
 	installedAt: string;
+	contentType?: string;
 }>> {
 	return api.invoke("mods_list", { profileId });
 }

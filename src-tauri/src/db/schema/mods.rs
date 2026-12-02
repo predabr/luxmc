@@ -14,6 +14,13 @@ pub struct ModRow {
     pub sha1: String,
     pub source: String,
     pub installed_at: String,
+    #[serde(default = "default_content_type")]
+    #[sqlx(default)]
+    pub content_type: String,
+}
+
+fn default_content_type() -> String {
+    "mod".to_string()
 }
 
 pub async fn list_by_profile(db: &Db, profile_id: &str) -> AppResult<Vec<ModRow>> {
@@ -29,14 +36,15 @@ pub async fn list_by_profile(db: &Db, profile_id: &str) -> AppResult<Vec<ModRow>
 pub async fn upsert(db: &Db, m: &ModRow) -> AppResult<()> {
     let now = Utc::now().to_rfc3339();
     sqlx::query(
-		"INSERT INTO mods (profile_id, project_id, version_id, file_name, sha1, source, installed_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)
+		"INSERT INTO mods (profile_id, project_id, version_id, file_name, sha1, source, installed_at, content_type)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(profile_id, project_id) DO UPDATE SET
 			version_id = excluded.version_id,
 			file_name = excluded.file_name,
 			sha1 = excluded.sha1,
 			source = excluded.source,
-			installed_at = excluded.installed_at",
+			installed_at = excluded.installed_at,
+			content_type = excluded.content_type",
 	)
 	.bind(&m.profile_id)
 	.bind(&m.project_id)
@@ -45,6 +53,7 @@ pub async fn upsert(db: &Db, m: &ModRow) -> AppResult<()> {
 	.bind(&m.sha1)
 	.bind(&m.source)
 	.bind(now)
+	.bind(if m.content_type.trim().is_empty() { "mod" } else { &m.content_type })
 	.execute(db.pool())
 	.await?;
     Ok(())
@@ -70,6 +79,23 @@ pub async fn delete_by_file_name(db: &Db, profile_id: &str, file_name: &str) -> 
     Ok(())
 }
 
+pub async fn delete_by_file_name_and_type(
+    db: &Db,
+    profile_id: &str,
+    file_name: &str,
+    content_type: &str,
+) -> AppResult<()> {
+    let canonical = file_name.trim_end_matches(".disabled");
+    sqlx::query("DELETE FROM mods WHERE profile_id = ? AND content_type = ? AND (file_name = ? OR file_name = ?)")
+        .bind(profile_id)
+        .bind(content_type)
+        .bind(canonical)
+        .bind(file_name)
+        .execute(db.pool())
+        .await?;
+    Ok(())
+}
+
 fn canonical_mod_file(name: &str) -> Option<String> {
     let lower = name.to_lowercase();
     if lower.ends_with(".jar.disabled") {
@@ -87,19 +113,24 @@ pub async fn reconcile_profile(
     mods_dir: &std::path::Path,
 ) -> AppResult<Vec<ModRow>> {
     let scan_dir = mods_dir.to_path_buf();
-    let present = tokio::task::spawn_blocking(move || -> std::collections::BTreeSet<String> {
+    let (present, enabled_count) = tokio::task::spawn_blocking(move || -> (std::collections::BTreeSet<String>, i64) {
         let mut present: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        let mut enabled_count = 0i64;
         if let Ok(entries) = std::fs::read_dir(scan_dir) {
             for entry in entries.flatten() {
                 if !entry.path().is_file() {
                     continue;
                 }
-                if let Some(canonical) = canonical_mod_file(&entry.file_name().to_string_lossy()) {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.to_lowercase().ends_with(".jar") {
+                    enabled_count += 1;
+                }
+                if let Some(canonical) = canonical_mod_file(&name) {
                     present.insert(canonical);
                 }
             }
         }
-        present
+        (present, enabled_count)
     })
     .await
     .map_err(|error| crate::error::AppError::Internal(error.to_string()))?;
@@ -108,6 +139,9 @@ pub async fn reconcile_profile(
     let mut tracked: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
 
     for row in rows {
+        if row.content_type != "mod" {
+            continue;
+        }
         if present.contains(&row.file_name) {
             tracked.insert(row.file_name);
         } else {
@@ -130,13 +164,14 @@ pub async fn reconcile_profile(
                 sha1: String::new(),
                 source: "local".into(),
                 installed_at: Utc::now().to_rfc3339(),
+                content_type: "mod".into(),
             },
         )
         .await?;
         tracked.insert(file.clone());
     }
 
-    let count = tracked.len() as i64;
+    let count = enabled_count;
     sqlx::query("UPDATE profiles SET mod_count = ? WHERE id = ? AND mod_count != ?")
         .bind(count)
         .bind(profile_id)
@@ -151,7 +186,7 @@ pub async fn refresh_mod_count(db: &Db, profile_id: &str, game_dir: &std::path::
     let directory = game_dir.join("mods");
     let count = tokio::task::spawn_blocking(move || {
         std::fs::read_dir(directory)
-            .map(|entries| entries.flatten().filter(|entry| entry.path().is_file() && canonical_mod_file(&entry.file_name().to_string_lossy()).is_some()).count() as i64)
+            .map(|entries| entries.flatten().filter(|entry| entry.path().is_file() && entry.file_name().to_string_lossy().to_lowercase().ends_with(".jar")).count() as i64)
             .unwrap_or(0)
     })
     .await

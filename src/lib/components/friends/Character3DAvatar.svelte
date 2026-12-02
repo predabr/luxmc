@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { renderCharacter3D, resolveRemotePlayerSkin } from "$lib/utils/character3dCache";
 	import SkinViewer3D from "$lib/components/ui/SkinViewer3D.svelte";
+	import Skin2DPreview from "$lib/components/ui/Skin2DPreview.svelte";
 	import type { CapeType } from "$lib/stores/skin.svelte";
 
 	let {
@@ -42,11 +43,47 @@
 	let headFallback = $state(0);
 	let remoteLiveSkin = $state("");
 	let remoteLiveSlim = $state<boolean | undefined>(undefined);
+	let remoteHeadDataUrl = $state("");
 
 	$effect(() => {
 		username;
 		avatarUrl;
 		headFallback = 0;
+	});
+
+	$effect(() => {
+		if (!username) {
+			remoteHeadDataUrl = "";
+			remoteLiveSkin = skinUrl || "/steve.png";
+			remoteLiveSlim = slim;
+			return;
+		}
+		if (skinUrl) {
+			remoteLiveSkin = skinUrl;
+			remoteLiveSlim = slim;
+		}
+		const targetUser = username;
+		const targetSkin = skinUrl;
+		const targetAvatar = avatarUrl;
+		let active = true;
+		void resolveRemotePlayerSkin(targetUser, targetSkin, targetAvatar)
+			.then((resolved) => {
+				if (!active) return;
+				remoteHeadDataUrl = resolved.headDataUrl || "";
+				if (!targetSkin) {
+					remoteLiveSkin = resolved.dataUrl;
+					remoteLiveSlim = resolved.slim;
+				}
+			})
+			.catch(() => {
+				if (active) {
+					remoteHeadDataUrl = "";
+					if (!targetSkin) remoteLiveSkin = "/steve.png";
+				}
+			});
+		return () => {
+			active = false;
+		};
 	});
 
 	$effect(() => {
@@ -74,37 +111,11 @@
 		}
 	});
 
-	$effect(() => {
-		if (!showMini || !liveMini) return;
-		if (skinUrl) {
-			remoteLiveSkin = skinUrl;
-			remoteLiveSlim = slim;
-			return;
-		}
-		if (!username) {
-			remoteLiveSkin = "/steve.png";
-			remoteLiveSlim = slim;
-			return;
-		}
-		const targetUser = username;
-		const targetAvatar = avatarUrl;
-		let active = true;
-		void resolveRemotePlayerSkin(targetUser, null, targetAvatar)
-			.then((resolved) => {
-				if (!active) return;
-				remoteLiveSkin = resolved.dataUrl;
-				remoteLiveSlim = resolved.slim;
-			})
-			.catch(() => {
-				if (active) remoteLiveSkin = "/steve.png";
-			});
-		return () => {
-			active = false;
-		};
-	});
-
 	const headSrc = $derived.by(() => {
 		const encoded = encodeURIComponent(username || "Steve");
+		const hasCustomPortrait = Boolean(avatarUrl && !avatarUrl.includes("mc-heads.net/avatar/") && !avatarUrl.includes("minotar.net/"));
+		if (headFallback === 0 && hasCustomPortrait && avatarUrl) return avatarUrl;
+		if (headFallback === 0 && remoteHeadDataUrl) return remoteHeadDataUrl;
 		if (headFallback === 0 && avatarUrl) return avatarUrl;
 		if (headFallback <= 1 && /^[A-Za-z0-9_]{3,16}$/.test(username || "")) return `https://mc-heads.net/avatar/${encoded}/96`;
 		if (headFallback === 2 && /^[A-Za-z0-9_]{3,16}$/.test(username || "")) return `https://minotar.net/helm/${encoded}/96`;
@@ -161,6 +172,14 @@
 					class="pointer-events-none absolute inset-0 h-full w-full object-contain transition-[transform,opacity] duration-200 {status !== 'offline' ? 'group-hover:-translate-y-0.5' : 'opacity-70'}"
 					decoding="async"
 				/>
+			{:else if !liveMini || !liveReady}
+				<div class="pointer-events-none absolute inset-0 flex items-center justify-center {status === 'offline' ? 'opacity-70' : ''}">
+					<Skin2DPreview
+						src={resolvedLiveSkin}
+						model={resolvedLiveSlim ? "alex" : "steve"}
+						className="h-full w-auto"
+					/>
+				</div>
 			{/if}
 			{#if liveMini}
 				<div class="h-full w-full transition-opacity duration-200 {liveReady ? 'opacity-100' : 'opacity-0'}">

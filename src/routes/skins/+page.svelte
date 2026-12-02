@@ -74,8 +74,107 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	let savedSkinsExpanded = $state(true);
 	type SavedSkinItem = { id: string; name: string; url: string; model: "steve" | "alex"; capeType?: CapeType; capeUrl?: string };
+	type SavedCapeItem = { id: string; name: string; url: string; preview: string };
 	const defaultSavedSkins: SavedSkinItem[] = [];
 	let savedSkins = $state<SavedSkinItem[]>(defaultSavedSkins);
+	let savedCapes = $state<SavedCapeItem[]>([]);
+	let selectedCapeId = $state("");
+
+	async function buildCapePreviewDataUrl(source: string): Promise<string> {
+		try {
+			const image = await loadTextureImage(source, new AbortController().signal, 4000);
+			const full = normalizeCape(image);
+			const scale = full.width / 64;
+			const canvas = document.createElement("canvas");
+			canvas.width = 40;
+			canvas.height = 64;
+			const context = canvas.getContext("2d");
+			if (!context) return "";
+			context.imageSmoothingEnabled = false;
+			context.drawImage(full, scale, scale, 10 * scale, 16 * scale, 0, 0, 40, 64);
+			return canvas.toDataURL("image/png");
+		} catch {
+			return "";
+		}
+	}
+
+	function persistSavedCapes(next: SavedCapeItem[]) {
+		savedCapes = next;
+		try {
+			localStorage.setItem("luxmc_saved_capes_v1", JSON.stringify(next));
+		} catch {}
+	}
+
+	async function addSavedCape(name: string, dataUrl: string) {
+		const existing = savedCapes.find((c) => c.url === dataUrl);
+		if (existing) {
+			selectedCapeId = existing.id;
+			customCapeDataUrl = existing.url;
+			selectedCape = "custom";
+			return;
+		}
+		const preview = await buildCapePreviewDataUrl(dataUrl);
+		const item: SavedCapeItem = {
+			id: crypto.randomUUID(),
+			name: name.trim() || `Capa ${savedCapes.length + 1}`,
+			url: dataUrl,
+			preview
+		};
+		persistSavedCapes([item, ...savedCapes]);
+		selectedCapeId = item.id;
+		customCapeDataUrl = item.url;
+		selectedCape = "custom";
+	}
+
+	function capeRemovedKey() {
+		return `luxmc_cape_removed:${account.value?.id || "local"}`;
+	}
+
+	function markCapeRemoved(removed: boolean) {
+		try {
+			if (removed) localStorage.setItem(capeRemovedKey(), "1");
+			else localStorage.removeItem(capeRemovedKey());
+		} catch {}
+	}
+
+	function isCapeExplicitlyRemoved(): boolean {
+		try {
+			return localStorage.getItem(capeRemovedKey()) === "1";
+		} catch {
+			return false;
+		}
+	}
+
+	function selectSavedCape(cape: SavedCapeItem) {
+		markCapeRemoved(false);
+		selectedCapeId = cape.id;
+		customCapeDataUrl = cape.url;
+		selectedCape = "custom";
+	}
+
+	async function removeCurrentCape() {
+		selectedCape = "none";
+		selectedCapeId = "";
+		customCapeDataUrl = "";
+		markCapeRemoved(true);
+		activeSkinStore.setCape("none", "");
+		const skinUrl = previewSkinUrl || account.value?.skinUrl || activeSkinStore.current.skinUrl || "/steve.png";
+		if (account.value) {
+			try {
+				await saveAppearance(skinUrl, skinType === "alex" ? "slim" : "classic", null);
+			} catch {}
+		}
+	}
+
+	function deleteSavedCape(id: string) {
+		const target = savedCapes.find((c) => c.id === id);
+		const next = savedCapes.filter((c) => c.id !== id);
+		persistSavedCapes(next);
+		if (selectedCapeId === id || (target && customCapeDataUrl === target.url)) {
+			removeCurrentCape();
+		}
+		toast("Capa removida da lista.", "info");
+	}
     let collectionSearch = $state("");
     const normalizeSkinName = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
     const matchingSkins = $derived(savedSkins.filter(skin => normalizeSkinName(skin.name).includes(normalizeSkinName(collectionSearch.trim()))));
@@ -137,10 +236,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
                     const imported = await nameMcImportCape(capeUrl);
                     if (disposed) return;
                     const image = await loadTextureImage(imported.capeUrl, controller.signal);
-                    customCapeDataUrl = normalizeCape(image).toDataURL("image/png");
-                    selectedCape = "custom";
+                    const normalized = normalizeCape(image).toDataURL("image/png");
+                    await addSavedCape(`NameMC #${savedCapes.length + 1}`, normalized);
                     await nameMcClosePicker().catch(() => {});
-                    toast("Capa do NameMC selecionada! Clique em Aplicar para salvar.", "success");
+                    toast("Capa do NameMC salva na sua lista! Clique em Aplicar para equipar.", "success");
                 } catch (err) {
                     if (!disposed) toast("Falha ao importar capa do NameMC: " + String(err), "error");
                 } finally {
@@ -185,16 +284,33 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
                 }
 			}
 		} catch {}
+		try {
+			const storedCapes = localStorage.getItem("luxmc_saved_capes_v1");
+			if (storedCapes) {
+				const parsedCapes = JSON.parse(storedCapes);
+				if (Array.isArray(parsedCapes)) {
+					savedCapes = parsedCapes.filter((item): item is SavedCapeItem => item && typeof item.id === "string" && typeof item.name === "string" && typeof item.url === "string");
+				}
+			}
+		} catch {}
+        const storedSkin = activeSkinStore.current.skinUrl && activeSkinStore.current.skinUrl !== "/steve.png" ? activeSkinStore.current.skinUrl : "";
+        const storedCape = activeSkinStore.current.customCapeUrl || "";
         if (account.value) {
-            previewSkinUrl = account.value.skinUrl || "/steve.png";
-            skinType = account.value.skinVariant?.toLowerCase() === "slim" ? "alex" : "steve";
-            selectedCape = account.value.capeUrl ? "custom" : "none";
-            customCapeDataUrl = account.value.capeUrl || "";
+            previewSkinUrl = account.value.skinUrl || storedSkin || "/steve.png";
+            skinType = account.value.skinVariant?.toLowerCase() === "slim" ? "alex" : (activeSkinStore.current.type || "steve");
+            if (isCapeExplicitlyRemoved()) {
+                selectedCape = "none";
+                customCapeDataUrl = "";
+            } else {
+                const effectiveCape = account.value.capeUrl || (activeSkinStore.current.capeType === "custom" ? storedCape : "");
+                selectedCape = effectiveCape ? "custom" : (activeSkinStore.current.capeType || "none");
+                customCapeDataUrl = effectiveCape || "";
+            }
         }
-		const appliedAccountSkin = account.value?.skinUrl || activeSkinStore.current.skinUrl || "/steve.png";
-		const appliedAccountModel = account.value ? (account.value.skinVariant?.toLowerCase() === "slim" ? "alex" : "steve") : skinType;
-		const appliedAccountCape = account.value ? (account.value.capeUrl ? "custom" : "none") : selectedCape;
-		const appliedAccountCapeUrl = account.value?.capeUrl || customCapeDataUrl;
+		const appliedAccountSkin = account.value?.skinUrl || storedSkin || "/steve.png";
+		const appliedAccountModel = account.value ? (account.value.skinVariant?.toLowerCase() === "slim" ? "alex" : (activeSkinStore.current.type || "steve")) : skinType;
+		const appliedAccountCape = account.value ? (customCapeDataUrl ? "custom" : selectedCape) : selectedCape;
+		const appliedAccountCapeUrl = customCapeDataUrl;
 		const accountAppearance = JSON.stringify([account.value?.skinUrl || "", account.value?.skinVariant || "", account.value?.capeUrl || ""]);
 		const initialSkin = previewSkinUrl || account.value?.skinUrl || activeSkinStore.current.skinUrl || "/steve.png";
 		if (initialSkin && initialSkin !== "/steve.png" && initialSkin !== "/alex.png") {
@@ -206,34 +322,39 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				}
 			}).catch(() => {});
 		}
+		if (customCapeDataUrl) {
+			const matchCape = savedCapes.find((c) => c.url === customCapeDataUrl);
+			if (matchCape) {
+				selectedCapeId = matchCape.id;
+			} else {
+				void addSavedCape("Capa atual", customCapeDataUrl);
+			}
+		}
 		let persistedSkinId = "";
 		try {
 			persistedSkinId = localStorage.getItem(`luxmc_selected_skin_id:${account.value?.id || "local"}`) || localStorage.getItem("luxmc_selected_skin_id") || "";
 		} catch {}
 
+		const hasAppliedSkin = Boolean(initialSkin && initialSkin !== "/steve.png");
 		if (persistedSkinId) {
 			const savedMatch = savedSkins.find(s => s.id === persistedSkinId);
 			if (savedMatch) {
 				selectedSkinId = savedMatch.id;
 				selectedSkinNick = savedMatch.name;
-				previewSkinUrl = savedMatch.url;
-				skinType = savedMatch.model;
+				if (!hasAppliedSkin) {
+					previewSkinUrl = savedMatch.url;
+					skinType = savedMatch.model;
+				}
 			}
-
+		}
 		if (!savedSkins.some(skin => skin.id === selectedSkinId)) {
 			const matchSaved = savedSkins.find(s => s.url === initialSkin);
 			if (matchSaved) {
 				selectedSkinId = matchSaved.id;
 				selectedSkinNick = matchSaved.name;
-			} else if (savedSkins.length > 0) {
-					selectedSkinId = savedSkins[0].id;
-					selectedSkinNick = savedSkins[0].name;
-					previewSkinUrl = savedSkins[0].url;
-					skinType = savedSkins[0].model;
 			} else {
 				selectedSkinId = "";
-				selectedSkinNick = uiText("ui.0419454263a82604");
-			}
+				selectedSkinNick = account.value?.username || uiText("ui.0419454263a82604");
 			}
 		}
         appliedSelection = JSON.stringify([appliedAccountSkin, appliedAccountModel, appliedAccountCape, appliedAccountCapeUrl]);
@@ -505,8 +626,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             const controller = new AbortController();
             importController = controller;
             const image = await loadTextureImage(await authReadLocalTexture(selected), controller.signal);
-            customCapeDataUrl = normalizeCape(image).toDataURL("image/png");
-			selectedCape = "custom";
+            const normalized = normalizeCape(image).toDataURL("image/png");
+            const fileName = selected.split(/[/\\]/).pop()?.replace(/\.[^.]+$/, "") || `Capa ${savedCapes.length + 1}`;
+            await addSavedCape(fileName, normalized);
+            toast(`Capa "${fileName}" adicionada à sua lista!`, "success");
 		} catch (e) {
 			toast(uiText("ui.b57990d4f3de61f4") + String(e), "error");
 		}
@@ -827,12 +950,15 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 		<div class="studio-library flex min-w-0 flex-col gap-5 lg:col-span-7">
 			<section class="studio-panel space-y-4 p-5" aria-label={uiText("ui.cd41a52072c213e4")}>
-				<div class="flex flex-wrap items-center justify-between gap-4">
+				<div class="flex flex-wrap items-center justify-between gap-3">
 					<div>
-						<h2 class="flex items-center gap-2 text-base font-semibold text-fg">
-							<Layers class="h-4 w-4 text-brand-400" />
-							{uiText("ui.cd41a52072c213e4")}
-						</h2>
+						<div class="flex items-center gap-2">
+							<h2 class="flex items-center gap-2 text-base font-semibold text-fg">
+								<Layers class="h-4 w-4 text-brand-400" />
+								{uiText("ui.cd41a52072c213e4")}
+							</h2>
+							<span class="studio-pill tabular-nums">{savedCapes.length}</span>
+						</div>
 						<p class="mt-0.5 text-xs text-fg-muted">{uiText("skinsStudio.capeDescription")}</p>
 					</div>
 					<div class="flex flex-wrap items-center gap-2">
@@ -840,63 +966,107 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							type="button"
 							disabled={openingCapePicker || importingNameMcCape}
 							onclick={openNameMcCapePicker}
-							class="inline-flex h-10 cursor-pointer items-center gap-2 rounded-[8px] border border-brand-400/45 bg-brand-500/18 px-4 text-xs font-semibold text-brand-200 shadow-sm transition-all hover:border-brand-400/75 hover:bg-brand-500/28 hover:text-fg disabled:opacity-50"
+							class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] border border-brand-400/30 bg-brand-500/12 px-3 text-xs font-semibold text-brand-300 transition-colors hover:border-brand-400/55 hover:bg-brand-500/20 disabled:opacity-50"
 						>
 							<Globe2 class="h-3.5 w-3.5" />
-							{importingNameMcCape ? "Importando capa..." : "Escolher no NameMC"}
+							{importingNameMcCape ? "Importando..." : "NameMC"}
 						</button>
 						<button
 							type="button"
 							onclick={handleCustomCapeUpload}
-							class="inline-flex h-10 cursor-pointer items-center gap-2 rounded-[8px] border border-fg/15 bg-fg/[0.06] px-4 text-xs font-semibold text-fg transition-all hover:border-fg/30 hover:bg-fg/[0.11]"
+							class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] border border-fg/12 bg-fg/[0.06] px-3 text-xs font-semibold text-fg transition-colors hover:border-fg/25 hover:bg-fg/[0.11]"
 						>
 							<Upload class="h-3.5 w-3.5 text-fg-muted" />
-							{uiText("skinsStudio.addCape")}
+							Adicionar capa
 						</button>
+						{#if selectedCape !== "none"}
+							<button
+								type="button"
+								onclick={removeCurrentCape}
+								class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] border border-danger/25 bg-danger/10 px-3 text-xs font-semibold text-danger transition-colors hover:border-danger/45 hover:bg-danger/18"
+							>
+								<X class="h-3.5 w-3.5" />
+								Remover capa
+							</button>
+						{/if}
 					</div>
 				</div>
 
-				<div class="flex flex-wrap items-center gap-2.5">
-					{#if selectedCape !== "none"}
-						<div class="flex items-center gap-3 rounded-xl border border-brand-400/35 bg-brand-500/10 px-3.5 py-2.5">
-							{#if currentCapePreview}
-								<img class="h-11 w-7 rounded object-contain [image-rendering:pixelated]" src={currentCapePreview} alt={uiText("skinsStudio.currentCape")} />
-							{/if}
-							<span class="text-xs font-semibold text-fg">{uiText("skinsStudio.currentCape")}</span>
-						</div>
-					{/if}
-					<button
-						type="button"
-						aria-pressed={selectedCape === "none"}
-						onclick={() => (selectedCape = "none")}
-						class="h-11 cursor-pointer rounded-xl border px-4 text-xs font-semibold transition-colors {selectedCape === 'none'
-							? 'border-brand-400/50 bg-brand-500/12 text-fg'
-							: 'border-fg/10 bg-bg-subtle/45 text-fg-muted hover:border-fg/20 hover:text-fg'}"
-					>
-						{uiText("skinsStudio.removeCape")}
-					</button>
-					{#if customCapeDataUrl && selectedCape !== "custom"}
-						<button
-							type="button"
-							onclick={() => (selectedCape = "custom")}
-							class="h-11 cursor-pointer rounded-xl border border-fg/10 bg-bg-subtle/45 px-4 text-xs font-semibold text-fg transition-colors hover:border-fg/25"
-						>
-							{uiText("ui.b0dcf66f807f8b19")}
-						</button>
-					{/if}
-					{#if accountCapeUrl && accountCapeUrl !== customCapeDataUrl}
-						<button
-							type="button"
-							onclick={() => {
-								customCapeDataUrl = accountCapeUrl;
-								selectedCape = "custom";
-							}}
-							class="h-11 cursor-pointer rounded-xl border border-fg/10 bg-bg-subtle/45 px-4 text-xs font-semibold text-fg transition-colors hover:border-fg/25"
-						>
-							{uiText("skinsStudio.accountCape")}
-						</button>
-					{/if}
-				</div>
+				{#if savedCapes.length > 0 || (accountCapeUrl && !savedCapes.some((c) => c.url === accountCapeUrl))}
+					<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+						{#each savedCapes as item (item.id)}
+							{@const isActiveCape = selectedCape === "custom" && (selectedCapeId === item.id || customCapeDataUrl === item.url)}
+							<div
+								role="button"
+								tabindex="0"
+								onclick={() => selectSavedCape(item)}
+								onkeydown={(e) => {
+									if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+										e.preventDefault();
+										selectSavedCape(item);
+									}
+								}}
+								aria-pressed={isActiveCape}
+								class="group relative flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 transition-all {isActiveCape
+									? 'border-brand-500/70 bg-brand-500/12'
+									: 'border-fg/10 bg-bg-subtle/45 hover:border-fg/25 hover:bg-bg-subtle/80'}"
+							>
+								<div class="flex h-14 w-9 shrink-0 items-center justify-center overflow-hidden rounded-none border border-fg/15 bg-bg/70">
+									{#if item.preview}
+										<img src={item.preview} alt={item.name} class="h-full w-full object-fill [image-rendering:pixelated]" />
+									{:else}
+										<Layers class="h-4 w-4 text-fg-subtle" />
+									{/if}
+								</div>
+								<div class="min-w-0 flex-1">
+									<p title={item.name} class="truncate text-xs font-semibold text-fg">{item.name}</p>
+									<p class="mt-0.5 text-[10.5px] {isActiveCape ? 'font-semibold text-brand-300' : 'text-fg-muted'}">
+										{isActiveCape ? "Equipada" : "Clique para equipar"}
+									</p>
+								</div>
+								<div class="flex shrink-0 items-center gap-1">
+									{#if isActiveCape}
+										<span class="flex h-5 w-5 items-center justify-center rounded-full bg-brand-500 text-brand-foreground">
+											<Check class="h-3 w-3 stroke-[3]" />
+										</span>
+									{/if}
+									<button
+										type="button"
+										onclick={(e) => {
+											e.stopPropagation();
+											deleteSavedCape(item.id);
+										}}
+										aria-label={`Remover capa ${item.name}`}
+										title="Excluir capa da lista"
+										class="grid h-7 w-7 cursor-pointer place-items-center rounded-lg text-fg-muted opacity-0 transition-all hover:bg-danger/15 hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
+									>
+										<Trash2 class="h-3.5 w-3.5" />
+									</button>
+								</div>
+							</div>
+						{/each}
+
+						{#if accountCapeUrl && !savedCapes.some((c) => c.url === accountCapeUrl)}
+							<button
+								type="button"
+								onclick={() => void addSavedCape("Capa da conta", accountCapeUrl)}
+								class="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-fg/15 bg-bg/35 px-3 py-2.5 text-left text-fg-muted transition-colors hover:border-brand-400/50 hover:text-fg"
+							>
+								<span class="grid h-12 w-9 shrink-0 place-items-center rounded-lg border border-fg/10 bg-bg/60 text-brand-400">
+									<Layers class="h-4 w-4" />
+								</span>
+								<div class="min-w-0 flex-1">
+									<p class="truncate text-xs font-semibold text-fg">{uiText("skinsStudio.accountCape")}</p>
+									<p class="mt-0.5 text-[10.5px] text-fg-muted">Adicionar à sua lista</p>
+								</div>
+							</button>
+						{/if}
+					</div>
+				{:else}
+					<p class="rounded-xl border border-dashed border-fg/12 bg-bg/35 px-4 py-3 text-xs text-fg-muted">
+						Nenhuma capa salva ainda. Adicione um PNG ou escolha no NameMC para montar sua lista de capas.
+					</p>
+				{/if}
 			</section>
 
 			<section class="studio-panel">
@@ -916,14 +1086,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								await tick();
 								nameMcPicker?.showLinkImport();
 							}}
-							class="inline-flex h-10 cursor-pointer items-center gap-2 rounded-[8px] border border-fg/15 bg-fg/[0.06] px-4 text-xs font-semibold text-fg transition-all hover:border-fg/30 hover:bg-fg/[0.11]"
+							class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] border border-fg/12 bg-fg/[0.06] px-3 text-xs font-semibold text-fg transition-colors hover:border-fg/25 hover:bg-fg/[0.11]"
 						>
 							{uiText("skinsStudio.nameMcLink")}
 						</button>
 						<button
 							type="button"
 							onclick={openNameMcCatalog}
-							class="inline-flex h-10 cursor-pointer items-center gap-2 rounded-[8px] border border-brand-400/35 bg-brand-500 px-4 text-xs font-semibold text-brand-foreground shadow-sm transition-all hover:bg-brand-400"
+							class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] bg-brand-500 px-3 text-xs font-semibold text-brand-foreground transition-colors hover:bg-brand-400"
 						>
 							<Globe2 class="h-3.5 w-3.5" />
 							{uiText("skinsStudio.nameMcBrowse")}

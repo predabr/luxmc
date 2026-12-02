@@ -46,6 +46,8 @@
 		{ id: "storage", label: () => t("plugins.permissionStorage") },
 		{ id: "network", label: () => t("plugins.permissionNetwork") },
 		{ id: "profiles", label: () => t("plugins.permissionProfiles") },
+		{ id: "ui", label: () => t("plugins.permissionUi") },
+		{ id: "navigation", label: () => t("plugins.permissionNavigation") },
 	];
 
 	const idValid = $derived(/^[a-z0-9][a-z0-9._-]*$/.test(pluginId));

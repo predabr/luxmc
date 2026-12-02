@@ -19,6 +19,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	import { profiles } from "$lib/stores/profiles.svelte";
     import { settings } from '$lib/stores/settings.svelte';
 	import { modpackInstallation } from "$lib/stores/modpackInstallation.svelte";
+	import { downloadActivity, type DownloadKind } from "$lib/stores/downloadActivity.svelte";
 	import {
 		modsSearch, modsVersions, modsVersionHistory, modsInstall, modsList, modsProjectDetails, modsChangelog,
 		modsDownloadToTemp, instanceImportMrpack, instanceImportModpack, instanceCancelImport,
@@ -46,7 +47,6 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 
 	let targetInstanceId = $state<string>(profiles.activeId ?? profiles.list[0]?.id ?? "default");
 	let catalogSearchInput = $state<HTMLInputElement | null>(null);
-	const activeTargetProfile = $derived(profiles.list.find((p) => p.id === targetInstanceId) ?? null);
 
 	onMount(() => {
 		function handleCatalogShortcut(event: KeyboardEvent) {
@@ -62,10 +62,17 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 	});
 
 	$effect(() => {
-		if ((!targetInstanceId || targetInstanceId === "default") && profiles.list.length > 0) {
-			targetInstanceId = profiles.activeId ?? profiles.list[0].id;
-		}
+		const active = profiles.activeId ?? profiles.list[0]?.id;
+		if (active && active !== untrack(() => targetInstanceId)) untrack(() => { targetInstanceId = active; });
 	});
+
+	function normalizedCatalogType(type = selectedType): string {
+		return type.toLowerCase().replace(/\s+/g, "");
+	}
+
+	function installedKey(profileId: string, item: { source: string; sourceId: string }, type = selectedType): string {
+		return `${profileId}:${normalizedCatalogType(type)}:${item.source}:${item.sourceId}`;
+	}
 
 	let showModpackInstallModal = $state(false);
 	let modpackToInstall = $state<ModSearchResultItem | null>(null);
@@ -94,7 +101,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		const current = selectedType;
 		if (current !== untrack(() => catalogTypeState.value)) untrack(() => { setCatalogType(current); });
 	});
-    $effect(() => { if (selectedType === "World") untrack(() => { selectedSource = "curseforge"; }); if (selectedType !== "Modpack" && selectedSource === "ftb") untrack(() => { selectedSource = "all"; }); });
+    $effect(() => { if (selectedType !== "Modpack" && selectedSource === "ftb") untrack(() => { selectedSource = "all"; }); });
 	let selectedLoader = $state<string | null>(null);
 	let selectedCategory = $state<string | null>(null);
 	let selectedVersion = $state("Qualquer Versão");
@@ -191,16 +198,18 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 
 	$effect(() => {
 		const pid = targetInstanceId;
-		if (!pid || pid === "default") return;
+		const type = normalizedCatalogType();
+		if (!pid || pid === "default") { installedIds = new Set(); return; }
 		let cancelled = false;
+		installedIds = new Set();
 		void modsList(pid)
 			.then((installed) => {
-				if (cancelled) return;
-				const next = new Set(untrack(() => installedIds));
+				if (cancelled || pid !== untrack(() => targetInstanceId) || type !== untrack(() => normalizedCatalogType())) return;
+				const next = new Set<string>();
 				for (const m of installed) {
-					if (m.projectId && m.source) {
-						next.add(`${pid}:${m.source}:${m.projectId}`);
-					}
+					if (!m.projectId || !m.source) continue;
+					const contentType = (m.contentType || "mod").toLowerCase().replace(/\s+|_/g, "");
+					if (contentType === type) next.add(`${pid}:${type}:${m.source}:${m.projectId}`);
 				}
 				installedIds = next;
 			})
@@ -560,15 +569,19 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
             const vid = chosenVersion.id;
 
 			const ct = installType.toLowerCase().replace(/\s+/g, "");
+			const kind = (["mod", "resourcepack", "shader", "datapack", "world"].includes(ct) ? ct : "content") as DownloadKind;
+			downloadActivity.beginLocal(item.title, { kind, iconUrl: item.iconUrl || "" });
 			await modsInstall({ profileId: pid, projectId: item.sourceId, versionId: vid, source: item.source, contentType: ct, worldName: ct === "datapack" ? installWorld : undefined, iconUrl: item.iconUrl });
+			downloadActivity.completeInstall(item.title, `${ct}:${item.sourceId}`, item.iconUrl || "", kind);
 			if (pid && pid !== "default") { void profiles.refresh(); }
 			targetInstanceId = pid;
-			installedIds = new Set([...installedIds, `${pid}:${id}`]);
+			installedIds = new Set([...installedIds, installedKey(pid, item, ct)]);
 			const pn = profiles.list.find(p => p.id === pid)?.name;
 			const installedMessage = pn ? uiText("contentInstall.inInstance", {name: item.title, instance: pn}) : uiText("ui.8cb332040d3078ab", {arg0: item.title});
 			const activationKey = ({resourcepack: "contentInstall.resourcepack", shader: "contentInstall.shader", datapack: "contentInstall.datapack", world: "contentInstall.world"} as Record<string, string>)[ct];
 			toast(activationKey ? `${installedMessage} ${uiText(activationKey)}` : installedMessage, "success");
 		} catch (e) {
+			downloadActivity.finishLocal();
 			toast(uiText("ui.523804d745b0d9e4", {arg0: (item.title), arg1: (e instanceof Error ? e.message : String(e))}), "error");
 		} finally { const n = new Set(installingIds); n.delete(id); installingIds = n; }
 	}
@@ -587,7 +600,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			{loadingDetails}
 			bind:activeTab={activeDetailTab}
 			isInstalling={installingIds.has(id)}
-			isInstalled={installedIds.has(`${targetInstanceId}:${id}`)}
+			isInstalled={installedIds.has(installedKey(targetInstanceId, selectedItem))}
 			contentType={selectedType}
 			onBack={closeDetails}
 			onInstall={() => (selectedItem && isItemModpack(selectedItem)) ? openModpackInstall(selectedItem) : promptInstall(selectedItem!)}
@@ -686,36 +699,6 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
         <header use:pageMotion={'catalog-header'} class="catalog-hero flex flex-wrap items-center justify-between gap-3" data-motion-surface>
             <div><p class="page-eyebrow">Luxmc / Discover</p><h1 class="page-title mt-2">{uiText('catalogDesign.title')}</h1></div>
             <div class="flex flex-wrap items-center gap-2">
-                {#if selectedType !== "Modpack" && profiles.list.length > 0}
-                    <div class="flex items-center gap-1.5 rounded-sm border border-fg/12 bg-bg-elevated/80 px-2.5 py-1.5 text-xs">
-                        <span class="text-[11px] font-semibold text-fg-muted">Instância:</span>
-                        <select
-                            bind:value={targetInstanceId}
-                            aria-label="Instância de destino"
-                            class="max-w-[180px] cursor-pointer truncate bg-transparent font-bold text-fg outline-none"
-                        >
-                            {#each profiles.list as p (p.id)}
-                                <option value={p.id} class="bg-bg-elevated text-fg">{p.name} ({p.mcVersion})</option>
-                            {/each}
-                        </select>
-                        {#if activeTargetProfile && (selectedVersion !== activeTargetProfile.mcVersion || (selectedType === "Mod" && activeTargetProfile.loader !== "vanilla" && selectedLoader !== activeTargetProfile.loader))}
-                            <button
-                                type="button"
-                                onclick={() => {
-                                    if (!activeTargetProfile) return;
-                                    selectedVersion = activeTargetProfile.mcVersion;
-                                    if (selectedType === "Mod" && activeTargetProfile.loader !== "vanilla") {
-                                        selectedLoader = activeTargetProfile.loader;
-                                    }
-                                    toast(`Filtros sincronizados com ${activeTargetProfile.name}`, "info");
-                                }}
-                                class="ml-1 cursor-pointer rounded-xs bg-brand-500/15 px-2 py-0.5 text-[10px] font-bold text-brand-300 transition-colors hover:bg-brand-500/25"
-                            >
-                                Filtrar {activeTargetProfile.mcVersion}
-                            </button>
-                        {/if}
-                    </div>
-                {/if}
                 <button type="button" class="catalog-library" aria-label={uiText('catalogDesign.openLibrary')} onclick={() => { void goto('/instances'); }}><Package class="h-4 w-4" /><span>{uiText('catalogDesign.library')} · {profiles.list.length}</span><ArrowUpRight class="h-4 w-4" /></button>
             </div>
         </header>
@@ -840,7 +823,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
                                 <ModCardList
                                     {item}
                                     isInstalling={installingIds.has(id)}
-                                    isInstalled={installedIds.has(`${targetInstanceId}:${id}`)}
+                                    isInstalled={installedIds.has(installedKey(targetInstanceId, item))}
                                     contentType={selectedType}
                                     cardSize={viewMode}
                                     onOpenDetails={openDetails}
@@ -857,7 +840,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
                                 <ModCard
                                     {item}
                                     isInstalling={installingIds.has(id)}
-                                    isInstalled={installedIds.has(`${targetInstanceId}:${id}`)}
+                                    isInstalled={installedIds.has(installedKey(targetInstanceId, item))}
                                     contentType={selectedType}
 									presentation={viewShape}
 									cardSize={viewMode}

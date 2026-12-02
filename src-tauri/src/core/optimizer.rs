@@ -258,16 +258,9 @@ pub fn generate_client_flags(ram_mb: u64) -> Vec<String> {
 pub fn generate_client_flags_for(ram_mb: u64, heavy_modpack: bool) -> Vec<String> {
     let ram_mb = ram_mb.max(256);
     let initial_ram = if heavy_modpack {
-        (ram_mb / 2).clamp(256, 4096)
+        (ram_mb / 4).clamp(256, 2048)
     } else {
         (ram_mb / 4).clamp(256, 1024)
-    };
-    let region_size = if ram_mb >= 8192 {
-        "-XX:G1HeapRegionSize=32M"
-    } else if ram_mb >= 4096 {
-        "-XX:G1HeapRegionSize=16M"
-    } else {
-        "-XX:G1HeapRegionSize=8M"
     };
     vec![
         format!("-Xms{}M", initial_ram),
@@ -277,24 +270,11 @@ pub fn generate_client_flags_for(ram_mb: u64, heavy_modpack: bool) -> Vec<String
         "-XX:+ParallelRefProcEnabled".into(),
         "-XX:+DisableExplicitGC".into(),
         if heavy_modpack {
-            "-XX:MaxGCPauseMillis=200".into()
+            "-XX:MaxGCPauseMillis=150".into()
         } else {
             "-XX:MaxGCPauseMillis=100".into()
         },
-        "-XX:G1NewSizePercent=30".into(),
-        "-XX:G1MaxNewSizePercent=40".into(),
-        region_size.into(),
-        "-XX:G1ReservePercent=15".into(),
-        "-XX:G1HeapWastePercent=5".into(),
-        "-XX:G1MixedGCCountTarget=4".into(),
-        "-XX:G1MixedGCLiveThresholdPercent=90".into(),
-        "-XX:G1RSetUpdatingPauseTimePercent=5".into(),
-        "-XX:InitiatingHeapOccupancyPercent=20".into(),
-        "-XX:SurvivorRatio=32".into(),
-        "-XX:MaxTenuringThreshold=1".into(),
         "-XX:+PerfDisableSharedMem".into(),
-        "-XX:+OptimizeStringConcat".into(),
-        "-XX:+UseStringDeduplication".into(),
     ]
 }
 

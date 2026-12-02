@@ -107,6 +107,8 @@ fn is_allowed_pack_host(host: &str) -> bool {
         "maven.blamejared.com", "maven.theillusivec4.top", "files.minecraftforge.net",
         "maven.minecraftforge.net", "libraries.minecraft.net", "resources.download.minecraft.net",
         "jitpack.io", "files.feed-the-beast.com", "api.feed-the-beast.com", "cdn.feed-the-beast.com",
+        "api.modpacks.ch", "files.modpacks.ch", "technicpack.net", "mirror.technicpack.net",
+        "www.technicpack.net", "api.technicpack.net",
     ];
     if exact.contains(&host.as_str()) {
         return true;
@@ -130,6 +132,8 @@ fn is_allowed_pack_host(host: &str) -> bool {
         ".papermc.io",
         ".spongepowered.org",
         ".feed-the-beast.com",
+        ".modpacks.ch",
+        ".technicpack.net",
     ];
     suffixes.iter().any(|suffix| host.ends_with(suffix))
 }
@@ -558,6 +562,15 @@ mod tests {
             assert!(download_url(url).is_err(), "{url}");
         }
         assert_eq!(mirrors("https://media.forgecdn.net/files/1/2/a.jar").unwrap().len(), 3);
+        for url in [
+            "https://cdn.modrinth.com/data/abc/versions/1/pack.mrpack",
+            "https://edge.forgecdn.net/files/1/2/pack.zip",
+            "https://files.feed-the-beast.com/files/pack.zip",
+            "https://files.modpacks.ch/pack.zip",
+            "https://mirror.technicpack.net/pack.zip",
+        ] {
+            assert!(download_url(url).is_ok(), "{url}");
+        }
     }
 
     #[test]

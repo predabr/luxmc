@@ -434,11 +434,21 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		const constructors: Record<string, any> = {
 			idle: library.IdleAnimation,
 			walk: library.WalkingAnimation,
-			run: library.RunningAnimation,
-			fly: library.FlyingAnimation
+			run: library.RunningAnimation
 		};
 		try {
-			const AnimClass = animation !== "none" && animation in constructors ? constructors[animation] : null;
+			viewer.playerObject.rotation.set(0, 0, 0);
+			viewer.playerObject.position.set(0, 0, 0);
+			const skin = viewer.playerObject.skin;
+			if (skin) {
+				skin.head.rotation.set(0, 0, 0);
+				skin.body.rotation.set(0, 0, 0);
+				skin.leftArm.rotation.set(0, 0, 0);
+				skin.rightArm.rotation.set(0, 0, 0);
+				skin.leftLeg.rotation.set(0, 0, 0);
+				skin.rightLeg.rotation.set(0, 0, 0);
+			}
+			const AnimClass = animation !== "none" && animation !== "fly" && animation in constructors ? constructors[animation] : null;
 			viewer.animation = AnimClass ? new AnimClass() : null;
 			if (viewer.animation) viewer.animation.speed = animation === "run" ? 0.95 : 0.72;
 			renderViewer(viewer);
@@ -474,7 +484,21 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			const delta = clock.take(now);
 			if (delta > 0) {
 				try {
-					if (hasAnimation) {
+					if (animation === "fly") {
+						const t = now * 0.003;
+						target.playerObject.position.y = -2.4 + Math.sin(t) * 0.85;
+						target.playerObject.rotation.x = 0.35 + Math.sin(t * 0.8) * 0.03;
+						const skin = target.playerObject.skin;
+						if (skin) {
+							skin.head.rotation.x = -0.26;
+							skin.leftArm.rotation.x = 0.32 + Math.sin(t) * 0.07;
+							skin.leftArm.rotation.z = 0.2;
+							skin.rightArm.rotation.x = 0.32 + Math.sin(t) * 0.07;
+							skin.rightArm.rotation.z = -0.2;
+							skin.leftLeg.rotation.x = 0.2 + Math.sin(t * 1.2) * 0.05;
+							skin.rightLeg.rotation.x = 0.12 - Math.sin(t * 1.2) * 0.05;
+						}
+					} else if (hasAnimation) {
 						target.animation?.update(target.playerObject, delta);
 					}
 					if (!Number.isFinite(target.playerWrapper.rotation.y)) target.playerWrapper.rotation.y = 0;

@@ -328,7 +328,11 @@
 									<Layers class="h-3.5 w-3.5 text-success" />
 									<span>{uiText("ui.a659d3e33d649113")}</span>
 								</Command.Item>
-								<Command.Item value="mods modpacks central conteudo" onSelect={() => navigate("/mods")} class="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-fg/85 transition-colors hover:bg-fg/[0.06] hover:text-fg aria-selected:bg-fg/[0.08]">
+								<Command.Item value="downloads velocidade progresso fila" onSelect={() => navigate("/downloads")} class="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-fg/85 transition-colors hover:bg-fg/[0.06] hover:text-fg aria-selected:bg-fg/[0.08]">
+								<Activity class="h-3.5 w-3.5 text-brand-400" />
+								<span>{uiText("nav.downloads")}</span>
+							</Command.Item>
+							<Command.Item value="mods modpacks central conteudo" onSelect={() => navigate("/mods")} class="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-fg/85 transition-colors hover:bg-fg/[0.06] hover:text-fg aria-selected:bg-fg/[0.08]">
 									<Package class="h-3.5 w-3.5 text-brand-300" />
 									<span>{uiText("ui.8c9059dd7c2e7a90")}</span>
 								</Command.Item>

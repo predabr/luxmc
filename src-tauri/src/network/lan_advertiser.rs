@@ -26,6 +26,7 @@ impl Advertiser {
             socket.set_multicast_if_v4(&ip).ok()?;
             socket.set_multicast_loop_v4(true).ok()?;
             socket.set_multicast_ttl_v4(1).ok()?;
+            socket.set_broadcast(true).ok();
             socket.set_nonblocking(true).ok()?;
             UdpSocket::from_std(socket.into()).ok()
         }).collect();
@@ -34,7 +35,10 @@ impl Advertiser {
     pub async fn announce(&self, port: u16, title: &str) {
         let title: String = title.chars().filter(|value| !value.is_control()).take(140).collect::<String>().replace(['[', ']'], " ");
         let packet = format!("[MOTD]§b[Luxmc] §f{title}[/MOTD][AD]{port}[/AD]");
-        for socket in &self.sockets { let _ = socket.send_to(packet.as_bytes(), "224.0.2.60:4445").await; }
+        for socket in &self.sockets {
+            let _ = socket.send_to(packet.as_bytes(), "224.0.2.60:4445").await;
+            let _ = socket.send_to(packet.as_bytes(), "127.0.0.1:4445").await;
+        }
     }
 }
 

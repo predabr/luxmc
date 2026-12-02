@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveProfileBanner } from "./curatedBanners";
+import { projectLandscape, resolveProfileBanner } from "./curatedBanners";
 
 describe("resolveProfileBanner", () => {
 	it("prioritizes dedicated custom banner when provided", () => {
@@ -62,6 +62,15 @@ describe("resolveProfileBanner", () => {
 
 	it("does not assign a named modpack cover without provider metadata", () => {
 		expect(resolveProfileBanner({ name: "Vanilla Perfected", loader: "fabric", icon: "grass_block" })).toBe("/cinema/forest.webp");
+	});
+
+	it("maps ATM11 provider artwork to a landscape instead of its catalog avatar", () => {
+		const atmAvatar = "https://media.forgecdn.net/avatars/1182/438/638755918649288941.png";
+		expect(projectLandscape({ source: "curseforge", sourceId: "1148445" })).toBe("/cinema/cherry.webp");
+		expect(projectLandscape({ iconUrl: atmAvatar })).toBe("/cinema/cherry.webp");
+		expect(resolveProfileBanner({ name: "ATM11", icon: atmAvatar, loader: "fabric" })).toBe("/cinema/cherry.webp");
+		expect(resolveProfileBanner({ name: "ATM11", banner: atmAvatar, icon: atmAvatar, loader: "fabric" })).toBe("/cinema/cherry.webp");
+		expect(resolveProfileBanner({ name: "Outro Pack", icon: "https://media.forgecdn.net/avatars/999/999/pack.png", loader: "fabric" })).toBe("/cinema/forest.webp");
 	});
 
 	it("preserves artwork for modpacks whose names contain vanilla", () => {

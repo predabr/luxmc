@@ -90,6 +90,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						</button>
 					{/each}
 				</fieldset>
+				{#if selectedType === 'World' && selectedSource === 'modrinth'}
+					<p class="provider-note">A Modrinth não publica mundos nesta categoria. Selecione CurseForge ou Todos os Provedores para encontrar worlds.</p>
+				{/if}
 
 				<div>
 					<div class="text-[11px] font-bold text-fg-muted uppercase tracking-wider mb-2">{uiText("ui.5df9df4db410ba86")}</div>
@@ -132,13 +135,15 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						<div class="text-[11px] font-bold text-fg-muted uppercase tracking-wider mb-2">{uiText("ui.3adb5537c59ac03f")}</div>
 						<div class="flex flex-wrap gap-1.5">
 							{#each categories as cat (cat.id)}
+								{@const rawCat = uiText(`catalogFilters.categories.${cat.id}`)}
+								{@const rawLabel = uiText(`catalogFilters.categories.${cat.label}`)}
 								<button
 									type="button"
 									aria-pressed={selectedCategory === cat.id}
 									class="filter-choice px-2.5 py-1 rounded-xs text-[11px] font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {selectedCategory === cat.id ? 'bg-brand-500/15 text-brand-400 border border-brand-400/50 font-bold' : 'bg-bg-elevated text-fg/80 border border-fg/15 hover:border-fg/30 hover:text-fg'}"
 									onclick={() => selectedCategory = selectedCategory === cat.id ? null : cat.id}
 								>
-									{uiText(`catalogFilters.categories.${cat.id}`) || cat.label}
+									{!rawCat.startsWith("catalogFilters.") ? rawCat : !rawLabel.startsWith("catalogFilters.") ? rawLabel : cat.label}
 								</button>
 							{/each}
 						</div>
@@ -166,6 +171,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	.provider-symbol { display: grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; border-radius: 8px; background: rgb(var(--fg) / .07); }
 	.provider-modrinth { color: rgb(var(--success)); background: rgb(var(--success) / .12); }
 	.provider-curseforge { color: rgb(var(--warning)); background: rgb(var(--warning) / .14); }
+	.provider-note { margin: -4px 0 2px; color: rgb(var(--warning)); font-size: 10px; line-height: 1.45; }
 	.filter-choice { min-height: 30px; }
 	.categories > div:last-child { max-height: 150px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgb(var(--border)) transparent; padding: 1px 2px 4px 0; gap: 8px; }
 	.filter-choice:focus-visible, .catalog-provider-row button:focus-visible { outline: 2px solid rgb(var(--brand-action)); outline-offset: 2px; }

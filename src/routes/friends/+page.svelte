@@ -711,7 +711,7 @@
 										<Character3DAvatar
 											username={peer.username}
 											avatarUrl={peer.avatarUrl}
-											liveMini={true}
+											liveMini={false}
 											interactiveMini={false}
 											speaking={peer.speaking}
 											status={peer.status === "connected" ? "online" : "pending"}
@@ -926,7 +926,7 @@
 												username={friend.username}
 												avatarUrl={friend.avatarUrl}
 												status={friend.status}
-												liveMini={playing || online}
+												liveMini={false}
 												headSizeClass="h-11 w-11"
 												miniSizeClass="h-14 w-10"
 											/>

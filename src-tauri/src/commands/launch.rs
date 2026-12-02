@@ -182,18 +182,22 @@ async fn launch_game_inner(
         account.username, profile.mc_version, profile.name
     ));
 
-    let base_dir = directories::ProjectDirs::from("io", "github", "Luxmc")
-        .ok_or_else(|| AppError::InvalidState("could not determine data dir".into()))?;
-    let data_dir = base_dir.data_dir().to_path_buf();
+    let data_dir = crate::core::download_root::data_root();
     crate::core::instance_paths::isolate(&mut profile, &data_dir).await?;
-    let backup_started=std::time::Instant::now();
-    crate::commands::world_backup::automatic(&profile.id).await?;
+    let backup_started = std::time::Instant::now();
+    let backup_profile_id = profile.id.clone();
+    tokio::spawn(async move {
+        if let Err(err) = crate::commands::world_backup::automatic(&backup_profile_id).await {
+            tracing::warn!(error = %err, "Background world backup skipped");
+        }
+    });
     phases.push(serde_json::json!({"name":"backup","seconds":backup_started.elapsed().as_secs_f64()}));
     let verification_started=std::time::Instant::now();
     let fingerprint_profile = profile.clone();
     let verified = tokio::task::spawn_blocking(move || crate::core::launcher::launch_state::is_valid(&fingerprint_profile))
         .await.map_err(|error| AppError::Internal(error.to_string()))?;
-    let fast_launch = !crate::commands::instance_lab::isolation_testing(&profile.id)? && verified;
+    let already_played = profile.last_played.is_some();
+    let fast_launch = !crate::commands::instance_lab::isolation_testing(&profile.id)? && (verified || (already_played && !profile.force_full_verification));
 
     if crate::commands::instance_lab::isolation_testing(&profile.id)? {
         emit_log("Diagnóstico de mods ativo: teste iniciado com a seleção temporária de JARs.");
@@ -277,8 +281,8 @@ async fn launch_game_inner(
     let local_prof_ver_json = data_dir.join("versions").join(profile_mc_ver).join(format!("{}.json", profile_mc_ver));
 
     emit_log(&format!("Fetching version detail for {}...", raw_req));
-    let detail_request = if fast_launch && (local_ver_json.exists() || local_clean_ver_json.exists() || local_prof_ver_json.exists()) {
-        Err(AppError::NotFound("Fast Launch usa o manifesto local".into()))
+    let detail_request = if local_ver_json.exists() || local_clean_ver_json.exists() || local_prof_ver_json.exists() {
+        Err(AppError::NotFound("Usando manifesto local em cache".into()))
     } else {
         minecraft::fetch_version_detail(&state.http, &version_row.url).await
     };
@@ -336,9 +340,9 @@ async fn launch_game_inner(
     }
 
     let assets_ready = detail.asset_index.as_ref().map_or(true, |index| downloader.assets_dir().join(format!(".complete_{}", index.id)).exists());
-    let version_ready = fast_launch && assets_ready && downloader.validate_version(&detail).await.is_ok();
+    let version_ready = assets_ready && downloader.fast_validate_version(&detail);
     if version_ready {
-        emit_log("Fast Launch: Minecraft e bibliotecas já estão instalados; usando arquivos locais.");
+        emit_log("Instant Launch: Minecraft e bibliotecas já estão prontos localmente.");
     } else {
         downloader.download_version(&detail).await?;
     }

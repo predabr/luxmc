@@ -7,15 +7,18 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { button } from "$lib/components/ui/button";
 
     import { getIconSrc } from "$lib/utils/icons";
-    import { scenery } from "$lib/visuals/scenery";
-    import { settings } from "$lib/stores/settings.svelte";
-    import { appState } from "$lib/stores/app.svelte";
-    import LaunchProgress from "./LaunchProgress.svelte";
+        import { resolveProfileBanner } from "$lib/utils/curatedBanners";
+        import { scenery } from "$lib/visuals/scenery";
+        import { settings } from "$lib/stores/settings.svelte";
+        import { appState } from "$lib/stores/app.svelte";
     let { profile, banner, launching = false, running = false, stopping = false, status = "", progress = 0, javaLabel = uiText("ui.b803f24d52edd7bc"), onPlay, onStop, onSettings, onHost, actions }: {
-        profile: Profile | null; banner: string; launching?: boolean; running?: boolean; stopping?: boolean; status?: string; progress?: number;
+        profile: Profile | null; banner?: string; launching?: boolean; running?: boolean; stopping?: boolean; status?: string; progress?: number;
         javaLabel?: string; onPlay: () => void; onStop?: () => void; onSettings: () => void; onHost: () => void; actions?: Snippet;
     } = $props();
     const icon = $derived(getIconSrc(profile?.icon));
+    const bannerUrl = $derived(
+        banner && banner !== icon ? banner : (resolveProfileBanner(profile || undefined) || "/cinema/forest.webp")
+    );
     const pixelatedIcon = $derived(
         icon === "/grass_block.png" ||
             icon === "/bedrock_block.png" ||
@@ -25,11 +28,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 </script>
 
 <section class="instance-hero surface-glass relative overflow-hidden" use:scenery={settings.value.animations !== false && !appState.performanceMode && !running && !launching}>
-    <div class="instance-photo relative h-44 overflow-hidden sm:h-52" class:logo-cover={banner === icon}>
+    <div class="instance-photo relative h-44 overflow-hidden sm:h-52" class:logo-cover={bannerUrl === icon}>
         <img loading="eager" decoding="async"
-            src={banner}
+            src={bannerUrl}
             alt=""
-            class="h-full w-full {banner === icon ? 'bg-bg-subtle/80 object-contain p-4' : 'object-cover'}"
+            class="h-full w-full {bannerUrl === icon ? 'bg-bg-subtle/80 object-contain p-4' : 'object-cover'}"
             style:opacity={1}
             onerror={(e) => { const image = e.currentTarget as HTMLImageElement; if (!image.src.endsWith('/cinema/forest.webp')) image.src = '/cinema/forest.webp'; }}
         />
@@ -69,9 +72,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
                 {/if}
             </div>
         </div>
-        {#if launching}
-            <LaunchProgress {status} />
-        {/if}
         {#if actions}<div class="mt-5 flex flex-wrap items-center gap-2 border-t border-fg/5 pt-4">{@render actions()}</div>{/if}
     </div>
 </section>

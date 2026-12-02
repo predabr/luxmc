@@ -1,13 +1,14 @@
 <script lang="ts">
-    import { safeFavouriteIcon } from "$lib/utils/profileFavourites";
-import { prefetchInstanceContent } from '$lib/utils/contentPrefetch';
-    $effect(() => {
-        const id = profiles.activeId;
-        const ready = !appState.isLaunching && !appState.isGameRunning && settings.value.preloadContentIcons !== false;
-        if (id && ready) { const timer = setTimeout(() => void prefetchInstanceContent(id), 1200); return () => clearTimeout(timer); }
-    });
-import { interfaceOpacityRatio } from '$lib/utils/interfaceOpacity';
-import LaunchSessionStatus from "$lib/components/instances/LaunchSessionStatus.svelte";
+	import { safeFavouriteIcon } from "$lib/utils/profileFavourites";
+	import { prefetchInstanceContent } from '$lib/utils/contentPrefetch';
+
+	$effect(() => {
+		const id = profiles.activeId;
+		const ready = !appState.isLaunching && !appState.isGameRunning && settings.value.preloadContentIcons !== false;
+		if (id && ready) { const timer = setTimeout(() => void prefetchInstanceContent(id), 1200); return () => clearTimeout(timer); }
+	});
+	import { interfaceOpacityRatio } from '$lib/utils/interfaceOpacity';
+	import LaunchSessionStatus from "$lib/components/instances/LaunchSessionStatus.svelte";
 import PlanRequiredModal from '$lib/components/profile/PlanRequiredModal.svelte';
 import { createLaunchLogBuffer } from "$lib/utils/launchLogBuffer";
 import { membershipState, appearanceSnapshot } from "$lib/stores/membership.svelte";
@@ -28,17 +29,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { page } from "$app/state";
 	import { afterNavigate } from "$app/navigation";
 	import Sidebar from "$lib/components/layout/Sidebar.svelte";
+	import ProfileModal from "$lib/components/profile/ProfileModal.svelte";
     import { publicProfile } from '$lib/stores/publicProfile.svelte';
     let publicProfileLoaded=$state(false);
     function loadPublicProfile() {return import('$lib/components/friends/PublicProfileModal.svelte').then(module=>{publicProfileLoaded=true;return module;});}
 	import BedrockDownloadStatus from "$lib/components/instances/BedrockDownloadStatus.svelte";
-    import ModpackDownloadStatus from "$lib/components/mods/ModpackDownloadStatus.svelte";
     import ModpackUpdateStatus from "$lib/components/mods/ModpackUpdateStatus.svelte";
     import RoomPreparationStatus from "$lib/components/friends/RoomPreparationStatus.svelte";
     import Toasts from "$lib/components/ui/Toasts.svelte";
 	import StatusBanner from "$lib/components/ui/StatusBanner.svelte";
 	import UpdateModal from "$lib/components/ui/UpdateModal.svelte";
-	import DownloadProgressBar from "$lib/components/ui/DownloadProgressBar.svelte";
 	import ErrorBoundary from "$lib/components/ui/ErrorBoundary.svelte";
 	import Cutscene from "$lib/components/visuals/Cutscene.svelte";
 	import CrashDoctorModal from "$lib/components/ui/CrashDoctorModal.svelte";
@@ -94,6 +94,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { gamingStats } from "$lib/stores/gamingStats.svelte";
 	import { activeSkinStore, type CapeType } from "$lib/stores/skin.svelte";
 	import { primeAvatar } from "$lib/utils/avatarCache";
+	import { primeCutsceneAssets } from "$lib/utils/cutsceneCache";
 	import { getFullCapeDataUrl } from "$lib/utils/capeTextures";
 	import { createSkinAvatar } from "$lib/utils/textureImage";
 	import { crashDoctor } from "$lib/stores/crashDoctor.svelte";
@@ -110,6 +111,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { newsState } from "$lib/stores/news.svelte";
 	import { modpackUpdates } from "$lib/stores/modpackUpdates.svelte";
 	onMount(() => {
+		primeCutsceneAssets(account.value?.avatarUrl);
 		const root = document.documentElement;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		let frame = 0;
@@ -385,13 +387,23 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				const savedHasCape = savedSkinData?.hasCape ?? currentSkin.hasCape;
 				const savedCustomCapeUrl = savedSkinData?.customCapeUrl ?? currentSkin.customCapeUrl;
 
+				let capeExplicitlyRemovedFlag = false;
+				try {
+					capeExplicitlyRemovedFlag = localStorage.getItem(`luxmc_cape_removed:${init.account.id}`) === "1";
+				} catch {}
+				const explicitlyRemovedCape = capeExplicitlyRemovedFlag || Boolean(savedSkinData && savedSkinData.hasCape === false && savedSkinData.capeType === "none");
 				const hasUserChosenCape = Boolean(savedHasCape && savedCapeType && savedCapeType !== "none");
 				let capeType: CapeType = "none";
 				let hasCape = false;
 				let customCapeUrl = "";
 				let effectiveCapeUrl: string | null = null;
 
-				if (hasUserChosenCape && savedCapeType) {
+				if (explicitlyRemovedCape) {
+					hasCape = false;
+					capeType = "none";
+					customCapeUrl = "";
+					effectiveCapeUrl = null;
+				} else if (hasUserChosenCape && savedCapeType) {
 					hasCape = true;
 					capeType = savedCapeType;
 					customCapeUrl = savedCustomCapeUrl || "";
@@ -994,6 +1006,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	$effect(() => {
 		if (!account.value?.username) return;
+		primeCutsceneAssets(activeSkinStore.current.avatarUrl || account.value?.avatarUrl);
 		void primeAvatar(activeSkinStore.current.avatarUrl || account.value?.avatarUrl);
 	});
 </script>
@@ -1011,7 +1024,12 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		{/if}
 		<div class="absolute inset-0 pointer-events-none" style={themeStore.theme === "light" ? "background: rgb(var(--bg) / max(.5, var(--wallpaper-dim, .35)));" : "background: rgb(var(--shadow-color) / var(--wallpaper-dim, .35));"}></div>
 	{/if}
-	{#if themeStore.theme !== "light" && !appState.performanceMode && !appState.isLaunching && !appState.isGameRunning && (themeStore.background !== "custom" || !themeStore.customWallpaperUrl)}
+	{#if themeStore.theme !== "light" && settings.value.animations !== false && !appState.performanceMode && !appState.isLaunching && !appState.isGameRunning && (themeStore.background !== "custom" || !themeStore.customWallpaperUrl)}
+		<div class="lux-wallpaper-motion lux-wp-{themeStore.background}" aria-hidden="true">
+			<span class="lux-wp-orb lux-wp-orb-a"></span>
+			<span class="lux-wp-orb lux-wp-orb-b"></span>
+			<span class="lux-wp-orb lux-wp-orb-c"></span>
+		</div>
 		{#if settings.value.liveWallpaper === true}
 			<LiveWallpaper />
 		{/if}
@@ -1054,10 +1072,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	</div>
 {/if}
 <UpdateModal />
-<div class="pointer-events-none fixed left-1/2 top-12 z-[150] flex w-[min(520px,calc(100vw-32px))] -translate-x-1/2 flex-col gap-2">
-    <div class="pointer-events-auto"><ModpackDownloadStatus /></div>
-    <div class="pointer-events-auto"><DownloadProgressBar /></div>
-</div>
 <LaunchSessionStatus />
 <PlanRequiredModal />
 {#if shieldInfection}
@@ -1086,13 +1100,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 <MiniPlayer />
 <ClientOverlayModal />
 {#if appState.showProfileModal}
-    {#await import('$lib/components/profile/ProfileModal.svelte')}
-        <div role="status" class="fixed right-5 top-12 z-[100] flex items-center gap-4 rounded-sm border border-border bg-bg-elevated p-4 text-sm text-fg">{uiText('performance.profileLoading')}<button type="button" onclick={()=>appState.showProfileModal=false}>{uiText('performance.close')}</button></div>
-    {:then module}
-        <module.default onClose={() => appState.showProfileModal = false} />
-    {:catch}
-        <div role="alert" class="fixed right-5 top-12 z-[100] flex items-center gap-4 rounded-sm border border-border bg-bg-elevated p-4 text-sm text-fg">{uiText('performance.profileFailed')}<button type="button" onclick={()=>appState.showProfileModal=false}>{uiText('performance.close')}</button></div>
-    {/await}
+    <ProfileModal onClose={() => (appState.showProfileModal = false)} />
 {/if}
 
 {#if publicProfile.open || publicProfileLoaded}

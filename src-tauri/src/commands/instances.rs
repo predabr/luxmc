@@ -798,6 +798,68 @@ fn curseforge_target(manifest: &CfManifest, minecraft: &str, fallback_loader: &s
     Ok((minecraft, kind, String::new()))
 }
 
+fn count_enabled_mod_jars(game_dir: &std::path::Path) -> usize {
+    let mods_dir = game_dir.join("mods");
+    if !mods_dir.is_dir() {
+        return 0;
+    }
+    std::fs::read_dir(mods_dir)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+                .filter(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .to_lowercase()
+                        .ends_with(".jar")
+                })
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod mod_count_tests {
+    use super::*;
+
+    #[test]
+    fn counts_only_enabled_mod_jars() {
+        let root = tempfile::tempdir().unwrap();
+        let mods = root.path().join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        std::fs::write(mods.join("a.jar"), []).unwrap();
+        std::fs::write(mods.join("b.jar.disabled"), []).unwrap();
+        std::fs::write(mods.join("notes.txt"), []).unwrap();
+        std::fs::create_dir(mods.join("nested.jar")).unwrap();
+        assert_eq!(count_enabled_mod_jars(root.path()), 1);
+    }
+}
+
+pub async fn instance_sync_mod_count_core(profile_id: String) -> AppResult<i64> {
+    let db = crate::db::shared_db().await?;
+    let row: ProfileRow = sqlx::query_as("SELECT * FROM profiles WHERE id = ?")
+        .bind(&profile_id)
+        .fetch_optional(db.pool())
+        .await?
+        .ok_or_else(|| AppError::NotFound("Instance not found".into()))?;
+    let count = count_enabled_mod_jars(std::path::Path::new(&row.game_dir)) as i64;
+    sqlx::query("UPDATE profiles SET mod_count = ?, updated_at = ? WHERE id = ?")
+        .bind(count)
+        .bind(chrono::Utc::now())
+        .bind(&profile_id)
+        .execute(db.pool())
+        .await?;
+    Ok(count)
+}
+
+#[allow(non_snake_case)]
+#[tauri::command]
+pub async fn instance_sync_mod_count(profileId: String) -> AppResult<i64> {
+    instance_sync_mod_count_core(profileId).await
+}
+
 fn smart_modpack_ram(user_ram: Option<i64>, mod_count: usize) -> i64 {
     if let Some(ram) = user_ram {
         if ram > 0 {
@@ -1007,6 +1069,7 @@ pub(crate) async fn download_cf_mod_file(
                             profile_id: profile_id.to_string(), project_id: cf_file.project_id.to_string(),
                             version_id: cf_file.file_id.to_string(), file_name: info.file_name.clone(),
                             sha1: info.sha1.clone().unwrap_or_default(), source: "curseforge".into(), installed_at: String::new(),
+                            content_type: "mod".into(),
                         };
                         crate::db::schema::mods::upsert(&db, &row).await?;
                     }
@@ -1077,6 +1140,7 @@ pub(crate) async fn download_cf_mod_file(
                         profile_id: profile_id.to_string(), project_id: cf_file.project_id.to_string(),
                         version_id: cf_file.file_id.to_string(), file_name: info.file_name.clone(),
                         sha1: persisted.sha1.unwrap_or_default(), source: "curseforge".into(), installed_at: String::new(),
+                        content_type: "mod".into(),
                     };
                     let _ = crate::db::schema::mods::upsert(&db, &row).await;
                   }
@@ -1172,16 +1236,14 @@ pub fn instance_import_modpack_core<'a>(
     let profile_id = resumable_import_id(&file_path, &profile_name).await?;
     let resume_db = crate::db::shared_db().await?;
     if let Some(existing) = sqlx::query_as::<_,ProfileRow>("SELECT * FROM profiles WHERE id = ?").bind(&profile_id).fetch_optional(resume_db.pool()).await? { index_pack_mods(&existing).await?; return Ok(existing); }
-    let base_dir = directories::ProjectDirs::from("io", "github", "Luxmc").ok_or_else(|| {
-        crate::error::AppError::InvalidState("could not determine data dir".into())
-    })?;
-    let instance_dir = base_dir.data_dir().join("instances").join(&profile_id).join(".minecraft");
+    let data_dir = crate::core::download_root::data_root();
+    let instance_dir = data_dir.join("instances").join(&profile_id).join(".minecraft");
     tokio::fs::create_dir_all(&instance_dir).await?;
     tokio::fs::write(instance_dir.join("manifest.json"), serde_json::to_vec_pretty(&manifest)?).await?;
     let mods_dir = instance_dir.join("mods");
     tokio::fs::create_dir_all(&mods_dir).await?;
 
-    let storage_mods_dir = base_dir.data_dir().join("mods").join(&profile_id);
+    let storage_mods_dir = data_dir.join("mods").join(&profile_id);
     let _ = tokio::fs::create_dir_all(&storage_mods_dir).await;
     tracing::info!("directories created, extracting overrides");
 
@@ -1354,15 +1416,13 @@ pub fn instance_import_modpack_core<'a>(
             }
 
             if let Some(ref a) = app_for_stream {
-                if current % 4 == 0 || current == total_files {
-                    let _ = a.emit("modpack-progress", serde_json::json!({
-                        "phase": "downloading",
-                        "current": current,
-                        "total": total_files,
-                        "percent": percent,
-                        "status": format!("Baixando mods ({}/{})...", current, total_files)
-                    }));
-                }
+                let _ = a.emit("modpack-progress", serde_json::json!({
+                    "phase": "downloading",
+                    "current": current,
+                    "total": total_files,
+                    "percent": percent,
+                    "status": format!("Baixando mods ({}/{})...", current, total_files)
+                }));
             }
         }
     });
@@ -1389,6 +1449,8 @@ pub fn instance_import_modpack_core<'a>(
     }
     tracing::info!(mods_ok = final_ok, mods_fail = final_fail, total = total_files, "curseforge modpack mod download summary");
 
+    let mod_count = count_enabled_mod_jars(&instance_dir);
+
     let now = chrono::Utc::now();
     let profile_row = ProfileRow {
         id: profile_id,
@@ -1409,9 +1471,9 @@ pub fn instance_import_modpack_core<'a>(
         notes: None,
         last_played: None,
         launch_count: 0,
-        mod_count: manifest.files.len() as i64,
+        mod_count: mod_count as i64,
         disk_usage: 0,
-        ram_mb: Some(smart_pvp_ram(ram_mb, &mc_version, manifest.files.len())),
+        ram_mb: Some(smart_pvp_ram(ram_mb, &mc_version, mod_count)),
         instance_group: None,
         auto_optimize: true,
         use_vulkan: false,
@@ -1471,8 +1533,8 @@ pub fn instance_import_ftb_core<'a>(
     tracing::info!(project = %project_id, version = %version_id, files = files.len(), "instance_import_ftb started");
 
     let profile_id = uuid::Uuid::new_v4().to_string();
-    let base_dir = directories::ProjectDirs::from("io", "github", "Luxmc").ok_or_else(|| crate::error::AppError::InvalidState("could not determine data dir".into()))?;
-    let instance_dir = base_dir.data_dir().join("instances").join(&profile_id).join(".minecraft");
+    let data_dir = crate::core::download_root::data_root();
+    let instance_dir = data_dir.join("instances").join(&profile_id).join(".minecraft");
     tokio::fs::create_dir_all(&instance_dir).await?;
     tokio::fs::create_dir_all(instance_dir.join("mods")).await?;
     if let Some(app) = &app { let _ = app.emit("modpack-progress", serde_json::json!({"phase":"downloading","current":0,"total":files.len(),"percent":1,"status":format!("Baixando {} arquivos do Feed The Beast...", files.len())})); }
@@ -1541,7 +1603,7 @@ pub fn instance_import_ftb_core<'a>(
             owned.lock().await.push((file.path.clone(), file.sha1.clone()));
             let current = completed.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
             if let Some(app) = &app {
-                if current % 8 == 0 || current == total {
+                if current > 0 {
                     let _ = app.emit("modpack-progress", serde_json::json!({
                         "phase": "downloading", "current": current, "total": total,
                         "percent": ((current as f64 / total as f64) * 92.0) as u32,
@@ -1740,10 +1802,7 @@ pub async fn instance_health_check(
             crate::error::AppError::NotFound(format!("profile {profileId} not found"))
         })?;
 
-    let base_dir = directories::ProjectDirs::from("io", "github", "Luxmc").ok_or_else(|| {
-        crate::error::AppError::InvalidState("could not determine data dir".into())
-    })?;
-    let data_dir = base_dir.data_dir();
+    let data_dir = crate::core::download_root::data_root();
 
     let client_jar = data_dir
         .join("versions")
@@ -2360,7 +2419,7 @@ async fn index_pack_mods(profile: &ProfileRow) -> AppResult<()> {
                     async move {
                         let bytes = tokio::fs::read(meta_path).await.ok()?;
                         let info = serde_json::from_slice::<crate::core::mods::curseforge::CurseForgeFileInfo>(&bytes).ok()?;
-                        Some(crate::db::schema::mods::ModRow { profile_id, project_id:file.project_id.to_string(), version_id:file.file_id.to_string(), file_name:info.file_name, sha1:info.sha1.unwrap_or_default(), source:"curseforge".into(), installed_at:String::new() })
+                        Some(crate::db::schema::mods::ModRow { profile_id, project_id:file.project_id.to_string(), version_id:file.file_id.to_string(), file_name:info.file_name, sha1:info.sha1.unwrap_or_default(), source:"curseforge".into(), installed_at:String::new(), content_type:"mod".into() })
                     }
                 }).buffer_unordered(8).collect::<Vec<_>>().await;
                 rows_to_insert.extend(rows.into_iter().flatten());
@@ -2387,6 +2446,7 @@ async fn index_pack_mods(profile: &ProfileRow) -> AppResult<()> {
                             sha1: file.hashes.get("sha1").cloned().unwrap_or_default(),
                             source: "modrinth".into(),
                             installed_at: String::new(),
+                            content_type: "mod".into(),
                         });
                         break;
                     }
@@ -2755,14 +2815,12 @@ pub fn instance_import_mrpack_core<'a>(
     let profile_id = resumable_import_id(&file_path, &profile_name).await?;
     let resume_db = crate::db::shared_db().await?;
     if let Some(existing) = sqlx::query_as::<_,ProfileRow>("SELECT * FROM profiles WHERE id = ?").bind(&profile_id).fetch_optional(resume_db.pool()).await? { index_pack_mods(&existing).await?; return Ok(existing); }
-    let base_dir = directories::ProjectDirs::from("io", "github", "Luxmc").ok_or_else(|| {
-        crate::error::AppError::InvalidState("could not determine data dir".into())
-    })?;
-    let instance_dir = base_dir.data_dir().join("instances").join(&profile_id).join(".minecraft");
+    let data_dir = crate::core::download_root::data_root();
+    let instance_dir = data_dir.join("instances").join(&profile_id).join(".minecraft");
     let mods_dir = instance_dir.join("mods");
     tokio::fs::create_dir_all(&mods_dir).await?;
 
-    let storage_mods_dir = base_dir.data_dir().join("mods").join(&profile_id);
+    let storage_mods_dir = data_dir.join("mods").join(&profile_id);
     let _ = tokio::fs::create_dir_all(&storage_mods_dir).await;
 
     use crate::core::mods::pack_download as pack;
@@ -2811,7 +2869,7 @@ pub fn instance_import_mrpack_core<'a>(
         async move {
             let result = ensure_mrpack_file(http, root, &file, Some(&state.import_cancel)).await;
             let current = completed.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-            if let Some(app) = app.as_ref().filter(|_| current % 4 == 0 || current == total_mrpack_files) {
+            if let Some(app) = app.as_ref().filter(|_| current > 0) {
                 let _ = app.emit("modpack-progress", serde_json::json!({
                     "phase": "downloading", "current": current, "total": total_mrpack_files,
                     "percent": current * 100 / total_mrpack_files.max(1),
@@ -2868,8 +2926,7 @@ pub fn instance_import_mrpack_core<'a>(
     record_override_jars_cancellable(&instance_dir, &overridden, Some(state.import_cancel.clone())).await?;
     manifest.files.retain(|file| !overridden.contains(&file.path.replace('\\', "/")));
     pack::atomic_write(&instance_dir.join("modrinth.index.json"), &serde_json::to_vec_pretty(&manifest)?).await?;
-    let installed_mods_count = std::fs::read_dir(&mods_dir)?.filter_map(Result::ok)
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "jar")).count();
+    let installed_mods_count = count_enabled_mod_jars(&instance_dir);
     pack::cancelled(Some(&state.import_cancel))?;
 
     if let Some(ref a) = app {
@@ -3672,16 +3729,12 @@ pub async fn instance_world_delete(
     let game_dir = std::path::PathBuf::from(&row.game_dir);
     tokio::task::spawn_blocking(move || -> AppResult<()> {
         let world_path = game_dir.join("saves").join(folderName);
-        let canonical_world = world_path.canonicalize().map_err(|_| {
-            crate::error::AppError::NotFound("World folder not found".to_string())
-        })?;
-        let canonical_game_dir = game_dir.canonicalize().unwrap_or(game_dir);
-        if !canonical_world.starts_with(&canonical_game_dir) {
+        let Ok(canonical_world) = world_path.canonicalize() else { return Ok(()) };
+        let canonical_saves = world_path.parent().and_then(|parent| parent.canonicalize().ok()).unwrap_or_else(|| game_dir.join("saves"));
+        if !canonical_world.starts_with(&canonical_saves) || !canonical_world.is_dir() {
             return Err(crate::error::AppError::InvalidInput("Invalid world path".into()));
         }
-        if canonical_world.is_dir() {
-            std::fs::remove_dir_all(&canonical_world)?;
-        }
+        std::fs::remove_dir_all(&canonical_world)?;
         Ok(())
     })
     .await
@@ -4022,32 +4075,17 @@ pub async fn instance_mod_delete(
 
     let game_dir = row.game_dir.clone();
     let reconcile_profile_id = profileId.clone();
+    let alternate_dirs = alternate_content_dirs(&profileId);
+    let delete_file_name = fileName.clone();
     tokio::task::spawn_blocking(move || -> AppResult<()> {
-        let mod_path = std::path::PathBuf::from(&game_dir).join("mods").join(&fileName);
-        let canonical_mod = mod_path.canonicalize().map_err(|_| {
-            crate::error::AppError::NotFound("Mod file not found".to_string())
-        })?;
         let mods_dir = std::path::PathBuf::from(&game_dir).join("mods");
-        let canonical_mods_dir = mods_dir.canonicalize().unwrap_or(mods_dir);
-        if !canonical_mod.starts_with(&canonical_mods_dir) {
-            return Err(crate::error::AppError::InvalidInput("Invalid mod path".into()));
-        }
-        if canonical_mod.exists() {
-            std::fs::remove_file(&canonical_mod)?;
-        }
-
-        // Also remove from data_dir/mods/{profileId} if present
-        if let Some(base_dir) = directories::ProjectDirs::from("io", "github", "Luxmc") {
-            let alt_path = base_dir.data_dir().join("mods").join(&profileId).join(&fileName);
-            if alt_path.exists() {
-                let _ = std::fs::remove_file(alt_path);
-            }
-        }
+        remove_content_file(&mods_dir, &alternate_dirs, &delete_file_name)?;
         Ok(())
     })
     .await
     .map_err(|error| crate::error::AppError::Internal(error.to_string()))??;
 
+    crate::db::schema::mods::delete_by_file_name_and_type(&db, &profileId, &fileName, "mod").await?;
     crate::db::schema::mods::reconcile_profile(
         &db,
         &reconcile_profile_id,
@@ -4055,6 +4093,55 @@ pub async fn instance_mod_delete(
     )
     .await?;
     Ok(())
+}
+
+fn alternate_content_dirs(profile_id: &str) -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(base) = directories::ProjectDirs::from("io", "github", "Luxmc") {
+        dirs.push(base.data_dir().join("mods").join(profile_id));
+        dirs.push(base.data_local_dir().join("mods").join(profile_id));
+    }
+    dirs
+}
+
+fn remove_content_file(
+    primary_dir: &std::path::Path,
+    alternate_dirs: &[std::path::PathBuf],
+    file_name: &str,
+) -> AppResult<bool> {
+    if file_name.is_empty()
+        || file_name.contains("..")
+        || file_name.contains('/')
+        || file_name.contains('\\')
+    {
+        return Err(crate::error::AppError::InvalidInput("Invalid file name".into()));
+    }
+    let mut candidates = vec![
+        primary_dir.join(file_name),
+        primary_dir.join(format!("{file_name}.disabled")),
+    ];
+    let mut allowed_dirs = vec![primary_dir.to_path_buf()];
+    allowed_dirs.extend_from_slice(alternate_dirs);
+    for dir in alternate_dirs {
+        candidates.push(dir.join(file_name));
+        candidates.push(dir.join(format!("{file_name}.disabled")));
+    }
+    let mut removed = false;
+    for candidate in candidates {
+        let Ok(canonical) = candidate.canonicalize() else { continue };
+        if !canonical.is_file()
+            || !allowed_dirs.iter().any(|dir| {
+                dir.canonicalize()
+                    .map(|root| canonical.starts_with(root))
+                    .unwrap_or(false)
+            })
+        {
+            continue;
+        }
+        std::fs::remove_file(&canonical)?;
+        removed = true;
+    }
+    Ok(removed)
 }
 
 fn files_are_identical(first: &std::path::Path, second: &std::path::Path) -> AppResult<bool> {
@@ -4324,31 +4411,33 @@ pub async fn instance_pack_delete(
         "datapacks" => "datapacks",
         _ => "resourcepacks",
     };
+    let content_type = match folder_name {
+        "shaderpacks" => "shader",
+        "datapacks" => "datapack",
+        _ => "resourcepack",
+    };
 
     if fileName.is_empty() || fileName.contains("..") || fileName.contains('/') || fileName.contains('\\') {
         return Err(crate::error::AppError::InvalidInput("Invalid file name".into()));
     }
 
     let pack_dir = if packType == "datapacks" { super::mods::datapack_directory(&row.game_dir, worldName.as_deref()).await? } else { std::path::PathBuf::from(&row.game_dir).join(folder_name) };
+    let alternate_dirs = if packType == "datapacks" {
+        Vec::new()
+    } else {
+        alternate_content_dirs(&profileId).into_iter().map(|dir| dir.join(folder_name)).collect()
+    };
+    let delete_file_name = fileName.clone();
     tokio::task::spawn_blocking(move || -> AppResult<()> {
-        let target_path = pack_dir.join(&fileName);
+        let target_path = pack_dir.join(&delete_file_name);
         crate::core::managed_skin::guard_change(&target_path)?;
-        let canonical = match target_path.canonicalize() {
-            Ok(canonical) => canonical,
-            Err(_) => return Ok(()),
-        };
-        let canonical_dir = pack_dir.canonicalize().unwrap_or(pack_dir);
-        if !canonical.starts_with(&canonical_dir) {
-            return Err(crate::error::AppError::InvalidInput("Invalid pack path".into()));
-        }
-        if canonical.is_file() {
-            std::fs::remove_file(&canonical)?;
-        }
+        remove_content_file(&pack_dir, &alternate_dirs, &delete_file_name)?;
         Ok(())
     })
     .await
     .map_err(|error| crate::error::AppError::Internal(error.to_string()))??;
 
+    crate::db::schema::mods::delete_by_file_name_and_type(&db, &profileId, &fileName, content_type).await?;
     Ok(())
 }
 

@@ -111,6 +111,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		stopGame,
 		versionsCheckInstalled,
 		instanceFileTree,
+		instanceSyncModCount,
         instanceContentIcons,
 		instancesScreenshots,
 		instancesOpenFolder,
@@ -1093,6 +1094,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
         { id: 'datapacks', type: 'datapacks', label: uiText("ui.f3260e4c97557038"), icon: Code, items: dataPacks }
     ] as const);
     const contentCatalogUrl = $derived(`/mods?instance=${encodeURIComponent(instanceId)}&type=mod`);
+    const worldsCatalogUrl = $derived(`/mods?instance=${encodeURIComponent(instanceId)}&type=World`);
     const enabledModCount = $derived(instanceMods.filter(mod => !mod.name.endsWith('.disabled')).length);
     const normalizedSearch = $derived(debouncedSearch.trim().toLowerCase());
     const filteredMods = $derived(normalizedSearch ? instanceMods.filter(mod =>
@@ -1277,17 +1279,17 @@ import { shieldThreatText } from "$lib/utils/shieldText";
     function applyIconEntries(entries: FileTreeEntry[], icons: Array<{ iconKey: string; icon: string | null; resolved: boolean }>) {
         if (!entries.length) return;
         let byKey = iconEntries.get(entries);
-        if (!byKey) {
+        const expected = entries.reduce((total, entry) => total + (entry.iconKey ? 1 : 0), 0);
+        if (!byKey || byKey.size !== expected || icons.some(icon => !byKey!.has(icon.iconKey))) {
             byKey = new Map(entries.filter(entry => entry.iconKey).map(entry => [entry.iconKey!, entry]));
             iconEntries.set(entries, byKey);
         }
         for (const icon of icons) {
             const entry = byKey.get(icon.iconKey);
-            if (entry && (entry.icon !== icon.icon || entry.iconResolved !== icon.resolved)) {
-                if (!icon.icon && entry.icon) continue;
-                entry.icon = icon.icon;
-                entry.iconResolved = icon.resolved;
-            }
+            if (!entry || entry.icon === icon.icon && entry.iconResolved === icon.resolved) continue;
+            if (!icon.icon && entry.icon) continue;
+            entry.icon = icon.icon;
+            entry.iconResolved = icon.resolved;
         }
     }
     onMount(() => subscribeContentIcons(icons => {
@@ -1513,6 +1515,17 @@ import { shieldThreatText } from "$lib/utils/shieldText";
         const id = instanceId;
         const timer = setTimeout(() => { void modpackUpdates.check(id).catch(() => {}); }, 2000);
         return () => clearTimeout(timer);
+    });
+
+    const syncedModCounts = new Set<string>();
+    $effect(() => {
+        const id = instanceId;
+        if (!id || syncedModCounts.has(id)) return;
+        syncedModCounts.add(id);
+        void instanceSyncModCount(id).then(count => {
+            if (!instanceAlive || id !== instanceId) return;
+            profiles.update(id, { modCount: count });
+        }).catch(() => {});
     });
 
     async function refreshAllData() {
@@ -1989,7 +2002,8 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 				: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png";
 
 			const loaderText = launchProfile?.loader ? launchProfile.loader.toUpperCase() : "Vanilla";
-			const modCountText = (launchProfile?.modCount || 0) > 0 ? ` (${launchProfile?.modCount} mods)` : "";
+			const activeModCount = enabledModCount || launchProfile?.modCount || 0;
+			const modCountText = activeModCount > 0 ? ` (${activeModCount} mods)` : "";
 
 			if (settings.value.discordRpc !== false) {
 				const privateMode = Boolean(settings.value.hideDiscordDetails || settings.value.streamerMode);
@@ -2182,20 +2196,6 @@ import { shieldThreatText } from "$lib/utils/shieldText";
                     } else goToSection(section.id as typeof mainTab);
                 }}><section.icon class="h-4 w-4" />{section.label}</button>
             {/each}
-            <div class="ml-auto flex items-center gap-2">
-                <button type="button" class={button({ variant: 'ghost', size: 'icon', class: 'h-11 w-11' })} aria-label={uiText("ui.f289ac48d636afd5")} onclick={refreshAllData}><RefreshCw class="h-4 w-4 {isLoadingData ? 'animate-spin' : ''}" /></button>
-                {#if appState.isGameRunning && appState.activeGameDetails?.profileId === instanceId}
-                    <button type="button" disabled={appState.isStopping} onclick={handleStopGame} class={button({ variant: 'danger', size: 'md', class: 'gap-2 px-5' })}>
-                        {#if appState.isStopping}<Loader2 class="h-4 w-4 animate-spin" />{:else}<Square class="h-4 w-4 fill-current" />{/if}
-                        <span>{uiText("ui.d36c5e504eb7c04c")}</span>
-                    </button>
-                {:else}
-                    <button type="button" disabled={appState.isLaunching} onclick={() => void handlePlay()} class={button({ variant: 'primary', size: 'md', class: 'gap-2 px-5' })}>
-                        {#if appState.isLaunching && appState.launchingProfileId === instanceId}<Loader2 class="h-4 w-4 animate-spin" />{:else}<Play class="h-4 w-4 fill-current" />{/if}
-                        <span>{uiText("instances.play")}</span>
-                    </button>
-                {/if}
-            </div>
         </div>
         {#if mainTab === 'conteudo'}
 
@@ -2220,53 +2220,89 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 					</div>
 				{/if}
                 {#if subTab === "mods"}
-                <section class="instance-mods-panel" aria-labelledby="instance-mods-title">
-                    <header class="mods-panel-head">
-                        <div class="mods-panel-identity">
-                            <span class="mods-panel-icon"><Puzzle class="h-5 w-5" /></span>
-                            <div class="min-w-0">
-                                <h2 id="instance-mods-title" class="mods-panel-title">{uiText("home.installedMods")}</h2>
-                                <p class="mods-panel-subtitle">{uiText("ui.38f7365f2d19005d")} {activeProfile?.name ?? uiText("ui.9c95cb0e794ba1f0")}{#if activeProfile} · {activeProfile.mcVersion} · {activeProfile.loader}{/if}</p>
+                <section class="overflow-hidden rounded-3xl border border-fg/10 bg-bg-elevated/95 shadow-elevated" aria-labelledby="instance-mods-title">
+                    <div class="border-b border-fg/[0.08] bg-gradient-to-r from-brand-500/[0.07] via-transparent to-transparent px-5 pb-4 pt-4 sm:px-6">
+                        <header class="flex flex-wrap items-center justify-between gap-4">
+                            <div class="flex min-w-0 items-center gap-3.5">
+                                <span class="grid h-11 w-11 shrink-0 place-items-center rounded-2xl border border-brand-400/30 bg-brand-500/14 text-brand-300 shadow-soft">
+                                    <Puzzle class="h-5 w-5" />
+                                </span>
+                                <div class="min-w-0">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <h2 id="instance-mods-title" class="text-base font-bold tracking-tight text-fg sm:text-lg">{uiText("home.installedMods")}</h2>
+                                        {#if !isLoadingData}
+                                            <span class="inline-flex items-center gap-1 rounded-full border border-brand-400/30 bg-brand-500/12 px-2.5 py-0.5 font-mono text-[11px] font-bold text-brand-300">
+                                                {enabledModCount} {uiText("ui.3ee1f063d3fea8fb")}
+                                            </span>
+                                            {#if instanceMods.length > enabledModCount}
+                                                <span class="inline-flex items-center rounded-full border border-fg/12 bg-fg/[0.05] px-2 py-0.5 font-mono text-[10px] font-semibold text-fg-muted">
+                                                    {instanceMods.length - enabledModCount} {uiText("modsPanel.disabledCount")}
+                                                </span>
+                                            {/if}
+                                        {/if}
+                                    </div>
+                                    <p class="mt-0.5 truncate text-xs text-fg-muted">
+                                        {activeProfile?.name ?? uiText("ui.9c95cb0e794ba1f0")}{#if activeProfile} · MC {activeProfile.mcVersion} · {activeProfile.loader}{/if}
+                                    </p>
+                                </div>
                             </div>
-                        </div>
-                        <a href={contentCatalogUrl} class={button({ variant: 'primary', size: 'md', class: 'shrink-0 px-4' })}><Download class="h-4 w-4" />{uiText("ui.491774c8d38fada1")}</a>
-                    </header>
-                    <div class="mods-panel-toolbar">
-                        <div class="mods-panel-search">
-                            <Search class="mods-panel-search-icon h-4 w-4" />
-                            <input type="search" aria-label={uiText("ui.1bae8d6a32c4bf2f")} bind:value={searchQuery} placeholder={uiText("ui.958087c3687d84e7")} class="mods-panel-search-input" />
-                        </div>
-                        <div class="mods-panel-actions">
-                            <button type="button" class={button({ variant: 'secondary', size: 'md', class: 'px-4' })} title={uiText("screenshots.openFolderBtn")} onclick={handleOpenModsFolder}><FolderOpen class="h-4 w-4" /><span class="mods-action-label">{uiText("screenshots.openFolderBtn")}</span></button>
-                            <button type="button" class={button({ variant: 'secondary', size: 'md', class: 'px-4' })} onclick={() => handleCheckModUpdates()} disabled={isCheckingUpdates || isLoadingData}><RefreshCw class="h-4 w-4 {isCheckingUpdates ? 'animate-spin' : ''}" /><span class="mods-action-label">{isCheckingUpdates ? 'Verificando…' : uiText("mods.checkUpdates")}</span></button>
-                            <button type="button" class={button({ variant: 'secondary', size: 'md', class: 'px-4' })} disabled={isImportingDrop} onclick={handleAddModFile}><Plus class="h-4 w-4" /><span class="mods-action-label">{uiText("ui.21ce7cc4e47f9c45")}</span></button>
-                            <div class="mod-view-switch" role="group" aria-label={uiText("instanceModsView.label")}>
-                                <button type="button" class:active={instanceModView === "list"} class="mod-view-button" aria-label={uiText("instanceModsView.list")} title={uiText("instanceModsView.list")} aria-pressed={instanceModView === "list"} onclick={() => instanceModView = "list"}><List class="h-4 w-4" /></button>
-                                <button type="button" class:active={instanceModView === "cards"} class="mod-view-button" aria-label={uiText("instanceModsView.cards")} title={uiText("instanceModsView.cards")} aria-pressed={instanceModView === "cards"} onclick={() => instanceModView = "cards"}><LayoutGrid class="h-4 w-4" /></button>
-                                <button type="button" class:active={instanceModView === "circles"} class="mod-view-button" aria-label={uiText("instanceModsView.circles")} title={uiText("instanceModsView.circles")} aria-pressed={instanceModView === "circles"} onclick={() => instanceModView = "circles"}><Circle class="h-4 w-4" /></button>
-                                <button type="button" class:active={instanceModView === "triangles"} class="mod-view-button" aria-label={uiText("instanceModsView.triangles")} title={uiText("instanceModsView.triangles")} aria-pressed={instanceModView === "triangles"} onclick={() => instanceModView = "triangles"}><Triangle class="h-4 w-4" /></button>
+                            <a href={contentCatalogUrl} class={button({ variant: 'primary', size: 'md', class: 'shrink-0 rounded-xl px-4 shadow-soft' })}>
+                                <Download class="h-4 w-4" />
+                                {uiText("ui.491774c8d38fada1")}
+                            </a>
+                        </header>
+
+                        <div class="mt-4 flex flex-wrap items-center gap-2.5">
+                            <div class="relative min-w-[220px] flex-1">
+                                <Search class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-subtle" />
+                                <input
+                                    type="search"
+                                    aria-label={uiText("ui.1bae8d6a32c4bf2f")}
+                                    bind:value={searchQuery}
+                                    placeholder={uiText("ui.958087c3687d84e7")}
+                                    class="h-10 w-full rounded-xl border border-fg/12 bg-bg/55 pl-10 pr-3.5 text-xs text-fg placeholder:text-fg-subtle outline-none transition-colors focus:border-brand-400/60"
+                                />
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button type="button" class="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-fg/12 bg-bg/45 px-3.5 text-xs font-semibold text-fg transition-colors hover:border-fg/25 hover:bg-bg-subtle" title={uiText("screenshots.openFolderBtn")} onclick={handleOpenModsFolder}>
+                                    <FolderOpen class="h-3.5 w-3.5 text-fg-muted" />
+                                    <span>{uiText("screenshots.openFolderBtn")}</span>
+                                </button>
+                                <button type="button" class="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-fg/12 bg-bg/45 px-3.5 text-xs font-semibold text-fg transition-colors hover:border-brand-400/45 hover:bg-bg-subtle disabled:opacity-50" onclick={() => handleCheckModUpdates()} disabled={isCheckingUpdates || isLoadingData}>
+                                    <RefreshCw class="h-3.5 w-3.5 text-brand-300 {isCheckingUpdates ? 'animate-spin' : ''}" />
+                                    <span>{isCheckingUpdates ? 'Verificando…' : uiText("mods.checkUpdates")}</span>
+                                </button>
+                                <button type="button" class="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-fg/12 bg-bg/45 px-3.5 text-xs font-semibold text-fg transition-colors hover:border-fg/25 hover:bg-bg-subtle disabled:opacity-50" disabled={isImportingDrop} onclick={handleAddModFile}>
+                                    <Plus class="h-3.5 w-3.5 text-fg-muted" />
+                                    <span>{uiText("ui.21ce7cc4e47f9c45")}</span>
+                                </button>
+                                <div class="inline-flex items-center rounded-xl border border-fg/12 bg-bg/45 p-1" role="group" aria-label={uiText("instanceModsView.label")}>
+                                    <button type="button" class="grid h-8 w-8 cursor-pointer place-items-center rounded-lg transition-colors {instanceModView === 'list' ? 'bg-brand-500 text-brand-foreground shadow-sm' : 'text-fg-muted hover:text-fg'}" aria-label={uiText("instanceModsView.list")} title={uiText("instanceModsView.list")} aria-pressed={instanceModView === "list"} onclick={() => instanceModView = "list"}><List class="h-4 w-4" /></button>
+                                    <button type="button" class="grid h-8 w-8 cursor-pointer place-items-center rounded-lg transition-colors {instanceModView === 'cards' ? 'bg-brand-500 text-brand-foreground shadow-sm' : 'text-fg-muted hover:text-fg'}" aria-label={uiText("instanceModsView.cards")} title={uiText("instanceModsView.cards")} aria-pressed={instanceModView === "cards"} onclick={() => instanceModView = "cards"}><LayoutGrid class="h-4 w-4" /></button>
+                                </div>
                             </div>
                         </div>
                     </div>
-                    <div class="mods-panel-meta" aria-live="polite">
-                        {#if isLoadingData}
-                            <span class="mods-stat">{uiText("ui.318209e40ba847c9")}</span>
-                        {:else}
-                            <span class="mods-stat is-primary">{instanceMods.length} <span class="mods-stat-label">{uiText("ui.3ee1f063d3fea8fb")}</span></span>
-                            {#if instanceMods.length > enabledModCount}<span class="mods-stat">{(instanceMods.length - enabledModCount)} {uiText("modsPanel.disabledCount")}</span><span class="mods-stat">{enabledModCount} {uiText("ui.089963539b553aec")}</span>{/if}
-                            {#if resourcePacks.length + shaderPacks.length + dataPacks.length > 0}<span class="mods-stat">{resourcePacks.length + shaderPacks.length + dataPacks.length} {uiText("modsPanel.packsCount")}</span>{/if}
-                            {#if normalizedSearch}<span class="mods-stat is-filtered">{filteredMods.length} {uiText("modsPanel.filteredCount")}</span>{/if}
-                        {/if}
-                        <span class="mods-drop-hint">{uiText("ui.0129b013747c67a1")}</span>
-                    </div>
+
+                    {#if normalizedSearch || isLoadingData}
+                        <div class="flex items-center justify-between gap-2 border-b border-fg/[0.06] bg-bg/25 px-5 py-2 text-[11px] text-fg-muted sm:px-6" aria-live="polite">
+                            {#if isLoadingData}
+                                <span>{uiText("ui.318209e40ba847c9")}</span>
+                            {:else}
+                                <span class="font-medium text-brand-300">{filteredMods.length} {uiText("modsPanel.filteredCount")}</span>
+                            {/if}
+                            <span class="hidden text-fg-subtle sm:inline">{uiText("ui.0129b013747c67a1")}</span>
+                        </div>
+                    {/if}
+
                     {#if selectedModNames.length > 0}
-                    <div class="mods-panel-selection">
-                        <span class="text-xs font-semibold text-fg mr-auto">{selectedModNames.length} {uiText("ui.b86f90bb0eaec7af")}</span>
+                    <div class="flex flex-wrap items-center gap-2 border-b border-brand-400/20 bg-brand-500/[0.08] px-5 py-2.5 sm:px-6">
+                        <span class="mr-auto text-xs font-semibold text-fg">{selectedModNames.length} {uiText("ui.b86f90bb0eaec7af")}</span>
                         <button type="button" class={button({ variant: 'secondary', size: 'sm' })} disabled={isChangingMods} onclick={() => toggleSelectedMods(true)}><ToggleRight class="h-4 w-4" />{uiText("ui.631205572827d2f7")}</button>
                         <button type="button" class={button({ variant: 'secondary', size: 'sm' })} disabled={isChangingMods} onclick={() => toggleSelectedMods(false)}><ToggleLeft class="h-4 w-4" />{uiText("ui.67afbeec3df01c59")}</button>
                         <button type="button" class={button({ variant: 'ghost', size: 'sm' })} onclick={() => selectedModNames = []}>{uiText("ui.33a042c0fd071ccc")}</button>
                     </div>
-                {/if}
+                    {/if}
 
 
 					<div class="mods-panel-alerts">
@@ -2449,23 +2485,23 @@ import { shieldThreatText } from "$lib/utils/shieldText";
                     {#if instanceMods.length > 0 && filteredMods.length === 0}
                         <p class="mods-panel-empty">{uiText("ui.96eec50d7e6f654e")}</p>
                     {:else if instanceMods.length > 0}
-                    <div class="mods-panel-list">
-						<div class="instance-mod-row instance-mod-header items-center gap-4 px-4 py-3 border-b border-fg/10 text-xs font-semibold text-fg/70 select-none">
+                    <div class="mods-panel-list px-3 pb-3 pt-1 sm:px-4">
+						<div class="instance-mod-row instance-mod-header items-center gap-3 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle select-none">
 							<div class="flex min-w-0 items-center gap-3">
 								<input
 									type="checkbox"
 									checked={allModsSelected}
                                     aria-label={uiText("ui.ee74c55ed89254ee")}
 									onchange={toggleSelectAllMods}
-									class="w-4 h-4 rounded border border-fg/20 bg-bg-subtle accent-emerald-500 cursor-pointer"
+									class="h-4 w-4 cursor-pointer rounded border border-fg/20 bg-bg-subtle accent-brand-500"
 								/>
 								<span>{uiText("ui.4c7877d7558fe41d")}</span>
 							</div>
-							<div class="text-left font-medium">{uiText("instances.sortVersion")}</div>
-							<div class="text-right font-medium pr-2">{uiText("instances.actions")}</div>
+							<div class="text-left">{uiText("instances.sortVersion")}</div>
+							<div class="pr-2 text-right">{uiText("instances.actions")}</div>
 						</div>
 
-						<VirtualList items={filteredMods} getKey={(mod) => mod.name} itemHeight={instanceModView === "list" ? 112 : 120} overscan={3} height="600px" class="instance-mod-list instance-mod-list--{instanceModView}">
+						<VirtualList items={filteredMods} getKey={(mod) => mod.name} itemHeight={instanceModView === "list" ? 72 : 84} overscan={4} height="600px" class="instance-mod-list instance-mod-list--{instanceModView}">
 							{#snippet children(mod: FileTreeEntry, _index: number)}
 								{@const isDisabled = mod.name.endsWith('.disabled')}
 								{@const info = modRowInfo.get(mod.name)}
@@ -2474,89 +2510,86 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 								{@const isFrozen = frozenModSet.has(mod.name.replace(/\.disabled$/, ''))}
 								{@const isSelected = selectedModSet.has(mod.name)}
 								{@const modUpdate = info?.update ?? null}
-								<div data-selected={isSelected} class="instance-mod-row h-full items-center gap-4 px-4 py-3 hover:bg-fg/[0.03] border-b border-fg/5 transition-colors group {isDisabled ? 'opacity-50' : ''}">
-									<!-- Checkbox & Project Info -->
-									<div class="flex items-center gap-3.5 min-w-0">
+								<div data-selected={isSelected} class="instance-mod-row group h-full items-center gap-3 rounded-2xl border border-transparent px-3 py-2 transition-all hover:border-fg/[0.08] hover:bg-fg/[0.04] {isSelected ? 'border-brand-400/35 bg-brand-500/[0.08]' : ''} {isDisabled ? 'opacity-55' : ''}">
+									<div class="flex min-w-0 items-center gap-3">
 										<input
 											type="checkbox"
 											checked={isSelected}
                                             aria-label={uiText("ui.cdcc8c2293d065b1", {arg0: (displayName)})}
 											onchange={() => toggleModSelection(mod.name)}
-											class="w-4 h-4 rounded border border-fg/20 bg-bg-subtle accent-emerald-500 cursor-pointer shrink-0"
+											class="h-4 w-4 shrink-0 cursor-pointer rounded border border-fg/20 bg-bg-subtle accent-brand-500"
 										/>
-										<div use:loadContentIcon={{entry: mod, folder: "mods"}} class="mod-cover w-10 h-10 rounded-xl overflow-hidden flex items-center justify-center shrink-0 bg-bg-subtle relative {isDisabled ? 'grayscale opacity-60' : ''}">
-											<div class="absolute inset-0 bg-bg-subtle text-fg-muted flex items-center justify-center select-none">
-												<span class="text-xs font-black tracking-tight drop-shadow-sm">{badge.initials}</span>
+										<div use:loadContentIcon={{entry: mod, folder: "mods"}} class="mod-cover relative grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl border border-fg/12 bg-bg-subtle shadow-sm {isDisabled ? 'grayscale opacity-65' : ''}">
+											<div aria-hidden="true" class="absolute inset-0 grid place-items-center bg-gradient-to-br {badge.theme}">
+												<span class="text-[11px] font-black tracking-tight drop-shadow-sm">{badge.initials}</span>
 											</div>
 											{#if mod.icon}
 												<img use:contentImage={{ profileId: instanceId, folder: 'mods', name: mod.name, iconKey: mod.iconKey }} decoding="async" referrerpolicy="no-referrer"
 													src={mod.icon}
 													alt={displayName}
 													loading="eager"
-													class="relative z-10 block w-full h-full rounded-[inherit] object-contain"
+													class="relative z-10 block h-full w-full rounded-[inherit] object-cover"
 												/>
 											{/if}
 										</div>
 										<div class="min-w-0">
 											<div class="flex min-w-0 items-center gap-2">
-												<h5 class="mod-title min-w-0 flex-1 text-fg transition-colors" title={displayName}>
+												<h5 class="mod-title min-w-0 flex-1 truncate text-[13px] font-semibold text-fg transition-colors group-hover:text-brand-300" title={displayName}>
 													{displayName}
 												</h5>
-												{#if isFrozen}<span title={uiText("ui.b37959a62adebf5c")}><Snowflake class="w-3.5 h-3.5 text-cyan-400 shrink-0" /></span>{/if}
+												{#if isFrozen}<span title={uiText("ui.b37959a62adebf5c")}><Snowflake class="h-3.5 w-3.5 shrink-0 text-cyan-400" /></span>{/if}
 												{#if modUpdate}
-													<span class="text-[8px] font-black uppercase px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 animate-pulse" title={uiText("ui.b9ef98f7cd528e18", {arg0: (modUpdate.latestVersionNumber)})}>
+													<span class="shrink-0 rounded-full border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 font-mono text-[9px] font-bold text-amber-300" title={uiText("ui.b9ef98f7cd528e18", {arg0: (modUpdate.latestVersionNumber)})}>
 														v{modUpdate.latestVersionNumber}
 													</span>
 												{/if}
 											</div>
-											<div class="flex items-center gap-1.5 mt-0.5 text-[11px] text-fg/40">
-												<span class="w-1.5 h-1.5 rounded-full bg-fg/30"></span>
+											<div class="mt-0.5 flex items-center gap-1.5 text-[11px] text-fg-muted">
+												<span class="h-1.5 w-1.5 shrink-0 rounded-full {isDisabled ? 'bg-fg-subtle' : 'bg-success'}"></span>
 												<span class="mod-detail truncate">{uiText(isDisabled ? "modList.disabled" : "modList.enabled")} · {mod.size < 1048576 ? `${Math.ceil(mod.size / 1024)} KB` : `${(mod.size / 1048576).toFixed(2)} MB`}</span>
 											</div>
 										</div>
 									</div>
 
-
-									<!-- Versão -->
 									<div class="min-w-0">
-										<div class="flex items-center gap-1.5">
-											<span class="text-xs font-bold text-fg font-mono">{info?.version ?? ''}</span>
-										</div>
-										<div class="text-[10px] text-fg/40 font-mono truncate max-w-[160px]" title={mod.name}>
+										{#if info?.version}
+											<span class="inline-flex max-w-full truncate rounded-lg border border-fg/10 bg-bg-subtle/80 px-2 py-0.5 font-mono text-[11px] font-semibold text-fg">{info.version}</span>
+										{/if}
+										<div class="mt-0.5 max-w-[170px] truncate font-mono text-[10px] text-fg-subtle" title={mod.name}>
 											{mod.name.replace('.disabled', '')}
 										</div>
 									</div>
 
-									<div class="flex items-center gap-2 justify-end relative shrink-0">
+									<div class="relative flex shrink-0 items-center justify-end gap-1.5">
 										<button
 											type="button"
 											onclick={() => handleSwapVersion(mod)}
-											class={launcherButton({ variant: "secondary", size: "icon", class: "" })}
+											class="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-fg/10 bg-bg-subtle/60 text-fg-muted transition-colors hover:border-brand-400/40 hover:bg-bg-subtle hover:text-fg"
 											title={uiText("ui.3a14ec141d94c628")}
 										>
-											<ArrowLeftRight class="w-4 h-4" />
+											<ArrowLeftRight class="h-3.5 w-3.5" />
 										</button>
 
 										<button
 											type="button"
 											onclick={() => handleToggleMod(mod)}
-											class="w-10 h-5 shrink-0 rounded-full transition-colors relative cursor-pointer {isDisabled ? 'bg-fg/20' : 'bg-emerald-500'}"
+											class="relative h-6 w-11 shrink-0 cursor-pointer rounded-full border transition-colors {isDisabled ? 'border-fg/15 bg-fg/12' : 'border-brand-400/40 bg-brand-500'}"
 											title={isDisabled ? uiText("ui.271352f466c82af2") : uiText("ui.c8452ddeb7bbcd26")}
 											role="switch"
 											aria-checked={!isDisabled}
                                             aria-label={`${isDisabled ? uiText("ui.631205572827d2f7") : uiText("ui.67afbeec3df01c59")} ${displayName}`}
                                             disabled={isChangingMods}
 										>
-											<span class="absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all shadow-md {isDisabled ? 'left-0.5' : 'left-[22px]'}"></span>
+											<span class="absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-all {isDisabled ? 'left-0.5' : 'left-[22px]'}"></span>
 										</button>
 
 										<button
 											type="button"
 											onclick={() => handleDeleteMod(mod)}
-											class={launcherButton({ variant: "ghostDanger", size: "icon", class: "" })}
+											class="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-transparent text-fg-muted transition-colors hover:border-danger/30 hover:bg-danger/12 hover:text-danger"
 											title={uiText("ui.fd78244374fec86b")} aria-label={uiText("ui.a03c3b676aa5e5d1", {arg0: (displayName)})}
 										>
-											<Trash2 class="w-4 h-4" />
+											<Trash2 class="h-3.5 w-3.5" />
 										</button>
 
 										<div class="relative">
@@ -2568,10 +2601,10 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 													modMenuAbove = !!viewport && e.currentTarget.getBoundingClientRect().bottom + 210 > viewport.getBoundingClientRect().bottom;
 													activeMenuMod = activeMenuMod === mod.name ? null : mod.name;
 												}}
-												class={launcherButton({ variant: "secondary", size: "icon", class: "" })}
+												class="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-fg/10 bg-bg-subtle/60 text-fg-muted transition-colors hover:border-fg/25 hover:bg-bg-subtle hover:text-fg"
 												title={uiText("ui.5d951376c42f3cf3")}
 											>
-												<MoreVertical class="w-4 h-4" />
+												<MoreVertical class="h-3.5 w-3.5" />
 											</button>
 
 											{#if activeMenuMod === mod.name}
@@ -2688,6 +2721,13 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 							<FolderPlus class="w-3.5 h-3.5 text-amber-400" />
 							<span>{uiText("ui.88d40f96b904a0b4")}</span>
 						</button>
+						<a
+							href={worldsCatalogUrl}
+							class={launcherButton({ variant: "tinted", size: "sm", class: "flex items-center gap-1.5" })}
+							title="Buscar mundos no catálogo (CurseForge e Modrinth)"
+						>
+							<Globe2 class="w-3.5 h-3.5" /> Buscar mundos
+						</a>
 						<button
 							type="button"
 							class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-1.5" })}

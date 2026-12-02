@@ -18,14 +18,14 @@ describe('installation progress', () => {
         expect(installationStep('indexing')).toBe(3);
         expect(installationStep('complete')).toBe(3);
     });
-    it('weights the four installation stages evenly at 25 percent each', () => {
-        expect(installationProgressPercent('package', 0, 100)).toBe(25);
-        expect(installationProgressPercent('downloading', 0)).toBe(25);
-        expect(installationProgressPercent('downloading', 100)).toBe(50);
-        expect(installationProgressPercent('validation', 96)).toBe(50);
-        expect(installationProgressPercent('validation', 98)).toBe(75);
-        expect(installationProgressPercent('indexing', 96)).toBe(75);
-        expect(installationProgressPercent('indexing', 100)).toBe(100);
+    it('maps every phase into one continuous band with no twenty-five percent plateaus', () => {
+        expect(installationProgressPercent('package', 0, 100)).toBe(16);
+        expect(installationProgressPercent('downloading', 0)).toBe(24);
+        expect(installationProgressPercent('downloading', 100)).toBe(76);
+        expect(installationProgressPercent('validation', 96)).toBe(94.6);
+        expect(installationProgressPercent('validation', 98)).toBe(94.8);
+        expect(installationProgressPercent('indexing', 96)).toBe(99.3);
+        expect(installationProgressPercent('indexing', 100)).toBe(99.5);
         expect(installationProgressPercent('complete', 0)).toBe(100);
     });
     it('formats elapsed duration without inventing a completion estimate', () => {

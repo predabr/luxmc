@@ -2,7 +2,21 @@
     import { translateUi } from '$lib/i18n/useTranslation.svelte';
     import ProfileBadge from './ProfileBadge.svelte';
     let { role = 'member', tags = [], plan = 'free', size = 'sm' }: { role?: 'owner' | 'member'; tags?: string[]; plan?: 'free'|'plus'|'pro'; size?: 'sm' | 'md' } = $props();
-    const visibleTags = $derived([...new Set(tags.map(tag => tag.trim()).filter(Boolean))]);
+    const visibleTags = $derived.by(() => {
+        const seen = new Set<string>();
+        return tags
+            .map(tag => tag.trim())
+            .filter(Boolean)
+            .filter(tag => {
+                const lower = tag.toLowerCase();
+                if (plan === 'pro' && (lower === 'pro' || lower === 'luxmc pro')) return false;
+                if (plan === 'plus' && (lower === 'plus' || lower === 'luxmc plus')) return false;
+                if (role === 'owner' && (lower === 'owner' || lower === 'dono')) return false;
+                if (seen.has(lower)) return false;
+                seen.add(lower);
+                return true;
+            });
+    });
 </script>
 
 {#if role === 'owner' || visibleTags.length || plan !== 'free'}

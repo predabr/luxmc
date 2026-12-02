@@ -158,11 +158,15 @@ impl ModrinthClient {
         };
 
         let mut facet_groups: Vec<String> = Vec::new();
-        facet_groups.push(format!(r#"["project_type:{}"]"#, project_type));
+        if project_type == "datapack" {
+            facet_groups.push(r#"["categories:datapack"]"#.to_string());
+        } else {
+            facet_groups.push(format!(r#"["project_type:{}"]"#, project_type));
+        }
 
         if let Some(l) = loader {
             let l_clean = match l.trim().to_lowercase().as_str() { "legacyfabric" | "babric" => "fabric".to_owned(), value => value.to_owned() };
-            if !l_clean.is_empty() && l_clean != "all" && l_clean != "qualquer" && l_clean != "qualquer loader" {
+            if matches!(project_type, "mod" | "modpack") && !l_clean.is_empty() && l_clean != "all" && l_clean != "qualquer" && l_clean != "qualquer loader" {
                 facet_groups.push(format!(r#"["categories:{}"]"#, l_clean));
             } else if project_type == "mod" {
                 facet_groups.push(r#"["categories:fabric","categories:forge","categories:neoforge","categories:quilt"]"#.to_string());

@@ -15,7 +15,7 @@ const KNOWN_MALWARE_SHA256: &[&str] = &["1d1aaccdc13244e980c0c024610ecc77ea2674a
 
 const ALLOWED_EXTENSIONS: &[&str] = &["js", "mjs", "json", "css", "md", "txt", "svg", "html"];
 
-const PERMISSIONS: &[&str] = &["network", "storage", "profiles"];
+const PERMISSIONS: &[&str] = &["network", "storage", "profiles", "ui", "navigation"];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -822,8 +822,9 @@ const BUNDLED_REGISTRY: &[u8] = include_bytes!("../../../assets/plugins/registry
 
 fn bundled_archive(url: &str) -> Option<&'static [u8]> {
     match url.trim_start_matches("luxmc://bundled/") {
-        "pomodoro-luxmc" => Some(include_bytes!("../../../assets/plugins/pomodoro-luxmc.zip")),
-        "notas-rapidas" => Some(include_bytes!("../../../assets/plugins/notas-rapidas.zip")),
+        "painel-luxmc" => Some(include_bytes!("../../../assets/plugins/painel-luxmc.zip")),
+        "checklist-modpack" => Some(include_bytes!("../../../assets/plugins/checklist-modpack.zip")),
+        "painel-servidor" => Some(include_bytes!("../../../assets/plugins/painel-servidor.zip")),
         _ => None,
     }
 }
@@ -911,7 +912,28 @@ pub fn plugins_open_folder(app: tauri::AppHandle) -> AppResult<String> {
 pub async fn plugins_registry(state: State<'_, AppState>, url: Option<String>) -> AppResult<PluginRegistry> {
     let remote = url.filter(|value| value.starts_with("https://")).unwrap_or_else(|| DEFAULT_REGISTRY_URL.to_string());
     match fetch_registry(&state.http, &remote).await {
-        Ok(registry) => Ok(registry),
+        Ok(registry) => {
+            let mut merged = bundled_catalog()?;
+            let official_ids: std::collections::HashSet<String> = merged.plugins.iter().map(|plugin| plugin.id.clone()).collect();
+            let source = registry.source;
+            let fetched_at = registry.fetched_at;
+            let mut plugins: Vec<RegistryPlugin> = merged
+                .plugins
+                .into_iter()
+                .chain(
+                    registry
+                        .plugins
+                        .into_iter()
+                        .filter(|plugin| !matches!(plugin.id.as_str(), "pomodoro-luxmc" | "notas-rapidas"))
+                        .filter(|plugin| !official_ids.contains(&plugin.id)),
+                )
+                .collect();
+            plugins.dedup_by(|first, second| first.id == second.id);
+            merged.plugins = plugins;
+            merged.source = source;
+            merged.fetched_at = fetched_at;
+            Ok(merged)
+        }
         Err(_) => bundled_catalog(),
     }
 }

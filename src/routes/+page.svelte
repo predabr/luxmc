@@ -690,7 +690,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	{#if showMsClientIdModal}
 		<div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-bg-overlay/80 backdrop-blur-sm" in:fade={{ easing: quintOut, duration: 220 }}>
-			<div class="w-full max-w-md rounded-3xl bg-bg/35 backdrop-blur-xl border border-amber-500/30 p-6 shadow-2xl space-y-4" in:fly={{ easing: backOut, y: 20, duration: 260 }}>
+			<div class="w-full max-w-md rounded-3xl bg-bg-elevated/90 border border-amber-500/30 p-6 shadow-2xl space-y-4" in:fly={{ easing: backOut, y: 20, duration: 260 }}>
 				<div class="flex items-center justify-between">
 					<div class="flex items-center gap-2.5">
 						<Lock class="w-4 h-4 text-amber-400" />
@@ -762,18 +762,17 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				</div>
 
 				<div class="flex items-center gap-2">
-					<div class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-bg/35 backdrop-blur-xl border border-fg/[0.08] text-[11px] text-fg/70 shadow-sm">
-						{#if isLaunching}
-							<span class="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.8)]"></span>
-							<span class="text-amber-300 font-bold">{launchStatusText || "Iniciando..."}</span>
-						{:else if appState.isGameRunning}
-							<span class="w-2 h-2 rounded-full bg-brand-500 shadow-[0_0_6px_rgba(59,130,246,0.8)]"></span>
-							<span class="text-brand-500 font-bold">{uiText("ui.476e526adee711e8")} {appState.activeGameDetails?.name || "Minecraft"}</span>
-						{:else}
-							<span class="w-2 h-2 rounded-full bg-fg/30"></span>
-							<span>{t("library.noneRunning")}</span>
-						{/if}
-					</div>
+					{#if isLaunching || appState.isGameRunning}
+						<div class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-bg-elevated/90 border border-fg/[0.08] text-[11px] text-fg/70 shadow-sm">
+							{#if isLaunching}
+								<span class="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.8)]"></span>
+								<span class="text-amber-300 font-bold">{launchStatusText || "Iniciando..."}</span>
+							{:else}
+								<span class="w-2 h-2 rounded-full bg-brand-500 shadow-[0_0_6px_rgba(59,130,246,0.8)]"></span>
+								<span class="text-brand-500 font-bold">{uiText("ui.476e526adee711e8")} {appState.activeGameDetails?.name || "Minecraft"}</span>
+							{/if}
+						</div>
+					{/if}
 					{#if appState.isGameRunning}
 						<button
 							type="button"
@@ -931,7 +930,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 				{#if jumpInExpanded}
 					{#if jumpInInstances.length === 0}
-						<div class="p-6 rounded-sm bg-bg/35 backdrop-blur-xl border border-fg/[0.1] text-center space-y-2">
+						<div class="p-6 rounded-sm bg-bg-elevated/90 border border-fg/[0.1] text-center space-y-2">
 							<p class="text-xs text-fg/40">{uiText("ui.88282960c9bdaa99")}</p>
 							<button
 								type="button"
@@ -1160,7 +1159,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
                 {/if}
 
 				{#if showNewGroupPrompt}
-					<div class="p-3.5 rounded-2xl bg-bg/35 backdrop-blur-xl border border-brand-500/30 flex items-center gap-2.5" in:slide={{ easing: quintOut, duration: 220 }}>
+					<div class="p-3.5 rounded-2xl bg-bg-elevated/90 border border-brand-500/30 flex items-center gap-2.5" in:slide={{ easing: quintOut, duration: 220 }}>
 						<input
 							type="text"
 							placeholder={uiText("ui.bf96010119f10b2f")}
@@ -1186,7 +1185,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				{/if}
 
 				{#if filteredProfiles.length === 0 && !visibleFolders.length}
-					<div class="p-12 rounded-3xl bg-bg/35 backdrop-blur-xl border border-fg/[0.06] text-center space-y-3">
+					<div class="p-12 rounded-3xl bg-bg-elevated/90 border border-fg/[0.06] text-center space-y-3">
 						<Layers class="w-8 h-8 text-fg/20 mx-auto" />
 						<p class="text-sm text-fg/40">{uiText("ui.7c552b2c03b6eb16")}</p>
 						<button

@@ -175,7 +175,7 @@ pub async fn mods_search_core(
 
     let (modrinth_results, curseforge_results) = match src.as_str() {
         "modrinth" => {
-            let m = tokio::time::timeout(Duration::from_millis(3500), async {
+            let m = tokio::time::timeout(Duration::from_millis(7000), async {
                 modrinth_client
                     .search_mods(&query, &mc_version, &content_type, loader.as_deref(), category.as_deref(), limit, offset, Some(sort))
                     .await
@@ -192,7 +192,7 @@ pub async fn mods_search_core(
             (m, Vec::new())
         }
         "curseforge" => {
-            let c = tokio::time::timeout(Duration::from_millis(3000), async {
+            let c = tokio::time::timeout(Duration::from_millis(7000), async {
                 curseforge::search_mods(&state.http, &query, &mc_version, &content_type, loader.as_deref(), limit, offset, Some(sort))
                     .await
             })
@@ -210,7 +210,7 @@ pub async fn mods_search_core(
         _ => {
             tokio::join!(
                 async {
-                    tokio::time::timeout(Duration::from_millis(3500), async {
+                    tokio::time::timeout(Duration::from_millis(7000), async {
                         modrinth_client
                             .search_mods(&query, &mc_version, &content_type, loader.as_deref(), category.as_deref(), limit, offset, Some(sort))
                             .await
@@ -226,7 +226,7 @@ pub async fn mods_search_core(
                     })
                 },
                 async {
-                    tokio::time::timeout(Duration::from_millis(3000), async {
+                    tokio::time::timeout(Duration::from_millis(7000), async {
                         curseforge::search_mods(&state.http, &query, &mc_version, &content_type, loader.as_deref(), limit, offset, Some(sort))
                             .await
                     })
@@ -260,10 +260,12 @@ pub async fn mods_search_core(
     combined.extend(ftb_results);
     let combined = rank_results(dedup_results(combined), sort, limit);
 
-    if cache.len() > 300 {
-        cache.clear();
+    if !combined.is_empty() {
+        if cache.len() > 300 {
+            cache.clear();
+        }
+        cache.insert(cache_key, (Instant::now(), combined.clone()));
     }
-    cache.insert(cache_key, (Instant::now(), combined.clone()));
 
     Ok(combined)
 }
@@ -597,26 +599,39 @@ async fn mods_install_single_core(state: &AppState, request: ModInstallRequest) 
         let imported =
             crate::commands::instances::instance_world_import(profile.id.clone(), source).await;
         let _ = tokio::fs::remove_dir_all(&target_dir).await;
-        return imported.map(|_| ());
+        let world = imported?;
+        let mod_row = ModRow {
+            profile_id: profile.id.clone(),
+            project_id: request.project_id,
+            version_id: request.version_id,
+            file_name: world.folder_name,
+            sha1: String::new(),
+            source: request.source,
+            installed_at: String::new(),
+            content_type: "world".to_string(),
+        };
+        crate::db::schema::mods::upsert(&db, &mod_row).await?;
+        return Ok(());
     }
 
     let resolved_profile_id = profile.id.clone();
     cache_content_icon(db.pool(), &file_path, request.icon_url.as_deref()).await;
 
-    if target_subfolder == "mods" {
-        let mod_row = ModRow {
-            profile_id: resolved_profile_id.clone(),
-            project_id: request.project_id,
-            version_id: request.version_id,
-            file_name: file_name.clone(),
-            sha1: file_sha1,
-            source: request.source,
-            installed_at: String::new(),
-        };
-        crate::db::schema::mods::upsert(&db, &mod_row).await?;
+    let content_type = canonical_content_type(request.content_type.as_deref());
+    let mod_row = ModRow {
+        profile_id: resolved_profile_id.clone(),
+        project_id: request.project_id,
+        version_id: request.version_id,
+        file_name: file_name.clone(),
+        sha1: file_sha1,
+        source: request.source,
+        installed_at: String::new(),
+        content_type: content_type.to_string(),
+    };
+    crate::db::schema::mods::upsert(&db, &mod_row).await?;
 
+    if content_type == "mod" {
         let _ = crate::db::schema::mods::refresh_mod_count(&db, &resolved_profile_id, std::path::Path::new(&profile.game_dir)).await;
-
     }
 
     Ok(())
@@ -715,7 +730,7 @@ pub async fn mods_install_with_deps_core(
             }
             tokio::fs::rename(staging.join(&filename), mods_dir.join(&filename)).await?;
             if version.project_id == request.project_id { cache_content_icon(db.pool(), &mods_dir.join(&filename), request.icon_url.as_deref()).await; }
-            crate::db::schema::mods::upsert(&db, &ModRow { profile_id: profile.id.clone(), project_id: version.project_id.clone(), version_id: version.id.clone(), file_name: filename.clone(), sha1: file.sha1.clone(), source: request.source.clone(), installed_at: String::new() }).await?;
+            crate::db::schema::mods::upsert(&db, &ModRow { profile_id: profile.id.clone(), project_id: version.project_id.clone(), version_id: version.id.clone(), file_name: filename.clone(), sha1: file.sha1.clone(), source: request.source.clone(), installed_at: String::new(), content_type: "mod".into() }).await?;
             if let Some(old) = existing.iter().find(|old| old.source == request.source && old.project_id == version.project_id && old.file_name != filename) {
                 let old_path = mods_dir.join(safe_file_name(&old.file_name));
                 if old_path.is_file() { tokio::fs::remove_file(old_path).await?; }
@@ -749,6 +764,16 @@ fn content_subfolder(kind: Option<&str>) -> &'static str {
         "resourcepack" | "resourcepacks" | "resource pack" | "resource_pack" => "resourcepacks",
         "datapack" | "data pack" | "data_pack" | "datapacks" => "datapacks",
         _ => "mods",
+    }
+}
+
+pub(crate) fn canonical_content_type(kind: Option<&str>) -> &'static str {
+    match content_subfolder(kind) {
+        "world-import" => "world",
+        "shaderpacks" => "shader",
+        "resourcepacks" => "resourcepack",
+        "datapacks" => "datapack",
+        _ => "mod",
     }
 }
 
@@ -867,15 +892,50 @@ pub async fn mods_remove(
             .await?;
         if let Some(prof) = &profile { ensure_content_idle(&prof.game_dir)?; }
         let file_name = safe_file_name(&m.file_name);
-        if let Some(base_dir) = directories::ProjectDirs::from("io", "github", "Luxmc") {
-            let p = base_dir.data_dir().join("mods").join(&profileId).join(&file_name);
-            let _ = tokio::fs::remove_file(p).await;
+        let subfolder = content_subfolder(Some(&m.content_type));
+        if subfolder == "world-import" {
+            crate::commands::instances::instance_world_delete(profileId.clone(), file_name).await?;
+            crate::db::schema::mods::delete(&db, &profileId, &projectId).await?;
+            return Ok(());
         }
-        if let Some(prof) = profile {
-            let p = std::path::PathBuf::from(&prof.game_dir).join("mods").join(&file_name);
-            let _ = tokio::fs::remove_file(p).await;
-            let p_disabled = std::path::PathBuf::from(&prof.game_dir).join("mods").join(format!("{}.disabled", file_name));
-            let _ = tokio::fs::remove_file(p_disabled).await;
+        let mut primary_dirs = Vec::new();
+        if let Some(prof) = &profile {
+            let game_dir = std::path::PathBuf::from(&prof.game_dir);
+            if subfolder == "datapacks" {
+                if let Ok(saves) = tokio::fs::read_dir(game_dir.join("saves")).await {
+                    let mut entries = saves;
+                    while let Ok(Some(entry)) = entries.next_entry().await {
+                        if entry.path().is_dir() {
+                            primary_dirs.push(entry.path().join("datapacks"));
+                        }
+                    }
+                }
+            } else {
+                primary_dirs.push(game_dir.join(subfolder));
+            }
+        }
+        if subfolder != "datapacks" {
+            if let Some(base) = directories::ProjectDirs::from("io", "github", "Luxmc") {
+                for root in [base.data_dir(), base.data_local_dir()] {
+                    primary_dirs.push(root.join("mods").join(&profileId).join(subfolder));
+                }
+            }
+        }
+        for dir in primary_dirs {
+            let target_name = file_name.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                for candidate in [
+                    dir.join(&target_name),
+                    dir.join(format!("{target_name}.disabled")),
+                ] {
+                    let Ok(canonical) = candidate.canonicalize() else { continue };
+                    let Ok(root) = dir.canonicalize() else { continue };
+                    if canonical.is_file() && canonical.starts_with(root) {
+                        let _ = std::fs::remove_file(canonical);
+                    }
+                }
+            })
+            .await;
         }
     }
 
@@ -1252,6 +1312,7 @@ pub async fn mods_update_core(
         sha1: file_sha1,
         source,
         installed_at: String::new(),
+        content_type: "mod".into(),
     };
     crate::db::schema::mods::upsert(&db, &mod_row).await
 }
@@ -1289,14 +1350,25 @@ async fn mods_download_to_temp_inner(
     if file_name.contains(['/', '\\']) {
         return Err(crate::error::AppError::InvalidInput("Invalid filename".into()));
     }
-    let base = directories::ProjectDirs::from("io", "github", "Luxmc")
-        .ok_or_else(|| crate::error::AppError::InvalidState("could not determine cache dir".into()))?;
+    let data_dir = crate::core::download_root::data_root();
     use sha2::Digest;
     let cache_id = format!("{:x}", sha2::Sha256::digest(url.as_bytes()));
-    let directory = base.cache_dir().join("modpacks").join(cache_id);
+    let directory = data_dir.join("cache").join("modpacks").join(cache_id);
     let extension = std::path::Path::new(&file_name).extension().and_then(|value| value.to_str()).unwrap_or("zip").to_ascii_lowercase();
     if !matches!(extension.as_str(), "zip" | "mrpack") { return Err(crate::error::AppError::InvalidInput("Extensão de modpack inválida".into())); }
     let target = pack::destination(&directory, &format!("package.{extension}"))?;
+    if let Some(app) = app {
+        use tauri::Emitter;
+        let _ = app.emit("download-progress", crate::core::downloader::DownloadProgress {
+            phase: "downloading".into(),
+            total: 1,
+            completed: 0,
+            current_file: file_name.clone(),
+            bytes_downloaded: 0,
+            total_bytes: 0,
+            speed: None,
+        });
+    }
     let client = pack::client()?;
     if pack::verify_existing(&target, None, None, None, true).await { return Ok(target.to_string_lossy().into_owned()); }
     let mut last_error = crate::error::AppError::InvalidState("Download failed".into());
@@ -1456,8 +1528,31 @@ pub fn extract_mod_name_from_jar(jar_path: &std::path::Path) -> Option<String> {
     None
 }
 
+fn mod_icon_dimensions_acceptable(width: u32, height: u32) -> bool {
+    if width < 32 || height < 32 {
+        return false;
+    }
+    let longer = width.max(height);
+    let shorter = width.min(height);
+    longer <= shorter * 3
+}
+
+#[cfg(test)]
+mod icon_dimension_tests {
+    use super::mod_icon_dimensions_acceptable;
+
+    #[test]
+    fn rejects_texture_fragments_and_banners() {
+        assert!(!mod_icon_dimensions_acceptable(16, 16));
+        assert!(!mod_icon_dimensions_acceptable(512, 64));
+        assert!(mod_icon_dimensions_acceptable(128, 128));
+        assert!(mod_icon_dimensions_acceptable(256, 128));
+    }
+}
+
 fn mod_icon_data_url(bytes: &[u8]) -> Option<String> {
     use base64::Engine;
+    use image::GenericImageView;
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8192);
@@ -1465,6 +1560,10 @@ fn mod_icon_data_url(bytes: &[u8]) -> Option<String> {
     limits.max_alloc = Some(32 * 1024 * 1024);
     reader.limits(limits);
     let source = reader.decode().ok()?;
+    let (width, height) = source.dimensions();
+    if !mod_icon_dimensions_acceptable(width, height) {
+        return None;
+    }
     let icon = source.thumbnail(128, 128);
     let mut output = std::io::Cursor::new(Vec::new());
     icon.write_to(&mut output, image::ImageFormat::Png).ok()?;

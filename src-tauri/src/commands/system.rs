@@ -29,6 +29,11 @@ pub async fn ping() -> Result<String, crate::error::AppError> {
 }
 
 #[tauri::command]
+pub fn app_restart(app: tauri::AppHandle) {
+    app.request_restart();
+}
+
+#[tauri::command]
 pub fn app_data_directory() -> crate::error::AppResult<String> {
     let directories = directories::ProjectDirs::from("io", "github", "Luxmc")
         .ok_or_else(|| crate::error::AppError::InvalidState("could not determine data dir".into()))?;

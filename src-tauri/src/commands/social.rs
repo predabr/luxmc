@@ -14,6 +14,8 @@ pub enum SocialRequest {
     OwnerUsers { query: Option<String>, offset: Option<u32> },
     #[serde(rename = "owner_tags", rename_all = "camelCase")]
     OwnerTags { target_id: String, tags: Vec<String> },
+    #[serde(rename = "owner_plan", rename_all = "camelCase")]
+    OwnerPlan { target_id: String, plan: String, days: Option<u32> },
     #[serde(rename = "owner_delete", rename_all = "camelCase")]
     OwnerDelete { target_id: String, confirmation: String },
     #[serde(rename = "invite", rename_all = "camelCase")]

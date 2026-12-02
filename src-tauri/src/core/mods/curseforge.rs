@@ -240,12 +240,16 @@ pub async fn search_mods(
         format!("&gameVersion={}", urlencoding::encode(mc_version))
     };
 
-    let loader_param = match loader.map(|s| s.to_lowercase()).as_deref() {
-        Some("forge") => "&modLoaderType=1",
-        Some("fabric" | "legacyfabric" | "babric") => "&modLoaderType=4",
-        Some("quilt") => "&modLoaderType=5",
-        Some("neoforge") => "&modLoaderType=6",
-        _ => "",
+    let loader_param = if matches!(class_id, 6 | 4471) {
+        match loader.map(|s| s.to_lowercase()).as_deref() {
+            Some("forge") => "&modLoaderType=1",
+            Some("fabric" | "legacyfabric" | "babric") => "&modLoaderType=4",
+            Some("quilt") => "&modLoaderType=5",
+            Some("neoforge") => "&modLoaderType=6",
+            _ => "",
+        }
+    } else {
+        ""
     };
 
     let sort_field = match sort_by.unwrap_or("downloads") {

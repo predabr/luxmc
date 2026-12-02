@@ -1,10 +1,14 @@
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { APP_VERSION } from "$lib/version";
+	import { ArrowUpRight, Loader2 } from "lucide-svelte";
 	import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
-	import { frameLoop } from "$lib/utils/frameLoop";
 	import { preloadRoute } from "$lib/utils/preloadRoute";
 	import { primeAvatar, getCachedAvatar } from "$lib/utils/avatarCache";
+	import { updaterStore } from "$lib/stores/updater.svelte";
+	import { profiles } from "$lib/stores/profiles.svelte";
+	import { friendsState } from "$lib/stores/friends.svelte";
+	import { settings } from "$lib/stores/settings.svelte";
+	import { modsSearch } from "$lib/api";
 
 	let {
 		ready = false,
@@ -18,17 +22,19 @@
 		onComplete?: () => void;
 	} = $props();
 
-	const MIN_DURATION = 380;
+	const MIN_DURATION = 2200;
 
-	type Mote = { x: number; y: number; size: number; depth: number; speed: number; alpha: number; phase: number; bokeh: boolean };
-
-	let canvas = $state<HTMLCanvasElement | null>(null);
 	let revealed = $state(false);
 	let logoOut = $state(false);
 	let leaving = $state(false);
 	let minElapsed = $state(false);
+	let preloadDone = $state(false);
+	let updateRequired = $state(false);
 	let exitStarted = $state(false);
+	let progress = $state(6);
+	let stageLabel = $state("Inicializando Luxmc…");
 	let finished = false;
+
 	let revealTimer: ReturnType<typeof setTimeout> | undefined;
 	let minTimer: ReturnType<typeof setTimeout> | undefined;
 	let holdTimer: ReturnType<typeof setTimeout> | undefined;
@@ -37,38 +43,121 @@
 	let safetyTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const cachedAvatar = $derived(getCachedAvatar(avatarUrl) ?? avatarUrl);
+	const sizeLabel = $derived(updaterStore.totalBytes > 0 ? `${(updaterStore.totalBytes / 1048576).toFixed(1)} MB` : "");
 
 	$effect(() => {
 		if (avatarUrl) void primeAvatar(avatarUrl);
 	});
 
 	function beginExit() {
-		if (exitStarted || finished) return;
+		if (exitStarted || finished || updateRequired) return;
 		exitStarted = true;
+		progress = 100;
+		stageLabel = "Tudo pronto";
 		logoOut = true;
-		fadeTimer = setTimeout(() => { leaving = true; }, 110);
+		fadeTimer = setTimeout(() => { leaving = true; }, 160);
 		finishTimer = setTimeout(() => {
 			if (finished) return;
 			finished = true;
 			onComplete();
-		}, 340);
+		}, 460);
 	}
 
 	$effect(() => {
-		if (!ready || !minElapsed) return;
-		holdTimer = setTimeout(beginExit, 60);
+		if (!ready || !minElapsed || !preloadDone || updateRequired) return;
+		progress = 100;
+		stageLabel = "Tudo pronto";
+		holdTimer = setTimeout(beginExit, 180);
 		return () => clearTimeout(holdTimer);
 	});
 
 	onMount(() => {
-		preloadRoute("/", true);
-		revealTimer = setTimeout(() => { revealed = true; }, 40);
+		revealTimer = setTimeout(() => { revealed = true; }, 45);
 		minTimer = setTimeout(() => { minElapsed = true; }, MIN_DURATION);
 		safetyTimer = setTimeout(() => {
+			if (updateRequired) return;
 			minElapsed = true;
+			preloadDone = true;
 			beginExit();
-		}, 4000);
+		}, 6500);
+
+		let cancelled = false;
+		void (async () => {
+			stageLabel = "Verificando atualizações…";
+			progress = 18;
+			try {
+				await Promise.race([
+					updaterStore.check(false),
+					new Promise((resolve) => setTimeout(resolve, 3500))
+				]);
+			} catch {}
+			if (cancelled) return;
+
+			if (updaterStore.updateAvailable && updaterStore.downloadUrl) {
+				updaterStore.showModal = false;
+				updateRequired = true;
+				clearTimeout(safetyTimer);
+				stageLabel = "Atualização obrigatória encontrada";
+				progress = 100;
+				return;
+			}
+
+			const pageSize = settings.value.catalogPageSize || 36;
+			const warmCatalog = (types: string[]) =>
+				Promise.allSettled(
+					types.map((ct) =>
+						modsSearch("", "", pageSize, 0, ct, "downloads", undefined, undefined, "all").catch(() => [])
+					)
+				);
+
+			const tasks: Array<{ label: string; pct: number; wait: number; run: () => void | Promise<unknown> }> = [
+				{ label: "Carregando configurações e tema…", pct: 28, wait: 150, run: () => { void settings.value; preloadRoute("/", true); } },
+				{ label: "Localizando suas instâncias…", pct: 42, wait: 180, run: () => { preloadRoute("/instances", true); return profiles.refresh().catch(() => {}); } },
+				{
+					label: "Pré-carregando modpacks e mods…",
+					pct: 58,
+					wait: 160,
+					run: () => {
+						preloadRoute("/mods", true);
+						return warmCatalog(["modpack", "mod"]);
+					}
+				},
+				{
+					label: "Pré-carregando texturas, shaders, datapacks e mundos…",
+					pct: 74,
+					wait: 160,
+					run: () => {
+						void (async () => {
+							await warmCatalog(["resourcepack", "shader"]);
+							await new Promise((r) => setTimeout(r, 120));
+							await warmCatalog(["datapack", "world"]);
+						})();
+						return warmCatalog(["resourcepack", "shader"]);
+					}
+				},
+				{ label: "Sincronizando amigos e rede LAN/P2P…", pct: 86, wait: 160, run: () => { preloadRoute("/friends", true); return friendsState.refresh().catch(() => {}); } },
+				{ label: "Preparando personalização e downloads…", pct: 95, wait: 140, run: () => { preloadRoute("/skins", true); preloadRoute("/settings", true); preloadRoute("/downloads", true); } }
+			];
+
+			for (const task of tasks) {
+				if (cancelled) return;
+				stageLabel = task.label;
+				progress = task.pct;
+				try {
+					await Promise.race([
+						Promise.resolve(task.run()),
+						new Promise((r) => setTimeout(r, 900))
+					]);
+				} catch {}
+				await new Promise((r) => setTimeout(r, task.wait));
+			}
+			if (!cancelled) {
+				preloadDone = true;
+			}
+		})();
+
 		return () => {
+			cancelled = true;
 			clearTimeout(revealTimer);
 			clearTimeout(minTimer);
 			clearTimeout(holdTimer);
@@ -77,261 +166,337 @@
 			clearTimeout(safetyTimer);
 		};
 	});
-
-	onMount(() => {
-		const element = canvas;
-		if (!element) return;
-		const context = element.getContext("2d");
-		if (!context) return;
-		const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-		let width = 2;
-		let height = 2;
-		let motes: Mote[] = [];
-		let stop: (() => void) | undefined;
-		let last = performance.now();
-		let pointerX = 0;
-		let pointerY = 0;
-		let targetX = 0;
-		let targetY = 0;
-
-		function rebuild() {
-			const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
-			width = Math.max(2, element!.clientWidth);
-			height = Math.max(2, element!.clientHeight);
-			element!.width = Math.round(width * ratio);
-			element!.height = Math.round(height * ratio);
-			context!.setTransform(ratio, 0, 0, ratio, 0, 0);
-
-			const count = Math.round(Math.min(140, Math.max(48, width / 12)));
-			motes = Array.from({ length: count }, () => {
-				const depth = 0.25 + Math.random() * 0.75;
-				return {
-					x: Math.random() * width,
-					y: Math.random() * height,
-					size: 0.9 + depth * 2.8,
-					depth,
-					speed: 4 + depth * 16,
-					alpha: 0.3 + Math.random() * 0.55,
-					phase: Math.random() * Math.PI * 2,
-					bokeh: false
-				};
-			});
-			for (let index = 0; index < 4; index += 1) {
-				motes.push({
-					x: Math.random() * width,
-					y: Math.random() * height,
-					size: 26 + Math.random() * 40,
-					depth: 1,
-					speed: 5 + Math.random() * 7,
-					alpha: 0.05 + Math.random() * 0.05,
-					phase: Math.random() * Math.PI * 2,
-					bokeh: true
-				});
-			}
-		}
-
-		function onPointer(event: PointerEvent) {
-			targetX = (event.clientX / window.innerWidth - 0.5) * 2;
-			targetY = (event.clientY / window.innerHeight - 0.5) * 2;
-		}
-
-		function draw(now: number) {
-			const seconds = Math.min(0.05, Math.max(0, now - last) / 1000);
-			last = now;
-			const time = now / 1000;
-			const drift = reducedMotion ? 0 : seconds;
-			pointerX += (targetX - pointerX) * 0.045;
-			pointerY += (targetY - pointerY) * 0.045;
-
-			context!.clearRect(0, 0, width, height);
-			context!.globalCompositeOperation = "lighter";
-
-			for (const mote of motes) {
-				if (!reducedMotion) {
-					mote.y -= mote.speed * drift;
-					mote.x += Math.sin(time * 0.28 + mote.phase) * 5 * drift;
-					if (mote.y < -mote.size) {
-						mote.y = height + mote.size;
-						mote.x = Math.random() * width;
-					}
-				}
-				const x = mote.x - pointerX * (mote.bokeh ? 6 : 16) * mote.depth;
-				const y = mote.y - pointerY * (mote.bokeh ? 6 : 16) * mote.depth;
-				const twinkle = 0.55 + 0.45 * Math.sin(time * 0.9 + mote.phase);
-				const gradient = context!.createRadialGradient(x, y, 0, x, y, mote.size * 2.4);
-				gradient.addColorStop(0, `rgba(206, 232, 255, ${mote.alpha * twinkle})`);
-				gradient.addColorStop(0.42, `rgba(150, 200, 255, ${mote.alpha * twinkle * 0.35})`);
-				gradient.addColorStop(1, "rgba(120, 180, 255, 0)");
-				context!.fillStyle = gradient;
-				context!.beginPath();
-				context!.arc(x, y, mote.size * 2.4, 0, Math.PI * 2);
-				context!.fill();
-			}
-
-			context!.globalCompositeOperation = "source-over";
-		}
-
-		rebuild();
-		last = performance.now();
-		draw(last);
-		if (!reducedMotion) stop = frameLoop(draw, 60);
-		window.addEventListener("pointermove", onPointer);
-		const observer = new ResizeObserver(() => {
-			rebuild();
-			last = performance.now();
-			draw(last);
-		});
-		observer.observe(element);
-		return () => {
-			stop?.();
-			observer.disconnect();
-			window.removeEventListener("pointermove", onPointer);
-		};
-	});
 </script>
 
 <div
 	data-cutscene
-	class="cutscene fixed inset-0 z-[99999] select-none overflow-hidden text-brand-50 transition-opacity duration-500 ease-smooth"
+	class="cutscene fixed inset-0 z-[99999] select-none overflow-hidden text-brand-50 transition-opacity duration-300 ease-out"
 	class:opacity-0={leaving}
 	class:pointer-events-none={leaving}
 	role="status"
-	aria-busy={!ready}
+	aria-busy={!ready && !updateRequired}
 	aria-label={uiText("ui.6b516b49d3d1f7a3")}
 >
-	<div class="cutscene-glow absolute inset-0" aria-hidden="true"></div>
-	<canvas bind:this={canvas} class="absolute inset-0 h-full w-full" aria-hidden="true"></canvas>
+	<div class="cutscene-ribbon cutscene-ribbon-a" aria-hidden="true"></div>
+	<div class="cutscene-ribbon cutscene-ribbon-b" aria-hidden="true"></div>
+	<div class="cutscene-rays" aria-hidden="true">
+		<span class="cutscene-ray cutscene-ray-1"></span>
+		<span class="cutscene-ray cutscene-ray-2"></span>
+		<span class="cutscene-ray cutscene-ray-3"></span>
+		<span class="cutscene-ray cutscene-ray-4"></span>
+		<span class="cutscene-ray cutscene-ray-5"></span>
+	</div>
 
 	<div class="relative z-10 flex h-full w-full flex-col items-center justify-center px-6">
-		<div class="flex flex-col items-center transition-opacity duration-700 ease-smooth" class:opacity-0={logoOut}>
-			<div class="flex flex-col items-center transition-all duration-[900ms] ease-smooth" class:opacity-0={!revealed} class:translate-y-2={!revealed} class:scale-[.985]={!revealed}>
-				<div class="cutscene-mark">
-					<img src="/logo-mark.png" alt="" fetchpriority="high" class="cutscene-logo" />
-					<span class="cutscene-shine" aria-hidden="true"></span>
+		<div
+			class="flex flex-col items-center transition-all duration-300 ease-out"
+			class:opacity-0={logoOut}
+			class:scale-95={logoOut}
+		>
+			<div
+				class="flex flex-col items-center transition-all duration-500 ease-out"
+				class:opacity-0={!revealed}
+				class:translate-y-4={!revealed}
+				class:scale-95={!revealed}
+			>
+				<div class="cutscene-emblem">
+					<div class="cutscene-aura" aria-hidden="true"></div>
+					<img src="/logo.png" alt="Luxmc" fetchpriority="high" class="cutscene-logo" />
 				</div>
 
-			</div>
+				<h1 class="cutscene-wordmark">LUXMC</h1>
 
-			<div class="cutscene-user">
-				{#if greeting && avatarUrl}
-					<img src={cachedAvatar} alt="" class="cutscene-avatar" decoding="sync" fetchpriority="high" />
-					<span class="cutscene-name">{greeting}</span>
+				{#if greeting}
+					<div class="cutscene-user">
+						{#if avatarUrl}
+							<img src={cachedAvatar} alt="" class="cutscene-avatar" decoding="sync" fetchpriority="high" />
+						{/if}
+						<span class="cutscene-name">{greeting}</span>
+					</div>
+				{/if}
+
+				{#if updateRequired}
+					<div class="cutscene-update-box">
+						{#if updaterStore.isUpdating}
+							<div class="flex items-center justify-between text-xs font-semibold text-fg">
+								<span class="flex items-center gap-2">
+									<Loader2 class="h-4 w-4 animate-spin text-brand-300" />
+									{updaterStore.statusText || "Baixando atualização…"}
+								</span>
+								<span class="font-mono tabular-nums text-brand-300">{updaterStore.progressPercent}%</span>
+							</div>
+							<div class="cutscene-bar mt-3">
+								<div class="cutscene-bar-fill" style:width={`${updaterStore.progressPercent}%`}></div>
+							</div>
+							{#if sizeLabel}
+								<p class="mt-2 text-center font-mono text-[11px] text-fg-muted">{sizeLabel}</p>
+							{/if}
+						{:else}
+							<p class="text-center text-sm font-bold text-fg">Nova atualização disponível</p>
+							<p class="mt-1 text-center font-mono text-xs text-fg-muted">
+								v{updaterStore.currentVersion} → <span class="font-bold text-brand-300">v{updaterStore.latestVersion}</span>
+							</p>
+							{#if updaterStore.updateError}
+								<p class="mt-3 rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-center text-xs text-danger">
+									{updaterStore.updateError}
+								</p>
+							{/if}
+							<button
+								type="button"
+								class="cutscene-update-btn mt-4"
+								onclick={() => updaterStore.startUpdate()}
+							>
+								<ArrowUpRight class="h-4 w-4" />
+								<span>{updaterStore.updateError ? "Tentar atualizar novamente" : "Atualizar launcher"}</span>
+							</button>
+						{/if}
+					</div>
 				{:else}
-					<span class="cutscene-name cutscene-name--guest">{uiText("introMotion.welcomeGuest")}</span>
+					<div class="cutscene-loader">
+						<div class="cutscene-bar">
+							<div class="cutscene-bar-fill" style:width={`${progress}%`}></div>
+						</div>
+						<div class="mt-3 flex items-center justify-between text-xs font-medium text-fg-muted/85">
+							<span>{stageLabel}</span>
+							<span class="font-mono tabular-nums text-brand-300">{progress}%</span>
+						</div>
+					</div>
 				{/if}
 			</div>
 		</div>
 	</div>
-
-	<p class="cutscene-version">v{APP_VERSION}</p>
 </div>
 
 <style>
 	.cutscene {
-		background: radial-gradient(ellipse 70% 50% at 50% 38%, #0a1b33 0%, #050c18 45%, #02060d 100%);
+		background: linear-gradient(155deg, #060b1a 0%, #091024 46%, #040712 100%);
 	}
 
-	.cutscene-glow {
-		background: radial-gradient(circle at 50% 41%, rgb(74 158 255 / 0.16) 0%, rgb(58 128 255 / 0.06) 34%, transparent 62%);
-		animation: cutscene-glow 6.5s ease-in-out infinite;
+	.cutscene-ribbon {
+		position: absolute;
+		border-radius: 46% 54% 62% 38% / 44% 48% 52% 56%;
+		pointer-events: none;
+		will-change: transform;
+	}
+	.cutscene-ribbon-a {
+		top: -22%;
+		left: -12%;
+		width: 78vw;
+		height: 64vh;
+		background: radial-gradient(ellipse at center, rgb(var(--brand-500) / 0.34) 0%, rgb(37 99 235 / 0.14) 44%, transparent 72%);
+		animation: csWaveA 10s ease-in-out infinite alternate;
+	}
+	.cutscene-ribbon-b {
+		bottom: -24%;
+		right: -14%;
+		width: 76vw;
+		height: 62vh;
+		background: radial-gradient(ellipse at center, rgb(139 92 246 / 0.3) 0%, rgb(56 189 248 / 0.14) 46%, transparent 72%);
+		animation: csWaveB 12s ease-in-out infinite alternate;
+	}
+	.cutscene-rays {
+		position: absolute;
+		inset: -20% -15% 0 -15%;
+		pointer-events: none;
+		overflow: hidden;
+		filter: blur(22px);
+		mix-blend-mode: screen;
+		mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.98) 0%, rgba(0, 0, 0, 0.65) 56%, transparent 96%);
+		-webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.98) 0%, rgba(0, 0, 0, 0.65) 56%, transparent 96%);
+	}
+	.cutscene-ray {
+		position: absolute;
+		top: -25%;
+		height: 145%;
+		transform-origin: top center;
+		pointer-events: none;
+		will-change: transform, opacity;
+		background: linear-gradient(
+			90deg,
+			transparent 0%,
+			rgb(var(--brand-500) / 0.08) 20%,
+			rgb(147 197 253 / 0.24) 42%,
+			rgb(236 248 255 / 0.34) 50%,
+			rgb(147 197 253 / 0.22) 58%,
+			rgb(139 92 246 / 0.08) 80%,
+			transparent 100%
+		);
+	}
+	.cutscene-ray-1 {
+		left: 4%;
+		width: 24vw;
+		animation: csRaySway1 9.5s ease-in-out infinite alternate;
+	}
+	.cutscene-ray-2 {
+		left: 24%;
+		width: 28vw;
+		animation: csRaySway2 11.2s ease-in-out infinite alternate;
+	}
+	.cutscene-ray-3 {
+		left: 42%;
+		width: 30vw;
+		animation: csRaySway3 8.8s ease-in-out infinite alternate;
+	}
+	.cutscene-ray-4 {
+		left: 60%;
+		width: 26vw;
+		animation: csRaySway2 12s ease-in-out infinite alternate-reverse;
+	}
+	.cutscene-ray-5 {
+		left: 76%;
+		width: 22vw;
+		animation: csRaySway1 10.4s ease-in-out infinite alternate-reverse;
 	}
 
-	.cutscene-mark {
+	.cutscene-emblem {
 		position: relative;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		isolation: isolate;
+		display: grid;
+		place-items: center;
+		width: 12.5rem;
+		height: 12.5rem;
+		border-radius: 3rem;
+		border: 1px solid rgb(255 255 255 / 0.14);
+		background: linear-gradient(155deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.02));
+		box-shadow: 0 32px 80px rgb(0 0 0 / 0.72), inset 0 1px 0 rgb(255 255 255 / 0.16);
+		padding: 1.65rem;
+		animation: csFloat 4.5s ease-in-out infinite;
+	}
+
+	.cutscene-aura {
+		position: absolute;
+		inset: -28px;
+		border-radius: 9999px;
+		background: radial-gradient(circle, rgb(var(--brand-500) / 0.34) 0%, rgb(56 189 248 / 0.1) 48%, transparent 72%);
+		pointer-events: none;
+		z-index: -1;
+		animation: csAura 4s ease-in-out infinite alternate;
 	}
 
 	.cutscene-logo {
-		width: 20rem;
-		max-width: 64vw;
-		filter: drop-shadow(0 26px 54px rgb(2 8 20 / 0.7)) drop-shadow(0 0 34px rgb(64 158 255 / 0.28));
-		animation: cutscene-logo 7s ease-in-out infinite;
+		width: 100%;
+		height: 100%;
+		object-fit: contain;
+		border-radius: 1.5rem;
+		filter: drop-shadow(0 14px 30px rgb(0 0 0 / 0.55));
 	}
 
-	.cutscene-shine {
-		position: absolute;
-		inset: 0;
-		background: linear-gradient(104deg, transparent 42%, rgb(226 244 255 / 0.9) 50%, transparent 58%);
-		background-size: 320% 100%;
-		background-repeat: no-repeat;
-		mask-image: url("/logo-mark.png");
-		mask-size: contain;
-		mask-repeat: no-repeat;
-		mask-position: center;
-		-webkit-mask-image: url("/logo-mark.png");
-		-webkit-mask-size: contain;
-		-webkit-mask-repeat: no-repeat;
-		-webkit-mask-position: center;
-		mix-blend-mode: screen;
-		opacity: 0.75;
-		animation: cutscene-shine 5.5s cubic-bezier(0.45, 0, 0.2, 1) 1.1s infinite;
+	.cutscene-wordmark {
+		margin-top: 2.1rem;
+		font-size: 2.5rem;
+		font-weight: 800;
+		letter-spacing: 0.38em;
+		padding-left: 0.38em;
+		color: rgb(248 250 255 / 0.98);
+		text-shadow: 0 8px 36px rgb(var(--brand-500) / 0.5);
 	}
 
 	.cutscene-user {
-		display: flex;
+		display: inline-flex;
 		align-items: center;
-		gap: 0.6rem;
-		margin-top: 2rem;
-		opacity: 1;
+		gap: 0.7rem;
+		margin-top: 1.3rem;
+		padding: 0.48rem 1.15rem 0.48rem 0.55rem;
+		border-radius: 9999px;
+		border: 1px solid rgb(255 255 255 / 0.12);
+		background: rgb(255 255 255 / 0.06);
 	}
 
 	.cutscene-avatar {
-		width: 2.2rem;
-		height: 2.2rem;
-		border-radius: 0.6rem;
-		border: 1px solid rgb(150 200 255 / 0.2);
-		background: rgb(10 20 36 / 0.6);
-		box-shadow: 0 10px 26px rgb(2 8 20 / 0.55);
+		width: 2.1rem;
+		height: 2.1rem;
+		border-radius: 9999px;
 		object-fit: cover;
 		image-rendering: pixelated;
 	}
 
 	.cutscene-name {
-		font-size: 0.8125rem;
-		color: rgb(206 228 255 / 0.7);
+		font-size: 0.92rem;
+		font-weight: 700;
+		color: rgb(241 245 249 / 0.94);
 	}
 
-	.cutscene-name--guest {
+	.cutscene-loader {
+		margin-top: 2.5rem;
+		width: min(24rem, 78vw);
+	}
+
+	.cutscene-bar {
+		position: relative;
+		width: 100%;
+		height: 6px;
+		border-radius: 9999px;
+		background: rgb(255 255 255 / 0.1);
+		overflow: hidden;
+	}
+	.cutscene-bar-fill {
+		height: 100%;
+		border-radius: 9999px;
+		background: linear-gradient(90deg, rgb(var(--brand-500)), rgb(56 189 248), rgb(192 132 252));
+		box-shadow: 0 0 18px rgb(var(--brand-400) / 0.8);
+		transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+	}
+
+	.cutscene-update-box {
+		margin-top: 2.2rem;
+		width: min(23rem, 84vw);
+		border-radius: 1.25rem;
+		border: 1px solid rgb(var(--brand-400) / 0.3);
+		background: rgb(var(--bg-elevated) / 0.88);
+		padding: 1.25rem 1.35rem;
+		box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
+	}
+
+	.cutscene-update-btn {
+		display: flex;
+		width: 100%;
+		align-items: center;
+		justify-content: center;
+		gap: 0.5rem;
+		height: 2.75rem;
+		border-radius: 0.85rem;
+		background: rgb(var(--brand-500));
+		color: rgb(var(--brand-foreground));
 		font-size: 0.875rem;
-		letter-spacing: 0.04em;
-		color: rgb(206 228 255 / 0.62);
+		font-weight: 700;
+		cursor: pointer;
+		transition: background-color 100ms ease, transform 100ms ease;
+	}
+	.cutscene-update-btn:hover {
+		background: rgb(var(--brand-400));
+	}
+	.cutscene-update-btn:active {
+		transform: scale(0.985);
 	}
 
-	.cutscene-version {
-		position: absolute;
-		bottom: 1.4rem;
-		left: 50%;
-		transform: translateX(-50%);
-		font-size: 0.625rem;
-		letter-spacing: 0.28em;
-		color: rgb(140 180 230 / 0.24);
+	@keyframes csWaveA {
+		from { transform: translate3d(-6%, -4%, 0) rotate(-6deg) scale(1); }
+		to { transform: translate3d(10%, 8%, 0) rotate(8deg) scale(1.12); }
 	}
-
-	@keyframes cutscene-logo {
-		0%, 100% { transform: translateY(0) scale(1); }
-		50% { transform: translateY(-5px) scale(1.012); }
+	@keyframes csWaveB {
+		from { transform: translate3d(6%, 5%, 0) rotate(6deg) scale(1.06); }
+		to { transform: translate3d(-10%, -8%, 0) rotate(-8deg) scale(0.96); }
 	}
-
-	@keyframes cutscene-glow {
-		0%, 100% { opacity: 0.75; }
-		50% { opacity: 1; }
+	@keyframes csRaySway1 {
+		0% { transform: rotate(-18deg) translateX(-3%); opacity: 0.45; }
+		50% { transform: rotate(-10deg) translateX(2%); opacity: 0.85; }
+		100% { transform: rotate(-22deg) translateX(-1%); opacity: 0.55; }
 	}
-
-	@keyframes cutscene-shine {
-		0% { background-position: 180% 0; }
-		70%, 100% { background-position: -80% 0; }
+	@keyframes csRaySway2 {
+		0% { transform: rotate(-6deg) translateX(2%); opacity: 0.7; }
+		50% { transform: rotate(5deg) translateX(-3%); opacity: 0.4; }
+		100% { transform: rotate(-12deg) translateX(1%); opacity: 0.9; }
 	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.cutscene-glow,
-		.cutscene-logo,
-		.cutscene-shine {
-			animation: none;
-		}
-		.cutscene-shine { opacity: 0; }
+	@keyframes csRaySway3 {
+		0% { transform: rotate(4deg) translateX(-2%); opacity: 0.5; }
+		50% { transform: rotate(-8deg) translateX(3%); opacity: 0.92; }
+		100% { transform: rotate(10deg) translateX(-1%); opacity: 0.55; }
+	}
+	@keyframes csFloat {
+		0%, 100% { transform: translateY(0); }
+		50% { transform: translateY(-6px); }
+	}
+	@keyframes csAura {
+		from { opacity: 0.6; transform: scale(0.94); }
+		to { opacity: 1; transform: scale(1.08); }
 	}
 </style>

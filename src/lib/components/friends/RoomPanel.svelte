@@ -277,7 +277,12 @@
 					<button
 						type="button"
 						class="lan-cta-btn inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-sm px-4 text-xs font-bold text-brand-foreground transition-opacity hover:opacity-95"
-						onclick={() => run(() => hostWorld())}
+						onclick={() => run(async () => {
+							if (status) {
+								try { await stopSession(); } catch {}
+							}
+							await hostWorld();
+						})}
 					>
 						<Plus class="h-4 w-4 stroke-[2.5]" />
 						Criar minha sala
@@ -313,7 +318,12 @@
 						type="button"
 						class="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-sm border border-fg/14 bg-bg-subtle/80 px-4 text-xs font-semibold text-fg transition-colors hover:border-brand-400/50 hover:bg-bg-subtle disabled:cursor-not-allowed disabled:opacity-45"
 						disabled={!invitation.trim()}
-						onclick={() => run(() => joinTunnel(invitation.trim()))}
+						onclick={() => run(async () => {
+							if (status) {
+								try { await stopSession(); } catch {}
+							}
+							await joinTunnel(invitation.trim());
+						})}
 					>
 						Entrar na sala
 						<ArrowRight class="h-4 w-4" />

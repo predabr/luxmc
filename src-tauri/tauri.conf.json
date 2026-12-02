@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Luxmc",
-  "version": "4.1.1",
+  "version": "4.1.2",
   "identifier": "io.github.luxmc.Luxmc",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "node_modules\\.bin\\vite.cmd dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm build",
+    "beforeBuildCommand": "node_modules\\.bin\\vite.cmd build",
     "frontendDist": "../build"
   },
   "app": {
@@ -27,7 +27,7 @@
         "decorations": false,
         "resizable": true,
         "fullscreen": false,
-        "maximized": true,
+        "maximized": false,
         "dragDropEnabled": false
       }
     ],

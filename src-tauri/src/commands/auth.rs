@@ -700,6 +700,19 @@ pub async fn auth_save_appearance(uuid: String, skin_url: String, variant: Strin
         super::lux_account::publish_appearance(&row.id, &skin_url, &variant, cape_url.as_deref()).await?;
     } else if let Some(linked) = super::social::linked_portal_account(&row.id).await {
         let _ = super::lux_account::publish_appearance(&linked, &skin_url, &variant, cape_url.as_deref()).await;
+        let _ = super::lux_account::publish_social_appearance(&row.id, &skin_url, &variant, cape_url.as_deref()).await;
+    } else {
+        let _ = super::lux_account::publish_social_appearance(&row.id, &skin_url, &variant, cape_url.as_deref()).await;
+    }
+    if cape_url.is_none() && !row.id.starts_with("luxmc:") {
+        if let Some(token) = row.access_token.as_deref().filter(|t| t.len() > 40) {
+            let _ = crate::state::shared_http()
+                .delete("https://api.minecraftservices.com/minecraft/profile/capes/active")
+                .bearer_auth(token)
+                .timeout(std::time::Duration::from_secs(6))
+                .send()
+                .await;
+        }
     }
     let result = sqlx::query("UPDATE accounts SET skin_url = ?, skin_variant = ?, cape_url = ?, updated_at = ? WHERE id = ?")
         .bind(skin_url).bind(variant).bind(cape_url).bind(chrono::Utc::now()).bind(&row.id)

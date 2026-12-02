@@ -61,7 +61,16 @@ const ICE_SERVERS: RTCIceServer[] = [
 	{ urls: "stun:stun.l.google.com:19302" },
 	{ urls: "stun:stun1.l.google.com:19302" },
 	{ urls: "stun:stun2.l.google.com:19302" },
-	{ urls: "stun:stun.cloudflare.com:3478" }
+	{ urls: "stun:stun.cloudflare.com:3478" },
+	{
+		urls: [
+			"turn:openrelay.metered.ca:80",
+			"turn:openrelay.metered.ca:443",
+			"turn:openrelay.metered.ca:443?transport=tcp"
+		],
+		username: "openrelayproject",
+		credential: "openrelayproject"
+	}
 ];
 
 const RESOLUTION_MAP: Record<Exclude<ScreenResolution, "source">, { width: number; height: number }> = {
@@ -156,7 +165,7 @@ let audioSettings = $state<AudioSettings>({
 	echoCancellation: true,
 	noiseSuppression: true,
 	autoGainControl: true,
-	krispMode: "krisp"
+	krispMode: "off"
 });
 
 let rawMicStream: MediaStream | null = null;
@@ -171,7 +180,27 @@ let pollingRunning = false;
 let pollFailures = 0;
 
 const peerConnections = new Map<string, RTCPeerConnection>();
+const makingOfferPeers = new Set<string>();
+const pendingNegotiationPeers = new Set<string>();
 const pendingIceCandidates = new Map<string, RTCIceCandidateInit[]>();
+let audioUnlockBound = false;
+
+function ensureAudioUnlockListener() {
+	if (audioUnlockBound || typeof window === "undefined") return;
+	audioUnlockBound = true;
+	const unlock = () => {
+		if (audioContext && audioContext.state === "suspended") {
+			void audioContext.resume().catch(() => {});
+		}
+		for (const audio of remoteAudioElements.values()) {
+			if (audio.paused && audio.srcObject) {
+				void audio.play().catch(() => {});
+			}
+		}
+	};
+	window.addEventListener("pointerdown", unlock, { passive: true });
+	window.addEventListener("keydown", unlock, { passive: true });
+}
 const remoteAudioElements = new Map<string, HTMLAudioElement>();
 const remoteSourceNodes = new Map<string, MediaStreamAudioSourceNode>();
 const remoteGainNodes = new Map<string, GainNode>();
@@ -408,6 +437,7 @@ async function acquireMicrophone(forceReacquire = false): Promise<MediaStream | 
 	}
 	micError = "";
 	try {
+		ensureAudioUnlockListener();
 		const constraints: MediaTrackConstraints = {
 			echoCancellation: audioSettings.echoCancellation,
 			noiseSuppression: audioSettings.noiseSuppression,
@@ -416,7 +446,30 @@ async function acquireMicrophone(forceReacquire = false): Promise<MediaStream | 
 			channelCount: { ideal: audioSettings.quality === "studio" ? 2 : 1 },
 			...(audioSettings.deviceId ? { deviceId: { exact: audioSettings.deviceId } } : {})
 		};
-		const rawStream = await navigator.mediaDevices.getUserMedia({ audio: constraints, video: false });
+		let rawStream: MediaStream;
+		try {
+			rawStream = await navigator.mediaDevices.getUserMedia({ audio: constraints, video: false });
+		} catch (firstErr) {
+			const errName = firstErr instanceof DOMException ? firstErr.name : "";
+			if (errName === "NotAllowedError" || errName === "SecurityError") {
+				throw firstErr;
+			}
+			if (audioSettings.deviceId) {
+				audioSettings = { ...audioSettings, deviceId: "" };
+			}
+			try {
+				rawStream = await navigator.mediaDevices.getUserMedia({
+					audio: {
+						echoCancellation: audioSettings.echoCancellation,
+						noiseSuppression: audioSettings.noiseSuppression,
+						autoGainControl: audioSettings.autoGainControl
+					},
+					video: false
+				});
+			} catch {
+				rawStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+			}
+		}
 		rawMicStream = rawStream;
 
 		let outgoingStream = rawStream;
@@ -426,11 +479,13 @@ async function acquireMicrophone(forceReacquire = false): Promise<MediaStream | 
 				try { localSourceNode.disconnect(); } catch {}
 				localSourceNode = null;
 			}
-			try {
-				krispHandle = createKrispPipeline(ctx, rawStream, audioSettings.krispMode);
-				outgoingStream = krispHandle.stream;
-			} catch {
-				outgoingStream = rawStream;
+			if (audioSettings.krispMode !== "off") {
+				try {
+					krispHandle = createKrispPipeline(ctx, rawStream, audioSettings.krispMode);
+					outgoingStream = krispHandle.stream;
+				} catch {
+					outgoingStream = rawStream;
+				}
 			}
 			const src = ctx.createMediaStreamSource(outgoingStream);
 			localSourceNode = src;
@@ -447,10 +502,16 @@ async function acquireMicrophone(forceReacquire = false): Promise<MediaStream | 
 			track.enabled = !muted && !deafened;
 		}
 		if (newTrack) {
-			for (const pc of peerConnections.values()) {
+			for (const [peerId, pc] of peerConnections.entries()) {
 				const audioSender = pc.getSenders().find((s) => s.track?.kind === "audio");
 				if (audioSender) {
 					try { await audioSender.replaceTrack(newTrack); } catch {}
+				} else {
+					pc.addTrack(newTrack, outgoingStream);
+					const peer = participants.find((p) => p.id === peerId);
+					if (peer) {
+						void negotiateWithPeer(peerId, peer.username, peer.avatarUrl);
+					}
 				}
 				void applySenderQualityParams(pc);
 			}
@@ -465,12 +526,64 @@ async function acquireMicrophone(forceReacquire = false): Promise<MediaStream | 
 	}
 }
 
+let incomingRingTimer: ReturnType<typeof setInterval> | undefined;
+
+function stopIncomingRingtone() {
+	if (incomingRingTimer) {
+		clearInterval(incomingRingTimer);
+		incomingRingTimer = undefined;
+	}
+}
+
+function startIncomingRingtone() {
+	stopIncomingRingtone();
+	playVoiceTone("incoming");
+	incomingRingTimer = setInterval(() => {
+		if (!incomingInvite) {
+			stopIncomingRingtone();
+			return;
+		}
+		playVoiceTone("incoming");
+	}, 2300);
+}
+
 function playVoiceTone(kind: "outgoing" | "incoming") {
 	try {
 		const ctx = ensureAudioContext();
 		if (!ctx) return;
+		if (ctx.state === "suspended") void ctx.resume().catch(() => {});
 		const now = ctx.currentTime;
-		const notes = kind === "incoming" ? [587.33, 880, 1174.66] : [523.25, 659.25];
+		if (kind === "incoming") {
+			const sequence: Array<[number, number, number]> = [
+				[587.33, 0.0, 0.16],
+				[739.99, 0.12, 0.16],
+				[880.0, 0.24, 0.2],
+				[1174.66, 0.38, 0.34],
+				[880.0, 0.62, 0.18],
+				[1174.66, 0.76, 0.42]
+			];
+			for (const [freq, offset, dur] of sequence) {
+				const osc = ctx.createOscillator();
+				const sub = ctx.createOscillator();
+				const gain = ctx.createGain();
+				osc.type = "triangle";
+				sub.type = "sine";
+				osc.frequency.setValueAtTime(freq, now + offset);
+				sub.frequency.setValueAtTime(freq * 0.5, now + offset);
+				gain.gain.setValueAtTime(0.0001, now + offset);
+				gain.gain.exponentialRampToValueAtTime(0.11, now + offset + 0.02);
+				gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + dur);
+				osc.connect(gain);
+				sub.connect(gain);
+				gain.connect(ctx.destination);
+				osc.start(now + offset);
+				sub.start(now + offset);
+				osc.stop(now + offset + dur + 0.02);
+				sub.stop(now + offset + dur + 0.02);
+			}
+			return;
+		}
+		const notes = [523.25, 659.25];
 		notes.forEach((freq, idx) => {
 			const osc = ctx.createOscillator();
 			const gain = ctx.createGain();
@@ -531,6 +644,7 @@ async function sendSignal(
 }
 
 function upsertParticipant(peer: Partial<VoiceParticipant> & { id: string; username: string }) {
+	if (!peer.id || peer.id === selfId()) return;
 	const existing = participants.find((item) => item.id === peer.id);
 	if (existing) {
 		participants = participants.map((item) => (item.id === peer.id ? { ...item, ...peer } : item));
@@ -553,6 +667,8 @@ function upsertParticipant(peer: Partial<VoiceParticipant> & { id: string; usern
 }
 
 function cleanupPeer(peerId: string) {
+	makingOfferPeers.delete(peerId);
+	pendingNegotiationPeers.delete(peerId);
 	const pc = peerConnections.get(peerId);
 	if (pc) {
 		pc.onicecandidate = null;
@@ -643,7 +759,6 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 	};
 
 	pc.ontrack = (event) => {
-		const stream = event.streams[0] || new MediaStream([event.track]);
 		if (event.track.kind === "audio") {
 			const trackKey = `${peerId}:${event.track.id}`;
 			const trackStream = new MediaStream([event.track]);
@@ -651,14 +766,18 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 			if (!audio) {
 				audio = document.createElement("audio");
 				audio.autoplay = true;
-				audio.muted = deafened;
+				audio.setAttribute("playsinline", "true");
 				audio.style.display = "none";
 				document.body.appendChild(audio);
 				remoteAudioElements.set(trackKey, audio);
 			}
-			audio.srcObject = trackStream;
 			const currentPeer = participants.find((p) => p.id === peerId);
-			const desiredGain = deafened ? 0 : (currentPeer?.volume ?? 100) / 100;
+			const desiredGain = deafened ? 0 : Math.min(1, (currentPeer?.volume ?? 100) / 100);
+			audio.srcObject = trackStream;
+			audio.muted = deafened;
+			audio.volume = desiredGain;
+			ensureAudioUnlockListener();
+			void audio.play().catch(() => {});
 			const ctx = ensureAudioContext();
 			if (ctx) {
 				try {
@@ -666,39 +785,19 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 					if (oldSrc) {
 						try { oldSrc.disconnect(); } catch {}
 					}
-					const oldGain = remoteGainNodes.get(trackKey);
-					if (oldGain) {
-						try { oldGain.disconnect(); } catch {}
-					}
-					audio.muted = true;
-					audio.volume = 1;
-					void audio.play().catch(() => {});
 					const src = ctx.createMediaStreamSource(trackStream);
-					const gain = ctx.createGain();
-					gain.gain.value = desiredGain;
 					const analyser = ctx.createAnalyser();
 					analyser.fftSize = 256;
 					analyser.smoothingTimeConstant = 0.75;
-					src.connect(gain);
-					gain.connect(analyser);
-					gain.connect(ctx.destination);
+					src.connect(analyser);
 					remoteSourceNodes.set(trackKey, src);
-					remoteGainNodes.set(trackKey, gain);
 					if (!remoteAnalysers.has(peerId)) {
 						remoteAnalysers.set(peerId, {
 							analyser,
 							data: new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount))
 						});
 					}
-				} catch {
-					audio.muted = deafened;
-					audio.volume = Math.min(1, desiredGain);
-					void audio.play().catch(() => {});
-				}
-			} else {
-				audio.muted = deafened;
-				audio.volume = Math.min(1, desiredGain);
-				void audio.play().catch(() => {});
+				} catch {}
 			}
 			event.track.onended = () => {
 				const el = remoteAudioElements.get(trackKey);
@@ -719,9 +818,14 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 				}
 			};
 		} else if (event.track.kind === "video") {
-			remoteScreenStreams = { ...remoteScreenStreams, [peerId]: stream };
+			const videoStream = new MediaStream([event.track]);
+			remoteScreenStreams = { ...remoteScreenStreams, [peerId]: videoStream };
 			activeScreenPeerId = peerId;
 			upsertParticipant({ id: peerId, username: peerName, screenSharing: true });
+			event.track.onunmute = () => {
+				remoteScreenStreams = { ...remoteScreenStreams, [peerId]: new MediaStream([event.track]) };
+				upsertParticipant({ id: peerId, username: peerName, screenSharing: true });
+			};
 			event.track.onended = () => {
 				const next = { ...remoteScreenStreams };
 				delete next[peerId];
@@ -748,14 +852,47 @@ async function flushPendingIce(peerId: string, pc: RTCPeerConnection) {
 	}
 }
 
+function isPolitePeer(peerId: string): boolean {
+	return selfId() < peerId;
+}
+
+function flushPendingNegotiation(peerId: string) {
+	if (!pendingNegotiationPeers.has(peerId)) return;
+	const pc = peerConnections.get(peerId);
+	if (!pc || pc.signalingState !== "stable" || makingOfferPeers.has(peerId)) return;
+	pendingNegotiationPeers.delete(peerId);
+	const peer = participants.find((p) => p.id === peerId);
+	if (peer) {
+		void negotiateWithPeer(peerId, peer.username, peer.avatarUrl);
+	}
+}
+
 async function negotiateWithPeer(peerId: string, peerName: string, peerAvatar: string | null, iceRestart = false) {
 	const pc = createPeerConnection(peerId, peerName, peerAvatar);
-	preferHardwareVideoCodecs(pc);
-	const offer = await pc.createOffer({ iceRestart });
-	const tunedSdp = offer.sdp ? tuneOpusSdp(offer.sdp) : offer.sdp;
-	await pc.setLocalDescription({ type: offer.type, sdp: tunedSdp });
-	await applySenderQualityParams(pc);
-	await sendSignal(peerId, "offer", { sdp: tunedSdp, type: offer.type });
+	if (makingOfferPeers.has(peerId) || (!iceRestart && pc.signalingState !== "stable")) {
+		pendingNegotiationPeers.add(peerId);
+		return;
+	}
+	makingOfferPeers.add(peerId);
+	try {
+		preferHardwareVideoCodecs(pc);
+		const offer = await pc.createOffer({ iceRestart });
+		if (pc.signalingState !== "stable" && !iceRestart) {
+			pendingNegotiationPeers.add(peerId);
+			return;
+		}
+		const tunedSdp = offer.sdp ? tuneOpusSdp(offer.sdp) : offer.sdp;
+		await pc.setLocalDescription({ type: offer.type, sdp: tunedSdp });
+		await applySenderQualityParams(pc);
+		await sendSignal(peerId, "offer", { sdp: tunedSdp, type: offer.type });
+	} catch (err) {
+		console.warn("Luxmc voice negotiate error:", err);
+	} finally {
+		makingOfferPeers.delete(peerId);
+		if (pc.signalingState === "stable") {
+			flushPendingNegotiation(peerId);
+		}
+	}
 }
 
 async function handleSignalEvent(event: VoiceSignalEvent) {
@@ -765,6 +902,22 @@ async function handleSignalEvent(event: VoiceSignalEvent) {
 		if (active && roomId === event.roomId) return;
 		const ageSec = event.createdAt ? Math.floor(Date.now() / 1000) - event.createdAt : 0;
 		if (ageSec > 75) return;
+		const mutuallyCalling = active && participants.some((p) => p.id === event.senderId && p.status === "calling");
+		if (mutuallyCalling) {
+			if (selfId() > event.senderId) {
+				incomingInvite = null; stopIncomingRingtone();
+				await voiceChat.joinOrCreateRoom(event.roomId);
+				upsertParticipant({
+					id: event.senderId,
+					username: event.senderName,
+					avatarUrl: event.senderAvatar,
+					status: "connecting"
+				});
+				await sendSignal(event.senderId, "accept", { roomId: event.roomId });
+				toast(`Conectado à call com ${event.senderName}!`, "success");
+			}
+			return;
+		}
 		incomingInvite = {
 			id: event.id,
 			roomId: event.roomId,
@@ -773,7 +926,7 @@ async function handleSignalEvent(event: VoiceSignalEvent) {
 			senderAvatar: event.senderAvatar,
 			receivedAt: Date.now()
 		};
-		playVoiceTone("incoming");
+		startIncomingRingtone();
 		toast(`${event.senderName} está chamando você para o chat de voz!`, "info");
 		return;
 	}
@@ -789,6 +942,9 @@ async function handleSignalEvent(event: VoiceSignalEvent) {
 			status: "connecting"
 		});
 		await negotiateWithPeer(event.senderId, event.senderName, event.senderAvatar);
+		if (screenSharing && localScreenStream) {
+			await sendSignal(event.senderId, "screen_state", { sharing: true });
+		}
 		return;
 	}
 
@@ -822,6 +978,13 @@ async function handleSignalEvent(event: VoiceSignalEvent) {
 		const sdp = typeof event.payload.sdp === "string" ? event.payload.sdp : "";
 		if (!sdp) return;
 		const pc = createPeerConnection(event.senderId, event.senderName, event.senderAvatar);
+		const offerCollision = makingOfferPeers.has(event.senderId) || pc.signalingState !== "stable";
+		if (offerCollision) {
+			if (!isPolitePeer(event.senderId)) return;
+			try {
+				await pc.setLocalDescription({ type: "rollback" });
+			} catch {}
+		}
 		await pc.setRemoteDescription({ type: "offer", sdp });
 		await flushPendingIce(event.senderId, pc);
 		const answer = await pc.createAnswer();
@@ -829,16 +992,18 @@ async function handleSignalEvent(event: VoiceSignalEvent) {
 		await pc.setLocalDescription({ type: answer.type, sdp: tunedSdp });
 		await applySenderQualityParams(pc);
 		await sendSignal(event.senderId, "answer", { sdp: tunedSdp, type: answer.type });
+		flushPendingNegotiation(event.senderId);
 		return;
 	}
 
 	if (event.kind === "answer") {
 		const sdp = typeof event.payload.sdp === "string" ? event.payload.sdp : "";
 		const pc = peerConnections.get(event.senderId);
-		if (!pc || !sdp) return;
+		if (!pc || !sdp || pc.signalingState !== "have-local-offer") return;
 		await pc.setRemoteDescription({ type: "answer", sdp });
 		await flushPendingIce(event.senderId, pc);
 		await applySenderQualityParams(pc);
+		flushPendingNegotiation(event.senderId);
 		return;
 	}
 
@@ -861,7 +1026,7 @@ async function handleSignalEvent(event: VoiceSignalEvent) {
 async function pollSignals() {
 	if (!pollingRunning) return;
 	if (incomingInvite && Date.now() - incomingInvite.receivedAt > 60000) {
-		incomingInvite = null;
+		incomingInvite = null; stopIncomingRingtone();
 	}
 	const accountId = friendsState.accountId;
 	if (accountId && friendsState.me) {
@@ -871,7 +1036,11 @@ async function pollSignals() {
 			remoteSignalingAvailable = true;
 			signalingNotice = "";
 			for (const ev of events) {
-				await handleSignalEvent(ev);
+				try {
+					await handleSignalEvent(ev);
+				} catch (sigErr) {
+					console.warn("Luxmc voice signal error:", sigErr);
+				}
 			}
 		} catch (err) {
 			pollFailures += 1;
@@ -975,10 +1144,20 @@ export const voiceChat = {
 			toast("Aguarde a conexão com a rede social antes de chamar por voz.", "warning");
 			return;
 		}
+		if (friend.id === selfId()) return;
+		if (incomingInvite && incomingInvite.senderId === friend.id) {
+			await this.acceptInvite();
+			return;
+		}
 		if (!active) {
 			await this.joinOrCreateRoom();
 		} else {
 			panelOpen = true;
+		}
+		const alreadyConnected = participants.some((p) => p.id === friend.id && p.status === "connected");
+		if (alreadyConnected) {
+			toast(`${friend.username} já está na call com você.`, "info");
+			return;
 		}
 		upsertParticipant({
 			id: friend.id,
@@ -999,7 +1178,7 @@ export const voiceChat = {
 	async acceptInvite() {
 		const invite = incomingInvite;
 		if (!invite) return;
-		incomingInvite = null;
+		incomingInvite = null; stopIncomingRingtone();
 		await this.joinOrCreateRoom(invite.roomId);
 		upsertParticipant({
 			id: invite.senderId,
@@ -1014,7 +1193,7 @@ export const voiceChat = {
 	async declineInvite() {
 		const invite = incomingInvite;
 		if (!invite) return;
-		incomingInvite = null;
+		incomingInvite = null; stopIncomingRingtone();
 		const prevRoom = roomId;
 		roomId = invite.roomId;
 		await sendSignal(invite.senderId, "decline", { roomId: invite.roomId });
@@ -1024,25 +1203,26 @@ export const voiceChat = {
 	setParticipantVolume(peerId: string, volume: number) {
 		const clamped = Math.max(0, Math.min(200, Math.round(volume)));
 		participants = participants.map((p) => (p.id === peerId ? { ...p, volume: clamped } : p));
-		const gain = remoteGainNodes.get(peerId);
-		if (gain) {
-			gain.gain.value = deafened ? 0 : clamped / 100;
-		} else {
-			const audio = remoteAudioElements.get(peerId);
-			if (audio) audio.volume = Math.min(1, clamped / 100);
+		for (const [key, audio] of remoteAudioElements.entries()) {
+			if (key === peerId || key.startsWith(`${peerId}:`)) {
+				audio.muted = deafened;
+				audio.volume = deafened ? 0 : Math.min(1, clamped / 100);
+			}
 		}
 	},
 
 	async updateAudioSettings(patch: Partial<AudioSettings>) {
 		const deviceChanged = patch.deviceId !== undefined && patch.deviceId !== audioSettings.deviceId;
 		const qualityChanged = patch.quality !== undefined && patch.quality !== audioSettings.quality;
-		const krispChanged = patch.krispMode !== undefined && patch.krispMode !== audioSettings.krispMode;
+		const prevKrisp = audioSettings.krispMode;
+		const krispChanged = patch.krispMode !== undefined && patch.krispMode !== prevKrisp;
+		const krispToggledOnOff = krispChanged && (prevKrisp === "off" || patch.krispMode === "off");
 		audioSettings = { ...audioSettings, ...patch };
-		if (krispChanged && krispHandle) {
+		if (krispChanged && !krispToggledOnOff && krispHandle) {
 			krispHandle.setMode(audioSettings.krispMode);
 		}
 		if (!active) return;
-		if (deviceChanged || qualityChanged) {
+		if (deviceChanged || qualityChanged || krispToggledOnOff) {
 			await acquireMicrophone(true);
 			for (const [peerId, pc] of peerConnections.entries()) {
 				await applySenderQualityParams(pc);
@@ -1126,13 +1306,9 @@ export const voiceChat = {
 			deafened = false;
 			for (const [key, audio] of remoteAudioElements.entries()) {
 				const peerId = key.split(":")[0];
-				const gain = remoteGainNodes.get(key);
-				if (gain) {
-					const peer = participants.find((p) => p.id === peerId);
-					gain.gain.value = (peer?.volume ?? 100) / 100;
-				} else {
-					audio.muted = false;
-				}
+				const peer = participants.find((p) => p.id === peerId);
+				audio.muted = false;
+				audio.volume = Math.min(1, (peer?.volume ?? 100) / 100);
 			}
 		}
 		if (localAudioStream) {
@@ -1152,13 +1328,9 @@ export const voiceChat = {
 		}
 		for (const [key, audio] of remoteAudioElements.entries()) {
 			const peerId = key.split(":")[0];
-			const gain = remoteGainNodes.get(key);
-			if (gain) {
-				const peer = participants.find((p) => p.id === peerId);
-				gain.gain.value = deafened ? 0 : (peer?.volume ?? 100) / 100;
-			} else {
-				audio.muted = deafened;
-			}
+			const peer = participants.find((p) => p.id === peerId);
+			audio.muted = deafened;
+			audio.volume = deafened ? 0 : Math.min(1, (peer?.volume ?? 100) / 100);
 		}
 	},
 
@@ -1268,13 +1440,27 @@ export const voiceChat = {
 					};
 				}
 				for (const [peerId, pc] of peerConnections.entries()) {
+					let needsRenegotiate = false;
 					for (const track of stream.getTracks()) {
-						pc.addTrack(track, stream);
+						const existingSender = pc.getSenders().find((s) => s.track?.kind === track.kind && (track.kind === "video" || s.track !== localAudioStream?.getAudioTracks()[0]));
+						if (existingSender && track.kind === "video") {
+							try {
+								await existingSender.replaceTrack(track);
+							} catch {
+								pc.addTrack(track, stream);
+								needsRenegotiate = true;
+							}
+						} else {
+							pc.addTrack(track, stream);
+							needsRenegotiate = true;
+						}
 					}
 					await applySenderQualityParams(pc);
 					const peer = participants.find((p) => p.id === peerId);
 					if (peer) {
-						await negotiateWithPeer(peerId, peer.username, peer.avatarUrl);
+						if (needsRenegotiate) {
+							await negotiateWithPeer(peerId, peer.username, peer.avatarUrl);
+						}
 						await sendSignal(peerId, "screen_state", { sharing: true });
 					}
 				}
@@ -1478,7 +1664,12 @@ export const voiceChat = {
 			cleanupPeer(peer.id);
 		}
 		if (friendsState.accountId && currentRoom && remoteSignalingAvailable) {
-			void socialVoiceLeave(friendsState.accountId, currentRoom).catch(() => {});
+			try {
+				await socialVoiceLeave(friendsState.accountId, currentRoom);
+			} catch {}
+		}
+		if (incomingInvite?.roomId === currentRoom) {
+			incomingInvite = null; stopIncomingRingtone();
 		}
 		if (localSourceNode) {
 			try { localSourceNode.disconnect(); } catch {}

@@ -29,7 +29,15 @@
 	import { authRenameOffline } from "$lib/api/auth";
 	import { isOwnerRole, resolveRole } from "$lib/utils/owner";
 	import { focusTrap } from "$lib/utils/focusTrap";
-	import { Portal } from "bits-ui";
+
+	function portal(node: HTMLElement) {
+		document.body.appendChild(node);
+		return {
+			destroy() {
+				node.remove();
+			}
+		};
+	}
 
 	let { onClose }: { onClose: () => void } = $props();
 
@@ -92,14 +100,13 @@
 	}
 
 	async function handleLogout() {
-		if (account.value?.id.startsWith("luxmc:")) {
+		const id = account.value?.id;
+		if (id?.startsWith("luxmc:")) {
 			try {
-				await luxAccountLogout(account.value.id);
-			} catch (cause) {
-				toast(String(cause), "error");
-				return;
-			}
+				await luxAccountLogout(id);
+			} catch {}
 		}
+		friendsState.disconnect();
 		account.clear();
 		onClose();
 		goto("/");
@@ -111,9 +118,9 @@
 	}
 </script>
 
-<Portal to="body">
-	<div
-		class="fixed inset-0 z-[1000] flex items-center justify-center bg-bg-overlay/75 p-4 backdrop-blur-md"
+<div
+	use:portal
+	class="fixed inset-0 z-[1000] flex items-center justify-center bg-bg-overlay/75 p-4 backdrop-blur-md"
 		role="dialog"
 		use:focusTrap
 		aria-modal="true"
@@ -403,7 +410,6 @@
 			</div>
 		</div>
 	</div>
-</Portal>
 
 <style>
 	.profile-sheet {

@@ -9,11 +9,18 @@ async function onRequest({ request, env, params }) {
   const asset = new URL(request.url).searchParams.get("asset") || "skin";
   if (!["skin", "cape"].includes(asset))
     return json({ error: "Textura inv\xE1lida." }, 400);
-  const row = await env.SOCIAL_DB.prepare("SELECT p.skin, p.cape, p.model, p.updated_at FROM lux_appearance p JOIN lux_accounts a ON a.id = p.account_id WHERE a.username = ? COLLATE NOCASE").bind(params.name).first();
+  let row = await env.SOCIAL_DB.prepare("SELECT p.skin, p.cape, p.model, p.updated_at FROM lux_appearance p JOIN lux_accounts a ON a.id = p.account_id WHERE a.username = ? COLLATE NOCASE").bind(params.name).first();
+  if (!row || !row[asset]) {
+    try {
+      const socialRow = await env.SOCIAL_DB.prepare("SELECT skin, cape, model, updated_at FROM social_appearance WHERE username = ? COLLATE NOCASE").bind(params.name).first();
+      if (socialRow && socialRow[asset]) row = socialRow;
+    } catch {
+    }
+  }
   if (!row || !row[asset])
     return json({ error: "Textura n\xE3o publicada." }, 404);
   const bytes = Uint8Array.from(atob(row[asset].slice(22)), (c) => c.charCodeAt(0));
-  return new Response(request.method === "HEAD" ? null : bytes, { headers: { "Content-Type": "image/png", "Content-Length": String(bytes.length), "Cache-Control": "public, max-age=60", "X-Content-Type-Options": "nosniff", "X-Luxmc-Model": row.model, "Access-Control-Allow-Origin": "*" } });
+  return new Response(request.method === "HEAD" ? null : bytes, { headers: { "Content-Type": "image/png", "Content-Length": String(bytes.length), "Cache-Control": "public, max-age=60", "X-Content-Type-Options": "nosniff", "X-Luxmc-Model": row.model, "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "X-Luxmc-Model" } });
 }
 export {
   onRequest

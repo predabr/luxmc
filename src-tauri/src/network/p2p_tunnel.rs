@@ -268,45 +268,85 @@ impl TunnelSession {
     }
 }
 
-async fn endpoint() -> AppResult<Endpoint> {
+fn build_transport_config() -> iroh::endpoint::QuicTransportConfig {
     let mut transport = iroh::endpoint::QuicTransportConfig::builder()
-        .keep_alive_interval(Duration::from_secs(4))
-        .initial_rtt(Duration::from_millis(40))
+        .keep_alive_interval(Duration::from_millis(1500))
+        .initial_rtt(Duration::from_millis(15))
+        .max_concurrent_bidi_streams(128u32.into())
         .stream_receive_window((4 * 1024 * 1024u32).into())
         .receive_window((16 * 1024 * 1024u32).into())
         .send_window(8 * 1024 * 1024)
+        .datagram_receive_buffer_size(Some(2 * 1024 * 1024))
         .send_fairness(false);
     if let Ok(idle) = Duration::from_secs(120).try_into() {
         transport = transport.max_idle_timeout(Some(idle));
     }
+    transport.build()
+}
+
+async fn endpoint() -> AppResult<Endpoint> {
     Endpoint::builder(presets::N0)
-        .transport_config(transport.build())
+        .transport_config(build_transport_config())
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await
         .map_err(failure)
 }
 
+async fn pump_stream<R, W>(mut reader: R, mut writer: W) -> std::io::Result<()>
+where
+    R: tokio::io::AsyncRead + Unpin,
+    W: tokio::io::AsyncWrite + Unpin,
+{
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut buf = vec![0u8; 16 * 1024];
+    loop {
+        let n = reader.read(&mut buf).await?;
+        if n == 0 {
+            break;
+        }
+        writer.write_all(&buf[..n]).await?;
+    }
+    let _ = writer.shutdown().await;
+    Ok(())
+}
+
 async fn bridge(
-    mut tcp: TcpStream,
+    tcp: TcpStream,
     send: iroh::endpoint::SendStream,
     recv: iroh::endpoint::RecvStream,
 ) -> AppResult<()> {
     tcp.set_nodelay(true)?;
+    let sock = socket2::SockRef::from(&tcp);
+    let _ = sock.set_recv_buffer_size(512 * 1024);
+    let _ = sock.set_send_buffer_size(512 * 1024);
+    let _ = sock.set_keepalive(true);
     let _ = send.set_priority(10);
-    let mut quic = tokio::io::join(recv, send);
-    tokio::io::copy_bidirectional_with_sizes(&mut tcp, &mut quic, 64 * 1024, 64 * 1024).await?;
+    let (tcp_read, tcp_write) = tcp.into_split();
+    let mut up = tokio::spawn(pump_stream(tcp_read, send));
+    let mut down = tokio::spawn(pump_stream(recv, tcp_write));
+    tokio::select! {
+        res = &mut up => {
+            down.abort();
+            let _ = res.map_err(failure)?;
+        }
+        res = &mut down => {
+            up.abort();
+            let _ = res.map_err(failure)?;
+        }
+    }
     Ok(())
 }
 
 fn start_lan_broadcast(local_port: u16, room: Arc<Mutex<RoomSnapshot>>) -> JoinHandle<()> {
     tokio::spawn(async move {
         let advertiser = super::lan_advertiser::Advertiser::new();
-        let mut interval = tokio::time::interval(Duration::from_millis(1500));
+        let mut interval = tokio::time::interval(Duration::from_millis(1000));
         loop {
             interval.tick().await;
-            if !room.lock().await.world_ready { continue; }
-            let title = room.lock().await.worlds.iter().find(|world| !world.owner_username.is_empty()).map(|world| format!("{} · {}", world.owner_username, world.motd));
+            let snapshot = room.lock().await.clone();
+            if !snapshot.world_ready && snapshot.worlds.is_empty() { continue; }
+            let title = snapshot.worlds.iter().find(|world| !world.owner_username.is_empty()).map(|world| format!("{} · {}", world.owner_username, world.motd));
             advertiser.announce(local_port, title.as_deref().unwrap_or("Mundo de amigo")).await;
         }
     })
@@ -789,7 +829,13 @@ pub async fn join_world(invitation: String, identity: Option<RoomIdentity>) -> A
         let linked = url::Url::parse(input).ok().filter(|url| url.scheme() == "luxmc" && url.host_str() == Some("join") && url.path() == "/world").and_then(|url| url.query_pairs().find(|(key,_)| key == "invitation").map(|(_,value)| value.into_owned()));
         let code = linked.as_deref().unwrap_or(input).to_uppercase();
         let resolved_invite = if crate::core::share_codes::is_short_code(&code) { crate::core::share_codes::resolve(&code, "room").await? } else { invitation };
-        let ep = Endpoint::builder(presets::N0).secret_key(CLIENT_KEY.clone()).alpns(vec![ALPN.to_vec()]).bind().await.map_err(failure)?;
+        let ep = Endpoint::builder(presets::N0)
+            .secret_key(CLIENT_KEY.clone())
+            .transport_config(build_transport_config())
+            .alpns(vec![ALPN.to_vec()])
+            .bind()
+            .await
+            .map_err(failure)?;
         start_client_as(parse_invitation(&resolved_invite)?, ep, identity.unwrap_or_default()).await
     };
     let session = tokio::select! {

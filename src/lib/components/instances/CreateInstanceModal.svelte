@@ -424,65 +424,29 @@
 
 			<div class="custom-scrollbar flex-1 space-y-5 overflow-y-auto px-6 py-5">
 				{#if edition === null}
-					<div class="grid gap-4 sm:grid-cols-2">
+					<div class="grid gap-4 py-3 sm:grid-cols-2">
 						<button type="button" class="edition-card edition-java group" onclick={() => (edition = "java")}>
-							<div class="flex items-start justify-between gap-3">
-								<div class="edition-emblem edition-emblem-java">
-									<img
-										src="/grass_block.png"
-										alt="Minecraft Java Edition"
-										width="54"
-										height="54"
-										class="h-[54px] w-[54px] object-contain [image-rendering:pixelated] drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)]"
-									/>
-								</div>
-								<span class="inline-flex items-center gap-1.5 rounded-xs border border-success/35 bg-success/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-success">
-									<Sparkles class="h-3 w-3" />
-									Mais usado
-								</span>
-							</div>
-
-							<div class="mt-7 flex-1">
-								<strong class="block text-xl font-bold tracking-tight text-fg">Java Edition</strong>
-								<p class="mt-2 text-xs leading-relaxed text-fg-muted">
-									Experiência completa para mods, modpacks, shaders e servidores comunitários.
-								</p>
-							</div>
-
-							<div class="edition-cta edition-cta-java mt-7">
-								<span>Configurar Java</span>
-								<ArrowRight class="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
-							</div>
+							<div class="edition-glow edition-glow-java" aria-hidden="true"></div>
+							<img
+								src="/grass_block.png"
+								alt="Java Edition"
+								width="96"
+								height="96"
+								class="relative z-10 h-24 w-24 object-contain [image-rendering:pixelated] drop-shadow-[0_18px_28px_rgba(0,0,0,0.6)] transition-transform duration-150 group-hover:-translate-y-2 group-hover:scale-105"
+							/>
+							<strong class="relative z-10 mt-6 block text-xl font-extrabold tracking-tight text-fg">Java Edition</strong>
 						</button>
 
 						<button type="button" class="edition-card edition-bedrock group" onclick={() => (edition = "bedrock")}>
-							<div class="flex items-start justify-between gap-3">
-								<div class="edition-emblem edition-emblem-bedrock">
-									<img
-										src="/bedrock_block.png"
-										alt="Minecraft Bedrock Edition"
-										width="54"
-										height="54"
-										class="h-[54px] w-[54px] object-contain [image-rendering:pixelated] drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)]"
-									/>
-								</div>
-								<span class="inline-flex items-center gap-1.5 rounded-xs border border-info/35 bg-info/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-info">
-									<Users class="h-3 w-3" />
-									Cross-play
-								</span>
-							</div>
-
-							<div class="mt-7 flex-1">
-								<strong class="block text-xl font-bold tracking-tight text-fg">Bedrock Edition</strong>
-								<p class="mt-2 text-xs leading-relaxed text-fg-muted">
-									Jogue no Windows com controle, add-ons e amigos de console ou celular.
-								</p>
-							</div>
-
-							<div class="edition-cta edition-cta-bedrock mt-7">
-								<span>Configurar Bedrock</span>
-								<ArrowRight class="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
-							</div>
+							<div class="edition-glow edition-glow-bedrock" aria-hidden="true"></div>
+							<img
+								src="/bedrock_block.png"
+								alt="Bedrock Edition"
+								width="96"
+								height="96"
+								class="relative z-10 h-24 w-24 object-contain [image-rendering:pixelated] drop-shadow-[0_18px_28px_rgba(0,0,0,0.6)] transition-transform duration-150 group-hover:-translate-y-2 group-hover:scale-105"
+							/>
+							<strong class="relative z-10 mt-6 block text-xl font-extrabold tracking-tight text-fg">Bedrock Edition</strong>
 						</button>
 					</div>
 				{:else if edition === "bedrock"}
@@ -875,20 +839,6 @@
 									/>
 								</div>
 
-								<label class="flex cursor-pointer items-center justify-between gap-3 rounded-sm border border-fg/10 bg-bg-elevated/70 px-3.5 py-2.5">
-									<div>
-										<span class="block text-xs font-semibold text-fg">{uiText("ui.4a00b64876baefdd")}</span>
-										<span class="mt-0.5 block text-[11px] text-fg-subtle">
-											Flags G1GC estáveis para menos travamentos ao gerar mundos.
-										</span>
-									</div>
-									<input
-										type="checkbox"
-										bind:checked={newAutoOptimize}
-										class="h-4 w-4 cursor-pointer rounded accent-[rgb(var(--brand-500))]"
-									/>
-								</label>
-
 								{#if ["fabric", "quilt", "neoforge"].includes(newLoader)}
 									<label class="flex cursor-pointer items-center justify-between gap-3 rounded-sm border border-fg/10 bg-bg-elevated/70 px-3.5 py-2.5">
 										<div>
@@ -986,77 +936,54 @@
 		position: relative;
 		display: flex;
 		flex-direction: column;
+		align-items: center;
+		justify-content: center;
 		min-width: 0;
-		min-height: 286px;
-		padding: 22px;
-		text-align: left;
-		border: 1px solid rgb(var(--fg) / 0.11);
-		border-radius: 14px;
-		background: linear-gradient(180deg, rgb(var(--bg-subtle) / 0.62), rgb(var(--bg) / 0.52));
+		min-height: 248px;
+		padding: 36px 24px;
+		overflow: hidden;
+		text-align: center;
+		border: 1px solid rgb(var(--fg) / 0.08);
+		border-radius: 24px;
+		background: linear-gradient(160deg, rgb(var(--bg-subtle) / 0.65), rgb(var(--bg) / 0.85));
 		cursor: pointer;
-		transition:
-			border-color 180ms ease,
-			background-color 180ms ease,
-			translate 200ms cubic-bezier(0.16, 1, 0.3, 1);
+		transition: border-color 120ms ease, transform 140ms ease, box-shadow 140ms ease;
+	}
+	.edition-glow {
+		position: absolute;
+		top: 12%;
+		left: 50%;
+		width: 190px;
+		height: 190px;
+		transform: translateX(-50%);
+		border-radius: 9999px;
+		pointer-events: none;
+		opacity: 0.65;
+		transition: opacity 140ms ease, transform 160ms ease;
+	}
+	.edition-glow-java {
+		background: radial-gradient(circle, rgb(var(--success) / 0.34) 0%, rgb(var(--success) / 0.08) 46%, transparent 72%);
+	}
+	.edition-glow-bedrock {
+		background: radial-gradient(circle, rgb(var(--info) / 0.34) 0%, rgb(var(--info) / 0.08) 46%, transparent 72%);
 	}
 	.edition-java:hover {
-		translate: 0 -2px;
-		border-color: rgb(var(--success) / 0.5);
-		background: linear-gradient(180deg, rgb(var(--bg-subtle) / 0.85), rgb(var(--bg-subtle) / 0.55));
+		transform: translateY(-3px);
+		border-color: rgb(var(--success) / 0.55);
+		box-shadow: 0 22px 46px -16px rgb(var(--success) / 0.35);
 	}
 	.edition-bedrock:hover {
-		translate: 0 -2px;
-		border-color: rgb(var(--info) / 0.5);
-		background: linear-gradient(180deg, rgb(var(--bg-subtle) / 0.85), rgb(var(--bg-subtle) / 0.55));
+		transform: translateY(-3px);
+		border-color: rgb(var(--info) / 0.55);
+		box-shadow: 0 22px 46px -16px rgb(var(--info) / 0.35);
+	}
+	.edition-card:hover .edition-glow {
+		opacity: 1;
+		transform: translateX(-50%) scale(1.18);
 	}
 	.edition-card:focus-visible {
 		outline: 2px solid rgb(var(--brand-400));
 		outline-offset: 3px;
-	}
-	.edition-emblem {
-		display: grid;
-		place-items: center;
-		width: 72px;
-		height: 72px;
-		border-radius: 12px;
-		border: 1px solid rgb(var(--fg) / 0.12);
-		background: rgb(var(--bg) / 0.72);
-		transition: border-color 180ms ease;
-	}
-	.edition-emblem-java {
-		border-color: rgb(var(--success) / 0.35);
-		box-shadow: 0 0 26px rgb(var(--success) / 0.16);
-	}
-	.edition-emblem-bedrock {
-		border-color: rgb(var(--info) / 0.35);
-		box-shadow: 0 0 26px rgb(var(--info) / 0.16);
-	}
-	.edition-cta {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 10px;
-		padding: 10px 14px;
-		border-radius: 10px;
-		font-size: 13px;
-		font-weight: 600;
-		border: 1px solid rgb(var(--fg) / 0.12);
-		background: rgb(var(--bg) / 0.55);
-		transition: background-color 180ms ease, border-color 180ms ease;
-	}
-	.edition-cta-java {
-		color: rgb(var(--success));
-	}
-	.edition-java:hover .edition-cta-java {
-		background: rgb(var(--success) / 0.14);
-		border-color: rgb(var(--success) / 0.45);
-	}
-	.edition-cta-bedrock {
-		color: rgb(var(--info));
-	}
-	.edition-bedrock:hover .edition-cta-bedrock {
-		background: rgb(var(--info) / 0.14);
-		border-color: rgb(var(--info) / 0.45);
 	}
 	.loader-card:hover {
 		translate: 0 -1px;

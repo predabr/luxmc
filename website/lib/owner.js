@@ -1,6 +1,17 @@
+function ownerIds(ownerSocialId) {
+  if (!ownerSocialId) return [];
+  return ownerSocialId.split(",").map((entry) => entry.trim()).filter(Boolean);
+}
+function primaryOwnerId(ownerSocialId) {
+  return ownerIds(ownerSocialId)[0] ?? null;
+}
 function isOwnerIdentity(ownerSocialId, userId) {
-  return Boolean(ownerSocialId && userId && userId === ownerSocialId);
+  if (!ownerSocialId || !userId) return false;
+  const normalizedUser = userId.trim().toLowerCase();
+  return ownerIds(ownerSocialId).some((entry) => entry.toLowerCase() === normalizedUser);
 }
 export {
-  isOwnerIdentity
+  isOwnerIdentity,
+  ownerIds,
+  primaryOwnerId
 };

@@ -33,7 +33,7 @@ describe("catalog search cache", () => {
         mock.invoke.mockResolvedValue([]);
         const { modsSearch } = await import("../mods");
         await modsSearch("pack", "");
-        time.mockReturnValue(130000);
+        time.mockReturnValue(310000);
         await modsSearch("pack", "");
         expect(mock.invoke).toHaveBeenCalledTimes(2);
     });

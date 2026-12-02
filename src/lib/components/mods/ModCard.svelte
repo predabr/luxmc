@@ -81,16 +81,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		bannerAspect = image.naturalWidth / Math.max(1, image.naturalHeight);
 		const isIcon = image.getAttribute('src') === item.iconUrl;
 		const needsBetterBanner = isModpack && !isIcon && (image.naturalWidth < 480 || bannerAspect <= 1.2 || bannerAspect >= 4);
-		if (needsBetterBanner) {
-			requestGallery(true);
-			if (bannerAttempt + 1 < bannerCandidates.length) {
-				bannerLoaded = false;
-				bannerAttempt += 1;
-				return;
-			}
+		if (needsBetterBanner && bannerAttempt + 1 < bannerCandidates.length) {
+			bannerAttempt += 1;
+			bannerLoaded = false;
+			return;
 		}
 		bannerLoaded = true;
-		if (!isIcon && image.naturalWidth < image.clientWidth) requestGallery(true);
+		if (!isIcon && !logoArtwork && image.naturalWidth < image.clientWidth) requestGallery(true);
 	}
 
 	function handleCoverError() {
@@ -135,7 +132,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		galleryRequested = key;
 		void catalogGallery(item.source, item.sourceId).then(urls => {
 			if (artworkKey !== key || !urls.length) return;
-			galleryUrls = [...new Set(urls.filter(url => url !== item.iconUrl))];
+			const filtered = [...new Set(urls.filter(url => url !== item.iconUrl))];
+			if (!filtered.length) return;
+			if (bannerLoaded && !logoArtwork && effectiveBanner && effectiveBanner !== item.iconUrl) return;
+			galleryUrls = filtered;
 			bannerAttempt = 0;
 		});
 	}
@@ -180,7 +180,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
                 referrerpolicy="no-referrer"
 				class="catalog-cover-image relative h-full w-full object-cover transition-opacity duration-150"
 				class:catalog-cover-icon={iconCover}
-				class:catalog-cover-contained={bannerAspect <= 1.2}
                 style:object-position="50% 50%"
                 style:opacity={bannerLoaded ? 1 : 0}
 			/>
@@ -256,7 +255,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 <style>
 	.catalog-card { contain: layout; font-family: var(--font-sans, Inter, sans-serif); border-radius: 24px; }
     .catalog-cover { border-bottom: 1px solid rgb(var(--border)); }
-    .catalog-cover-image { display: block; object-fit:cover; }
+    .catalog-cover-image { display: block; object-fit: cover; }
     .catalog-cover-image.catalog-cover-icon { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; object-fit: cover; }
     .catalog-cover-fallback-icon :global(img) { width: 100%; height: 100%; border-radius: 0; object-fit: cover; opacity: .8; }
     .catalog-cover-loading { background: linear-gradient(110deg, transparent 20%, rgb(var(--fg) / .04) 42%, transparent 64%); }

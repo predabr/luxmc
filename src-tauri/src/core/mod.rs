@@ -2,6 +2,7 @@ pub mod auth;
 pub mod cache;
 pub mod doctor;
 pub mod downloader;
+pub mod download_root;
 pub mod hooks;
 pub mod java;
 pub mod launcher;

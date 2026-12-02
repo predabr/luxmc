@@ -2,14 +2,14 @@
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { button as launcherButton } from "$lib/components/ui/button";
 	import { onMount } from "svelte";
-	import { LogOut, LogIn, User, Settings, CircleCheck, Users, Plus, Check } from "lucide-svelte";
+	import { LogOut, LogIn, User, Settings, CircleCheck, Users, Plus, Check, Trash2 } from "lucide-svelte";
 	import Button from "./Button.svelte";
 	import MicrosoftLogo from "./MicrosoftLogo.svelte";
 	import AccountLoginModal from "$lib/components/profile/AccountLoginModal.svelte";
 	import { account, saveCurrentAccount } from "$lib/stores/account.svelte";
 	import { activeSkinStore } from "$lib/stores/skin.svelte";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
-	import { authAccounts, authSwitchAccount } from "$lib/api";
+	import { appRestart, authAccounts, authRemove, authSwitchAccount } from "$lib/api";
 	import { toast } from "$lib/stores/toasts.svelte";
 
 	const { t } = useTranslation();
@@ -70,6 +70,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		toast(uiText("ui.9d8b8ef2c83318b4"), "info");
 	}
 
+	async function handleRemoveAccount(uuid: string) {
+		try {
+			await authRemove(uuid);
+			await loadAccounts();
+			toast("Conta removida do launcher.", "success");
+		} catch (error) {
+			toast(`Não foi possível remover a conta: ${String(error)}`, "error");
+		}
+	}
+
 	function toggleMenu() {
 		showMenu = !showMenu;
 		if (showMenu) {
@@ -98,19 +108,27 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 
 	async function handleSwitchAccount(acc: { id: string; username: string; uuid: string; accessToken: string | null; expiresAt: string | null }) {
+		if (acc.id === account.value?.id || acc.uuid === account.value?.uuid) return;
 		try {
-			await authSwitchAccount(acc.uuid);
-		} catch {}
-		const newAcc = {
-			id: acc.id,
-			username: acc.username,
-			uuid: acc.uuid,
-			minecraftToken: acc.accessToken || "",
-			expiresAt: acc.expiresAt ? new Date(acc.expiresAt).getTime() : 0
-		};
-		account.value = newAcc;
-		void saveCurrentAccount(newAcc);
-		showMenu = false;
+			const switched = await authSwitchAccount(acc.uuid);
+			const fallbackExpiry = acc.expiresAt ? new Date(acc.expiresAt).getTime() : 0;
+			const newAcc = {
+				id: switched.id || acc.id,
+				username: switched.username || acc.username,
+				uuid: switched.uuid || acc.uuid,
+				minecraftToken: switched.accessToken || acc.accessToken || "",
+				expiresAt: switched.expiresAt ? (switched.expiresAt < 1e11 ? switched.expiresAt * 1000 : switched.expiresAt) : fallbackExpiry,
+				skinUrl: switched.skinUrl,
+				skinVariant: switched.skinVariant,
+				capeUrl: switched.capeUrl
+			};
+			await saveCurrentAccount(newAcc);
+			showMenu = false;
+			toast(`Conta alterada para ${newAcc.username}. Reiniciando o Luxmc…`, "success");
+			await appRestart();
+		} catch (error) {
+			toast(`Não foi possível trocar de conta: ${String(error)}`, "error");
+		}
 	}
 </script>
 
@@ -175,15 +193,18 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				</div>
 
 				<!-- Saved accounts list -->
-				{#if savedAccounts.length > 1}
+				{#if savedAccounts.length > 0}
 					<div class="p-2 border-b border-fg/5 max-h-36 overflow-y-auto custom-scrollbar">
 						<div class="text-[9px] font-extrabold text-fg/40 uppercase px-2 py-1">{uiText("settings.switchAccount")}</div>
 						{#each savedAccounts as acc}
-							{@const isActive = acc.username.toLowerCase() === account.value.username.toLowerCase()}
-							<button 
-								type="button"
+							{@const isActive = acc.id === account.value.id || acc.uuid === account.value.uuid}
+							<!-- svelte-ignore a11y_no_static_element_interactions -->
+							<div
+								role="button"
+								tabindex="0"
 								class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {isActive ? 'bg-brand-500/10 text-brand-500 font-bold border border-brand-500/20' : 'text-fg/60 hover:text-fg hover:bg-fg/5'}"
-								onclick={() => handleSwitchAccount(acc)}
+								onclick={() => void handleSwitchAccount(acc)}
+								onkeydown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); void handleSwitchAccount(acc); } }}
 							>
 								<div class="flex items-center gap-2 min-w-0">
 									<img loading="lazy" decoding="async" 
@@ -196,8 +217,17 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								</div>
 								{#if isActive}
 									<Check class="w-3.5 h-3.5 text-brand-500" />
+								{:else}
+									<span
+										role="button"
+										tabindex="0"
+										aria-label={`Remover conta ${acc.username}`}
+										class="ml-2 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-fg/40 hover:bg-danger/10 hover:text-danger"
+										onclick={(event) => { event.stopPropagation(); void handleRemoveAccount(acc.uuid); }}
+										onkeydown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); void handleRemoveAccount(acc.uuid); } }}
+									><Trash2 class="w-3 h-3" /></span>
 								{/if}
-							</button>
+							</div>
 						{/each}
 					</div>
 				{/if}

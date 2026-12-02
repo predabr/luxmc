@@ -5,7 +5,7 @@ const secondary = "launcher-button--secondary border border-fg/[0.14] bg-fg/[0.1
 const brandOutline = "launcher-button--brand-outline border border-brand-500/60 bg-brand-500/[0.08] text-brand-400 hover:bg-brand-500/[0.16] active:bg-brand-500/[0.22] rounded-sm";
 
 export const button = tv({
-    base: "launcher-button relative inline-flex shrink-0 items-center justify-center gap-2 overflow-hidden rounded-sm font-sans font-semibold leading-none whitespace-nowrap transition-[background-color,border-color,color,box-shadow] duration-150 ease-out touch-manipulation select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 motion-reduce:transition-none",
+    base: "launcher-button relative inline-flex shrink-0 items-center justify-center gap-2 overflow-hidden rounded-sm font-sans font-semibold leading-none whitespace-nowrap transition-colors duration-75 ease-out touch-manipulation select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 motion-reduce:transition-none",
     variants: {
         variant: {
             solid: primary,

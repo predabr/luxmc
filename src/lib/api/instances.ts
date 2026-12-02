@@ -240,6 +240,10 @@ export async function instanceFileTree(profileId: string, subPath?: string): Pro
 	return api.invoke("instance_file_tree", { profileId, subPath });
 }
 
+export async function instanceSyncModCount(profileId: string): Promise<number> {
+	return api.invoke<number>("instance_sync_mod_count", { profileId });
+}
+
 export async function instanceFileRead(profileId: string, path: string): Promise<string> {
 	return api.invoke<string>("instance_file_read", { profileId, path });
 }

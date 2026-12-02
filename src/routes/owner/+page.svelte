@@ -1,10 +1,9 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    import { Users, Gamepad2, ShieldCheck, Search, LoaderCircle, ArrowLeft, ArrowRight, RefreshCw, Tags, Trash2 } from 'lucide-svelte';
+    import { Users, Gamepad2, ShieldCheck, Search, LoaderCircle, ArrowLeft, ArrowRight, RefreshCw, Tags, Trash2, Crown } from 'lucide-svelte';
     import { friendsState } from '$lib/stores/friends.svelte';
-    import { account } from '$lib/stores/account.svelte';
     import { isOwnerRole } from '$lib/utils/owner';
-    import { ownerUsers, ownerSetTags, ownerDeleteProfile, type OwnerOverview, type OwnerUser } from '$lib/api/owner';
+    import { ownerUsers, ownerSetTags, ownerSetPlan, ownerDeleteProfile, type OwnerOverview, type OwnerUser } from '$lib/api/owner';
     import Modal from '$lib/components/ui/Modal.svelte';
     import MinecraftAvatar from '$lib/components/ui/MinecraftAvatar.svelte';
     import ProfileBadge from '$lib/components/ui/ProfileBadge.svelte';
@@ -16,6 +15,7 @@
     let busy = $state(false);
     let error = $state('');
     let saving = $state('');
+    let planSaving = $state('');
     let drafts = $state<Record<string,string>>({});
     let updatedAt = $state('');
     let deletion = $state<OwnerUser | null>(null);
@@ -39,11 +39,41 @@
     });
     $effect(() => { if (allowed && !overview && !busy && !error) void refresh(); });
     async function save(user: OwnerUser, tags: string[]) {
-        if (saving) return;
+        if (saving || planSaving) return;
         saving = user.id; error = '';
-        try { const saved = await ownerSetTags(friendsState.accountId,user.id,tags); if (overview) overview.users = overview.users.map(item => item.id === user.id ? {...item,tags:saved} : item); drafts[user.id] = ''; if (user.id === friendsState.me?.id) await friendsState.refreshProfile(); await friendsState.refresh(); }
+        try {
+            const seen = new Set<string>();
+            const cleanTags = tags.map(t => t.trim()).filter(Boolean).filter(t => { const k = t.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 5);
+            const saved = await ownerSetTags(friendsState.accountId,user.id,cleanTags);
+            if (overview) overview.users = overview.users.map(item => item.id === user.id ? {...item,tags:saved} : item);
+            drafts[user.id] = '';
+            if (user.id === friendsState.me?.id) await friendsState.refreshProfile();
+            await friendsState.refresh();
+        }
         catch (failure) { error = String(failure); }
         finally { saving = ''; }
+    }
+    async function grantPlan(user: OwnerUser, plan: 'free' | 'plus' | 'pro', days = 30) {
+        if (saving || planSaving) return;
+        planSaving = `${user.id}:${plan}`; error = '';
+        try {
+            const result = await ownerSetPlan(friendsState.accountId, user.id, plan, days);
+            if (overview) {
+                overview.users = overview.users.map(item => item.id === user.id
+                    ? { ...item, plan: result.plan, planExpiresAt: result.expiresAt, tags: result.tags }
+                    : item);
+            }
+            if (user.id === friendsState.me?.id) await friendsState.refreshProfile();
+            await friendsState.refresh();
+        } catch (failure) {
+            error = String(failure);
+        } finally {
+            planSaving = '';
+        }
+    }
+    function formatPlanExpiry(ts: number | null | undefined): string {
+        if (!ts) return '';
+        return new Date(ts * 1000).toLocaleDateString('pt-BR');
     }
     function askDelete(user: OwnerUser) { deletion = user; confirmation = ''; deletionError = ''; }
     function closeDelete() { if (!deleting) deletion = null; }
@@ -63,34 +93,65 @@
 <svelte:head><title>Administração · Luxmc</title></svelte:head>
 <div class="mx-auto w-full max-w-6xl space-y-6 pb-10" use:pageMotion={'owner'}>
     <a href="/friends" class={button({variant:'ghost',size:'sm'})}><ArrowLeft class="h-4 w-4" />Amigos</a>
-    <header class="product-header rounded-3xl border border-brand-400/20 bg-bg-elevated luxmc-card p-6"><p class="page-eyebrow flex items-center gap-2"><ShieldCheck class="h-4 w-4" />Acesso do dono</p><h1 class="mt-3 text-3xl font-semibold text-fg">Comunidade Luxmc</h1><p class="mt-2 text-sm text-fg-muted">Acompanhe a comunidade. Só você pode editar as tags e remover perfis; as tags aparecem para todos no Luxmc.</p></header>
+    <header class="product-header rounded-3xl border border-brand-400/20 bg-bg-elevated luxmc-card p-6"><p class="page-eyebrow flex items-center gap-2"><ShieldCheck class="h-4 w-4" />Acesso do dono</p><h1 class="mt-3 text-3xl font-semibold text-fg">Comunidade Luxmc</h1><p class="mt-2 text-sm text-fg-muted">Acompanhe a comunidade, conceda planos Plus/Pro e gerencie tags e perfis.</p></header>
     {#if !allowed}<p role="status" class="rounded-3xl border border-border bg-bg-elevated luxmc-card p-6 text-sm text-fg-muted">Este painel está disponível apenas para a conta autenticada do dono.</p>{:else}
         {#if error}<p role="alert" class="rounded-2xl border border-danger/25 bg-danger/10 p-4 text-sm text-danger">{error}</p>{/if}
-        <div class="grid gap-4 sm:grid-cols-3">{#each [{label:'Online agora',value:overview?.stats.online,icon:Users},{label:'Jogando agora',value:overview?.stats.playing,icon:Gamepad2},{label:'Perfis cadastrados',value:overview?.stats.total,icon:ShieldCheck}] as metric}<section class="rounded-3xl border border-border bg-bg-elevated luxmc-card p-5"><metric.icon class="h-5 w-5 text-brand-400" /><p class="mt-4 text-3xl font-semibold text-fg">{metric.value ?? '—'}</p><p class="mt-1 text-sm text-fg-muted">{metric.label}</p></section>{/each}</div>
+        <div class="grid gap-4 sm:grid-cols-3">{#each [{label:'Online agora',value:overview?.stats.online,icon:Users},{label:'Jogando agora',value:overview?.stats.playing,icon:Gamepad2},{label:'Perfis cadastrados',value:overview?.stats.total,icon:ShieldCheck}] as metric (metric.label)}<section class="rounded-3xl border border-border bg-bg-elevated luxmc-card p-5"><metric.icon class="h-5 w-5 text-brand-400" /><p class="mt-4 text-3xl font-semibold text-fg">{metric.value ?? '—'}</p><p class="mt-1 text-sm text-fg-muted">{metric.label}</p></section>{/each}</div>
         <section class="overflow-hidden rounded-3xl border border-border bg-bg-elevated luxmc-card"><form class="flex flex-wrap items-center gap-3 border-b border-border p-5" onsubmit={(event) => {event.preventDefault(); void refresh(query,0);}}><label class="relative min-w-56 flex-1"><span class="sr-only">Buscar usuário</span><Search class="absolute left-3 top-3.5 h-4 w-4 text-fg-muted" /><input bind:value={query} maxlength="80" placeholder="Buscar nome ou perfil" class="w-full rounded-sm border border-fg/[0.08] bg-fg/[0.07] py-3 pl-10 pr-4 text-sm text-fg" /></label><button type="submit" class={button({variant:'primary'})} disabled={busy}>Buscar</button><button type="button" aria-label="Atualizar usuários" class={button({variant:'secondary'})} disabled={busy} onclick={() => refresh()}>{#if busy}<LoaderCircle class="h-4 w-4 animate-spin" />{:else}<RefreshCw class="h-4 w-4" />{/if}</button></form>
             <div class="space-y-3 p-5">
                 {#each overview?.users ?? [] as user (user.id)}
                     <article class="rounded-2xl border border-border bg-bg/35 p-4">
                         <div class="flex flex-wrap items-center gap-3">
                             <MinecraftAvatar username={user.username} avatarUrl={user.avatarUrl} status={user.status === 'offline' ? 'offline' : 'online'} class="h-12 w-12" />
-                            <div class="min-w-0 flex-1"><p class="truncate font-semibold text-fg">{user.displayName || user.username}</p><p class="mt-1 text-xs text-fg-muted">{user.username} · {user.status === 'in_game' ? 'Jogando' : user.status === 'online' ? 'Online' : 'Offline'}</p></div>
-                            {#if user.id === friendsState.me?.id}<span class="rounded-full bg-brand-500/10 px-3 py-1 text-xs text-brand-400">Você</span>{:else}<button type="button" aria-label={`Excluir perfil de ${user.username}`} class={button({variant:'ghostDanger',size:'sm'})} disabled={!!saving || deleting} onclick={() => askDelete(user)}><Trash2 class="h-4 w-4" />Excluir perfil</button>{/if}
+                            <div class="min-w-0 flex-1">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <p class="truncate font-semibold text-fg">{user.displayName || user.username}</p>
+                                    {#if user.plan === 'pro'}
+                                        <span class="inline-flex items-center gap-1 rounded-full border border-amethyst-400/35 bg-amethyst-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amethyst-300"><Crown class="h-3 w-3" />Pro {user.planExpiresAt ? `· até ${formatPlanExpiry(user.planExpiresAt)}` : ''}</span>
+                                    {:else if user.plan === 'plus'}
+                                        <span class="inline-flex items-center gap-1 rounded-full border border-brand-400/35 bg-brand-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-brand-300"><Crown class="h-3 w-3" />Plus {user.planExpiresAt ? `· até ${formatPlanExpiry(user.planExpiresAt)}` : ''}</span>
+                                    {:else}
+                                        <span class="rounded-full border border-fg/10 bg-fg/5 px-2.5 py-0.5 text-[11px] font-medium text-fg-muted">Plano Grátis</span>
+                                    {/if}
+                                </div>
+                                <p class="mt-1 text-xs text-fg-muted">{user.username} · {user.status === 'in_game' ? 'Jogando' : user.status === 'online' ? 'Online' : 'Offline'}</p>
+                            </div>
+                            {#if user.id === friendsState.me?.id}<span class="rounded-full bg-brand-500/10 px-3 py-1 text-xs text-brand-400">Você</span>{:else}<button type="button" aria-label={`Excluir perfil de ${user.username}`} class={button({variant:'ghostDanger',size:'sm'})} disabled={!!saving || !!planSaving || deleting} onclick={() => askDelete(user)}><Trash2 class="h-4 w-4" />Excluir perfil</button>{/if}
                         </div>
-                        <div class="mt-5 rounded-xl border border-border bg-bg-elevated/40 p-3.5">
+
+                        <div class="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-bg-elevated/40 p-3">
+                            <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-fg-muted mr-1"><Crown class="h-3.5 w-3.5 text-brand-400" />Conceder plano:</span>
+                            <button type="button" disabled={!!saving || !!planSaving} onclick={() => void grantPlan(user, 'plus', 30)} class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] border border-brand-400/30 bg-brand-500/12 px-3 text-xs font-semibold text-brand-300 transition-colors hover:bg-brand-500/22 disabled:opacity-50">
+                                {planSaving === `${user.id}:plus` ? 'Salvando…' : 'Plus (30d)'}
+                            </button>
+                            <button type="button" disabled={!!saving || !!planSaving} onclick={() => void grantPlan(user, 'pro', 30)} class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] border border-amethyst-400/35 bg-amethyst-500/15 px-3 text-xs font-semibold text-amethyst-300 transition-colors hover:bg-amethyst-500/25 disabled:opacity-50">
+                                {planSaving === `${user.id}:pro` ? 'Salvando…' : 'Pro (30d)'}
+                            </button>
+                            <button type="button" disabled={!!saving || !!planSaving} onclick={() => void grantPlan(user, 'pro', 365)} class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] border border-amethyst-400/35 bg-amethyst-500/20 px-3 text-xs font-semibold text-amethyst-200 transition-colors hover:bg-amethyst-500/30 disabled:opacity-50">
+                                Pro (1 ano)
+                            </button>
+                            {#if user.plan && user.plan !== 'free'}
+                                <button type="button" disabled={!!saving || !!planSaving} onclick={() => void grantPlan(user, 'free', 0)} class="ml-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] border border-danger/30 bg-danger/10 px-3 text-xs font-semibold text-danger transition-colors hover:bg-danger/20 disabled:opacity-50">
+                                    Remover plano
+                                </button>
+                            {/if}
+                        </div>
+
+                        <div class="mt-3 rounded-xl border border-border bg-bg-elevated/40 p-3.5">
                             <div class="mb-3 flex items-center gap-2 text-[11px] font-medium text-fg-muted"><Tags class="h-3.5 w-3.5" /><span>Tags do perfil</span><span class="ml-auto tabular-nums">{user.tags.length}/5</span></div>
                             <div class="flex min-h-9 flex-wrap items-center gap-2">
-                                {#each user.tags as tag (tag)}<ProfileBadge label={tag} size="md" action="remove" disabled={!!saving} onaction={() => save(user,user.tags.filter(value => value !== tag))} />{:else}<p class="text-xs text-fg-subtle">Escolha uma tag abaixo para destacar este perfil.</p>{/each}
+                                {#each user.tags as tag (tag)}<ProfileBadge label={tag} size="md" action="remove" disabled={!!saving || !!planSaving} onaction={() => save(user,user.tags.filter(value => value !== tag))} />{:else}<p class="text-xs text-fg-subtle">Escolha uma tag abaixo para destacar este perfil.</p>{/each}
                             </div>
                             <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
-                                {#each ['Testador','Amigo','Plus','Pro'].filter(tag => !user.tags.includes(tag)) as tag}<ProfileBadge label={tag} action="add" disabled={!!saving || user.tags.length >= 5} onaction={() => save(user,[...user.tags,tag])} />{/each}
-                                <form class="flex min-w-0 flex-wrap gap-2 sm:ml-auto" onsubmit={(event) => {event.preventDefault(); const tag = drafts[user.id]?.trim(); if (tag) void save(user,[...user.tags,tag]);}}><input aria-label={`Nova tag para ${user.username}`} bind:value={drafts[user.id]} maxlength="24" placeholder="Tag personalizada" disabled={user.tags.length >= 5} class="w-40 rounded-lg border border-border bg-bg px-3 py-2 text-xs text-fg" /><button type="submit" disabled={!!saving || user.tags.length >= 5 || !drafts[user.id]?.trim()} class={button({variant:'secondary',size:'sm'})}>{saving === user.id ? 'Salvando…' : 'Adicionar'}</button></form>
+                                {#each ['Testador','Amigo','Plus','Pro'].filter(tag => !user.tags.some(existing => existing.toLowerCase() === tag.toLowerCase())) as tag (tag)}<ProfileBadge label={tag} action="add" disabled={!!saving || !!planSaving || user.tags.length >= 5} onaction={() => save(user,[...user.tags,tag])} />{/each}
+                                <form class="flex min-w-0 flex-wrap gap-2 sm:ml-auto" onsubmit={(event) => {event.preventDefault(); const tag = drafts[user.id]?.trim(); if (tag) void save(user,[...user.tags,tag]);}}><input aria-label={`Nova tag para ${user.username}`} bind:value={drafts[user.id]} maxlength="24" placeholder="Tag personalizada" disabled={user.tags.length >= 5} class="w-40 rounded-lg border border-border bg-bg px-3 py-2 text-xs text-fg" /><button type="submit" disabled={!!saving || !!planSaving || user.tags.length >= 5 || !drafts[user.id]?.trim()} class={button({variant:'secondary',size:'sm'})}>{saving === user.id ? 'Salvando…' : 'Adicionar'}</button></form>
                             </div>
                         </div>
                     </article>
                 {:else}{#if !busy}<p class="p-5 text-center text-sm text-fg-muted">Nenhum perfil encontrado.</p>{/if}{/each}
             </div>
             <footer class="flex flex-wrap items-center justify-between gap-3 border-t border-border p-5 text-xs text-fg-muted"><p>{overview?.total ?? 0} perfis nesta busca · {updatedAt ? `Atualizado às ${updatedAt}` : 'Carregando…'}</p><div class="flex gap-2"><button class={button({variant:'secondary',size:'sm'})} disabled={busy || offset === 0} onclick={() => refresh(query,Math.max(0,offset-24))}><ArrowLeft class="h-4 w-4" />Anterior</button><button class={button({variant:'secondary',size:'sm'})} disabled={busy || overview?.nextOffset == null} onclick={() => refresh(query,overview!.nextOffset!)}>Próxima<ArrowRight class="h-4 w-4" /></button></div></footer>
-        </section><p class="text-xs leading-5 text-fg-muted">A contagem usa a presença recebida nos últimos 75 segundos. Perfis sem conexão ou com presença desativada não entram no total online. As tags são públicas e não concedem permissões de administração.</p>
+        </section><p class="text-xs leading-5 text-fg-muted">A contagem usa a presença recebida nos últimos 75 segundos. Conceder Plus ou Pro ativa o plano imediatamente no banco de dados e sincroniza a badge do perfil.</p>
     {/if}
 </div>
 
