@@ -83,6 +83,12 @@
 
 		let cancelled = false;
 		void (async () => {
+			const waitReadyStart = Date.now();
+			while (!ready && !cancelled && Date.now() - waitReadyStart < 2500) {
+				await new Promise((resolve) => setTimeout(resolve, 40));
+			}
+			if (cancelled) return;
+
 			if (settings.value.autoCheckUpdates !== false) {
 				stageLabel = "Verificando atualizações…";
 				progress = 18;
