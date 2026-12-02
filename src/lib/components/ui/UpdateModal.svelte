@@ -83,9 +83,10 @@
 			</div>
 
 			{#if updaterStore.updateError && !updaterStore.isUpdating}
-				<p class="mt-3 rounded-xl border border-danger/25 bg-danger/10 px-3 py-2 text-[11.5px] text-danger">
-					{updaterStore.updateError}
-				</p>
+				<div class="mt-3 rounded-xl border border-danger/25 bg-danger/10 px-3 py-2 text-[11.5px] text-danger">
+					<p class="font-semibold">Não foi possível concluir a atualização</p>
+					<p class="mt-0.5 text-danger/90">{updaterStore.updateError}</p>
+				</div>
 			{/if}
 
 			{#if updaterStore.isUpdating}
@@ -116,7 +117,7 @@
 						onclick={() => updaterStore.startUpdate()}
 					>
 						<ArrowUpRight class="h-3.5 w-3.5" />
-						{updaterStore.updateError ? "Tentar novamente" : "Atualizar agora"}
+						{updaterStore.updateError ? "Tentar atualizar novamente" : "Atualizar agora"}
 					</button>
 					<button
 						type="button"

@@ -83,23 +83,25 @@
 
 		let cancelled = false;
 		void (async () => {
-			stageLabel = "Verificando atualizações…";
-			progress = 18;
-			try {
-				await Promise.race([
-					updaterStore.check(false),
-					new Promise((resolve) => setTimeout(resolve, 3500))
-				]);
-			} catch {}
-			if (cancelled) return;
+			if (settings.value.autoCheckUpdates !== false) {
+				stageLabel = "Verificando atualizações…";
+				progress = 18;
+				try {
+					await Promise.race([
+						updaterStore.check(false),
+						new Promise((resolve) => setTimeout(resolve, 3500))
+					]);
+				} catch {}
+				if (cancelled) return;
 
-			if (updaterStore.updateAvailable && updaterStore.downloadUrl) {
-				updaterStore.showModal = false;
-				updateRequired = true;
-				clearTimeout(safetyTimer);
-				stageLabel = "Atualização obrigatória encontrada";
-				progress = 100;
-				return;
+				if (updaterStore.updateAvailable && updaterStore.downloadUrl) {
+					updaterStore.showModal = false;
+					updateRequired = true;
+					clearTimeout(safetyTimer);
+					stageLabel = "Atualização obrigatória encontrada";
+					progress = 100;
+					return;
+				}
 			}
 
 			const pageSize = settings.value.catalogPageSize || 36;
