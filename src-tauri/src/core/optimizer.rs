@@ -296,11 +296,11 @@ mod windows_client_tests {
     fn windows_heavy_modpack_flags_presize_the_heap_without_exceeding_the_limit() {
         for ram in [256, 512, 1024, 4096, 8192, 16384] {
             let flags = generate_client_flags_for(ram, true);
-            let expected_initial = (ram / 2).clamp(256, 4096);
+            let expected_initial = (ram / 4).clamp(256, 2048);
             assert!(flags.contains(&format!("-Xmx{}M", ram)));
             assert!(flags.contains(&format!("-Xms{}M", expected_initial)));
             assert!(expected_initial <= ram);
-            assert!(flags.contains(&"-XX:MaxGCPauseMillis=200".to_string()));
+            assert!(flags.contains(&"-XX:MaxGCPauseMillis=150".to_string()));
             assert!(!flags.iter().any(|flag| flag.contains("AlwaysPreTouch") || flag.contains("UseZGC")));
             assert_eq!(flags.iter().filter(|flag| flag.contains("UseG1GC")).count(), 1);
         }

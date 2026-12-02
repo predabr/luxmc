@@ -363,7 +363,7 @@ pub fn scan_mods_directory(mods_dir: &Path) -> ShieldScanResult {
 }
 
 pub(crate) fn enforce_scan(result: &ShieldScanResult) -> AppResult<()> {
-    if let Some(threat) = result.threats.iter().find(|threat| threat.severity == "critical") {
+    if let Some(threat) = result.threats.iter().find(|threat| threat.severity == "critical" || threat.code == "scan_incomplete") {
         return Err(AppError::InvalidState(format!("Luxmc Shield bloqueou o lançamento: {} — {}. {}", threat.file_name, threat.threat_type, threat.description)));
     }
     Ok(())

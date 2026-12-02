@@ -2181,7 +2181,7 @@ mod download_cancellation_tests {
         let mut archive = zip::ZipWriter::new(file);
         archive.start_file("icon.png", zip::write::FileOptions::default()).unwrap();
         let mut png = std::io::Cursor::new(Vec::new());
-        image::DynamicImage::new_rgba8(16, 16).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        image::DynamicImage::new_rgba8(64, 64).write_to(&mut png, image::ImageFormat::Png).unwrap();
         std::io::Write::write_all(&mut archive, &png.into_inner()).unwrap();
         archive.finish().unwrap();
         let original = std::fs::read(&path).unwrap();
