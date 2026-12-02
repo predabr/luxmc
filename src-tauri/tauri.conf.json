@@ -4,9 +4,9 @@
   "version": "4.1.2",
   "identifier": "io.github.luxmc.Luxmc",
   "build": {
-    "beforeDevCommand": "node_modules\\.bin\\vite.cmd dev",
+    "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "node_modules\\.bin\\vite.cmd build",
+    "beforeBuildCommand": "pnpm build",
     "frontendDist": "../build"
   },
   "app": {
