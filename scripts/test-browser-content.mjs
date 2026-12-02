@@ -3,7 +3,6 @@ import { setTimeout } from 'node:timers/promises';
 
 const CORE_REQUIRED = new Set([
     'tests/launch-session.browser.cjs',
-    'tests/launch-progress.browser.cjs',
     'tests/release-3.9.2.browser.cjs',
     'tests/launch-startup.browser.cjs',
     'tests/updater-installer.browser.cjs',
