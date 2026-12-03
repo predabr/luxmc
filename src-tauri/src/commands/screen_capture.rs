@@ -679,7 +679,7 @@ mod linux {
             }
         }
 
-        if let Ok(display) = std::env::var("DISPLAY").filter(|d| !d.is_empty()) {
+        if let Some(display) = std::env::var("DISPLAY").ok().filter(|d| !d.is_empty()) {
             if which::which("ffmpeg").is_ok() {
                 let target_w = max_w.clamp(320, screen_w.max(320) as u32);
                 let target_h = max_h.clamp(240, screen_h.max(240) as u32);

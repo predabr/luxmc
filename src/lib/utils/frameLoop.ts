@@ -16,7 +16,7 @@ function tick(now: number) {
 	try {
 		for (const animation of [...animations]) {
 			if (!animations.has(animation)) continue;
-			if (animation.interval > 0 && animation.next !== undefined && now < animation.next - 0.5) continue;
+			if (animation.interval > 0 && animation.next !== undefined && now < animation.next - 1.5) continue;
 			try {
 				animation.render(now);
 			} catch (error) {
@@ -38,8 +38,7 @@ function tick(now: number) {
 
 export function frameLoop(render: (now: number) => void, fps: number): () => void {
 	const clampedFps = Math.max(1, Math.min(120, fps));
-	// Run natively on every rAF VSync tick for >= 58 FPS targets so 60Hz displays never skip every other frame.
-	const interval = clampedFps >= 58 ? 0 : 1000 / clampedFps;
+	const interval = 1000 / clampedFps;
 	const animation: Animation = { render, interval };
 	animations.add(animation);
 	if (!ticking && !frame) schedule();
