@@ -1320,8 +1320,7 @@ export const voiceChat = {
 		}
 		if (!active) {
 			await this.joinOrCreateRoom();
-		}
-		screenError = ""; else {
+		} else {
 			panelOpen = true;
 		}
 		const alreadyConnected = participants.some((p) => p.id === friend.id && p.status === "connected");

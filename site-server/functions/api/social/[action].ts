@@ -235,7 +235,14 @@ export async function onRequest({ request, env, params, waitUntil }: SiteContext
                 if (blocked)
                     return respond({ error: "Perfil indisponível." }, 403);
                 const relation = await db.prepare("SELECT 1 FROM social_relationships WHERE pair_key = ? AND accepted = 1").bind([me.id, target].sort().join(':')).first();
-                const voicePeers = relation ? null : await db.prepare("SELECT 1 FROM social_voice_members a JOIN social_voice_members b ON a.room_id = b.room_id WHERE a.user_id = ? AND b.user_id = ? AND a.expires_at >= ? AND b.expires_at >= ? LIMIT 1").bind(me.id, target, now, now).first().catch(() => null);
+                let voicePeers = null;
+                if (!relation) {
+                    try {
+                        voicePeers = await db.prepare("SELECT 1 FROM social_voice_members a JOIN social_voice_members b ON a.room_id = b.room_id WHERE a.user_id = ? AND b.user_id = ? AND a.expires_at >= ? AND b.expires_at >= ? LIMIT 1").bind(me.id, target, now, now).first();
+                    } catch {
+                        voicePeers = null;
+                    }
+                }
                 if (!relation && !voicePeers)
                     return respond({ error: "Perfil indisponível." }, 403);
             }

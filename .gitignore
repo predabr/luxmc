@@ -43,3 +43,4 @@ __pycache__/
 *.pfx
 *.p12
 !packaging/security/release-public-key.pem
+.claude/
