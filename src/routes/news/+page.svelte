@@ -355,49 +355,52 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
         {/if}
 		{#if officialNews.length > 0}
 			{@const featured = officialNews[0]}
-			<div class="rounded-lg bg-bg-elevated border border-brand-500/30 shadow-2xl relative overflow-hidden group flex flex-col lg:flex-row">
-				<div class="lg:w-1/2 h-56 lg:h-auto relative overflow-hidden">
+			<article class="rounded-2xl bg-bg-elevated border border-brand-400/25 shadow-elevated relative overflow-hidden group flex flex-col lg:flex-row">
+				<div class="lg:w-1/2 h-60 lg:h-auto relative overflow-hidden bg-bg">
 					<img loading="lazy" decoding="async" 
 						src={featured.image} 
 						alt={featured.title} 
-						class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+						class="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
 					/>
-					<div class="absolute inset-0 bg-gradient-to-t lg:bg-gradient-to-r from-transparent via-bg-elevated/60 to-bg-elevated"></div>
+					<div class="absolute inset-0 bg-gradient-to-t lg:bg-gradient-to-r from-transparent via-bg-elevated/55 to-bg-elevated"></div>
+					<span class="absolute top-4 left-4 rounded-lg border border-brand-400/35 bg-bg-elevated/90 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-brand-300">
+						Destaque
+					</span>
 				</div>
 
-				<div class="lg:w-1/2 p-6 md:p-8 relative z-10 space-y-4 flex flex-col justify-between">
+				<div class="lg:w-1/2 p-6 md:p-7 relative z-10 space-y-4 flex flex-col justify-between">
 					<div class="space-y-3">
-						<div class="flex items-center gap-2.5 flex-wrap">
-							<span class="text-xs font-extrabold px-3 py-1 rounded-xs {featured.tagColor}">
+						<div class="flex items-center gap-2 flex-wrap">
+							<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-md border {featured.tagColor}">
 								{featured.tag}
 							</span>
 							{#if featured.version}
-								<span class="text-xs font-mono font-bold bg-fg/10 px-2.5 py-0.5 rounded-xs text-fg/90">
+								<span class="text-[11px] font-mono font-bold bg-fg/[0.08] border border-fg/10 px-2.5 py-0.5 rounded-md text-fg/90">
 									{featured.version}
 								</span>
 							{/if}
-							<span class="text-xs text-fg/40 flex items-center gap-1">
+							<span class="text-xs text-fg-muted flex items-center gap-1 ml-auto">
 								<Calendar class="w-3.5 h-3.5" />
 								{featured.date}
 							</span>
 						</div>
 
-						<h2 class="text-xl md:text-2xl font-black text-fg group-hover:text-brand-300 transition-colors">
+						<h2 class="text-xl md:text-2xl font-bold tracking-tight text-fg group-hover:text-brand-300 transition-colors">
 							{featured.title}
 						</h2>
 
-						<p class="text-xs md:text-sm text-fg/70 leading-relaxed">
+						<p class="text-xs md:text-sm text-fg-muted leading-relaxed">
 							{featured.summary}
 						</p>
 
 						{#if featured.highlights.length > 0}
-						<div class="pt-2">
-							<h3 class="text-xs font-bold uppercase tracking-wider text-brand-400 mb-2.5 flex items-center gap-1.5">
+						<div class="pt-1">
+							<h3 class="text-[11px] font-bold uppercase tracking-wider text-brand-400 mb-2 flex items-center gap-1.5">
 								<Sparkles class="w-3.5 h-3.5" /> {uiText("ui.f3bec1b7ad6df31a")}
 							</h3>
-							<div class="grid grid-cols-1 gap-2">
+							<div class="grid grid-cols-1 gap-1.5">
 								{#each featured.highlights.slice(0, 3) as hl}
-									<div class="flex items-start gap-2 text-xs text-fg/80 bg-fg/[0.03] border border-fg/5 p-2.5 rounded-sm">
+									<div class="flex items-start gap-2 text-xs text-fg/85 bg-bg-subtle/50 border border-fg/[0.06] px-3 py-2 rounded-lg">
 										<CheckCircle2 class="w-3.5 h-3.5 text-brand-400 shrink-0 mt-0.5" />
 										<span>{hl}</span>
 									</div>
@@ -407,7 +410,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 						{/if}
 					</div>
 
-					<div class="pt-3 flex items-center justify-end">
+					<div class="pt-2 flex items-center justify-end border-t border-fg/[0.07]">
 						<button
 							type="button"
 							onclick={() => openWebsite(featured.link)}
@@ -418,48 +421,51 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 						</button>
 					</div>
 				</div>
-			</div>
+			</article>
 		{/if}
 
 		<!-- Other Updates Grid -->
-		<div class="space-y-3 pt-2">
-			<h3 class="text-xs font-bold uppercase tracking-wider text-fg/50">{uiText("ui.f1bca52a404d541e")}</h3>
+		<div class="space-y-3 pt-1">
+			<div class="flex items-center justify-between">
+				<h3 class="text-xs font-bold uppercase tracking-wider text-fg-muted">{uiText("ui.f1bca52a404d541e")}</h3>
+				<span class="font-mono text-[11px] text-fg-subtle">{Math.max(0, officialNews.length - 1)} artigos</span>
+			</div>
 
-			<div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+			<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
 				{#each officialNews.slice(1) as article (article.id)}
-					<div class="rounded-3xl bg-bg-elevated border border-fg/10 hover:border-blue-500/30 transition-[color,background-color,border-color,box-shadow,transform,opacity] flex flex-col justify-between overflow-hidden shadow-lg group">
+					<article class="rounded-2xl bg-bg-elevated border border-fg/[0.1] hover:border-brand-400/40 transition-colors flex flex-col justify-between overflow-hidden shadow-soft group">
 						<div class="w-full h-36 relative overflow-hidden bg-bg">
 							<img loading="lazy" decoding="async" 
 								src={article.image} 
 								alt={article.title} 
-								class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+								class="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
 							/>
 							<div class="absolute inset-0 bg-gradient-to-t from-bg-elevated via-transparent to-transparent"></div>
 							<div class="absolute top-3 left-3">
-								<span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full {article.tagColor}">
+								<span class="text-[10px] font-bold px-2.5 py-0.5 rounded-md border {article.tagColor}">
 									{article.tag}
 								</span>
 							</div>
 						</div>
 
-						<div class="p-5 flex flex-col justify-between flex-1 gap-4">
-							<div class="space-y-2">
-								<div class="flex items-center justify-between text-[10px] text-fg/40">
-									<span class="font-mono font-bold text-fg/50">{article.version}</span>
+						<div class="p-4 flex flex-col justify-between flex-1 gap-3.5">
+							<div class="space-y-1.5">
+								<div class="flex items-center justify-between text-[10.5px] text-fg-subtle">
+									<span class="font-mono font-semibold text-fg-muted">{article.version || "Notícia"}</span>
 									<span>{article.date}</span>
 								</div>
 
-								<h4 class="text-xs font-bold text-fg group-hover:text-blue-300 transition-colors leading-snug line-clamp-2">
+								<h4 class="text-sm font-bold text-fg group-hover:text-brand-300 transition-colors leading-snug line-clamp-2">
 									{article.title}
 								</h4>
 
-								<p class="text-[11px] text-fg/50 leading-relaxed line-clamp-3">
+								<p class="text-xs text-fg-muted leading-relaxed line-clamp-3">
 									{article.summary}
 								</p>
 							</div>
 
-							<div class="pt-2 border-t border-fg/5 flex items-center justify-between">
-								<span class="text-[10px] text-fg/40">{uiText("ui.d3094029aa08ec2c")}</span>
+							<div class="pt-2.5 border-t border-fg/[0.07] flex items-center justify-between">
+								<span class="text-[10.5px] text-fg-subtle">{uiText("ui.d3094029aa08ec2c")}</span>
 								<button
 									type="button"
 									onclick={() => openWebsite(article.link)}
@@ -470,7 +476,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 								</button>
 							</div>
 						</div>
-					</div>
+					</article>
 				{/each}
 			</div>
 		</div>

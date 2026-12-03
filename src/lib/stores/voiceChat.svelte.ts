@@ -3,6 +3,7 @@ import {
 	socialVoiceLeave,
 	socialVoicePoll,
 	socialVoiceSignal,
+	socialPublicProfile,
 	type VoiceSignalEvent
 } from "$lib/api/social";
 import { friendsState } from "$lib/stores/friends.svelte";
@@ -39,7 +40,9 @@ export interface AudioSettings {
 export interface VoiceParticipant {
 	id: string;
 	username: string;
+	displayName?: string | null;
 	avatarUrl: string | null;
+	banner?: string | null;
 	status: "calling" | "connecting" | "connected";
 	muted: boolean;
 	speaking: boolean;
@@ -54,6 +57,7 @@ export interface IncomingVoiceInvite {
 	senderId: string;
 	senderName: string;
 	senderAvatar: string | null;
+	senderBanner?: string | null;
 	receivedAt: number;
 }
 
@@ -106,6 +110,8 @@ let activeScreenPeerId = $state<string | null>(null);
 let participants = $state<VoiceParticipant[]>([]);
 let incomingInvite = $state<IncomingVoiceInvite | null>(null);
 let micError = $state("");
+let micPermissionDenied = $state(false);
+let screenError = $state("");
 let signalingNotice = $state("");
 let remoteSignalingAvailable = $state(true);
 let audioDevices = $state<Array<{ deviceId: string; label: string }>>([]);
@@ -436,6 +442,7 @@ async function acquireMicrophone(forceReacquire = false): Promise<MediaStream | 
 		}
 	}
 	micError = "";
+	micPermissionDenied = false;
 	try {
 		ensureAudioUnlockListener();
 		const constraints: MediaTrackConstraints = {
@@ -519,7 +526,14 @@ async function acquireMicrophone(forceReacquire = false): Promise<MediaStream | 
 		void refreshAudioDevices();
 		return outgoingStream;
 	} catch (error) {
-		micError = "Não foi possível acessar o microfone. Verifique as permissões do sistema.";
+		const errName = error instanceof DOMException ? error.name : "";
+		if (errName === "NotAllowedError" || errName === "PermissionDeniedError" || errName === "SecurityError") {
+			micPermissionDenied = true;
+			micError = "Permissão de microfone recusada ou bloqueada. Clique em Permitir / Tentar novamente abaixo ou redefina as permissões do Luxmc no sistema.";
+		} else {
+			micPermissionDenied = false;
+			micError = "Não foi possível acessar o microfone. Verifique as permissões do sistema.";
+		}
 		toast(micError, "error");
 		console.warn("Luxmc voice mic error:", error);
 		return null;
@@ -600,6 +614,50 @@ function playVoiceTone(kind: "outgoing" | "incoming") {
 	} catch {}
 }
 
+const hydratedPeerProfiles = new Set<string>();
+
+function ownProfileMetadata(): { displayName: string; avatarUrl: string | null; banner: string | null } {
+	const displayName = friendsState.ownProfile?.displayName || friendsState.me?.displayName || selfUsername();
+	const avatarUrl = selfAvatar();
+	const banner = friendsState.ownProfile?.banner || null;
+	return {
+		displayName,
+		avatarUrl: avatarUrl && avatarUrl.length <= 16384 ? avatarUrl : null,
+		banner: banner && banner.length <= 24576 ? banner : null
+	};
+}
+
+function hydrateParticipantProfile(peerId: string) {
+	if (!peerId || peerId === selfId() || hydratedPeerProfiles.has(peerId)) return;
+	const accountId = friendsState.accountId;
+	if (!accountId) return;
+	hydratedPeerProfiles.add(peerId);
+	void socialPublicProfile(accountId, peerId)
+		.then((profile) => {
+			if (!participants.some((p) => p.id === peerId)) return;
+			upsertParticipant({
+				id: peerId,
+				username: profile.username,
+				displayName: profile.displayName || undefined,
+				avatarUrl: profile.portrait || profile.avatarUrl || undefined,
+				banner: profile.banner || undefined
+			});
+		})
+		.catch(() => {
+			hydratedPeerProfiles.delete(peerId);
+		});
+}
+
+function extractSenderProfile(event: VoiceSignalEvent): { displayName?: string; avatarUrl?: string | null; banner?: string | null } {
+	const p = (event.payload?._senderProfile ?? event.payload?.profile) as Record<string, unknown> | undefined;
+	if (!p || typeof p !== "object") return {};
+	return {
+		displayName: typeof p.displayName === "string" && p.displayName.trim() ? p.displayName.trim() : undefined,
+		avatarUrl: typeof p.avatarUrl === "string" && p.avatarUrl ? p.avatarUrl : undefined,
+		banner: typeof p.banner === "string" && p.banner ? p.banner : undefined
+	};
+}
+
 async function sendSignal(
 	targetId: string,
 	kind: VoiceSignalEvent["kind"],
@@ -607,6 +665,10 @@ async function sendSignal(
 	throwOnRemoteError = false
 ) {
 	if (!roomId) return;
+	const enrichedPayload =
+		["invite", "accept", "offer", "answer", "room_peers"].includes(kind) && !payload.profile
+			? { ...payload, profile: ownProfileMetadata() }
+			: payload;
 	const localEnvelope = {
 		id: crypto.randomUUID(),
 		roomId,
@@ -615,7 +677,7 @@ async function sendSignal(
 		senderAvatar: selfAvatar(),
 		targetId,
 		kind,
-		payload,
+		payload: enrichedPayload,
 		createdAt: Math.floor(Date.now() / 1000)
 	};
 	try {
@@ -630,7 +692,7 @@ async function sendSignal(
 		if (kind === "invite") {
 			await socialVoiceInvite(accountId, targetId, roomId);
 		} else {
-			await socialVoiceSignal(accountId, targetId, roomId, kind, payload);
+			await socialVoiceSignal(accountId, targetId, roomId, kind, enrichedPayload);
 		}
 		remoteSignalingAvailable = true;
 		signalingNotice = "";
@@ -647,14 +709,27 @@ function upsertParticipant(peer: Partial<VoiceParticipant> & { id: string; usern
 	if (!peer.id || peer.id === selfId()) return;
 	const existing = participants.find((item) => item.id === peer.id);
 	if (existing) {
-		participants = participants.map((item) => (item.id === peer.id ? { ...item, ...peer } : item));
+		participants = participants.map((item) =>
+			item.id === peer.id
+				? {
+						...item,
+						...peer,
+						displayName: peer.displayName ?? item.displayName ?? null,
+						avatarUrl: peer.avatarUrl !== undefined ? peer.avatarUrl : item.avatarUrl,
+						banner: peer.banner !== undefined ? peer.banner : item.banner ?? null
+					}
+				: item
+		);
 	} else {
+		const knownFriend = friendsState.list.find((f) => f.id === peer.id);
 		participants = [
 			...participants,
 			{
 				id: peer.id,
 				username: peer.username,
-				avatarUrl: peer.avatarUrl ?? null,
+				displayName: peer.displayName ?? knownFriend?.displayName ?? null,
+				avatarUrl: peer.avatarUrl ?? knownFriend?.avatarUrl ?? null,
+				banner: peer.banner ?? knownFriend?.cardBackground ?? null,
 				status: peer.status ?? "connecting",
 				muted: peer.muted ?? false,
 				speaking: peer.speaking ?? false,
@@ -902,6 +977,8 @@ async function handleSignalEvent(event: VoiceSignalEvent) {
 		if (active && roomId === event.roomId) return;
 		const ageSec = event.createdAt ? Math.floor(Date.now() / 1000) - event.createdAt : 0;
 		if (ageSec > 75) return;
+		const senderProf = extractSenderProfile(event);
+		const senderAvatar = senderProf.avatarUrl ?? event.senderAvatar;
 		const mutuallyCalling = active && participants.some((p) => p.id === event.senderId && p.status === "calling");
 		if (mutuallyCalling) {
 			if (selfId() > event.senderId) {
@@ -910,11 +987,14 @@ async function handleSignalEvent(event: VoiceSignalEvent) {
 				upsertParticipant({
 					id: event.senderId,
 					username: event.senderName,
-					avatarUrl: event.senderAvatar,
+					displayName: senderProf.displayName,
+					avatarUrl: senderAvatar,
+					banner: senderProf.banner,
 					status: "connecting"
 				});
+				hydrateParticipantProfile(event.senderId);
 				await sendSignal(event.senderId, "accept", { roomId: event.roomId });
-				toast(`Conectado à call com ${event.senderName}!`, "success");
+				toast(`Conectado à call com ${senderProf.displayName || event.senderName}!`, "success");
 			}
 			return;
 		}
@@ -922,28 +1002,83 @@ async function handleSignalEvent(event: VoiceSignalEvent) {
 			id: event.id,
 			roomId: event.roomId,
 			senderId: event.senderId,
-			senderName: event.senderName,
-			senderAvatar: event.senderAvatar,
+			senderName: senderProf.displayName || event.senderName,
+			senderAvatar,
+			senderBanner: senderProf.banner ?? null,
 			receivedAt: Date.now()
 		};
 		startIncomingRingtone();
-		toast(`${event.senderName} está chamando você para o chat de voz!`, "info");
+		toast(`${senderProf.displayName || event.senderName} está chamando você para o chat de voz!`, "info");
 		return;
 	}
 
 	if (!active || event.roomId !== roomId) return;
 
 	if (event.kind === "accept") {
-		toast(`${event.senderName} entrou no chat de voz!`, "success");
+		const senderProf = extractSenderProfile(event);
+		const senderAvatar = senderProf.avatarUrl ?? event.senderAvatar;
+		toast(`${senderProf.displayName || event.senderName} entrou no chat de voz!`, "success");
+		const existingOthers = participants.filter((p) => p.id !== event.senderId && p.status !== "calling");
 		upsertParticipant({
 			id: event.senderId,
 			username: event.senderName,
-			avatarUrl: event.senderAvatar,
+			displayName: senderProf.displayName,
+			avatarUrl: senderAvatar,
+			banner: senderProf.banner,
 			status: "connecting"
 		});
-		await negotiateWithPeer(event.senderId, event.senderName, event.senderAvatar);
+		hydrateParticipantProfile(event.senderId);
+		if (existingOthers.length > 0) {
+			const peersPayload = existingOthers.map((p) => ({
+				id: p.id,
+				username: p.username,
+				displayName: p.displayName ?? null,
+				avatarUrl: p.avatarUrl && p.avatarUrl.length <= 16384 ? p.avatarUrl : null,
+				banner: p.banner && p.banner.length <= 16384 ? p.banner : null
+			}));
+			await sendSignal(event.senderId, "room_peers", { peers: peersPayload });
+			const newPeerPayload = [{
+				id: event.senderId,
+				username: event.senderName,
+				displayName: senderProf.displayName ?? null,
+				avatarUrl: senderAvatar && senderAvatar.length <= 16384 ? senderAvatar : null,
+				banner: senderProf.banner && senderProf.banner.length <= 16384 ? senderProf.banner : null
+			}];
+			for (const other of existingOthers) {
+				await sendSignal(other.id, "room_peers", { peers: newPeerPayload });
+			}
+		}
+		await negotiateWithPeer(event.senderId, event.senderName, senderAvatar);
 		if (screenSharing && localScreenStream) {
 			await sendSignal(event.senderId, "screen_state", { sharing: true });
+		}
+		return;
+	}
+
+	if (event.kind === "room_peers") {
+		const rawPeers = Array.isArray(event.payload?.peers) ? event.payload.peers : [];
+		for (const item of rawPeers) {
+			if (!item || typeof item !== "object") continue;
+			const p = item as Record<string, unknown>;
+			const pid = typeof p.id === "string" ? p.id : "";
+			const puname = typeof p.username === "string" ? p.username : "Jogador";
+			if (!pid || pid === selfId()) continue;
+			const alreadyKnown = participants.some((existing) => existing.id === pid && existing.status !== "calling");
+			upsertParticipant({
+				id: pid,
+				username: puname,
+				displayName: typeof p.displayName === "string" ? p.displayName : undefined,
+				avatarUrl: typeof p.avatarUrl === "string" ? p.avatarUrl : undefined,
+				banner: typeof p.banner === "string" ? p.banner : undefined,
+				status: alreadyKnown ? undefined : "connecting"
+			});
+			hydrateParticipantProfile(pid);
+			if (!peerConnections.has(pid) && selfId() < pid) {
+				await negotiateWithPeer(pid, puname, typeof p.avatarUrl === "string" ? p.avatarUrl : null);
+				if (screenSharing && localScreenStream) {
+					await sendSignal(pid, "screen_state", { sharing: true });
+				}
+			}
 		}
 		return;
 	}
@@ -977,7 +1112,17 @@ async function handleSignalEvent(event: VoiceSignalEvent) {
 	if (event.kind === "offer") {
 		const sdp = typeof event.payload.sdp === "string" ? event.payload.sdp : "";
 		if (!sdp) return;
-		const pc = createPeerConnection(event.senderId, event.senderName, event.senderAvatar);
+		const senderProf = extractSenderProfile(event);
+		const senderAvatar = senderProf.avatarUrl ?? event.senderAvatar;
+		upsertParticipant({
+			id: event.senderId,
+			username: event.senderName,
+			displayName: senderProf.displayName,
+			avatarUrl: senderAvatar,
+			banner: senderProf.banner
+		});
+		hydrateParticipantProfile(event.senderId);
+		const pc = createPeerConnection(event.senderId, event.senderName, senderAvatar);
 		const offerCollision = makingOfferPeers.has(event.senderId) || pc.signalingState !== "stable";
 		if (offerCollision) {
 			if (!isPolitePeer(event.senderId)) return;
@@ -998,6 +1143,17 @@ async function handleSignalEvent(event: VoiceSignalEvent) {
 
 	if (event.kind === "answer") {
 		const sdp = typeof event.payload.sdp === "string" ? event.payload.sdp : "";
+		const senderProf = extractSenderProfile(event);
+		if (senderProf.displayName || senderProf.avatarUrl || senderProf.banner) {
+			upsertParticipant({
+				id: event.senderId,
+				username: event.senderName,
+				displayName: senderProf.displayName,
+				avatarUrl: senderProf.avatarUrl ?? event.senderAvatar,
+				banner: senderProf.banner
+			});
+		}
+		hydrateParticipantProfile(event.senderId);
 		const pc = peerConnections.get(event.senderId);
 		if (!pc || !sdp || pc.signalingState !== "have-local-offer") return;
 		await pc.setRemoteDescription({ type: "answer", sdp });
@@ -1074,7 +1230,20 @@ export const voiceChat = {
 	get participants() { return participants; },
 	get incomingInvite() { return incomingInvite; },
 	get micError() { return micError; },
+	get micPermissionDenied() { return micPermissionDenied; },
+	get screenError() { return screenError; },
 	get signalingNotice() { return signalingNotice; },
+	async retryPermissions() {
+		micError = "";
+		micPermissionDenied = false;
+		screenError = "";
+		await acquireMicrophone(true);
+	},
+	clearPermissionErrors() {
+		micError = "";
+		micPermissionDenied = false;
+		screenError = "";
+	},
 	get screenSettings() { return screenSettings; },
 	get audioSettings() { return audioSettings; },
 	get audioDevices() { return audioDevices; },
@@ -1151,7 +1320,8 @@ export const voiceChat = {
 		}
 		if (!active) {
 			await this.joinOrCreateRoom();
-		} else {
+		}
+		screenError = ""; else {
 			panelOpen = true;
 		}
 		const alreadyConnected = participants.some((p) => p.id === friend.id && p.status === "connected");
@@ -1368,6 +1538,7 @@ export const voiceChat = {
 		if (!active) {
 			await this.joinOrCreateRoom();
 		}
+		screenError = "";
 
 		if (typeof navigator !== "undefined" && navigator.mediaDevices?.getDisplayMedia) {
 			try {
@@ -1401,7 +1572,11 @@ export const voiceChat = {
 					stream = await navigator.mediaDevices.getDisplayMedia(displayOptions);
 				} catch (audioErr) {
 					const errName = audioErr instanceof DOMException ? audioErr.name : "";
-					if (errName === "AbortError" || errName === "NotAllowedError") {
+					if (errName === "AbortError" || errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+						if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+							screenError = "Permissão de captura de tela recusada. Clique novamente em Compartilhar Tela para permitir.";
+							toast(screenError, "warning");
+						}
 						return;
 					}
 					stream = await navigator.mediaDevices.getDisplayMedia({ video: videoConstraints, audio: false });
@@ -1471,7 +1646,11 @@ export const voiceChat = {
 				return;
 			} catch (error) {
 				const name = error instanceof DOMException ? error.name : "";
-				if (name === "AbortError" || name === "NotAllowedError") {
+				if (name === "AbortError" || name === "NotAllowedError" || name === "PermissionDeniedError") {
+					if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+						screenError = "Permissão de captura de tela recusada. Clique em Permitir quando o aviso aparecer.";
+						toast(screenError, "warning");
+					}
 					return;
 				}
 				console.warn("getDisplayMedia unavailable, falling back to native capture:", error);
@@ -1605,8 +1784,12 @@ export const voiceChat = {
 				return;
 			} catch (err) {
 				console.warn("Luxmc native screen capture fallback:", err);
-				toast("Não foi possível iniciar a transmissão de tela.", "error");
+				screenError = "Não foi possível iniciar a captura de tela nativa. No Linux, instale ffmpeg ou grim/scrot para compartilhar tela caso o navegador interno bloqueie.";
+				toast(screenError, "error");
 			}
+		} else {
+			screenError = "Nenhuma fonte de captura disponível. No Linux, instale ffmpeg ou grim para compartilhar sua tela.";
+			toast(screenError, "warning");
 		}
 	},
 
@@ -1702,6 +1885,7 @@ export const voiceChat = {
 		localSpeaking = false;
 		localAudioLevel = 0;
 		participants = [];
+		hydratedPeerProfiles.clear();
 		remoteScreenStreams = {};
 		activeScreenPeerId = null;
 		activeStreamStats = null;

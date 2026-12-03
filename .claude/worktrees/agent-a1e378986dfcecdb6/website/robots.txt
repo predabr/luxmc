@@ -1,0 +1,8 @@
+User-agent: *
+Disallow: /painel-luxmc
+Disallow: /api/commerce/
+Disallow: /api/receipts/
+Allow: /
+
+Sitemap: https://luxmc-official-2.sldz.shop/sitemap.xml
+Sitemap: https://luxmc-official-2.sldz.shop/sitemap.txt

@@ -61,7 +61,7 @@ function clearSyncError() {
 
 function withProfile(friend: Friend): Friend {
     const profile = profileCache.get(friend.id)?.profile;
-    const role = resolveRole(friend.role ?? profile?.role);
+    const role = resolveRole(friend.role ?? profile?.role, friend);
     return profile && friend.status !== 'pending' ? { ...friend, displayName: friend.displayName ?? profile.displayName, avatarUrl: activeProfileImage(profile.portrait, friend.membership?.plan || profile.membership?.plan || 'free') || friend.avatarUrl, role, tags: friend.tags ?? profile.tags, profileStatus: friend.profileStatus ?? profile.status, profileStyle: friend.profileStyle ?? profile.profileStyle, cardBackground: profile.banner || undefined } : { ...friend, role };
 }
 
@@ -144,7 +144,7 @@ async function refreshNow(run: number) {
 		}, presenceSession);
 		if (run !== generation) return;
         applyFriends(result.friends);
-        const resolvedRole = resolveRole(result.me.role ?? ownProfile?.role ?? me?.role);
+        const resolvedRole = resolveRole(result.me.role ?? ownProfile?.role ?? me?.role, result.me);
         const normalizedMe: SocialIdentity = { ...result.me, role: resolvedRole };
         me = normalizedMe;
         if (!ownProfile || Date.now() - profileRefreshedAt > 60000) void refreshProfile().catch(() => {});
@@ -176,7 +176,7 @@ function refreshProfile(): Promise<void> {
     if (!accountId) return Promise.resolve();
     if (refreshingProfile?.run === run) return refreshingProfile.promise;
     const promise = socialPublicProfile(accountId).then(profile => {
-        if (run === generation && accountId === identity) { ownProfile = { ...profile, role: resolveRole(profile.role) }; profileRefreshedAt = Date.now(); }
+        if (run === generation && accountId === identity) { ownProfile = { ...profile, role: resolveRole(profile.role, profile) }; profileRefreshedAt = Date.now(); }
     });
     refreshingProfile = { run, promise };
     void promise.then(() => { if (refreshingProfile?.promise === promise) refreshingProfile = null; }, () => { if (refreshingProfile?.promise === promise) refreshingProfile = null; });
@@ -213,7 +213,7 @@ export const friendsState = {
 		try {
 			const result = await socialRegister(identity, current.username);
 			if (run !== generation) return;
-			me = { ...result, role: resolveRole(result.role) };
+			me = { ...result, role: resolveRole(result.role, result) };
             const accountId = identity;
             const sessionId = crypto.randomUUID();
             let stop: (() => void) | undefined;
@@ -222,7 +222,7 @@ export const friendsState = {
                     if (run !== generation || event.sessionId !== presenceSession) return;
                     if (event.snapshot) {
                         applyFriends(event.snapshot.friends);
-                        const nextRole = resolveRole(event.snapshot.me.role ?? ownProfile?.role ?? me?.role);
+                        const nextRole = resolveRole(event.snapshot.me.role ?? ownProfile?.role ?? me?.role, event.snapshot.me);
                         me = { ...event.snapshot.me, role: nextRole };
                         if (ownProfile) ownProfile = { ...ownProfile, profileStyle:me.profileStyle ?? ownProfile.profileStyle,membership:me.membership ?? ownProfile.membership,role: nextRole === "owner" || ownProfile.role === "owner" ? "owner" : nextRole, tags: me.tags ?? ownProfile.tags };
                         clearSyncError();

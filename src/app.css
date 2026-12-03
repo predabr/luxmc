@@ -410,8 +410,8 @@ html {
   scroll-behavior: auto !important;
 }
 
-html.no-blur main *, html.no-blur main *::before, html.no-blur main *::after,
-html.perf-mode main *, html.perf-mode main *::before, html.perf-mode main *::after {
+html.no-blur *, html.no-blur *::before, html.no-blur *::after,
+html.perf-mode *, html.perf-mode *::before, html.perf-mode *::after {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
@@ -633,7 +633,7 @@ button:focus-visible, a:focus-visible, select:focus-visible {
 
 .instance-overview-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; padding: 0.625rem; border: 1px solid rgb(var(--border)); border-radius: 1rem; background: rgb(var(--bg-elevated)); }
 .instance-overview-section { scroll-margin-top: 1.5rem; min-width: 0; }
-.instance-tabbar button { min-height: 44px; border-radius: 10px; padding-inline: 16px; font-size: 0.875rem; font-weight: 600; gap: 0.5rem; color: rgb(var(--fg-muted)); background-color: rgb(var(--bg-elevated) / .84) !important; border: 1px solid rgb(var(--fg) / .13); backdrop-filter: blur(14px); transition: background-color 150ms, border-color 150ms, color 150ms; }
+.instance-tabbar button { min-height: 44px; border-radius: 10px; padding-inline: 16px; font-size: 0.875rem; font-weight: 600; gap: 0.5rem; color: rgb(var(--fg-muted)); background-color: rgb(var(--bg-elevated) / .9) !important; border: 1px solid rgb(var(--fg) / .13); transition: background-color 150ms, border-color 150ms, color 150ms; }
 .instance-tabbar button:hover { color: rgb(var(--fg)); background-color: rgb(var(--bg-elevated) / .94) !important; border-color: rgb(var(--fg) / .24); }
 .instance-tabbar button[aria-selected='true'] { box-shadow: none; background-color: rgb(var(--bg-elevated) / .96) !important; background-image: linear-gradient(180deg, rgb(var(--brand-500) / .16), rgb(var(--brand-500) / .08)); border-color: rgb(var(--brand-400) / .6); color: rgb(var(--fg)); }
 html.has-custom-wallpaper main .catalog-card { background-color:rgb(var(--bg-elevated)/.96)!important; }
@@ -852,8 +852,6 @@ html.has-custom-wallpaper .home-instance-menu { background: rgb(var(--bg-elevate
 .friend-menu,
 details[data-friend-menu] > div {
   background-color: rgb(var(--bg-elevated) / 0.98) !important;
-  backdrop-filter: blur(22px) saturate(1.25) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(1.25) !important;
   border-color: rgb(var(--fg) / 0.18) !important;
   box-shadow: 0 20px 50px rgb(0 0 0 / 0.65), 0 0 0 1px rgb(var(--fg) / 0.08) !important;
   z-index: 9500 !important;
@@ -962,7 +960,7 @@ html:not(.no-ui-motion):not(.no-anim) main [role="switch"] > span { transition: 
 .home-crumb-icon { display:grid; place-items:center; width:24px; height:24px; border-radius:8px; color:rgb(var(--brand-300)); background:rgb(var(--brand-500) / .14); border:1px solid rgb(var(--brand-400) / .22); }
 .home-crumb-label { letter-spacing:-.01em; }
 @media (prefers-reduced-motion:reduce) { .home-nav-btn { transition:none; } }
-.instance-mods-panel { display:flex; flex-direction:column; border:1px solid rgb(var(--fg) / .1); border-radius:1.25rem; background:rgb(var(--bg-elevated) / .94); backdrop-filter:blur(18px); overflow:hidden; box-shadow:0 18px 40px -32px rgb(var(--shadow-color)/.5); }
+.instance-mods-panel { display:flex; flex-direction:column; border:1px solid rgb(var(--fg) / .1); border-radius:1.25rem; background:rgb(var(--bg-elevated) / .96); overflow:hidden; box-shadow:0 18px 40px -32px rgb(var(--shadow-color)/.5); }
 .mods-panel-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.75rem; padding:1.125rem 1.25rem; border-bottom:1px solid rgb(var(--fg) / .08); background:transparent; }
 .mods-panel-identity { display:flex; min-width:0; align-items:center; gap:.875rem; }
 .mods-panel-icon { display:grid; place-items:center; width:44px; height:44px; flex:none; border-radius:12px; border:1px solid rgb(var(--fg) / .12); background:rgb(var(--fg) / .05); color:rgb(var(--fg)); }
@@ -1178,8 +1176,7 @@ html.has-custom-wallpaper .settings-page [class*="bg-bg/"] {
 .settings-shell {
   border: 1px solid rgb(var(--fg) / .12);
   border-radius: 14px;
-  background: linear-gradient(180deg, rgb(var(--bg-elevated) / .72), rgb(var(--bg-elevated) / .62));
-  backdrop-filter: blur(20px) saturate(1.3);
+  background: linear-gradient(180deg, rgb(var(--bg-elevated) / .88), rgb(var(--bg-elevated) / .82));
   box-shadow: inset 0 1px 0 rgb(var(--fg) / .06), 0 18px 48px rgb(0 0 0 / .32);
   overflow: hidden;
 }
@@ -1346,7 +1343,6 @@ body {
 
 .lux-window-frame {
   height: 100dvh;
-  transform: translate3d(var(--lux-repaint-lift, 0), var(--lux-repaint-push, 0), 0);
 }
 
 .lux-titlebar {
@@ -1542,8 +1538,6 @@ html.is-resizing .lux-titlebar * {
   transition: none !important;
 }
 
-html.is-resizing .lux-window-frame { will-change: transform; }
-
 html.is-resizing *,
 html.is-resizing *::before,
 html.is-resizing *::after {
@@ -1608,11 +1602,6 @@ select.luxmc-filter {
 .luxmc-control:hover,
 select.luxmc-filter:hover {
   background-color: rgb(var(--fg) / 0.14);
-}
-
-main :is(.launcher-button--secondary, .launcher-button--microsoft, .luxmc-control) {
-  backdrop-filter: blur(10px) saturate(135%) !important;
-  -webkit-backdrop-filter: blur(10px) saturate(135%) !important;
 }
 
 main :is(.settings-shell, .instances-shell) {
@@ -1706,6 +1695,8 @@ html.perf-mode main :is(.launcher-button--secondary, .launcher-button--microsoft
 }
 
 html.no-anim .lux-wp-orb,
-html.resource-busy .lux-wp-orb {
-  animation-play-state: paused !important;
+html.resource-busy .lux-wp-orb,
+html.platform-linux .lux-wp-orb {
+  animation: none !important;
+  will-change: auto;
 }

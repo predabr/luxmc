@@ -1,8 +1,7 @@
 <script lang="ts">
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { button as launcherButton } from "$lib/components/ui/button";
-	import { backOut, quintOut } from "svelte/easing";
-	import { fade, scale } from "svelte/transition";
+    import { portal } from "$lib/actions/portal";
 	import {
 		X,
 		Home,
@@ -153,8 +152,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 {#if clientMods.isMenuOpen}
 	<div
-		class="fixed inset-0 z-50 flex items-center justify-center bg-bg-overlay/75 backdrop-blur-md p-4 select-none"
-		transition:fade={{ easing: quintOut, duration: 220 }}
+		use:portal
+		class="fixed inset-0 z-50 flex items-center justify-center bg-bg-overlay/75 p-4 select-none"
 		onclick={(e) => { if (e.target === e.currentTarget) handleClose(); }}
 		onkeydown={(e) => { if (e.key === "Escape") handleClose(); }}
 		role="dialog"
@@ -163,7 +162,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	>
 		<div
 			class="relative flex w-full max-w-5xl h-[680px] max-h-[92vh] rounded-3xl bg-bg/95 border border-fg/10 shadow-2xl shadow-black/90 overflow-hidden"
-			transition:scale={{ easing: backOut, duration: 240, start: 0.96 }}
 		>
 			<!-- Left Navigation Bar -->
 			<div class="flex flex-col items-center justify-between w-16 py-6 border-r border-fg/5 bg-bg">

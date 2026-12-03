@@ -115,7 +115,7 @@
 		void socialPublicProfile(accountId, id)
 			.then((value) => {
 				if (run !== generation) return;
-				const normalized = { ...value, role: resolveRole(value.role) };
+				const normalized = { ...value, role: resolveRole(value.role, value) };
 				profile = normalized;
 				draft = draftOf(normalized);
 			})
@@ -306,13 +306,13 @@
 									bind:draft
 									{profile}
 									{busy}
-									canManageTags={publicProfile.own && isOwnerRole(friendsState.ownProfile?.role ?? profile?.role)}
+									canManageTags={publicProfile.own && isOwnerRole(friendsState.ownProfile?.role ?? profile?.role, friendsState.ownProfile ?? profile ?? account.value)}
 									bind:processingImage
 									bind:pendingImage
 									bind:section
 									onpreview={() => (preview = true)}
 									onmanageTags={() => {
-										if (isOwnerRole(friendsState.ownProfile?.role ?? profile?.role)) requestClose("/owner");
+										if (isOwnerRole(friendsState.ownProfile?.role ?? profile?.role, friendsState.ownProfile ?? profile ?? account.value)) requestClose("/owner");
 									}}
 								/>
 							{:else}
@@ -363,7 +363,7 @@
 									{/if}
 								</div>
 
-								<AccountBadges role={profile.role} plan={profile.membership?.plan} tags={profile.tags} size="md" />
+								<AccountBadges role={resolveRole(profile.role, profile)} plan={profile.membership?.plan} tags={profile.tags} size="md" />
 
 								{#if saved}
 									<p role="status" class="flex items-center gap-2 rounded-sm border border-success/30 bg-success/10 px-3.5 py-2.5 text-xs font-medium text-success">

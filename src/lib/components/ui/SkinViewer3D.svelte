@@ -246,8 +246,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				renderPaused: true,
 				preserveDrawingBuffer: false,
 				pixelRatio: compact
-					? Math.min(dpr, interactive ? 2 : 1.75)
-					: skinPreviewPixelRatio(settings.value.skinPreviewQuality, dpr),
+					? Math.min(dpr, interactive ? 2 : 1.5)
+					: Math.min(dpr, skinPreviewPixelRatio(settings.value.skinPreviewQuality, dpr)),
 				enableControls: false
 			});
 			target.controls.dispose();
@@ -467,7 +467,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			return;
 		}
 
-		const fps = settings.value.skinPreviewFps === 30 || appState.performanceMode || appState.isLaunching || appState.isGameRunning ? 30 : 60;
+		const fps = settings.value.skinPreviewFps === 30 || appState.isLaunching || appState.isGameRunning || (!interactive && appState.performanceMode) ? 30 : 60;
 		const clock = createAnimationClock(performance.now(), 0);
 
 		let capePitch = 0.18;

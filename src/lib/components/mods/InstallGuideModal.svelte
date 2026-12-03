@@ -1,6 +1,7 @@
 <script lang="ts">
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { button as launcherButton } from "$lib/components/ui/button";
+    import { portal } from "$lib/actions/portal";
 	import { X, HelpCircle } from "lucide-svelte";
 
 	let { onClose }: { onClose: () => void } = $props();
@@ -11,7 +12,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-	class="fixed inset-0 z-[999999] bg-bg-overlay/80 backdrop-blur-sm flex items-center justify-center p-6 cursor-pointer"
+	use:portal
+	class="fixed inset-0 z-[999999] bg-bg-overlay/80 flex items-center justify-center p-6 cursor-pointer"
 	onclick={onClose}
 >
 	<div role="dialog" aria-modal="true" tabindex="-1" class="bg-bg-elevated border border-fg/10 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4" onclick={(e) => e.stopPropagation()}>

@@ -2,6 +2,7 @@
     import { onMount } from 'svelte';
     import { Users, Gamepad2, ShieldCheck, Search, LoaderCircle, ArrowLeft, ArrowRight, RefreshCw, Tags, Trash2, Crown } from 'lucide-svelte';
     import { friendsState } from '$lib/stores/friends.svelte';
+    import { account } from '$lib/stores/account.svelte';
     import { isOwnerRole } from '$lib/utils/owner';
     import { ownerUsers, ownerSetTags, ownerSetPlan, ownerDeleteProfile, type OwnerOverview, type OwnerUser } from '$lib/api/owner';
     import Modal from '$lib/components/ui/Modal.svelte';
@@ -24,7 +25,7 @@
     let deletionError = $state('');
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
-    const allowed = $derived(isOwnerRole(friendsState.ownProfile?.role ?? friendsState.me?.role));
+    const allowed = $derived(isOwnerRole(friendsState.ownProfile?.role ?? friendsState.me?.role, friendsState.ownProfile ?? friendsState.me ?? account.value));
     async function refresh(search = query, start = offset) {
         if (busy || !allowed) return;
         busy = true; error = '';

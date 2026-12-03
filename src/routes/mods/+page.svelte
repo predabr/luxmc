@@ -815,7 +815,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
                 {#if loading}
                     <div class="catalog-loading-track" role="progressbar" aria-label={uiText('ui.268872b3efb06a70')} aria-valuetext={uiText("ui.5f0db2a236d0014f")}><span></span></div>
                 {/if}
-                <div bind:clientWidth={resultsWidth} inert={loading} aria-busy={loading}>
+                <div bind:clientWidth={resultsWidth} aria-busy={loading} class={loading ? "opacity-75 transition-opacity duration-150" : ""}>
                     <CatalogResults items={catalogItems} columns={resultColumns} layout={viewShape === "row" ? "rows" : "grid"} rowHeight={viewMode === "compact" ? 400 : viewMode === "large" ? 520 : 480}>
                         {#snippet children(item)}
                             {@const id = `${item.source}:${item.sourceId}`}
@@ -973,7 +973,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
     :global(html.has-custom-wallpaper) .catalog-view-modes,
     :global(html.has-custom-wallpaper) .catalog-view-shapes,
     :global(html.has-custom-wallpaper) .catalog-favorites-toggle,
-    :global(html.has-custom-wallpaper) .catalog-search input { background-color: rgb(var(--bg-elevated) / var(--interface-opacity, .34)) !important; backdrop-filter: blur(12px); }
+    :global(html.has-custom-wallpaper) .catalog-search input { background-color: rgb(var(--bg-elevated) / max(.78, var(--interface-opacity, .78))) !important; }
     @media (prefers-reduced-motion: no-preference) { :global(html:not(.no-anim):not(.no-ui-motion)) .catalog-skeleton-art { animation: catalog-pulse 1.8s ease-in-out infinite alternate; } @keyframes catalog-pulse { from { opacity: .45; } to { opacity: 1; } } }
     @media (max-width: 760px) {
         .catalog-layout { gap: 14px; }

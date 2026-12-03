@@ -110,10 +110,38 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { themeStore } from "$lib/stores/theme.svelte";
 	import { newsState } from "$lib/stores/news.svelte";
 	import { modpackUpdates } from "$lib/stores/modpackUpdates.svelte";
+	function hasVisibleModalDialog(): boolean {
+		const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"], [data-dialog-content]');
+		for (const el of dialogs) {
+			if (!el.isConnected) continue;
+			const style = getComputedStyle(el);
+			if (style.display !== "none" && style.visibility !== "hidden" && el.getClientRects().length > 0) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	function unlockStalePointerLock() {
+		if (typeof document === "undefined" || hasVisibleModalDialog()) return;
+		if (document.body?.style.pointerEvents === "none") {
+			document.body.style.pointerEvents = "";
+		}
+		if (document.documentElement?.style.pointerEvents === "none") {
+			document.documentElement.style.pointerEvents = "";
+		}
+		if (document.body?.hasAttribute("data-scroll-locked")) {
+			document.body.removeAttribute("data-scroll-locked");
+			if (document.body.style.overflow === "hidden") {
+				document.body.style.overflow = "";
+			}
+		}
+	}
+
 	onMount(() => {
 		primeCutsceneAssets(account.value?.avatarUrl);
 		const root = document.documentElement;
-		let timer: ReturnType<typeof setTimeout> | undefined;
+		let settleTimer: ReturnType<typeof setTimeout> | undefined;
 		let frame = 0;
 		let lastWidth = window.innerWidth;
 		let lastHeight = window.innerHeight;
@@ -125,9 +153,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		const settle = () => {
 			frame = requestAnimationFrame(() => {
 				frame = requestAnimationFrame(() => {
-					root.style.setProperty("--lux-repaint-push", "0.01px");
-					root.style.setProperty("--lux-repaint-lift", "0.01px");
-					timer = setTimeout(release, 48);
+					settleTimer = setTimeout(release, 48);
 				});
 			});
 		};
@@ -139,15 +165,26 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			lastHeight = height;
 			root.classList.add("is-resizing");
 			if (frame) cancelAnimationFrame(frame);
-			if (timer) clearTimeout(timer);
+			if (settleTimer) clearTimeout(settleTimer);
 			settle();
-			timer = setTimeout(() => {
-				if (document.visibilityState !== "visible") return;
-				window.dispatchEvent(new Event("resize"));
-			}, 180);
 		};
 		window.addEventListener("resize", onResize, { passive: true });
 		window.addEventListener("luxmc:force-repaint", onResize);
+
+		let unlockTimer: ReturnType<typeof setTimeout> | undefined;
+		const scheduleUnlock = () => {
+			if (unlockTimer) clearTimeout(unlockTimer);
+			unlockTimer = setTimeout(unlockStalePointerLock, 150);
+		};
+		const bodyObserver = new MutationObserver(scheduleUnlock);
+		if (document.body) {
+			bodyObserver.observe(document.body, { attributes: true, attributeFilter: ["style", "data-scroll-locked"] });
+		}
+		const onEscapeUnlock = (e: KeyboardEvent) => {
+			if (e.key === "Escape") scheduleUnlock();
+		};
+		window.addEventListener("keydown", onEscapeUnlock, true);
+
 		let unlistenResized: (() => void) | undefined;
 		let disposedResize = false;
 		void import("@tauri-apps/api/window").then(async ({ getCurrentWindow }) => {
@@ -166,10 +203,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		return () => {
 			disposedResize = true;
 			unlistenResized?.();
+			bodyObserver.disconnect();
+			if (unlockTimer) clearTimeout(unlockTimer);
+			window.removeEventListener("keydown", onEscapeUnlock, true);
 			window.removeEventListener("resize", onResize);
 			window.removeEventListener("luxmc:force-repaint", onResize);
 			if (frame) cancelAnimationFrame(frame);
-			if (timer) clearTimeout(timer);
+			if (settleTimer) clearTimeout(settleTimer);
 			release();
 		};
 	});
@@ -245,6 +285,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	afterNavigate(() => {
 		const root = document.querySelector<HTMLElement>("[data-scroll-root]");
 		if (root && root.scrollTop > 0) root.scrollTop = 0;
+		unlockStalePointerLock();
 	});
 	let initialized = $state(false);
 	let showSplash = $state(true);
@@ -975,6 +1016,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         root.style.setProperty("--wallpaper-dim", String(Math.max(0, Math.min(0.85, (settings.value.wallpaperDim ?? 35) / 100))));
         root.classList.toggle("density-compact", settings.value.density === "compact");
         root.classList.toggle("density-spacious", settings.value.density === "spacious");
+        root.classList.toggle("platform-linux", runtimePlatform.isLinux || (typeof navigator !== "undefined" && navigator.userAgent.includes("Linux")));
         const disableBlur = settings.value.blur === false || appState.performanceMode || appState.isLaunching || appState.isGameRunning;
         root.classList.toggle("resource-busy", appState.isLaunching || appState.isGameRunning);
         const disableAnim = settings.value.animations === false || appState.performanceMode;
@@ -986,7 +1028,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         return () => {
             document.documentElement.classList.remove("no-blur");
             document.documentElement.classList.remove("no-anim");
-            root.classList.remove("no-ui-motion", "force-ui-motion", "resource-busy");
+            root.classList.remove("no-ui-motion", "force-ui-motion", "resource-busy", "platform-linux");
             document.documentElement.classList.remove("efficient-wallpaper");
         };
     });
@@ -1060,7 +1102,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		{@render children?.()}
 	</div>
 {:else}
-	<div class="lux-window-frame flex min-h-0 w-full overflow-hidden" in:fade={{ easing: quintOut, duration: 150 }}>
+	<div class="lux-window-frame flex min-h-0 w-full overflow-hidden">
 		<Sidebar notificationCount={0} />
 		<div class="flex h-full min-h-0 min-w-0 flex-1 flex-col relative z-10">
 			<main use:scrollActivity data-scroll-root data-refined-ui={page.url.pathname !== '/skins'} class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto {page.url.pathname === "/" ? "p-0" : "px-6 py-6"} custom-scrollbar custom-scrollbar-root relative">

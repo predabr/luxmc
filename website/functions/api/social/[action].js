@@ -221,8 +221,12 @@ async function onRequest({ request, env, params, waitUntil }) {
       if (typeof target2 !== "string" || !/^[a-f0-9-]{36}$/.test(target2))
         return respond({ error: "Invalid profile" }, 400);
       if (target2 !== me.id) {
-        const relation = await db.prepare("SELECT 1 FROM social_relationships WHERE pair_key = ? AND accepted = 1 AND NOT EXISTS (SELECT 1 FROM social_blocks WHERE (owner = ? AND target = ?) OR (owner = ? AND target = ?))").bind([me.id, target2].sort().join(":"), me.id, target2, target2, me.id).first();
-        if (!relation)
+        const blocked = await db.prepare("SELECT 1 FROM social_blocks WHERE (owner = ? AND target = ?) OR (owner = ? AND target = ?)").bind(me.id, target2, target2, me.id).first();
+        if (blocked)
+          return respond({ error: "Perfil indispon\xEDvel." }, 403);
+        const relation = await db.prepare("SELECT 1 FROM social_relationships WHERE pair_key = ? AND accepted = 1").bind([me.id, target2].sort().join(":")).first();
+        const voicePeers = relation ? null : await db.prepare("SELECT 1 FROM social_voice_members a JOIN social_voice_members b ON a.room_id = b.room_id WHERE a.user_id = ? AND b.user_id = ? AND a.expires_at >= ? AND b.expires_at >= ? LIMIT 1").bind(me.id, target2, now, now).first().catch(() => null);
+        if (!relation && !voicePeers)
           return respond({ error: "Perfil indispon\xEDvel." }, 403);
       }
       const user = await db.prepare("SELECT id, username, avatar_url AS avatarUrl FROM social_users WHERE id = ? AND removed_at = 0").bind(target2).first();
@@ -236,7 +240,9 @@ async function onRequest({ request, env, params, waitUntil }) {
     }
     if (action === "voice_invite" || action === "voice_signal" || action === "voice_poll" || action === "voice_leave") {
       await db.prepare("CREATE TABLE IF NOT EXISTS social_voice_signals (id TEXT PRIMARY KEY, room_id TEXT NOT NULL, sender_id TEXT NOT NULL, sender_name TEXT NOT NULL, sender_avatar TEXT, target_id TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)").run();
+      await db.prepare("CREATE TABLE IF NOT EXISTS social_voice_members (room_id TEXT NOT NULL, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY (room_id, user_id))").run();
       await db.prepare("DELETE FROM social_voice_signals WHERE expires_at < ?").bind(now).run();
+      await db.prepare("DELETE FROM social_voice_members WHERE expires_at < ?").bind(now).run();
       if (action === "voice_poll") {
         const { results } = await db.prepare("SELECT id, room_id AS roomId, sender_id AS senderId, sender_name AS senderName, sender_avatar AS senderAvatar, kind, payload, created_at AS createdAt FROM social_voice_signals WHERE target_id = ? AND expires_at >= ? ORDER BY created_at ASC LIMIT 40").bind(me.id, now).all();
         if (results.length) {
@@ -261,21 +267,49 @@ async function onRequest({ request, env, params, waitUntil }) {
         return respond({ error: "Sala de voz inv\xE1lida." }, 400);
       if (action === "voice_leave") {
         await db.prepare("DELETE FROM social_voice_signals WHERE room_id = ? AND sender_id = ?").bind(roomId, me.id).run();
+        await db.prepare("DELETE FROM social_voice_members WHERE room_id = ? AND user_id = ?").bind(roomId, me.id).run();
         return respond({ ok: true });
       }
       if (typeof body.targetId !== "string" || !/^[a-f0-9-]{36}$/.test(body.targetId) || body.targetId === me.id)
         return respond({ error: "Destinat\xE1rio inv\xE1lido." }, 400);
-      const relation = await db.prepare("SELECT 1 FROM social_relationships WHERE pair_key = ? AND accepted = 1 AND NOT EXISTS (SELECT 1 FROM social_blocks WHERE (owner = ? AND target = ?) OR (owner = ? AND target = ?))").bind([me.id, body.targetId].sort().join(":"), me.id, body.targetId, body.targetId, me.id).first();
-      if (!relation)
-        return respond({ error: "S\xF3 \xE9 poss\xEDvel chamar amigos aceitos." }, 403);
+      const blocked = await db.prepare("SELECT 1 FROM social_blocks WHERE (owner = ? AND target = ?) OR (owner = ? AND target = ?)").bind(me.id, body.targetId, body.targetId, me.id).first();
+      if (blocked)
+        return respond({ error: "Este jogador n\xE3o est\xE1 dispon\xEDvel para chamadas." }, 403);
+      const relation = await db.prepare("SELECT 1 FROM social_relationships WHERE pair_key = ? AND accepted = 1").bind([me.id, body.targetId].sort().join(":")).first();
+      if (action === "voice_invite") {
+        if (!relation)
+          return respond({ error: "S\xF3 \xE9 poss\xEDvel chamar amigos aceitos." }, 403);
+      } else if (!relation) {
+        const memberCount = await db.prepare("SELECT COUNT(*) AS total FROM social_voice_members WHERE room_id = ? AND user_id IN (?, ?) AND expires_at >= ?").bind(roomId, me.id, body.targetId, now).first();
+        if (Number(memberCount?.total || 0) < 2)
+          return respond({ error: "S\xF3 \xE9 poss\xEDvel conectar-se com amigos ou participantes da mesma sala." }, 403);
+      }
       const kind = action === "voice_invite" ? "invite" : typeof body.kind === "string" ? body.kind.slice(0, 32) : "";
-      if (!["invite", "accept", "decline", "offer", "answer", "ice", "leave", "screen_state"].includes(kind))
+      if (!["invite", "accept", "decline", "offer", "answer", "ice", "leave", "screen_state", "room_peers"].includes(kind))
         return respond({ error: "Sinal de voz inv\xE1lido." }, 400);
-      const payload = JSON.stringify(body.payload ?? {});
+      if (kind === "invite" || kind === "accept" || kind === "room_peers") {
+        await db.batch([
+          db.prepare("INSERT INTO social_voice_members(room_id, user_id, expires_at) VALUES (?, ?, ?) ON CONFLICT(room_id, user_id) DO UPDATE SET expires_at = excluded.expires_at").bind(roomId, me.id, now + 7200),
+          db.prepare("INSERT INTO social_voice_members(room_id, user_id, expires_at) VALUES (?, ?, ?) ON CONFLICT(room_id, user_id) DO UPDATE SET expires_at = excluded.expires_at").bind(roomId, body.targetId, now + 7200)
+        ]);
+      }
+      const rawPayload = body.payload && typeof body.payload === "object" && !Array.isArray(body.payload) ? { ...body.payload } : {};
+      const senderRow = await db.prepare("SELECT username, avatar_url FROM social_users WHERE id = ?").bind(me.id).first();
+      const senderPublic = await db.prepare("SELECT display_name, portrait, banner FROM social_public_profiles WHERE user_id = ?").bind(me.id).first();
+      const senderAvatar = senderPublic?.portrait || senderRow?.avatar_url || null;
+      if (["invite", "accept", "offer", "answer", "room_peers"].includes(kind)) {
+        const smallAvatar = typeof senderAvatar === "string" && senderAvatar.length <= 16384 ? senderAvatar : null;
+        const smallBanner = typeof senderPublic?.banner === "string" && senderPublic.banner.length <= 24576 ? senderPublic.banner : null;
+        rawPayload._senderProfile = {
+          displayName: senderPublic?.display_name || "",
+          ...(smallAvatar ? { avatarUrl: smallAvatar } : {}),
+          ...(smallBanner ? { banner: smallBanner } : {})
+        };
+      }
+      const payload = JSON.stringify(rawPayload);
       if (payload.length > 56e3)
         return respond({ error: "Sinal muito grande." }, 413);
-      const senderRow = await db.prepare("SELECT username, avatar_url FROM social_users WHERE id = ?").bind(me.id).first();
-      await db.prepare("INSERT INTO social_voice_signals(id, room_id, sender_id, sender_name, sender_avatar, target_id, kind, payload, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), roomId, me.id, senderRow?.username || me.username, senderRow?.avatar_url || null, body.targetId, kind, payload, now, now + 90).run();
+      await db.prepare("INSERT INTO social_voice_signals(id, room_id, sender_id, sender_name, sender_avatar, target_id, kind, payload, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), roomId, me.id, senderRow?.username || me.username, typeof senderAvatar === "string" && senderAvatar.length <= 16384 ? senderAvatar : (senderRow?.avatar_url || null), body.targetId, kind, payload, now, now + 90).run();
       return respond({ ok: true });
     }
     if (action === "stream_ticket") {

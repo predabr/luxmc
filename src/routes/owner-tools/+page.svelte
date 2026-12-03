@@ -12,7 +12,7 @@
     let busy = $state(false);
     let error = $state('');
     let result = $state<Record<string, unknown> | null>(null);
-    const isOwner = $derived(isOwnerRole(friendsState.ownProfile?.role ?? friendsState.me?.role));
+    const isOwner = $derived(isOwnerRole(friendsState.ownProfile?.role ?? friendsState.me?.role, friendsState.ownProfile ?? friendsState.me ?? account.value));
     async function run(operation: 'diagnose' | 'repair') {
         if (busy || !selected || !isOwner) return;
         busy = true; error = ''; result = null;

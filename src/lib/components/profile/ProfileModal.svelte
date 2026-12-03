@@ -49,8 +49,8 @@
 	let isMicrosoft = $derived(
 		!isLuxmc && Boolean(account.value?.minecraftToken && account.value.minecraftToken.length > 30)
 	);
-	let resolvedRole = $derived(resolveRole(friendsState.ownProfile?.role ?? friendsState.me?.role));
-	let isOwner = $derived(isOwnerRole(friendsState.ownProfile?.role ?? friendsState.me?.role));
+	let resolvedRole = $derived(resolveRole(friendsState.ownProfile?.role ?? friendsState.me?.role, friendsState.ownProfile ?? friendsState.me ?? account.value));
+	let isOwner = $derived(isOwnerRole(friendsState.ownProfile?.role ?? friendsState.me?.role, friendsState.ownProfile ?? friendsState.me ?? account.value));
 
 	async function handleSaveNick() {
 		if (account.value?.id.startsWith("luxmc:")) {

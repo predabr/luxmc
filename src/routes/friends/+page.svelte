@@ -701,28 +701,35 @@
 								</button>
 
 								{#each voiceChat.participants.slice(0, 4) as peer, peerIdx (peer.id)}
+									{@const peerCardBanner = peer.banner || friendsState.list.find((f) => f.id === peer.id)?.cardBackground || ""}
 									<button
 										type="button"
 										onclick={() => (voiceChat.panelOpen = true)}
-										class="party-slot flex min-h-[118px] cursor-pointer flex-col items-center justify-center gap-2 rounded-sm border {peer.speaking
+										class="party-slot relative flex min-h-[118px] cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-sm border {peer.speaking
 											? 'border-success/55 bg-success/[0.08]'
 											: 'border-fg/12 bg-bg-subtle/50'} px-2.5 py-3 text-center transition-[transform,border-color,background-color] duration-150 hover:border-brand-400/45"
 									>
-										<Character3DAvatar
-											username={peer.username}
-											avatarUrl={peer.avatarUrl}
-											liveMini={false}
-											interactiveMini={false}
-											speaking={peer.speaking}
-											status={peer.status === "connected" ? "online" : "pending"}
-											headSizeClass="h-12 w-12"
-											miniSizeClass="h-16 w-11"
-										/>
-										<div class="min-w-0 w-full">
-											<p class="truncate text-xs font-semibold text-fg">{peer.username}</p>
-											<p class="text-[10px] {peer.speaking ? 'text-success' : 'text-fg-muted'}">
-												{peer.status === "calling" ? "Chamando..." : peer.screenSharing ? "Tela ao vivo" : "Na call"}
-											</p>
+										{#if peerCardBanner}
+											<img src={peerCardBanner} alt="" aria-hidden="true" class="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-55" />
+											<div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-bg-elevated/92 via-bg-elevated/60 to-bg-elevated/35"></div>
+										{/if}
+										<div class="relative z-10 flex w-full flex-col items-center gap-2">
+											<Character3DAvatar
+												username={peer.username}
+												avatarUrl={peer.avatarUrl}
+												liveMini={false}
+												interactiveMini={false}
+												speaking={peer.speaking}
+												status={peer.status === "connected" ? "online" : "pending"}
+												headSizeClass="h-12 w-12"
+												miniSizeClass="h-16 w-11"
+											/>
+											<div class="min-w-0 w-full">
+												<p class="truncate text-xs font-semibold text-fg">{peer.displayName || peer.username}</p>
+												<p class="text-[10px] {peer.speaking ? 'text-success' : 'text-fg-muted'}">
+													{peer.status === "calling" ? "Chamando..." : peer.screenSharing ? "Tela ao vivo" : "Na call"}
+												</p>
+											</div>
 										</div>
 									</button>
 								{/each}
@@ -842,6 +849,28 @@
 									<p class="text-xs text-danger">{searchError}</p>
 								{/if}
 							</form>
+
+							{#if !voiceChat.active && (voiceChat.micError || voiceChat.screenError)}
+								<div role="alert" class="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-warning/35 bg-warning/10 px-3.5 py-2.5 text-xs text-warning">
+									<p class="min-w-0 flex-1 font-medium">{voiceChat.micError || voiceChat.screenError}</p>
+									<div class="flex shrink-0 items-center gap-2">
+										<button
+											type="button"
+											onclick={() => void voiceChat.retryPermissions()}
+											class="cursor-pointer rounded-xs border border-warning/45 bg-warning/20 px-2.5 py-1 text-[11px] font-bold text-warning hover:bg-warning/30"
+										>
+											Permitir / Tentar novamente
+										</button>
+										<button
+											type="button"
+											onclick={() => voiceChat.clearPermissionErrors()}
+											class="cursor-pointer rounded-xs border border-warning/25 px-2 py-1 text-[11px] font-medium text-warning/80 hover:text-warning"
+										>
+											Fechar
+										</button>
+									</div>
+								</div>
+							{/if}
 
 							{#if voiceChat.active}
 								<VoiceRoomPanel embedded={true} onRequestInvite={focusInviteBar} />

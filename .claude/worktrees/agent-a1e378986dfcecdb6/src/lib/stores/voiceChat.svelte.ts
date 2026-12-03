@@ -1,0 +1,1526 @@
+import {
+	socialVoiceInvite,
+	socialVoiceLeave,
+	socialVoicePoll,
+	socialVoiceSignal,
+	type VoiceSignalEvent
+} from "$lib/api/social";
+import { friendsState } from "$lib/stores/friends.svelte";
+import { account } from "$lib/stores/account.svelte";
+import { toast } from "$lib/stores/toasts.svelte";
+import { getMediaServerPort, getMediaServerToken, hideSharingIndicator, listCaptureSources, type CaptureSource } from "$lib/api/screenCapture";
+import { createKrispPipeline, type NoiseSuppressionMode, type NoiseSuppressorHandle } from "$lib/utils/noiseSuppressor";
+export type { NoiseSuppressionMode };
+
+export type ScreenFps = 15 | 30 | 60;
+export type ScreenResolution = "720p" | "1080p" | "1440p" | "source";
+export type ScreenBitratePreset = "auto" | "1500" | "3500" | "6000" | "10000";
+export type ScreenContentHint = "motion" | "detail";
+export type ScreenQualityPreset = "ultra_fluid" | "hd_balanced" | "sharp_text" | "custom";
+export type AudioQualityPreset = "voice" | "studio";
+
+export interface ScreenShareSettings {
+	fps: ScreenFps;
+	resolution: ScreenResolution;
+	bitrate: ScreenBitratePreset;
+	contentHint: ScreenContentHint;
+	includeAudio: boolean;
+}
+
+export interface AudioSettings {
+	deviceId: string;
+	quality: AudioQualityPreset;
+	echoCancellation: boolean;
+	noiseSuppression: boolean;
+	autoGainControl: boolean;
+	krispMode: NoiseSuppressionMode;
+}
+
+export interface VoiceParticipant {
+	id: string;
+	username: string;
+	avatarUrl: string | null;
+	status: "calling" | "connecting" | "connected";
+	muted: boolean;
+	speaking: boolean;
+	screenSharing: boolean;
+	volume: number;
+	pingMs: number | null;
+}
+
+export interface IncomingVoiceInvite {
+	id: string;
+	roomId: string;
+	senderId: string;
+	senderName: string;
+	senderAvatar: string | null;
+	receivedAt: number;
+}
+
+const ICE_SERVERS: RTCIceServer[] = [
+	{ urls: "stun:stun.l.google.com:19302" },
+	{ urls: "stun:stun1.l.google.com:19302" },
+	{ urls: "stun:stun2.l.google.com:19302" },
+	{ urls: "stun:stun.cloudflare.com:3478" }
+];
+
+const RESOLUTION_MAP: Record<Exclude<ScreenResolution, "source">, { width: number; height: number }> = {
+	"720p": { width: 1280, height: 720 },
+	"1080p": { width: 1920, height: 1080 },
+	"1440p": { width: 2560, height: 1440 }
+};
+
+function defaultBitrateFor(res: ScreenResolution, fps: ScreenFps): number {
+	const base = res === "720p" ? 2500000 : res === "1080p" ? 5000000 : 8000000;
+	const factor = fps === 60 ? 1.4 : fps === 30 ? 1.0 : 0.65;
+	return Math.round(base * factor);
+}
+
+function resolveMaxBitrate(settings: ScreenShareSettings): number {
+	if (settings.bitrate === "auto") return defaultBitrateFor(settings.resolution, settings.fps);
+	return Number(settings.bitrate) * 1000;
+}
+
+let active = $state(false);
+let panelOpen = $state(false);
+let isRoomHost = $state(false);
+let screenPickerRequested = $state(false);
+let roomId = $state("");
+let muted = $state(false);
+let deafened = $state(false);
+let localSpeaking = $state(false);
+let localAudioLevel = $state(0);
+let screenSharing = $state(false);
+let localScreenStream = $state<MediaStream | null>(null);
+let remoteScreenStreams = $state<Record<string, MediaStream>>({});
+let activeScreenPeerId = $state<string | null>(null);
+let participants = $state<VoiceParticipant[]>([]);
+let incomingInvite = $state<IncomingVoiceInvite | null>(null);
+let micError = $state("");
+let signalingNotice = $state("");
+let remoteSignalingAvailable = $state(true);
+let audioDevices = $state<Array<{ deviceId: string; label: string }>>([]);
+let activeStreamStats = $state<{ width: number; height: number; fps: number; sourceName?: string; turbo?: boolean } | null>(null);
+let captureSources = $state<CaptureSource[]>([]);
+let selectedSourceId = $state("");
+let loadingSources = $state(false);
+let nativeScreenActive = $state(false);
+let nativeCaptureToken = 0;
+let nativeCanvas: HTMLCanvasElement | null = null;
+let nativeCaptureTimer: ReturnType<typeof setTimeout> | undefined;
+
+export function detectScreenPreset(settings: ScreenShareSettings): ScreenQualityPreset {
+	if (settings.fps === 60 && settings.resolution === "720p" && settings.bitrate === "auto" && settings.contentHint === "motion") {
+		return "ultra_fluid";
+	}
+	if (settings.fps === 60 && settings.resolution === "1080p" && settings.bitrate === "auto" && settings.contentHint === "motion") {
+		return "hd_balanced";
+	}
+	if (settings.fps === 30 && settings.resolution === "1080p" && settings.bitrate === "6000" && settings.contentHint === "detail") {
+		return "sharp_text";
+	}
+	return "custom";
+}
+
+function targetCaptureDims(source?: CaptureSource): { w: number; h: number } {
+	if (screenSettings.resolution === "source") {
+		const w = Math.min(2560, Math.max(640, source?.width || 1920));
+		const h = Math.min(1440, Math.max(360, source?.height || 1080));
+		return { w, h };
+	}
+	const dims = RESOLUTION_MAP[screenSettings.resolution];
+	return { w: dims.width, h: dims.height };
+}
+
+function jpegQualityForBitrate(): number {
+	switch (screenSettings.bitrate) {
+		case "1500": return 64;
+		case "3500": return 72;
+		case "6000": return 80;
+		case "10000": return 86;
+		default: return screenSettings.contentHint === "detail" ? 82 : 74;
+	}
+}
+
+let screenSettings = $state<ScreenShareSettings>({
+	fps: 60,
+	resolution: "1080p",
+	bitrate: "auto",
+	contentHint: "motion",
+	includeAudio: true
+});
+
+let audioSettings = $state<AudioSettings>({
+	deviceId: "",
+	quality: "studio",
+	echoCancellation: true,
+	noiseSuppression: true,
+	autoGainControl: true,
+	krispMode: "krisp"
+});
+
+let rawMicStream: MediaStream | null = null;
+let krispHandle: NoiseSuppressorHandle | null = null;
+let localAudioStream: MediaStream | null = null;
+let audioContext: AudioContext | null = null;
+let meterTimer: ReturnType<typeof setInterval> | undefined;
+let localPreviewVisible = $state(false);
+let pollTimer: ReturnType<typeof setTimeout> | undefined;
+let statsTimer: ReturnType<typeof setInterval> | undefined;
+let pollingRunning = false;
+let pollFailures = 0;
+
+const peerConnections = new Map<string, RTCPeerConnection>();
+const pendingIceCandidates = new Map<string, RTCIceCandidateInit[]>();
+const remoteAudioElements = new Map<string, HTMLAudioElement>();
+const remoteSourceNodes = new Map<string, MediaStreamAudioSourceNode>();
+const remoteGainNodes = new Map<string, GainNode>();
+const remoteAnalysers = new Map<string, { analyser: AnalyserNode; data: Uint8Array }>();
+let localSourceNode: MediaStreamAudioSourceNode | null = null;
+let localAnalyser: { analyser: AnalyserNode; data: Uint8Array } | null = null;
+let broadcastChannel: BroadcastChannel | null = null;
+
+function selfId(): string {
+	return friendsState.me?.id || account.value?.uuid || account.value?.id || "local-self";
+}
+
+function selfUsername(): string {
+	return friendsState.me?.username || account.value?.username || "Você";
+}
+
+function selfAvatar(): string | null {
+	return friendsState.ownProfile?.portrait || friendsState.me?.avatarUrl || account.value?.avatarUrl || null;
+}
+
+function generateRoomId(): string {
+	return `lux-${crypto.randomUUID().slice(0, 8)}`;
+}
+
+function ensureAudioContext(): AudioContext | null {
+	if (typeof window === "undefined") return null;
+	if (!audioContext) {
+		const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+		if (Ctx) audioContext = new Ctx({ latencyHint: "interactive" });
+	}
+	if (audioContext && audioContext.state === "suspended") {
+		void audioContext.resume().catch(() => {});
+	}
+	return audioContext;
+}
+
+function tuneOpusSdp(sdp: string): string {
+	const bitrate = audioSettings.quality === "studio" ? 128000 : 64000;
+	const stereo = audioSettings.quality === "studio" ? 1 : 0;
+	const lines = sdp.split("\r\n");
+	let opusPayload = "";
+	for (const line of lines) {
+		const match = /^a=rtpmap:(\d+)\s+opus\/48000\/2/i.exec(line);
+		if (match) {
+			opusPayload = match[1];
+			break;
+		}
+	}
+	if (!opusPayload) return sdp;
+	const fmtpPrefix = `a=fmtp:${opusPayload} `;
+	let foundFmtp = false;
+	const extra = `minptime=10;useinbandfec=1;usedtx=0;stereo=${stereo};sprop-stereo=${stereo};maxaveragebitrate=${bitrate};maxplaybackrate=48000`;
+	const patched = lines.map((line) => {
+		if (!line.startsWith(fmtpPrefix)) return line;
+		foundFmtp = true;
+		const cleaned = line
+			.replace(/;?maxaveragebitrate=\d+/gi, "")
+			.replace(/;?stereo=\d+/gi, "")
+			.replace(/;?sprop-stereo=\d+/gi, "")
+			.replace(/;?useinbandfec=\d+/gi, "")
+			.replace(/;?usedtx=\d+/gi, "")
+			.replace(/;?maxplaybackrate=\d+/gi, "");
+		return `${cleaned};${extra}`;
+	});
+	if (!foundFmtp) {
+		const idx = patched.findIndex((line) => line.startsWith(`a=rtpmap:${opusPayload} `));
+		if (idx >= 0) patched.splice(idx + 1, 0, `${fmtpPrefix}${extra}`);
+	}
+	return patched.join("\r\n");
+}
+
+function preferHardwareVideoCodecs(pc: RTCPeerConnection) {
+	try {
+		if (typeof RTCRtpSender === "undefined" || typeof RTCRtpSender.getCapabilities !== "function") return;
+		const caps = RTCRtpSender.getCapabilities("video");
+		if (!caps?.codecs?.length) return;
+		const h264 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === "video/h264");
+		const vp9 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === "video/vp9");
+		const rest = caps.codecs.filter(
+			(c) => c.mimeType.toLowerCase() !== "video/h264" && c.mimeType.toLowerCase() !== "video/vp9"
+		);
+		const ordered = [...h264, ...vp9, ...rest];
+		for (const transceiver of pc.getTransceivers()) {
+			if (transceiver.sender.track?.kind === "video" && typeof transceiver.setCodecPreferences === "function") {
+				transceiver.setCodecPreferences(ordered);
+			}
+		}
+	} catch {}
+}
+
+async function applySenderQualityParams(pc: RTCPeerConnection) {
+	const maxVideoBitrate = resolveMaxBitrate(screenSettings);
+	const maxAudioBitrate = audioSettings.quality === "studio" ? 128000 : 64000;
+	for (const sender of pc.getSenders()) {
+		if (!sender.track) continue;
+		try {
+			const params = sender.getParameters();
+			if (!params.encodings || params.encodings.length === 0) {
+				params.encodings = [{}];
+			}
+			if (sender.track.kind === "video") {
+				params.encodings[0].maxBitrate = maxVideoBitrate;
+				params.encodings[0].maxFramerate = screenSettings.fps;
+				params.encodings[0].scaleResolutionDownBy = 1.0;
+				const enc = params.encodings[0] as RTCRtpEncodingParameters & { priority?: string; networkPriority?: string };
+				enc.priority = "high";
+				enc.networkPriority = "high";
+				(params as RTCRtpSendParameters & { degradationPreference?: string }).degradationPreference =
+					screenSettings.contentHint === "motion" ? "maintain-framerate" : "maintain-resolution";
+			} else if (sender.track.kind === "audio") {
+				params.encodings[0].maxBitrate = maxAudioBitrate;
+			}
+			await sender.setParameters(params);
+		} catch {}
+	}
+}
+
+async function refreshAudioDevices() {
+	if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) return;
+	try {
+		const list = await navigator.mediaDevices.enumerateDevices();
+		audioDevices = list
+			.filter((d) => d.kind === "audioinput")
+			.map((d, idx) => ({
+				deviceId: d.deviceId,
+				label: d.label || `Microfone ${idx + 1}`
+			}));
+	} catch {}
+}
+
+function startAudioMeter() {
+	if (meterTimer) clearInterval(meterTimer);
+	meterTimer = setInterval(() => {
+		if (!active) {
+			localSpeaking = false;
+			localAudioLevel = 0;
+			if (meterTimer) {
+				clearInterval(meterTimer);
+				meterTimer = undefined;
+			}
+			return;
+		}
+		if (localAnalyser && !muted && !deafened) {
+			localAnalyser.analyser.getByteFrequencyData(localAnalyser.data);
+			let sum = 0;
+			for (let i = 0; i < localAnalyser.data.length; i += 2) sum += localAnalyser.data[i];
+			const avg = sum / (localAnalyser.data.length / 2);
+			const nextLevel = Math.min(100, Math.round((avg / 85) * 100));
+			if (Math.abs(nextLevel - localAudioLevel) >= 5 || (nextLevel === 0 && localAudioLevel !== 0)) {
+				localAudioLevel = nextLevel;
+			}
+			const nextSpeaking = avg > 12;
+			if (nextSpeaking !== localSpeaking) localSpeaking = nextSpeaking;
+		} else {
+			if (localAudioLevel !== 0) localAudioLevel = 0;
+			if (localSpeaking) localSpeaking = false;
+		}
+
+		let changed = false;
+		const updated = participants.map((p) => {
+			const entry = remoteAnalysers.get(p.id);
+			if (!entry || deafened) {
+				if (p.speaking) {
+					changed = true;
+					return { ...p, speaking: false };
+				}
+				return p;
+			}
+			entry.analyser.getByteFrequencyData(entry.data);
+			let sum = 0;
+			for (let i = 0; i < entry.data.length; i += 2) sum += entry.data[i];
+			const isTalking = sum / (entry.data.length / 2) > 12;
+			if (isTalking !== p.speaking) {
+				changed = true;
+				return { ...p, speaking: isTalking };
+			}
+			return p;
+		});
+		if (changed) participants = updated;
+	}, 120);
+}
+
+function startStatsPolling() {
+	if (statsTimer) clearInterval(statsTimer);
+	statsTimer = setInterval(() => {
+		if (!active) return;
+		if (!nativeScreenActive) {
+			const track = localScreenStream?.getVideoTracks()[0];
+			if (track) {
+				const s = track.getSettings();
+				activeStreamStats = {
+					width: s.width || 0,
+					height: s.height || 0,
+					fps: Math.round(s.frameRate || screenSettings.fps)
+				};
+			} else {
+				activeStreamStats = null;
+			}
+		}
+		for (const [peerId, pc] of peerConnections.entries()) {
+			void pc
+				.getStats()
+				.then((report) => {
+					let rttMs: number | null = null;
+					report.forEach((stat) => {
+						if (stat.type === "candidate-pair" && stat.state === "succeeded" && typeof stat.currentRoundTripTime === "number") {
+							rttMs = Math.round(stat.currentRoundTripTime * 1000);
+						}
+					});
+					if (rttMs !== null) {
+						participants = participants.map((p) => (p.id === peerId ? { ...p, pingMs: rttMs } : p));
+					}
+				})
+				.catch(() => {});
+		}
+	}, 2500);
+}
+
+async function acquireMicrophone(forceReacquire = false): Promise<MediaStream | null> {
+	if (localAudioStream && !forceReacquire) return localAudioStream;
+	if (forceReacquire) {
+		if (krispHandle) {
+			krispHandle.dispose();
+			krispHandle = null;
+		}
+		if (rawMicStream) {
+			for (const track of rawMicStream.getTracks()) track.stop();
+			rawMicStream = null;
+		}
+		if (localAudioStream) {
+			for (const track of localAudioStream.getTracks()) track.stop();
+			localAudioStream = null;
+		}
+	}
+	micError = "";
+	try {
+		const constraints: MediaTrackConstraints = {
+			echoCancellation: audioSettings.echoCancellation,
+			noiseSuppression: audioSettings.noiseSuppression,
+			autoGainControl: audioSettings.autoGainControl,
+			sampleRate: { ideal: 48000 },
+			channelCount: { ideal: audioSettings.quality === "studio" ? 2 : 1 },
+			...(audioSettings.deviceId ? { deviceId: { exact: audioSettings.deviceId } } : {})
+		};
+		const rawStream = await navigator.mediaDevices.getUserMedia({ audio: constraints, video: false });
+		rawMicStream = rawStream;
+
+		let outgoingStream = rawStream;
+		const ctx = ensureAudioContext();
+		if (ctx) {
+			if (localSourceNode) {
+				try { localSourceNode.disconnect(); } catch {}
+				localSourceNode = null;
+			}
+			try {
+				krispHandle = createKrispPipeline(ctx, rawStream, audioSettings.krispMode);
+				outgoingStream = krispHandle.stream;
+			} catch {
+				outgoingStream = rawStream;
+			}
+			const src = ctx.createMediaStreamSource(outgoingStream);
+			localSourceNode = src;
+			const analyser = ctx.createAnalyser();
+			analyser.fftSize = 256;
+			analyser.smoothingTimeConstant = 0.75;
+			src.connect(analyser);
+			localAnalyser = { analyser, data: new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount)) };
+		}
+
+		localAudioStream = outgoingStream;
+		const newTrack = outgoingStream.getAudioTracks()[0];
+		for (const track of outgoingStream.getAudioTracks()) {
+			track.enabled = !muted && !deafened;
+		}
+		if (newTrack) {
+			for (const pc of peerConnections.values()) {
+				const audioSender = pc.getSenders().find((s) => s.track?.kind === "audio");
+				if (audioSender) {
+					try { await audioSender.replaceTrack(newTrack); } catch {}
+				}
+				void applySenderQualityParams(pc);
+			}
+		}
+		void refreshAudioDevices();
+		return outgoingStream;
+	} catch (error) {
+		micError = "Não foi possível acessar o microfone. Verifique as permissões do sistema.";
+		toast(micError, "error");
+		console.warn("Luxmc voice mic error:", error);
+		return null;
+	}
+}
+
+function playVoiceTone(kind: "outgoing" | "incoming") {
+	try {
+		const ctx = ensureAudioContext();
+		if (!ctx) return;
+		const now = ctx.currentTime;
+		const notes = kind === "incoming" ? [587.33, 880, 1174.66] : [523.25, 659.25];
+		notes.forEach((freq, idx) => {
+			const osc = ctx.createOscillator();
+			const gain = ctx.createGain();
+			osc.type = "sine";
+			osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+			gain.gain.setValueAtTime(0.0001, now + idx * 0.11);
+			gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.11 + 0.02);
+			gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.11 + 0.22);
+			osc.connect(gain);
+			gain.connect(ctx.destination);
+			osc.start(now + idx * 0.11);
+			osc.stop(now + idx * 0.11 + 0.24);
+		});
+	} catch {}
+}
+
+async function sendSignal(
+	targetId: string,
+	kind: VoiceSignalEvent["kind"],
+	payload: Record<string, unknown> = {},
+	throwOnRemoteError = false
+) {
+	if (!roomId) return;
+	const localEnvelope = {
+		id: crypto.randomUUID(),
+		roomId,
+		senderId: selfId(),
+		senderName: selfUsername(),
+		senderAvatar: selfAvatar(),
+		targetId,
+		kind,
+		payload,
+		createdAt: Math.floor(Date.now() / 1000)
+	};
+	try {
+		broadcastChannel?.postMessage(localEnvelope);
+	} catch {}
+	const accountId = friendsState.accountId;
+	if (!accountId) {
+		if (throwOnRemoteError) throw new Error("Conecte-se à rede social antes de chamar por voz.");
+		return;
+	}
+	try {
+		if (kind === "invite") {
+			await socialVoiceInvite(accountId, targetId, roomId);
+		} else {
+			await socialVoiceSignal(accountId, targetId, roomId, kind, payload);
+		}
+		remoteSignalingAvailable = true;
+		signalingNotice = "";
+	} catch (err) {
+		const msg = String(err);
+		if (msg.includes("Unknown action") || msg.includes("404")) {
+			signalingNotice = "Publique o site (publicar-site.cmd) para ativar chamadas remotas entre amigos.";
+		}
+		if (throwOnRemoteError) throw err;
+	}
+}
+
+function upsertParticipant(peer: Partial<VoiceParticipant> & { id: string; username: string }) {
+	const existing = participants.find((item) => item.id === peer.id);
+	if (existing) {
+		participants = participants.map((item) => (item.id === peer.id ? { ...item, ...peer } : item));
+	} else {
+		participants = [
+			...participants,
+			{
+				id: peer.id,
+				username: peer.username,
+				avatarUrl: peer.avatarUrl ?? null,
+				status: peer.status ?? "connecting",
+				muted: peer.muted ?? false,
+				speaking: peer.speaking ?? false,
+				screenSharing: peer.screenSharing ?? false,
+				volume: peer.volume ?? 100,
+				pingMs: peer.pingMs ?? null
+			}
+		];
+	}
+}
+
+function cleanupPeer(peerId: string) {
+	const pc = peerConnections.get(peerId);
+	if (pc) {
+		pc.onicecandidate = null;
+		pc.ontrack = null;
+		pc.onconnectionstatechange = null;
+		pc.oniceconnectionstatechange = null;
+		pc.close();
+		peerConnections.delete(peerId);
+	}
+	pendingIceCandidates.delete(peerId);
+	for (const [key, audio] of Array.from(remoteAudioElements.entries())) {
+		if (key === peerId || key.startsWith(`${peerId}:`)) {
+			audio.srcObject = null;
+			audio.remove();
+			remoteAudioElements.delete(key);
+		}
+	}
+	for (const [key, prevSource] of Array.from(remoteSourceNodes.entries())) {
+		if (key === peerId || key.startsWith(`${peerId}:`)) {
+			try { prevSource.disconnect(); } catch {}
+			remoteSourceNodes.delete(key);
+		}
+	}
+	for (const [key, prevGain] of Array.from(remoteGainNodes.entries())) {
+		if (key === peerId || key.startsWith(`${peerId}:`)) {
+			try { prevGain.disconnect(); } catch {}
+			remoteGainNodes.delete(key);
+		}
+	}
+	remoteAnalysers.delete(peerId);
+	if (remoteScreenStreams[peerId]) {
+		const next = { ...remoteScreenStreams };
+		delete next[peerId];
+		remoteScreenStreams = next;
+	}
+	if (activeScreenPeerId === peerId) {
+		activeScreenPeerId = localScreenStream ? "local" : Object.keys(remoteScreenStreams)[0] ?? null;
+	}
+	participants = participants.filter((p) => p.id !== peerId);
+}
+
+function createPeerConnection(peerId: string, peerName: string, peerAvatar: string | null): RTCPeerConnection {
+	const existing = peerConnections.get(peerId);
+	if (existing && existing.connectionState !== "closed") return existing;
+
+	const pc = new RTCPeerConnection({
+		iceServers: ICE_SERVERS,
+		iceCandidatePoolSize: 4,
+		bundlePolicy: "max-bundle",
+		rtcpMuxPolicy: "require"
+	});
+	peerConnections.set(peerId, pc);
+	upsertParticipant({ id: peerId, username: peerName, avatarUrl: peerAvatar, status: "connecting" });
+
+	if (localAudioStream) {
+		for (const track of localAudioStream.getAudioTracks()) {
+			pc.addTrack(track, localAudioStream);
+		}
+	}
+	if (localScreenStream) {
+		for (const track of localScreenStream.getTracks()) {
+			pc.addTrack(track, localScreenStream);
+		}
+	}
+
+	pc.onicecandidate = (event) => {
+		if (event.candidate) {
+			void sendSignal(peerId, "ice", { candidate: event.candidate.toJSON() });
+		}
+	};
+
+	pc.oniceconnectionstatechange = () => {
+		if (pc.iceConnectionState === "failed") {
+			try {
+				pc.restartIce();
+				void negotiateWithPeer(peerId, peerName, peerAvatar, true);
+			} catch {}
+		}
+	};
+
+	pc.onconnectionstatechange = () => {
+		if (pc.connectionState === "connected") {
+			upsertParticipant({ id: peerId, username: peerName, status: "connected" });
+			void applySenderQualityParams(pc);
+		} else if (pc.connectionState === "closed") {
+			cleanupPeer(peerId);
+		}
+	};
+
+	pc.ontrack = (event) => {
+		const stream = event.streams[0] || new MediaStream([event.track]);
+		if (event.track.kind === "audio") {
+			const trackKey = `${peerId}:${event.track.id}`;
+			const trackStream = new MediaStream([event.track]);
+			let audio = remoteAudioElements.get(trackKey);
+			if (!audio) {
+				audio = document.createElement("audio");
+				audio.autoplay = true;
+				audio.muted = deafened;
+				audio.style.display = "none";
+				document.body.appendChild(audio);
+				remoteAudioElements.set(trackKey, audio);
+			}
+			audio.srcObject = trackStream;
+			const currentPeer = participants.find((p) => p.id === peerId);
+			const desiredGain = deafened ? 0 : (currentPeer?.volume ?? 100) / 100;
+			const ctx = ensureAudioContext();
+			if (ctx) {
+				try {
+					const oldSrc = remoteSourceNodes.get(trackKey);
+					if (oldSrc) {
+						try { oldSrc.disconnect(); } catch {}
+					}
+					const oldGain = remoteGainNodes.get(trackKey);
+					if (oldGain) {
+						try { oldGain.disconnect(); } catch {}
+					}
+					audio.muted = true;
+					audio.volume = 1;
+					void audio.play().catch(() => {});
+					const src = ctx.createMediaStreamSource(trackStream);
+					const gain = ctx.createGain();
+					gain.gain.value = desiredGain;
+					const analyser = ctx.createAnalyser();
+					analyser.fftSize = 256;
+					analyser.smoothingTimeConstant = 0.75;
+					src.connect(gain);
+					gain.connect(analyser);
+					gain.connect(ctx.destination);
+					remoteSourceNodes.set(trackKey, src);
+					remoteGainNodes.set(trackKey, gain);
+					if (!remoteAnalysers.has(peerId)) {
+						remoteAnalysers.set(peerId, {
+							analyser,
+							data: new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount))
+						});
+					}
+				} catch {
+					audio.muted = deafened;
+					audio.volume = Math.min(1, desiredGain);
+					void audio.play().catch(() => {});
+				}
+			} else {
+				audio.muted = deafened;
+				audio.volume = Math.min(1, desiredGain);
+				void audio.play().catch(() => {});
+			}
+			event.track.onended = () => {
+				const el = remoteAudioElements.get(trackKey);
+				if (el) {
+					el.srcObject = null;
+					el.remove();
+					remoteAudioElements.delete(trackKey);
+				}
+				const srcNode = remoteSourceNodes.get(trackKey);
+				if (srcNode) {
+					try { srcNode.disconnect(); } catch {}
+					remoteSourceNodes.delete(trackKey);
+				}
+				const gNode = remoteGainNodes.get(trackKey);
+				if (gNode) {
+					try { gNode.disconnect(); } catch {}
+					remoteGainNodes.delete(trackKey);
+				}
+			};
+		} else if (event.track.kind === "video") {
+			remoteScreenStreams = { ...remoteScreenStreams, [peerId]: stream };
+			activeScreenPeerId = peerId;
+			upsertParticipant({ id: peerId, username: peerName, screenSharing: true });
+			event.track.onended = () => {
+				const next = { ...remoteScreenStreams };
+				delete next[peerId];
+				remoteScreenStreams = next;
+				upsertParticipant({ id: peerId, username: peerName, screenSharing: false });
+				if (activeScreenPeerId === peerId) {
+					activeScreenPeerId = localScreenStream ? "local" : Object.keys(next)[0] ?? null;
+				}
+			};
+		}
+	};
+
+	return pc;
+}
+
+async function flushPendingIce(peerId: string, pc: RTCPeerConnection) {
+	const queued = pendingIceCandidates.get(peerId);
+	if (!queued?.length) return;
+	pendingIceCandidates.delete(peerId);
+	for (const cand of queued) {
+		try {
+			await pc.addIceCandidate(cand);
+		} catch {}
+	}
+}
+
+async function negotiateWithPeer(peerId: string, peerName: string, peerAvatar: string | null, iceRestart = false) {
+	const pc = createPeerConnection(peerId, peerName, peerAvatar);
+	preferHardwareVideoCodecs(pc);
+	const offer = await pc.createOffer({ iceRestart });
+	const tunedSdp = offer.sdp ? tuneOpusSdp(offer.sdp) : offer.sdp;
+	await pc.setLocalDescription({ type: offer.type, sdp: tunedSdp });
+	await applySenderQualityParams(pc);
+	await sendSignal(peerId, "offer", { sdp: tunedSdp, type: offer.type });
+}
+
+async function handleSignalEvent(event: VoiceSignalEvent) {
+	if (event.senderId === selfId()) return;
+
+	if (event.kind === "invite") {
+		if (active && roomId === event.roomId) return;
+		const ageSec = event.createdAt ? Math.floor(Date.now() / 1000) - event.createdAt : 0;
+		if (ageSec > 75) return;
+		incomingInvite = {
+			id: event.id,
+			roomId: event.roomId,
+			senderId: event.senderId,
+			senderName: event.senderName,
+			senderAvatar: event.senderAvatar,
+			receivedAt: Date.now()
+		};
+		playVoiceTone("incoming");
+		toast(`${event.senderName} está chamando você para o chat de voz!`, "info");
+		return;
+	}
+
+	if (!active || event.roomId !== roomId) return;
+
+	if (event.kind === "accept") {
+		toast(`${event.senderName} entrou no chat de voz!`, "success");
+		upsertParticipant({
+			id: event.senderId,
+			username: event.senderName,
+			avatarUrl: event.senderAvatar,
+			status: "connecting"
+		});
+		await negotiateWithPeer(event.senderId, event.senderName, event.senderAvatar);
+		return;
+	}
+
+	if (event.kind === "decline") {
+		toast(`${event.senderName} recusou o convite de voz.`, "info");
+		cleanupPeer(event.senderId);
+		return;
+	}
+
+	if (event.kind === "leave") {
+		toast(`${event.senderName} saiu do chat de voz.`, "info");
+		cleanupPeer(event.senderId);
+		return;
+	}
+
+	if (event.kind === "screen_state") {
+		const sharing = Boolean(event.payload.sharing);
+		upsertParticipant({ id: event.senderId, username: event.senderName, screenSharing: sharing });
+		if (!sharing && remoteScreenStreams[event.senderId]) {
+			const next = { ...remoteScreenStreams };
+			delete next[event.senderId];
+			remoteScreenStreams = next;
+			if (activeScreenPeerId === event.senderId) {
+				activeScreenPeerId = localScreenStream ? "local" : Object.keys(next)[0] ?? null;
+			}
+		}
+		return;
+	}
+
+	if (event.kind === "offer") {
+		const sdp = typeof event.payload.sdp === "string" ? event.payload.sdp : "";
+		if (!sdp) return;
+		const pc = createPeerConnection(event.senderId, event.senderName, event.senderAvatar);
+		await pc.setRemoteDescription({ type: "offer", sdp });
+		await flushPendingIce(event.senderId, pc);
+		const answer = await pc.createAnswer();
+		const tunedSdp = answer.sdp ? tuneOpusSdp(answer.sdp) : answer.sdp;
+		await pc.setLocalDescription({ type: answer.type, sdp: tunedSdp });
+		await applySenderQualityParams(pc);
+		await sendSignal(event.senderId, "answer", { sdp: tunedSdp, type: answer.type });
+		return;
+	}
+
+	if (event.kind === "answer") {
+		const sdp = typeof event.payload.sdp === "string" ? event.payload.sdp : "";
+		const pc = peerConnections.get(event.senderId);
+		if (!pc || !sdp) return;
+		await pc.setRemoteDescription({ type: "answer", sdp });
+		await flushPendingIce(event.senderId, pc);
+		await applySenderQualityParams(pc);
+		return;
+	}
+
+	if (event.kind === "ice") {
+		const candidate = event.payload.candidate as RTCIceCandidateInit | undefined;
+		const pc = peerConnections.get(event.senderId);
+		if (!pc || !candidate) return;
+		if (!pc.remoteDescription) {
+			const list = pendingIceCandidates.get(event.senderId) ?? [];
+			list.push(candidate);
+			pendingIceCandidates.set(event.senderId, list);
+			return;
+		}
+		try {
+			await pc.addIceCandidate(candidate);
+		} catch {}
+	}
+}
+
+async function pollSignals() {
+	if (!pollingRunning) return;
+	if (incomingInvite && Date.now() - incomingInvite.receivedAt > 60000) {
+		incomingInvite = null;
+	}
+	const accountId = friendsState.accountId;
+	if (accountId && friendsState.me) {
+		try {
+			const events = await socialVoicePoll(accountId, active ? roomId : undefined);
+			pollFailures = 0;
+			remoteSignalingAvailable = true;
+			signalingNotice = "";
+			for (const ev of events) {
+				await handleSignalEvent(ev);
+			}
+		} catch (err) {
+			pollFailures += 1;
+			if (String(err).includes("Unknown action")) {
+				signalingNotice = "Publique o site (publicar-site.cmd) para ativar chamadas remotas entre amigos.";
+			}
+		}
+	}
+	if (pollingRunning) {
+		const hidden = typeof document !== "undefined" && document.hidden;
+		const backoff = pollFailures > 0 ? Math.min(12000, 2500 * Math.min(pollFailures, 4)) : 0;
+		const delay = backoff || (active ? 1100 : hidden ? 6000 : 2500);
+		pollTimer = setTimeout(() => void pollSignals(), delay);
+	}
+}
+
+export const voiceChat = {
+	get active() { return active; },
+	get panelOpen() { return panelOpen; },
+	set panelOpen(value: boolean) { panelOpen = value; },
+	get roomId() { return roomId; },
+	get muted() { return muted; },
+	get deafened() { return deafened; },
+	get localSpeaking() { return localSpeaking; },
+	get localAudioLevel() { return localAudioLevel; },
+	get screenSharing() { return screenSharing; },
+	get localScreenStream() { return localScreenStream; },
+	get remoteScreenStreams() { return remoteScreenStreams; },
+	get activeScreenPeerId() { return activeScreenPeerId; },
+	set activeScreenPeerId(id: string | null) { activeScreenPeerId = id; },
+	get participants() { return participants; },
+	get incomingInvite() { return incomingInvite; },
+	get micError() { return micError; },
+	get signalingNotice() { return signalingNotice; },
+	get screenSettings() { return screenSettings; },
+	get audioSettings() { return audioSettings; },
+	get audioDevices() { return audioDevices; },
+	get activeStreamStats() { return activeStreamStats; },
+	get captureSources() { return captureSources; },
+	get selectedSourceId() { return selectedSourceId; },
+	set selectedSourceId(id: string) { selectedSourceId = id; },
+	get loadingSources() { return loadingSources; },
+	get nativeScreenActive() { return nativeScreenActive; },
+	get localPreviewVisible() { return localPreviewVisible; },
+	set localPreviewVisible(val: boolean) { localPreviewVisible = val; },
+	get isHost() { return isRoomHost; },
+	get screenPickerRequested() { return screenPickerRequested; },
+	set screenPickerRequested(val: boolean) { screenPickerRequested = val; },
+	get activeScreenStream(): MediaStream | null {
+		if (activeScreenPeerId === "local") return localScreenStream;
+		if (activeScreenPeerId && remoteScreenStreams[activeScreenPeerId]) {
+			return remoteScreenStreams[activeScreenPeerId];
+		}
+		if (localScreenStream) return localScreenStream;
+		const first = Object.values(remoteScreenStreams)[0];
+		return first ?? null;
+	},
+
+	startListener() {
+		if (pollingRunning) return;
+		pollingRunning = true;
+		pollFailures = 0;
+		remoteSignalingAvailable = true;
+		if (typeof BroadcastChannel !== "undefined" && !broadcastChannel) {
+			broadcastChannel = new BroadcastChannel("luxmc-voice-signaling");
+			broadcastChannel.onmessage = (msg) => {
+				const data = msg.data as (VoiceSignalEvent & { targetId?: string }) | undefined;
+				if (!data || (data.targetId && data.targetId !== selfId())) return;
+				void handleSignalEvent(data);
+			};
+		}
+		void pollSignals();
+	},
+
+	stopListener() {
+		pollingRunning = false;
+		clearTimeout(pollTimer);
+		if (broadcastChannel) {
+			broadcastChannel.close();
+			broadcastChannel = null;
+		}
+	},
+
+	async joinOrCreateRoom(existingRoomId?: string) {
+		panelOpen = true;
+		if (active && (!existingRoomId || existingRoomId === roomId)) return;
+		if (active) await this.leaveCall();
+		isRoomHost = !existingRoomId;
+		roomId = existingRoomId || generateRoomId();
+		active = true;
+		muted = false;
+		deafened = false;
+		await acquireMicrophone();
+		startAudioMeter();
+		startStatsPolling();
+		this.startListener();
+	},
+
+	async inviteFriend(friend: { id: string; username: string; avatarUrl?: string | null }) {
+		if (!friendsState.me || !friendsState.accountId) {
+			toast("Aguarde a conexão com a rede social antes de chamar por voz.", "warning");
+			return;
+		}
+		if (!active) {
+			await this.joinOrCreateRoom();
+		} else {
+			panelOpen = true;
+		}
+		upsertParticipant({
+			id: friend.id,
+			username: friend.username,
+			avatarUrl: friend.avatarUrl ?? null,
+			status: "calling"
+		});
+		try {
+			await sendSignal(friend.id, "invite", { roomId }, true);
+			playVoiceTone("outgoing");
+			toast(`Convite de voz enviado para ${friend.username}!`, "success");
+		} catch (error) {
+			cleanupPeer(friend.id);
+			toast(String(error), "error");
+		}
+	},
+
+	async acceptInvite() {
+		const invite = incomingInvite;
+		if (!invite) return;
+		incomingInvite = null;
+		await this.joinOrCreateRoom(invite.roomId);
+		upsertParticipant({
+			id: invite.senderId,
+			username: invite.senderName,
+			avatarUrl: invite.senderAvatar,
+			status: "connecting"
+		});
+		await sendSignal(invite.senderId, "accept", { roomId: invite.roomId });
+		toast(`Conectado à call com ${invite.senderName}!`, "success");
+	},
+
+	async declineInvite() {
+		const invite = incomingInvite;
+		if (!invite) return;
+		incomingInvite = null;
+		const prevRoom = roomId;
+		roomId = invite.roomId;
+		await sendSignal(invite.senderId, "decline", { roomId: invite.roomId });
+		roomId = prevRoom;
+	},
+
+	setParticipantVolume(peerId: string, volume: number) {
+		const clamped = Math.max(0, Math.min(200, Math.round(volume)));
+		participants = participants.map((p) => (p.id === peerId ? { ...p, volume: clamped } : p));
+		const gain = remoteGainNodes.get(peerId);
+		if (gain) {
+			gain.gain.value = deafened ? 0 : clamped / 100;
+		} else {
+			const audio = remoteAudioElements.get(peerId);
+			if (audio) audio.volume = Math.min(1, clamped / 100);
+		}
+	},
+
+	async updateAudioSettings(patch: Partial<AudioSettings>) {
+		const deviceChanged = patch.deviceId !== undefined && patch.deviceId !== audioSettings.deviceId;
+		const qualityChanged = patch.quality !== undefined && patch.quality !== audioSettings.quality;
+		const krispChanged = patch.krispMode !== undefined && patch.krispMode !== audioSettings.krispMode;
+		audioSettings = { ...audioSettings, ...patch };
+		if (krispChanged && krispHandle) {
+			krispHandle.setMode(audioSettings.krispMode);
+		}
+		if (!active) return;
+		if (deviceChanged || qualityChanged) {
+			await acquireMicrophone(true);
+			for (const [peerId, pc] of peerConnections.entries()) {
+				await applySenderQualityParams(pc);
+				const peer = participants.find((p) => p.id === peerId);
+				if (peer && qualityChanged) {
+					await negotiateWithPeer(peerId, peer.username, peer.avatarUrl);
+				}
+			}
+		} else if (localAudioStream) {
+			const track = localAudioStream.getAudioTracks()[0];
+			if (track) {
+				try {
+					await track.applyConstraints({
+						echoCancellation: audioSettings.echoCancellation,
+						noiseSuppression: audioSettings.noiseSuppression,
+						autoGainControl: audioSettings.autoGainControl
+					});
+				} catch {
+					await acquireMicrophone(true);
+				}
+			}
+		}
+	},
+
+	async applyScreenPreset(preset: Exclude<ScreenQualityPreset, "custom">) {
+		if (preset === "ultra_fluid") {
+			await this.updateScreenSettings({ fps: 60, resolution: "720p", bitrate: "auto", contentHint: "motion" });
+		} else if (preset === "hd_balanced") {
+			await this.updateScreenSettings({ fps: 60, resolution: "1080p", bitrate: "auto", contentHint: "motion" });
+		} else if (preset === "sharp_text") {
+			await this.updateScreenSettings({ fps: 30, resolution: "1080p", bitrate: "6000", contentHint: "detail" });
+		}
+	},
+
+	switchCaptureSource(sourceId: string) {
+		if (!sourceId) return;
+		selectedSourceId = sourceId;
+		if (screenSharing && nativeScreenActive) {
+			const src = captureSources.find((s) => s.id === sourceId);
+			if (src && activeStreamStats) {
+				activeStreamStats = { ...activeStreamStats, sourceName: src.name };
+			}
+			if (src) {
+				toast(`Transmitindo agora: ${src.name}`, "info");
+			}
+		}
+	},
+
+	async updateScreenSettings(patch: Partial<ScreenShareSettings>) {
+		screenSettings = { ...screenSettings, ...patch };
+		if (!screenSharing || !localScreenStream) return;
+		const videoTrack = localScreenStream.getVideoTracks()[0];
+		if (videoTrack) {
+			try {
+				if ("contentHint" in videoTrack) {
+					videoTrack.contentHint = screenSettings.contentHint;
+				}
+				if (!nativeScreenActive) {
+					const dims = screenSettings.resolution === "source" ? {} : RESOLUTION_MAP[screenSettings.resolution];
+					await videoTrack.applyConstraints({
+						...dims,
+						frameRate: { ideal: screenSettings.fps, max: screenSettings.fps }
+					});
+					const s = videoTrack.getSettings();
+					activeStreamStats = {
+						width: s.width || 0,
+						height: s.height || 0,
+						fps: Math.round(s.frameRate || screenSettings.fps)
+					};
+				}
+			} catch {}
+		}
+		for (const pc of peerConnections.values()) {
+			await applySenderQualityParams(pc);
+		}
+	},
+
+	toggleMute() {
+		muted = !muted;
+		if (!muted && deafened) {
+			deafened = false;
+			for (const [key, audio] of remoteAudioElements.entries()) {
+				const peerId = key.split(":")[0];
+				const gain = remoteGainNodes.get(key);
+				if (gain) {
+					const peer = participants.find((p) => p.id === peerId);
+					gain.gain.value = (peer?.volume ?? 100) / 100;
+				} else {
+					audio.muted = false;
+				}
+			}
+		}
+		if (localAudioStream) {
+			for (const track of localAudioStream.getAudioTracks()) {
+				track.enabled = !muted && !deafened;
+			}
+		}
+	},
+
+	toggleDeafen() {
+		deafened = !deafened;
+		if (deafened) muted = true;
+		if (localAudioStream) {
+			for (const track of localAudioStream.getAudioTracks()) {
+				track.enabled = !muted && !deafened;
+			}
+		}
+		for (const [key, audio] of remoteAudioElements.entries()) {
+			const peerId = key.split(":")[0];
+			const gain = remoteGainNodes.get(key);
+			if (gain) {
+				const peer = participants.find((p) => p.id === peerId);
+				gain.gain.value = deafened ? 0 : (peer?.volume ?? 100) / 100;
+			} else {
+				audio.muted = deafened;
+			}
+		}
+	},
+
+	async refreshCaptureSources() {
+		loadingSources = true;
+		try {
+			const sources = await listCaptureSources();
+			captureSources = sources;
+			if (sources.length > 0 && (!selectedSourceId || !sources.some((s) => s.id === selectedSourceId))) {
+				const mcWin = sources.find(
+					(s) => s.kind === "window" && s.name.toLowerCase().includes("minecraft")
+				);
+				const preferred = mcWin || sources.find((s) => s.kind === "monitor") || sources[0];
+				selectedSourceId = preferred.id;
+			}
+		} finally {
+			loadingSources = false;
+		}
+	},
+
+	async startScreenShare(override?: Partial<ScreenShareSettings>, explicitSourceId?: string) {
+		if (override) {
+			screenSettings = { ...screenSettings, ...override };
+		}
+		if (screenSharing && nativeScreenActive && explicitSourceId) {
+			this.switchCaptureSource(explicitSourceId);
+			for (const pc of peerConnections.values()) {
+				await applySenderQualityParams(pc);
+			}
+			return;
+		}
+		if (screenSharing) {
+			this.stopScreenShare();
+		}
+		if (!active) {
+			await this.joinOrCreateRoom();
+		}
+
+		if (typeof navigator !== "undefined" && navigator.mediaDevices?.getDisplayMedia) {
+			try {
+				const videoConstraints: MediaTrackConstraints & { displaySurface?: string } = {
+					frameRate: { ideal: screenSettings.fps, max: screenSettings.fps },
+					displaySurface: "monitor",
+					...(screenSettings.resolution !== "source"
+						? {
+								width: { ideal: RESOLUTION_MAP[screenSettings.resolution].width },
+								height: { ideal: RESOLUTION_MAP[screenSettings.resolution].height }
+							}
+						: {})
+				};
+				const displayOptions: DisplayMediaStreamOptions & Record<string, unknown> = {
+					video: videoConstraints,
+					audio: screenSettings.includeAudio
+						? {
+								echoCancellation: false,
+								noiseSuppression: false,
+								autoGainControl: false
+							}
+						: false,
+					systemAudio: screenSettings.includeAudio ? "include" : "exclude",
+					selfBrowserSurface: "exclude",
+					preferCurrentTab: false,
+					surfaceSwitching: "include",
+					monitorTypeSurfaces: "include"
+				};
+				let stream: MediaStream;
+				try {
+					stream = await navigator.mediaDevices.getDisplayMedia(displayOptions);
+				} catch (audioErr) {
+					const errName = audioErr instanceof DOMException ? audioErr.name : "";
+					if (errName === "AbortError" || errName === "NotAllowedError") {
+						return;
+					}
+					stream = await navigator.mediaDevices.getDisplayMedia({ video: videoConstraints, audio: false });
+				}
+				nativeScreenActive = false;
+				localScreenStream = stream;
+				screenSharing = true;
+				activeScreenPeerId = "local";
+				let hideAttempts = 0;
+				const tryHide = () => {
+					if (!screenSharing || hideAttempts >= 10) return;
+					hideAttempts++;
+					void hideSharingIndicator().then((n) => {
+						if (n === 0 && screenSharing && hideAttempts < 10) {
+							setTimeout(tryHide, 400);
+						}
+					});
+				};
+				tryHide();
+				const videoTrack = stream.getVideoTracks()[0];
+				const hasAudioTrack = stream.getAudioTracks().length > 0;
+				if (videoTrack) {
+					if ("contentHint" in videoTrack) {
+						videoTrack.contentHint = screenSettings.contentHint;
+					}
+					const s = videoTrack.getSettings();
+					activeStreamStats = {
+						width: s.width || (screenSettings.resolution === "source" ? 1920 : RESOLUTION_MAP[screenSettings.resolution].width),
+						height: s.height || (screenSettings.resolution === "source" ? 1080 : RESOLUTION_MAP[screenSettings.resolution].height),
+						fps: Math.round(s.frameRate || screenSettings.fps),
+						sourceName: videoTrack.label || "Tela",
+						turbo: true
+					};
+					videoTrack.onended = () => {
+						this.stopScreenShare();
+					};
+				}
+				for (const [peerId, pc] of peerConnections.entries()) {
+					for (const track of stream.getTracks()) {
+						pc.addTrack(track, stream);
+					}
+					await applySenderQualityParams(pc);
+					const peer = participants.find((p) => p.id === peerId);
+					if (peer) {
+						await negotiateWithPeer(peerId, peer.username, peer.avatarUrl);
+						await sendSignal(peerId, "screen_state", { sharing: true });
+					}
+				}
+				const labelRes = screenSettings.resolution === "source" ? "Nativa" : screenSettings.resolution;
+				const fpsLabel = activeStreamStats?.fps || screenSettings.fps;
+				const audioTag = hasAudioTrack ? " · com áudio" : "";
+				toast(`Transmitindo tela (${labelRes} · ${fpsLabel} FPS${audioTag})!`, "success");
+				return;
+			} catch (error) {
+				const name = error instanceof DOMException ? error.name : "";
+				if (name === "AbortError" || name === "NotAllowedError") {
+					return;
+				}
+				console.warn("getDisplayMedia unavailable, falling back to native capture:", error);
+			}
+		}
+
+		const [mediaPort, mediaToken] = await Promise.all([getMediaServerPort(), getMediaServerToken()]);
+		if (mediaPort && !captureSources.length) {
+			await this.refreshCaptureSources();
+		}
+		const sourceId = explicitSourceId || selectedSourceId || captureSources[0]?.id || "";
+		if (mediaPort && sourceId) {
+			selectedSourceId = sourceId;
+			try {
+				const token = ++nativeCaptureToken;
+				const sourceInfo = captureSources.find((s) => s.id === sourceId);
+				const firstDims = targetCaptureDims(sourceInfo);
+				const tokenQuery = mediaToken ? `&token=${encodeURIComponent(mediaToken)}` : "";
+				const firstRes = await fetch(
+					`http://127.0.0.1:${mediaPort}/screen-frame?id=${encodeURIComponent(sourceId)}&w=${firstDims.w}&h=${firstDims.h}${tokenQuery}`,
+					{ cache: "no-store" }
+				);
+				if (!firstRes.ok) throw new Error("Captura nativa indisponível");
+				const hasFastBmp = firstRes.headers.get("x-frame-fast") === "1";
+				const firstBlob = await firstRes.blob();
+				const firstBitmap = await createImageBitmap(firstBlob);
+				if (token !== nativeCaptureToken) {
+					firstBitmap.close();
+					return;
+				}
+				const canvas = document.createElement("canvas");
+				canvas.width = firstBitmap.width;
+				canvas.height = firstBitmap.height;
+				const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
+				if (!ctx) {
+					firstBitmap.close();
+					throw new Error("Contexto 2D indisponível");
+				}
+				ctx.imageSmoothingEnabled = false;
+				ctx.drawImage(firstBitmap, 0, 0);
+				firstBitmap.close();
+				nativeCanvas = canvas;
+
+				const stream = canvas.captureStream(0);
+				const canvasTrack = stream.getVideoTracks()[0] as (MediaStreamTrack & { requestFrame?: () => void }) | undefined;
+				if (canvasTrack && "contentHint" in canvasTrack) {
+					canvasTrack.contentHint = screenSettings.contentHint;
+				}
+				canvasTrack?.requestFrame?.();
+
+				nativeScreenActive = true;
+				localScreenStream = stream;
+				screenSharing = true;
+				activeScreenPeerId = "local";
+				activeStreamStats = {
+					width: canvas.width,
+					height: canvas.height,
+					fps: screenSettings.fps,
+					sourceName: sourceInfo?.name || "Tela",
+					turbo: hasFastBmp
+				};
+
+				const frameTimes: number[] = [performance.now()];
+
+				const pump = async () => {
+					if (token !== nativeCaptureToken || !nativeCanvas || !screenSharing) return;
+					const startedAt = performance.now();
+					const hasViewers = peerConnections.size > 0 || localPreviewVisible;
+					const effectiveFps = !hasViewers ? 4 : hasFastBmp ? screenSettings.fps : Math.min(15, screenSettings.fps);
+					try {
+						const activeId = selectedSourceId || sourceId;
+						const currentSource = captureSources.find((s) => s.id === activeId) || sourceInfo;
+						const exactDims = targetCaptureDims(currentSource);
+						const res = await fetch(
+							`http://127.0.0.1:${mediaPort}/screen-frame?id=${encodeURIComponent(activeId)}&w=${exactDims.w}&h=${exactDims.h}${tokenQuery}`,
+							{ cache: "no-store" }
+						);
+						if (token !== nativeCaptureToken || !screenSharing) return;
+						if (res.status === 200) {
+							const fastHdr = res.headers.get("x-frame-fast") === "1";
+							const blob = await res.blob();
+							const bmp = await createImageBitmap(blob);
+							if (token !== nativeCaptureToken || !screenSharing) {
+								bmp.close();
+								return;
+							}
+							if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+								canvas.width = bmp.width;
+								canvas.height = bmp.height;
+								ctx.imageSmoothingEnabled = false;
+							}
+							ctx.drawImage(bmp, 0, 0);
+							bmp.close();
+							canvasTrack?.requestFrame?.();
+
+							const now = performance.now();
+							frameTimes.push(now);
+							while (frameTimes.length > 1 && now - frameTimes[0] > 1000) {
+								frameTimes.shift();
+							}
+							const measuredFps = Math.min(screenSettings.fps, Math.max(1, frameTimes.length));
+							activeStreamStats = {
+								width: canvas.width,
+								height: canvas.height,
+								fps: hasViewers ? measuredFps : screenSettings.fps,
+								sourceName: currentSource?.name || "Tela",
+								turbo: fastHdr
+							};
+						}
+					} catch {}
+					if (token !== nativeCaptureToken || !screenSharing) return;
+					const elapsed = performance.now() - startedAt;
+					const targetInterval = 1000 / Math.max(1, effectiveFps);
+					const waitMs = Math.max(8, Math.round(targetInterval - elapsed));
+					nativeCaptureTimer = setTimeout(() => void pump(), waitMs);
+				};
+				nativeCaptureTimer = setTimeout(() => void pump(), 32);
+
+				for (const [peerId, pc] of peerConnections.entries()) {
+					for (const track of stream.getTracks()) {
+						pc.addTrack(track, stream);
+					}
+					const peer = participants.find((p) => p.id === peerId);
+					if (peer) {
+						await negotiateWithPeer(peerId, peer.username, peer.avatarUrl);
+						await sendSignal(peerId, "screen_state", { sharing: true });
+					}
+				}
+				const labelRes = screenSettings.resolution === "source" ? "Nativa" : screenSettings.resolution;
+				toast(`Transmitindo ${sourceInfo?.name || "tela"} (${labelRes} · ${screenSettings.fps} FPS)!`, "success");
+				return;
+			} catch (err) {
+				console.warn("Luxmc native screen capture fallback:", err);
+				toast("Não foi possível iniciar a transmissão de tela.", "error");
+			}
+		}
+	},
+
+	async toggleScreenShare() {
+		if (screenSharing) {
+			this.stopScreenShare();
+			return;
+		}
+		await this.startScreenShare();
+	},
+
+	stopScreenShare() {
+		nativeCaptureToken++;
+		if (nativeCaptureTimer) {
+			clearTimeout(nativeCaptureTimer);
+			nativeCaptureTimer = undefined;
+		}
+		nativeScreenActive = false;
+		nativeCanvas = null;
+		if (!localScreenStream) {
+			screenSharing = false;
+			activeStreamStats = null;
+			return;
+		}
+		const stream = localScreenStream;
+		for (const track of stream.getTracks()) {
+			track.stop();
+			for (const pc of peerConnections.values()) {
+				const sender = pc.getSenders().find((s) => s.track === track);
+				if (sender) {
+					try { pc.removeTrack(sender); } catch {}
+				}
+			}
+		}
+		localScreenStream = null;
+		screenSharing = false;
+		activeStreamStats = null;
+		if (activeScreenPeerId === "local") {
+			activeScreenPeerId = Object.keys(remoteScreenStreams)[0] ?? null;
+		}
+		for (const peer of participants) {
+			void sendSignal(peer.id, "screen_state", { sharing: false });
+			if (peerConnections.has(peer.id)) {
+				void negotiateWithPeer(peer.id, peer.username, peer.avatarUrl).catch(() => {});
+			}
+		}
+	},
+
+	async leaveCall() {
+		const currentRoom = roomId;
+		const peers = [...participants];
+		this.stopScreenShare();
+		for (const peer of peers) {
+			void sendSignal(peer.id, "leave", { roomId: currentRoom });
+			cleanupPeer(peer.id);
+		}
+		if (friendsState.accountId && currentRoom && remoteSignalingAvailable) {
+			void socialVoiceLeave(friendsState.accountId, currentRoom).catch(() => {});
+		}
+		if (localSourceNode) {
+			try { localSourceNode.disconnect(); } catch {}
+			localSourceNode = null;
+		}
+		if (krispHandle) {
+			krispHandle.dispose();
+			krispHandle = null;
+		}
+		if (rawMicStream) {
+			for (const track of rawMicStream.getTracks()) track.stop();
+			rawMicStream = null;
+		}
+		if (localAudioStream) {
+			for (const track of localAudioStream.getTracks()) track.stop();
+			localAudioStream = null;
+		}
+		if (audioContext) {
+			const ctx = audioContext;
+			audioContext = null;
+			void ctx.close().catch(() => {});
+		}
+		localAnalyser = null;
+		active = false;
+		isRoomHost = false;
+		screenPickerRequested = false;
+		roomId = "";
+		muted = false;
+		deafened = false;
+		localSpeaking = false;
+		localAudioLevel = 0;
+		participants = [];
+		remoteScreenStreams = {};
+		activeScreenPeerId = null;
+		activeStreamStats = null;
+		if (meterTimer) {
+			clearInterval(meterTimer);
+			meterTimer = undefined;
+		}
+		if (statsTimer) {
+			clearInterval(statsTimer);
+			statsTimer = undefined;
+		}
+	}
+};

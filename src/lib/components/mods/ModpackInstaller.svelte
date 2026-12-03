@@ -1,11 +1,11 @@
 <script lang="ts">
 import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation.svelte";
     import { focusTrap } from "$lib/utils/focusTrap";
+    import { portal } from "$lib/actions/portal";
     import { button } from "$lib/components/ui/button";
     import LazyImage from "$lib/components/ui/LazyImage.svelte";
     import SourceBadge from "./SourceBadge.svelte";
     import { PackagePlus, Download, Loader2, X, Cpu, Check, FolderCheck } from "lucide-svelte";
-    import { fade } from "svelte/transition";
     import type { ModSearchResultItem } from "$lib/api";
     let { modpack, instanceName = $bindable(""), ramMb = $bindable(0), isInstalling = false, queueMode = false, progressText = "", progressPercent = 0, onConfirm, onClose, onCancel, cancelling = false }: {
         modpack: ModSearchResultItem; instanceName?: string; ramMb?: number; isInstalling?: boolean; queueMode?: boolean; progressText?: string; progressPercent?: number; onConfirm: () => void; onClose: () => void; onCancel: () => void; cancelling?: boolean;
@@ -18,9 +18,9 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
     const downloads = $derived(new Intl.NumberFormat(currentUiLocale(), { notation: "compact" }).format(modpack.downloads));
 </script>
 
-<div class="fixed inset-0 z-[999999] flex items-center justify-center bg-bg-overlay/90 p-4" transition:fade={{ duration: 140 }}>
+<div use:portal class="fixed inset-0 z-[999999] flex items-center justify-center bg-bg-overlay/90 p-4">
     <button type="button" class="absolute inset-0 cursor-default" tabindex="-1" aria-label={uiText("ui.2de7443df5f6a877")} disabled={isInstalling} onclick={onClose}></button>
-    <div role="dialog" aria-modal="true" aria-label={queueMode ? uiText("workshop.enqueue") : uiText("ui.ae9010b55c74629b")} tabindex="-1" use:focusTrap class="relative flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden font-sans rounded-2xl border border-border-strong bg-bg-elevated shadow-elevated" onkeydown={(event) => { if (event.key === "Escape" && !isInstalling) { event.stopPropagation(); onClose(); } }}>
+    <div role="dialog" aria-modal="true" aria-label={queueMode ? uiText("workshop.enqueue") : uiText("ui.ae9010b55c74629b")} tabindex="-1" use:focusTrap class="relative flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col overflow-hidden font-sans rounded-2xl border border-border-strong bg-bg-elevated shadow-elevated" onkeydown={(event) => { if (event.key === "Escape" && !isInstalling) { event.stopPropagation(); onClose(); } }}>
         <header class="relative shrink-0 overflow-hidden border-b border-border bg-bg-subtle/50 p-6">
 
             <div class="relative flex items-start gap-4">

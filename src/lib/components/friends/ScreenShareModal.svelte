@@ -1,6 +1,4 @@
 <script lang="ts">
-	import { fade, scale } from "svelte/transition";
-	import { quintOut } from "svelte/easing";
 	import {
 		Monitor,
 		AppWindow,
@@ -25,6 +23,7 @@
 		type ScreenQualityPreset
 	} from "$lib/stores/voiceChat.svelte";
 	import { focusTrap } from "$lib/utils/focusTrap";
+	import { portal } from "$lib/actions/portal";
 
 	let {
 		open = $bindable(false)
@@ -121,21 +120,12 @@
 			starting = false;
 		}
 	}
-	function portal(node: HTMLElement) {
-		document.body.appendChild(node);
-		return {
-			destroy() {
-				node.remove();
-			}
-		};
-	}
 </script>
 
 {#if open}
 	<div
 		use:portal
-		transition:fade={{ duration: 150 }}
-		class="fixed inset-0 z-[300] grid place-items-center bg-bg-overlay/75 p-3 backdrop-blur-md sm:p-5"
+		class="fixed inset-0 z-[300] grid place-items-center bg-bg-overlay/75 p-3 sm:p-5"
 		role="presentation"
 		onclick={(e) => {
 			if (e.target === e.currentTarget) open = false;
@@ -148,13 +138,12 @@
 		}}
 	>
 		<div
-			transition:scale={{ start: 0.97, duration: 170, easing: quintOut }}
 			use:focusTrap
 			role="dialog"
 			aria-modal="true"
 			aria-labelledby="screenshare-modal-title"
 			tabindex="-1"
-			class="flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-md border border-fg/14 bg-bg-elevated/96 text-fg shadow-elevated"
+			class="flex max-h-[calc(100dvh-2rem)] w-full max-w-3xl flex-col overflow-hidden rounded-md border border-fg/14 bg-bg-elevated/96 text-fg shadow-elevated"
 		>
 			<header class="flex shrink-0 items-center justify-between gap-3 border-b border-fg/[0.08] bg-bg/25 px-5 py-3.5">
 				<div class="flex items-center gap-3">

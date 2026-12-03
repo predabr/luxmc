@@ -1,10 +1,9 @@
 <script lang="ts">
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { button as launcherButton } from "$lib/components/ui/button";
-	import { backOut, quintOut } from "svelte/easing";
     import { focusTrap } from "$lib/utils/focusTrap";
+    import { portal } from "$lib/actions/portal";
 	import { Box, Check, Download, X, Cpu } from "lucide-svelte";
-	import { fade, scale } from "svelte/transition";
 	import type { ModSearchResultItem } from "$lib/api";
 	import { profiles } from "$lib/stores/profiles.svelte";
 	import { getIconSrc } from "$lib/utils/icons";
@@ -46,14 +45,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-	class="fixed inset-0 z-[999999] bg-bg-overlay/80 backdrop-blur-sm flex items-center justify-center p-6"
-	transition:fade={{ easing: quintOut, duration: 220 }}
+	use:portal
+	class="fixed inset-0 z-[999999] bg-bg-overlay/80 flex items-center justify-center p-6"
 	onclick={onClose}
 >
 	<div
 		role="dialog" aria-modal="true" aria-label={uiText("ui.328774e0b805dc97")} tabindex="-1" use:focusTrap
-        class="bg-bg-elevated border border-fg/10 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-5"
-		transition:scale={{ easing: backOut, start: 0.95, duration: 220 }}
+        class="bg-bg-elevated border border-fg/10 rounded-3xl p-6 max-w-md w-full max-h-[calc(100dvh-2rem)] overflow-y-auto shadow-2xl space-y-5"
 		onclick={(e) => e.stopPropagation()}
         onkeydown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }}
 	>

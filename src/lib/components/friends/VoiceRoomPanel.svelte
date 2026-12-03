@@ -62,7 +62,11 @@
 	const selfBanner = $derived(friendsState.ownProfile?.banner || "");
 
 	function peerBanner(peerId: string): string {
-		return friendsState.list.find((f) => f.id === peerId)?.cardBackground || "";
+		return (
+			voiceChat.participants.find((p) => p.id === peerId)?.banner ||
+			friendsState.list.find((f) => f.id === peerId)?.cardBackground ||
+			""
+		);
 	}
 
 	const availableFriends = $derived(
@@ -263,10 +267,35 @@
 	{/if}
 
 	<div class={embedded ? "space-y-3" : "space-y-4 p-4"}>
-		{#if voiceChat.micError}
-			<p role="alert" class="rounded-sm border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
-				{voiceChat.micError}
-			</p>
+		{#if voiceChat.micError || voiceChat.screenError}
+			<div role="alert" class="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-warning/35 bg-warning/10 px-3.5 py-2.5 text-xs text-warning">
+				<div class="min-w-0 flex-1 space-y-0.5">
+					<p class="font-semibold">{voiceChat.micError || voiceChat.screenError}</p>
+					{#if voiceChat.micPermissionDenied}
+						<p class="text-[11px] text-warning/85">
+							Se não aparecer o popup, feche o Luxmc e limpe as permissões do WebView (ou ative o Microfone nas configurações do sistema).
+						</p>
+					{/if}
+				</div>
+				<div class="flex shrink-0 items-center gap-2">
+					{#if voiceChat.micPermissionDenied || voiceChat.micError}
+						<button
+							type="button"
+							onclick={() => void voiceChat.retryPermissions()}
+							class="cursor-pointer rounded-xs border border-warning/45 bg-warning/20 px-2.5 py-1 text-[11px] font-bold text-warning transition-colors hover:bg-warning/30"
+						>
+							Permitir / Tentar novamente
+						</button>
+					{/if}
+					<button
+						type="button"
+						onclick={() => voiceChat.clearPermissionErrors()}
+						class="cursor-pointer rounded-xs border border-warning/25 px-2 py-1 text-[11px] font-medium text-warning/80 hover:text-warning"
+					>
+						Fechar
+					</button>
+				</div>
+			</div>
 		{/if}
 		{#if voiceChat.signalingNotice}
 			<p role="status" class="rounded-sm border border-info/30 bg-info/10 px-3 py-2 text-xs text-info">
@@ -703,7 +732,7 @@
 					/>
 					<div class="relative z-10 min-w-0 w-full">
 						<div class="flex items-center justify-center gap-1">
-							<p class="truncate text-xs font-semibold text-fg">{peer.username}</p>
+							<p class="truncate text-xs font-semibold text-fg">{peer.displayName || peer.username}</p>
 							{#if peer.pingMs !== null}
 								<span class="inline-flex items-center gap-0.5 font-mono text-[9px] {peer.pingMs < 90 ? 'text-success' : peer.pingMs < 180 ? 'text-warning' : 'text-danger'}">
 									<Signal class="h-2.5 w-2.5" />{peer.pingMs}ms

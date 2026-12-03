@@ -2,10 +2,9 @@
 	import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { button } from "$lib/components/ui/button";
 	import { onMount } from "svelte";
-	import { fade, scale } from "svelte/transition";
-	import { quintOut } from "svelte/easing";
 	import { X, Loader2, ArrowUpRight } from "lucide-svelte";
 	import { focusTrap } from "$lib/utils/focusTrap";
+	import { portal } from "$lib/actions/portal";
 	import { updaterStore } from "$lib/stores/updater.svelte";
 	import { settings } from "$lib/stores/settings.svelte";
 
@@ -31,6 +30,7 @@
 
 {#if updaterStore.showModal}
 	<div
+		use:portal
 		class="fixed inset-0 z-[100] flex items-center justify-center bg-bg-overlay/65 p-4"
 		role="dialog"
 		aria-modal="true"
@@ -46,11 +46,9 @@
 		onclick={(event) => {
 			if (event.target === event.currentTarget) close();
 		}}
-		transition:fade={{ duration: settings.value.animations !== false ? 120 : 0 }}
 	>
 		<section
 			class="w-full max-w-sm overflow-hidden rounded-2xl border border-fg/12 bg-bg-elevated p-5 shadow-elevated"
-			in:scale={{ start: 0.97, easing: quintOut, duration: settings.value.animations !== false ? 140 : 0 }}
 		>
 			<div class="flex items-start justify-between gap-3">
 				<div class="flex items-center gap-3">

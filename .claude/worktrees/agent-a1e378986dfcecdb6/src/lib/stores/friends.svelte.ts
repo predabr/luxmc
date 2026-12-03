@@ -1,0 +1,263 @@
+import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
+import { goto } from "$app/navigation";
+import { toast } from "./toasts.svelte";
+import { joinWorld } from "$lib/utils/directJoin";
+import { socialPublicProfile, type PublicProfile, socialStreamTicket, friendsSnapshotSchema, socialCreateRoom, socialJoinRoom, socialCloseRoom, socialRegister, socialSync, socialSearch, socialFriendAction, socialPresenceStart, socialPresenceStop, listenSocialPresence, type Friend, type SocialIdentity } from "$lib/api/social";
+import { settings } from "./settings.svelte";
+import { activeSkinStore } from "./skin.svelte";
+import { account } from "./account.svelte";
+import { appState } from "./app.svelte";
+
+import { activeProfileImage } from '$lib/utils/profileStyle';
+import { resolveRole } from '$lib/utils/owner';
+
+let list = $state<Friend[]>([]);
+let me = $state<SocialIdentity | null>(null);
+let ownProfile = $state<PublicProfile | null>(null);
+let error = $state("");
+let busy = $state(false);
+let sharedWorld = $state<{ host: string; port: number } | null>(null);
+let favourites = $state<string[]>([]);
+let socket: WebSocket | null = null;
+let reconnect: ReturnType<typeof setTimeout> | undefined;
+let identity = "";
+let generation = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let wake: (() => void) | undefined;
+let refreshing: { run: number; promise: Promise<void> } | null = null;
+let presenceSession: string | undefined;
+let stopPresenceListener: (() => void) | undefined;
+const profileCache = new Map<string, { at: number; profile: PublicProfile }>();
+let profileLoading = false;
+const visibleProfiles = new Map<string,number>();
+const profileAttempts = new Map<string,number>();
+let profileRefreshedAt = 0;
+let refreshingProfile: { run: number; promise: Promise<void> } | null = null;
+
+function withProfile(friend: Friend): Friend {
+    const profile = profileCache.get(friend.id)?.profile;
+    const role = resolveRole(friend.role ?? profile?.role);
+    return profile && friend.status !== 'pending' ? { ...friend, displayName: friend.displayName ?? profile.displayName, avatarUrl: activeProfileImage(profile.portrait, friend.membership?.plan || profile.membership?.plan || 'free') || friend.avatarUrl, role, tags: friend.tags ?? profile.tags, profileStatus: friend.profileStatus ?? profile.status, profileStyle: friend.profileStyle ?? profile.profileStyle, cardBackground: profile.profileStyle.cardBackground === 'cover' ? profile.banner : undefined } : { ...friend, role };
+}
+
+async function loadFriendProfiles() {
+    if (profileLoading || !identity || document.hidden) return;
+    profileLoading = true;
+    const run = generation;
+    const accountId = identity;
+    const queue = list.filter(friend => friend.status !== 'pending' && (visibleProfiles.get(friend.id) || 0) > 0 && Date.now() - (profileCache.get(friend.id)?.at || 0) > 60000 && Date.now() - (profileAttempts.get(friend.id) || 0) > 30000);
+    if (!queue.length) { profileLoading = false; return; }
+    try {
+        await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
+            while (queue.length && run === generation) {
+                const friend = queue.shift()!;
+                if (!(visibleProfiles.get(friend.id) || 0)) continue;
+                profileAttempts.set(friend.id,Date.now());
+                try {
+                    const profile = await socialPublicProfile(accountId, friend.id);
+                    if (run !== generation || accountId !== identity) return;
+                    if (!list.some(item => item.id === friend.id)) continue;
+                    profileCache.set(friend.id, { at: Date.now(), profile });
+                    list = list.map(item => item.id === friend.id ? withProfile(item) : item);
+                } catch { }
+            }
+        }));
+    } finally { if (run === generation) { profileLoading = false; void loadFriendProfiles(); } }
+}
+
+function applyFriends(next: Friend[]) {
+        const ids = new Set(next.map(friend => friend.id));
+        for (const id of profileCache.keys()) if (!ids.has(id)) { profileCache.delete(id); profileAttempts.delete(id); }
+        for (const id of profileAttempts.keys()) if (!ids.has(id)) profileAttempts.delete(id);
+
+        for (const friend of next) {
+            const previous = list.find(item => item.id === friend.id);
+            if (friend.status === "pending" && friend.incoming && (!previous || !previous.incoming)) {
+                toast(uiText("ui.d12511055139d26b", {arg0: (friend.username)}), "info", {
+                    label: uiText("ui.768ddf45541f26d2"), run: () => { void goto("/friends?tab=pending"); }
+                });
+            }
+            if (previous && friend.serverIp && friend.serverPort && (friend.serverIp !== previous.serverIp || friend.serverPort !== previous.serverPort)) {
+                toast(`${friend.username} abriu ${friend.activity || uiText("ui.e7195a83674adfd2")}.`, "info", {
+                    label: uiText("ui.42f2d3f3d3821670"), run: () => { void joinWorld(`${friend.serverIp}:${friend.serverPort}`, friend).catch(cause => toast(String(cause), "error")); }
+                });
+            }
+        }
+		list = next.map(withProfile);
+        void loadFriendProfiles();
+}
+
+async function connectStream(run: number, attempt = 0) {
+    if (run !== generation || !identity) return;
+    try {
+        const url = await socialStreamTicket(identity);
+        if (!url || run !== generation) return;
+        const connection = new WebSocket(url);
+        socket = connection;
+        connection.onmessage = event => {
+            if (run !== generation || typeof event.data !== "string" || event.data.length > 262144) return;
+            try { applyFriends(friendsSnapshotSchema.parse(JSON.parse(event.data)).friends); } catch { connection.close(1008, "Invalid snapshot"); }
+        };
+        connection.onopen = () => { attempt = 0; void refresh(run); };
+        connection.onclose = () => {
+            if (socket === connection) socket = null;
+            if (run === generation) reconnect = setTimeout(() => void connectStream(run, attempt + 1), Math.min(60000, 2000 * 2 ** Math.min(attempt, 5)));
+        };
+    } catch { if (run === generation) reconnect = setTimeout(() => void connectStream(run, attempt + 1), 60000); }
+}
+
+async function refreshNow(run: number) {
+	if (!identity || run !== generation) return;
+	try {
+		const game = appState.activeGameDetails;
+		const result = await socialSync(identity, {
+			status: appState.isGameRunning && settings.value.publishGameActivity !== false ? "in_game" : "online",
+            avatarUrl: settings.value.shareCustomAvatar === false ? "" : activeSkinStore.current.avatarUrl || account.value?.avatarUrl || undefined,
+			instanceName: settings.value.publishGameActivity === false ? undefined : game?.name, mcVersion: settings.value.publishGameActivity === false ? undefined : game?.version, loader: settings.value.publishGameActivity === false ? undefined : game?.loader,
+			serverHost: appState.isGameRunning && settings.value.publishGameActivity !== false ? sharedWorld?.host : undefined,
+			serverPort: appState.isGameRunning && settings.value.publishGameActivity !== false ? sharedWorld?.port : undefined
+		}, presenceSession);
+		if (run !== generation) return;
+        applyFriends(result.friends);
+        const normalizedMe: SocialIdentity = { ...result.me, role: resolveRole(result.me.role) };
+        me = normalizedMe;
+        if (!ownProfile || Date.now() - profileRefreshedAt > 60000) void refreshProfile().catch(() => {});
+        if (ownProfile) ownProfile = {...ownProfile,profileStyle:normalizedMe.profileStyle ?? ownProfile.profileStyle,membership:normalizedMe.membership ?? ownProfile.membership,role:resolveRole(normalizedMe.role ?? ownProfile.role),tags:normalizedMe.tags ?? ownProfile.tags};
+		error = "";
+	} catch (cause) {
+		if (run !== generation) return;
+		error = String(cause);
+	}
+}
+
+function refresh(run = generation): Promise<void> {
+    if (!identity || run !== generation) return Promise.resolve();
+    if (refreshing?.run === run) return refreshing.promise;
+    const promise = refreshNow(run);
+    refreshing = { run, promise };
+    void promise.finally(() => { if (refreshing?.promise === promise) refreshing = null; });
+    return promise;
+}
+
+async function poll(run: number) {
+	await refresh(run);
+	if (run === generation) { clearTimeout(timer); timer = setTimeout(() => void poll(run), error ? 5000 : (document.hidden || appState.isGameRunning) ? 30000 : presenceSession ? 8000 : socket?.readyState === WebSocket.OPEN ? 12000 : 5000); }
+}
+
+function refreshProfile(): Promise<void> {
+    const run = generation;
+    const accountId = identity;
+    if (!accountId) return Promise.resolve();
+    if (refreshingProfile?.run === run) return refreshingProfile.promise;
+    const promise = socialPublicProfile(accountId).then(profile => {
+        if (run === generation && accountId === identity) { ownProfile = { ...profile, role: resolveRole(profile.role) }; profileRefreshedAt = Date.now(); }
+    });
+    refreshingProfile = { run, promise };
+    void promise.then(() => { if (refreshingProfile?.promise === promise) refreshingProfile = null; }, () => { if (refreshingProfile?.promise === promise) refreshingProfile = null; });
+    return promise;
+}
+
+export const friendsState = {
+    profileVisibility(id: string, visible: boolean) {
+        const count = Math.max(0,(visibleProfiles.get(id) || 0) + (visible ? 1 : -1));
+        if (count) visibleProfiles.set(id,count); else visibleProfiles.delete(id);
+        if (visible) void loadFriendProfiles();
+    },
+    refreshProfile,
+    get ownProfile() { return ownProfile; },
+    createRoom(host: string, port: number) { return socialCreateRoom(identity, host, port); },
+    joinRoom(code: string) { return socialJoinRoom(identity, code); },
+    closeRoom() { return socialCloseRoom(identity); },
+	refresh,
+	get list() { return list; },
+	get me() { return me; },
+    get accountId() { return identity; },
+	get error() { return error; },
+	get busy() { return busy; },
+	get connected() { return Boolean(me && !error); },
+	get connectionStatus() { return me && !error ? 'online' : busy ? 'connecting' : error ? 'reconnecting' : 'disconnected'; },
+	get favourites() { return favourites; },
+	async connect() {
+		const current = account.value;
+		if (!current || busy) return;
+		this.disconnect();
+		const run = generation;
+		busy = true;
+		identity = current.id.startsWith("luxmc:") ? current.id : current.uuid || current.id;
+		try {
+			const result = await socialRegister(identity, current.username);
+			if (run !== generation) return;
+			me = { ...result, role: resolveRole(result.role) };
+            const accountId = identity;
+            const sessionId = crypto.randomUUID();
+            let stop: (() => void) | undefined;
+            try {
+                stop = await listenSocialPresence(event => {
+                    if (run !== generation || event.sessionId !== presenceSession) return;
+                    if (event.snapshot) {
+                        applyFriends(event.snapshot.friends);
+                        me = { ...event.snapshot.me, role: resolveRole(event.snapshot.me.role) };
+                        if (ownProfile) ownProfile = { ...ownProfile, profileStyle:me.profileStyle ?? ownProfile.profileStyle,membership:me.membership ?? ownProfile.membership,role: resolveRole(me.role ?? ownProfile.role), tags: me.tags ?? ownProfile.tags };
+                        error = "";
+                    } else if (event.error) error = event.error;
+                });
+                const started = await socialPresenceStart(accountId, sessionId);
+                if (run !== generation) {
+                    stop();
+                    if (started) void socialPresenceStop(accountId, sessionId).catch(() => {});
+                    return;
+                }
+                if (started) { presenceSession = sessionId; stopPresenceListener = stop; }
+                else stop();
+            } catch { stop?.(); }
+            if (run !== generation) return;
+            void refreshProfile().catch(() => {});
+			try { const saved: unknown = JSON.parse(localStorage.getItem(`luxmc_social_favourites_${identity}`) || "[]"); favourites = Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string") : []; } catch { favourites = []; }
+			void connectStream(run);
+            wake = () => { if (!document.hidden && run === generation) { clearTimeout(timer); void poll(run); } };
+            window.addEventListener("focus", wake);
+            document.addEventListener("visibilitychange", wake);
+			await poll(run);
+		} catch (cause) { if (run === generation) { error = String(cause); timer = setTimeout(() => void friendsState.connect(), 15000); } }
+		finally { if (run === generation) busy = false; }
+	},
+	disconnect() {
+		generation += 1;
+        if (presenceSession && identity) void socialPresenceStop(identity, presenceSession).catch(() => {});
+        presenceSession = undefined;
+        stopPresenceListener?.(); stopPresenceListener = undefined;
+        if (wake) { window.removeEventListener("focus", wake); document.removeEventListener("visibilitychange", wake); wake = undefined; }
+        refreshing = null;
+        clearTimeout(reconnect);
+        if (socket) { socket.onclose = null; socket.onmessage = null; socket.close(); socket = null; }
+		clearTimeout(timer);
+		identity = "";
+		list = [];
+        profileCache.clear();
+        profileAttempts.clear();
+        visibleProfiles.clear();
+        profileLoading = false;
+		me = null;
+        ownProfile = null;
+        profileRefreshedAt = 0;
+        refreshingProfile = null;
+		sharedWorld = null;
+		busy = false;
+		error = "";
+	},
+	async search(query: string) {
+		if (!me) throw new Error(uiText("ui.4567cd01684fa7fb"));
+		return socialSearch(identity, query);
+	},
+	async action(action: "invite" | "accept" | "remove" | "block" | "unblock", targetId: string) {
+		if (!me) throw new Error(uiText("ui.4567cd01684fa7fb"));
+		const run = generation;
+		await socialFriendAction(identity, action, targetId);
+		await refresh(run);
+	},
+	async shareWorld(world: { host: string; port: number } | null) { sharedWorld = world; await refresh(); },
+	toggleFavourite(id: string) {
+		favourites = favourites.includes(id) ? favourites.filter(value => value !== id) : [...favourites, id];
+		localStorage.setItem(`luxmc_social_favourites_${identity}`, JSON.stringify(favourites));
+	}
+};

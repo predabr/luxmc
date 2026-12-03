@@ -635,6 +635,179 @@ mod win {
     }
 }
 
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::CaptureSource;
+    use base64::Engine;
+    use std::process::Command;
+
+    fn detect_primary_resolution() -> (i32, i32) {
+        if let Ok(output) = Command::new("xrandr").arg("--current").output() {
+            if output.status.success() {
+                let text = String::from_utf8_lossy(&output.stdout);
+                for line in text.lines() {
+                    if line.contains(" connected") {
+                        for token in line.split_whitespace() {
+                            if let Some((dims, _)) = token.split_once('+') {
+                                if let Some((w_str, h_str)) = dims.split_once('x') {
+                                    if let (Ok(w), Ok(h)) = (w_str.parse::<i32>(), h_str.parse::<i32>()) {
+                                        if w >= 320 && h >= 240 {
+                                            return (w, h);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        (1920, 1080)
+    }
+
+    fn capture_frame_bytes(max_w: u32, max_h: u32) -> Result<(Vec<u8>, &'static str, bool), String> {
+        let is_wayland = std::env::var("WAYLAND_DISPLAY")
+            .map(|v| !v.is_empty())
+            .unwrap_or(false);
+        let (screen_w, screen_h) = detect_primary_resolution();
+
+        if is_wayland && which::which("grim").is_ok() {
+            if let Ok(out) = Command::new("grim").args(["-t", "jpeg", "-q", "75", "-"]).output() {
+                if out.status.success() && !out.stdout.is_empty() {
+                    return Ok((out.stdout, "image/jpeg", true));
+                }
+            }
+        }
+
+        if let Ok(display) = std::env::var("DISPLAY").filter(|d| !d.is_empty()) {
+            if which::which("ffmpeg").is_ok() {
+                let target_w = max_w.clamp(320, screen_w.max(320) as u32);
+                let target_h = max_h.clamp(240, screen_h.max(240) as u32);
+                let scale_filter = format!(
+                    "scale=min(iw\\,{target_w}):min(ih\\,{target_h}):force_original_aspect_ratio=decrease"
+                );
+                let video_size = format!("{screen_w}x{screen_h}");
+                if let Ok(out) = Command::new("ffmpeg")
+                    .args([
+                        "-loglevel",
+                        "error",
+                        "-f",
+                        "x11grab",
+                        "-video_size",
+                        &video_size,
+                        "-i",
+                        &display,
+                        "-vframes",
+                        "1",
+                        "-vf",
+                        &scale_filter,
+                        "-f",
+                        "image2pipe",
+                        "-vcodec",
+                        "mjpeg",
+                        "-q:v",
+                        "6",
+                        "-",
+                    ])
+                    .output()
+                {
+                    if out.status.success() && !out.stdout.is_empty() {
+                        return Ok((out.stdout, "image/jpeg", true));
+                    }
+                }
+            }
+        }
+
+        if which::which("gnome-screenshot").is_ok() {
+            let tmp = std::env::temp_dir().join(format!("luxmc-cap-{}.png", std::process::id()));
+            let ok = Command::new("gnome-screenshot")
+                .args(["-f", tmp.to_string_lossy().as_ref()])
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            if ok {
+                if let Ok(bytes) = std::fs::read(&tmp) {
+                    let _ = std::fs::remove_file(&tmp);
+                    if !bytes.is_empty() {
+                        return Ok((bytes, "image/png", false));
+                    }
+                }
+            }
+            let _ = std::fs::remove_file(&tmp);
+        }
+
+        if which::which("scrot").is_ok() {
+            let tmp = std::env::temp_dir().join(format!("luxmc-cap-{}.jpg", std::process::id()));
+            let ok = Command::new("scrot")
+                .args(["-o", "-q", "75", tmp.to_string_lossy().as_ref()])
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            if ok {
+                if let Ok(bytes) = std::fs::read(&tmp) {
+                    let _ = std::fs::remove_file(&tmp);
+                    if !bytes.is_empty() {
+                        return Ok((bytes, "image/jpeg", false));
+                    }
+                }
+            }
+            let _ = std::fs::remove_file(&tmp);
+        }
+
+        Err("Nenhuma ferramenta de captura encontrada no Linux (instale ffmpeg, grim ou scrot)".into())
+    }
+
+    pub fn list_sources() -> Vec<CaptureSource> {
+        let has_tool = which::which("ffmpeg").is_ok()
+            || which::which("grim").is_ok()
+            || which::which("gnome-screenshot").is_ok()
+            || which::which("scrot").is_ok();
+        if !has_tool {
+            return Vec::new();
+        }
+        let (width, height) = detect_primary_resolution();
+        let thumbnail = match capture_frame_bytes(320, 180) {
+            Ok((bytes, mime, _)) => format!(
+                "data:{mime};base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(bytes)
+            ),
+            Err(_) => String::new(),
+        };
+        vec![CaptureSource {
+            id: "monitor:0".to_string(),
+            name: "Tela Principal (Linux)".to_string(),
+            kind: "monitor".to_string(),
+            width,
+            height,
+            thumbnail,
+        }]
+    }
+
+    pub fn capture_bmp_http_response_with_origin(
+        _source_id: &str,
+        max_w: u32,
+        max_h: u32,
+        keep_alive: bool,
+        cors_origin: &str,
+    ) -> Result<Vec<u8>, String> {
+        let (bytes, mime, fast) = capture_frame_bytes(max_w, max_h)?;
+        let conn = if keep_alive {
+            "Connection: keep-alive\r\nKeep-Alive: timeout=15"
+        } else {
+            "Connection: close"
+        };
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: {cors_origin}\r\nAccess-Control-Expose-Headers: X-Frame-Fast\r\nVary: Origin\r\nCache-Control: no-store\r\nX-Frame-Fast: {}\r\n{conn}\r\n\r\n",
+            bytes.len(),
+            if fast { "1" } else { "0" }
+        );
+        let mut packet = Vec::with_capacity(header.len() + bytes.len());
+        packet.extend_from_slice(header.as_bytes());
+        packet.extend_from_slice(&bytes);
+        Ok(packet)
+    }
+}
+
 #[cfg(target_os = "windows")]
 pub fn capture_bmp_http_response_with_origin(
     source_id: &str,
@@ -646,7 +819,18 @@ pub fn capture_bmp_http_response_with_origin(
     win::capture_bmp_http_response_with_origin(source_id, max_w, max_h, keep_alive, cors_origin)
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
+pub fn capture_bmp_http_response_with_origin(
+    source_id: &str,
+    max_w: u32,
+    max_h: u32,
+    keep_alive: bool,
+    cors_origin: &str,
+) -> Result<Vec<u8>, String> {
+    linux::capture_bmp_http_response_with_origin(source_id, max_w, max_h, keep_alive, cors_origin)
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 pub fn capture_bmp_http_response_with_origin(
     _source_id: &str,
     _max_w: u32,
@@ -654,7 +838,7 @@ pub fn capture_bmp_http_response_with_origin(
     _keep_alive: bool,
     _cors_origin: &str,
 ) -> Result<Vec<u8>, String> {
-    Err("Captura nativa disponível apenas no Windows".into())
+    Err("Captura nativa disponível apenas no Windows e Linux".into())
 }
 
 #[tauri::command]
@@ -666,7 +850,14 @@ pub async fn screen_capture_sources() -> AppResult<Vec<CaptureSource>> {
             .map_err(|e| crate::error::AppError::InvalidState(e.to_string()))?;
         return Ok(sources);
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        let sources = tokio::task::spawn_blocking(linux::list_sources)
+            .await
+            .map_err(|e| crate::error::AppError::InvalidState(e.to_string()))?;
+        return Ok(sources);
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         Ok(Vec::new())
     }

@@ -292,7 +292,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					}}
 				/>
 			</div>
-			{#if expanded}<span class="min-w-0 text-left"><span class="block truncate text-xs font-semibold text-fg">{friendsState.ownProfile?.displayName || account.value?.username || uiText("ui.bab0dd5d766ccc9a")}</span><span class="mt-1 block text-[10px] text-fg-muted">{isOwnerRole(friendsState.ownProfile?.role ?? friendsState.me?.role) ? uiText("ownerTools.badge") : accountStatus.label}</span></span>{/if}
+			{#if expanded}<span class="min-w-0 text-left"><span class="block truncate text-xs font-semibold text-fg">{friendsState.ownProfile?.displayName || account.value?.username || uiText("ui.bab0dd5d766ccc9a")}</span><span class="mt-1 block text-[10px] text-fg-muted">{isOwnerRole(friendsState.ownProfile?.role ?? friendsState.me?.role, friendsState.ownProfile ?? friendsState.me ?? account.value) ? uiText("ownerTools.badge") : accountStatus.label}</span></span>{/if}
 
 			<span 
 				class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-bg {friendsState.connected ? 'bg-success' : friendsState.error || friendsState.busy ? 'bg-warning' : 'bg-fg-subtle'} shadow-sm"

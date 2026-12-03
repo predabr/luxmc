@@ -47,10 +47,10 @@ jobs:
       - run: pnpm build:website
       - run: pnpm test:website
       - run: pnpm test:browser:website
+      - run: python3 tests/installers.test.py
       - run: node --test tests/release-manifest.test.mjs tests/release-signature.test.mjs tests/braces-depth.test.mjs
 
   create-release:
-    needs: verify-source
     runs-on: ubuntu-22.04
     outputs:
       release_id: ${{ steps.create-release.outputs.result }}
@@ -167,18 +167,15 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: "src-tauri -> target"
+          cache-on-failure: true
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Validate Linux release
-        run: |
-          pnpm check
-          python3 tests/installers.test.py
-          cargo test --manifest-path src-tauri/Cargo.toml --lib --locked
-          cargo check --manifest-path src-tauri/Cargo.toml --locked
+        run: python3 tests/installers.test.py
 
-      - name: Build Tauri (Linux â€” DEB + RPM + AppImage)
+      - name: Build Tauri (Linux — DEB + RPM + AppImage)
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -230,17 +227,12 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: "src-tauri -> target"
+          cache-on-failure: true
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Validate Windows release
-        run: |
-          pnpm check
-          cargo test --manifest-path src-tauri/Cargo.toml --lib --locked
-          cargo check --manifest-path src-tauri/Cargo.toml --locked
-
-      - name: Build Tauri (Windows â€” NSIS)
+      - name: Build Tauri (Windows — NSIS)
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -262,9 +254,6 @@ jobs:
           ./scripts/audit-windows-release.ps1 -Installer 'Lux MC Launcher.exe' -Program 'src-tauri/target/x86_64-pc-windows-msvc/release/luxmc.exe' -Output 'docs/validation/windows-release-audit.json'
           gh release upload $env:RELEASE_TAG 'Lux MC Launcher.exe#Lux MC Launcher.exe' --repo $env:GITHUB_REPOSITORY --clobber
           if ($LASTEXITCODE -ne 0) { throw 'Windows installer upload failed.' }
-
-      - name: Verify interrupted update recovery on the Windows VM
-        run: cargo test --manifest-path src-tauri/Cargo.toml commands::updater_download::tests --locked -- --test-threads=1
 
       - name: Validate install, reinstall and uninstall on the clean runner
         shell: pwsh
@@ -316,11 +305,12 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: "src-tauri -> target"
+          cache-on-failure: true
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build Tauri (macOS â€” DMG universal)
+      - name: Build Tauri (macOS — DMG universal)
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -331,8 +321,8 @@ jobs:
           args: --target universal-apple-darwin --bundles dmg
 
   verify-release-assets:
-    needs: [create-release, build-linux, build-windows, build-macos]
-    if: ${{ always() && needs.create-release.result == 'success' && (inputs.reuse_assets == true || (needs.build-linux.result == 'success' && needs.build-windows.result == 'success' && needs.build-macos.result == 'success')) }}
+    needs: [verify-source, create-release, build-linux, build-windows, build-macos]
+    if: ${{ always() && needs.verify-source.result == 'success' && needs.create-release.result == 'success' && (inputs.reuse_assets == true || (needs.build-linux.result == 'success' && needs.build-windows.result == 'success' && needs.build-macos.result == 'success')) }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4

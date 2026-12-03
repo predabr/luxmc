@@ -103,7 +103,7 @@ export async function socialSaveProfile(accountId: string, profile: Pick<PublicP
     z.object({ok:z.literal(true)}).parse(await api.invoke('social_request', {accountId, request:{action:'profile_save',collectionsLimit:24,...profile}}));
 }
 
-export type VoiceSignalKind = "invite" | "accept" | "decline" | "offer" | "answer" | "ice" | "leave" | "screen_state";
+export type VoiceSignalKind = "invite" | "accept" | "decline" | "offer" | "answer" | "ice" | "leave" | "screen_state" | "room_peers";
 
 export interface VoiceSignalEvent {
 	id: string;
@@ -122,7 +122,7 @@ const voiceEventSchema = z.object({
 	senderId: z.string(),
 	senderName: z.string(),
 	senderAvatar: z.string().nullable().optional().transform((v) => v ?? null),
-	kind: z.enum(["invite", "accept", "decline", "offer", "answer", "ice", "leave", "screen_state"]),
+	kind: z.enum(["invite", "accept", "decline", "offer", "answer", "ice", "leave", "screen_state", "room_peers"]),
 	payload: z.record(z.unknown()).default({}),
 	createdAt: z.number()
 });

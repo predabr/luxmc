@@ -1,0 +1,16 @@
+{
+  "name": "LuxMC Launcher",
+  "short_name": "LuxMC",
+  "description": "Launcher gratuito de Minecraft para Windows, Linux e macOS com Modrinth, CurseForge, voz HD, transmissão 60 FPS, skins NameMC e mundos LAN P2P.",
+  "lang": "pt-BR",
+  "start_url": "/",
+  "display": "browser",
+  "icons": [
+    {
+      "src": "/assets/favicon.png",
+      "sizes": "128x128",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

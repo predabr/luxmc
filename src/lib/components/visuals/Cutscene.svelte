@@ -135,12 +135,12 @@
 					pct: 74,
 					wait: 160,
 					run: () => {
-						void (async () => {
-							await warmCatalog(["resourcepack", "shader"]);
+						const initial = warmCatalog(["resourcepack", "shader"]);
+						void initial.then(async () => {
 							await new Promise((r) => setTimeout(r, 120));
 							await warmCatalog(["datapack", "world"]);
-						})();
-						return warmCatalog(["resourcepack", "shader"]);
+						});
+						return initial;
 					}
 				},
 				{ label: "Sincronizando amigos e rede LAN/P2P…", pct: 86, wait: 160, run: () => { preloadRoute("/friends", true); return friendsState.refresh().catch(() => {}); } },

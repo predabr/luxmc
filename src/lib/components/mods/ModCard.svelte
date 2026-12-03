@@ -1,3 +1,37 @@
+<script lang="ts" module>
+	let sharedArtworkObserver: IntersectionObserver | null = null;
+	const artworkCallbacks = new Map<Element, () => void>();
+
+	function observeSharedArtwork(node: Element, onVisible: () => void) {
+		if (typeof IntersectionObserver === "undefined") {
+			onVisible();
+			return () => {};
+		}
+		if (!sharedArtworkObserver) {
+			sharedArtworkObserver = new IntersectionObserver(
+				(entries) => {
+					for (const entry of entries) {
+						if (!entry.isIntersecting) continue;
+						const cb = artworkCallbacks.get(entry.target);
+						if (cb) {
+							artworkCallbacks.delete(entry.target);
+							sharedArtworkObserver?.unobserve(entry.target);
+							cb();
+						}
+					}
+				},
+				{ rootMargin: "200px" }
+			);
+		}
+		artworkCallbacks.set(node, onVisible);
+		sharedArtworkObserver.observe(node);
+		return () => {
+			artworkCallbacks.delete(node);
+			sharedArtworkObserver?.unobserve(node);
+		};
+	}
+</script>
+
 <script lang="ts">
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { Download, Users, Loader2, Check, Box, PackagePlus, Heart, Info } from "lucide-svelte";
@@ -103,14 +137,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		galleryRequested = '';
 	});
 	function observeArtwork(node: HTMLElement) {
-		if (typeof IntersectionObserver === 'undefined') { nearViewport = true; return; }
-		const observer = new IntersectionObserver(entries => {
-			if (!entries.some(entry => entry.isIntersecting)) return;
+		const stop = observeSharedArtwork(node, () => {
 			nearViewport = true;
-			observer.disconnect();
-		}, { rootMargin: '200px' });
-		observer.observe(node);
-		return { destroy() { observer.disconnect(); } };
+		});
+		return { destroy: stop };
 	}
 
 	const bannerCandidates = $derived(catalogBannerCandidates({ ...item, galleryUrls }));
@@ -277,17 +307,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	.catalog-cover-fallback::before, .catalog-cover-fallback::after { content: ''; position: absolute; width: 70%; aspect-ratio: 1; border: 1px solid rgb(var(--brand-400) / .08); border-radius: 35%; transform: rotate(30deg); pointer-events: none; }
 	.catalog-cover-fallback::after { width: 48%; border-color: rgb(var(--brand-400) / .06); transform: rotate(60deg); }
 	.catalog-cover-mark { position: relative; z-index: 1; background: rgb(var(--bg-elevated) / .42); box-shadow: 0 12px 32px rgb(var(--shadow-color) / .14); }
-    .catalog-version { padding: 5px 8px; border: 1px solid rgb(var(--surface-shine) / .15); border-radius: 10px; background: rgb(var(--shadow-color) / .75); color: rgb(var(--surface-shine)); font-size: 9px; font-weight: 600; backdrop-filter: blur(8px); }
+    .catalog-version { padding: 5px 8px; border: 1px solid rgb(var(--surface-shine) / .15); border-radius: 10px; background: rgb(var(--shadow-color) / .82); color: rgb(var(--surface-shine)); font-size: 9px; font-weight: 600; }
     .catalog-card-body { background: linear-gradient(165deg, rgb(var(--brand-500) / .03), transparent 55%); }
-    :global(html.has-custom-wallpaper) .catalog-card { background-color: rgb(var(--bg-elevated) / var(--interface-opacity, .34)) !important; backdrop-filter: blur(12px); }
+    :global(html.has-custom-wallpaper) .catalog-card { background-color: rgb(var(--bg-elevated) / max(.78, var(--interface-opacity, .78))) !important; }
     :global(html.has-custom-wallpaper) .catalog-card-body { background-color: transparent !important; }
     .catalog-card:hover { translate: 0 -4px; box-shadow: 0 18px 44px -16px rgb(var(--brand-500) / .3), var(--shadow-elevated); }
     .catalog-card:focus-visible { outline: 2px solid rgb(var(--brand-action)); outline-offset: 3px; }
 	.favorite-btn {
 		display: grid; place-items: center; width: 28px; height: 28px;
 		border: 1px solid rgb(var(--surface-shine) / .18); border-radius: 12px;
-		background: rgb(var(--shadow-color) / .72); color: rgb(var(--surface-shine));
-		backdrop-filter: blur(8px);
+		background: rgb(var(--shadow-color) / .8); color: rgb(var(--surface-shine));
 		transition: color 150ms ease, border-color 150ms ease, transform 150ms ease;
 	}
 	.favorite-btn:hover { color: rgb(var(--danger)); border-color: rgb(var(--danger) / .45); transform: scale(1.06); }

@@ -1,5 +1,6 @@
 <script lang="ts">
     import { button as launcherButton } from "$lib/components/ui/button";
+    import { portal } from "$lib/actions/portal";
 	import { X } from "lucide-svelte";
 
 	let {
@@ -18,7 +19,8 @@
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-	class="fixed inset-0 z-[999999] bg-bg-overlay/90 backdrop-blur-md flex flex-col items-center justify-center p-6 cursor-pointer"
+	use:portal
+	class="fixed inset-0 z-[999999] bg-bg-overlay/90 flex flex-col items-center justify-center p-6 cursor-pointer"
 	onclick={onClose}
 >
 	<div class="relative max-w-5xl max-h-[85vh] flex flex-col items-center" onclick={(e) => e.stopPropagation()}>
