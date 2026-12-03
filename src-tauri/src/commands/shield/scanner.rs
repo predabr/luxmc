@@ -337,7 +337,8 @@ pub fn scan_mods_directory(mods_dir: &Path) -> ShieldScanResult {
                     Err(error) => {
                         persisted_forget(&persisted, &persisted_dirty, path);
                         cache_update(path, None);
-                        vec![threat(path, "warning", "Verificação incompleta", error)]
+                        let sev = if error.contains("profundidade segura") { "critical" } else { "warning" };
+                        vec![threat(path, sev, "Verificação incompleta", error)]
                     }
                     });
                 }
@@ -363,7 +364,7 @@ pub fn scan_mods_directory(mods_dir: &Path) -> ShieldScanResult {
 }
 
 pub(crate) fn enforce_scan(result: &ShieldScanResult) -> AppResult<()> {
-    if let Some(threat) = result.threats.iter().find(|threat| threat.severity == "critical" || threat.code == "scan_incomplete") {
+    if let Some(threat) = result.threats.iter().find(|threat| threat.severity == "critical") {
         return Err(AppError::InvalidState(format!("Luxmc Shield bloqueou o lançamento: {} — {}. {}", threat.file_name, threat.threat_type, threat.description)));
     }
     Ok(())

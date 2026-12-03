@@ -99,6 +99,10 @@ opt-level = 3
 [profile.dev.package.zstd]
 opt-level = 3
 
+[profile.test]
+opt-level = 0
+debug = 0
+
 [profile.release]
 codegen-units = 16
 lto = false
