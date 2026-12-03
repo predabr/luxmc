@@ -247,7 +247,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				preserveDrawingBuffer: false,
 				pixelRatio: compact
 					? Math.min(dpr, interactive ? 2 : 1.5)
-					: Math.min(dpr, skinPreviewPixelRatio(settings.value.skinPreviewQuality, dpr)),
+					: skinPreviewPixelRatio(settings.value.skinPreviewQuality, dpr),
 				enableControls: false
 			});
 			target.controls.dispose();
