@@ -6,7 +6,7 @@ export interface UpdateEnvironment {
 }
 
 export interface UpdateOutcome {
-	action: "system-installer" | "terminal" | "downloaded";
+	action: "system-installer" | "terminal" | "downloaded" | "restarting";
 	terminalCommand: string | null;
 }
 

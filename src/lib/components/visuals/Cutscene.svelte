@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { ArrowUpRight, Loader2 } from "lucide-svelte";
+	import { ArrowUpRight, Loader2, Copy, Check } from "lucide-svelte";
 	import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { preloadRoute } from "$lib/utils/preloadRoute";
 	import { primeAvatar, getCachedAvatar } from "$lib/utils/avatarCache";
@@ -43,7 +43,23 @@
 	let safetyTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const cachedAvatar = $derived(getCachedAvatar(avatarUrl) ?? avatarUrl);
-	const sizeLabel = $derived(updaterStore.totalBytes > 0 ? `${(updaterStore.totalBytes / 1048576).toFixed(1)} MB` : "");
+	const transferLabel = $derived(
+		updaterStore.totalBytes > 0
+			? `${(updaterStore.transferredBytes / 1048576).toFixed(1)} / ${(updaterStore.totalBytes / 1048576).toFixed(1)} MB`
+			: ""
+	);
+	let copiedCommand = $state(false);
+
+	async function copyTerminalCommand() {
+		if (!updaterStore.terminalCommand) return;
+		try {
+			await navigator.clipboard.writeText(updaterStore.terminalCommand);
+			copiedCommand = true;
+			setTimeout(() => {
+				copiedCommand = false;
+			}, 1800);
+		} catch {}
+	}
 
 	$effect(() => {
 		if (avatarUrl) void primeAvatar(avatarUrl);
@@ -225,20 +241,42 @@
 
 				{#if updateRequired}
 					<div class="cutscene-update-box">
-						{#if updaterStore.isUpdating}
+						{#if updaterStore.isUpdating || updaterStore.isRestarting}
 							<div class="flex items-center justify-between text-xs font-semibold text-fg">
-								<span class="flex items-center gap-2">
-									<Loader2 class="h-4 w-4 animate-spin text-brand-300" />
-									{updaterStore.statusText || "Baixando atualização…"}
+								<span class="flex items-center gap-2 truncate">
+									<Loader2 class="h-4 w-4 shrink-0 animate-spin text-brand-300" />
+									<span class="truncate">
+										{updaterStore.isRestarting ? "Reiniciando Luxmc…" : updaterStore.statusText || "Baixando atualização…"}
+									</span>
 								</span>
-								<span class="font-mono tabular-nums text-brand-300">{updaterStore.progressPercent}%</span>
+								<span class="ml-2 shrink-0 font-mono tabular-nums text-brand-300">{updaterStore.progressPercent}%</span>
 							</div>
 							<div class="cutscene-bar mt-3">
 								<div class="cutscene-bar-fill" style:width={`${updaterStore.progressPercent}%`}></div>
 							</div>
-							{#if sizeLabel}
-								<p class="mt-2 text-center font-mono text-[11px] text-fg-muted">{sizeLabel}</p>
+							{#if transferLabel}
+								<p class="mt-2 text-center font-mono text-[11px] tabular-nums text-fg-muted">{transferLabel}</p>
 							{/if}
+						{:else if updaterStore.updatePhase === "terminal" && updaterStore.terminalCommand}
+							<p class="text-center text-xs font-semibold text-fg">Conclua a atualização pelo terminal</p>
+							<div class="mt-2.5 flex items-center gap-2 rounded-xl border border-fg/12 bg-fg/[0.04] px-3 py-2">
+								<code class="flex-1 overflow-x-auto font-mono text-[11px] text-fg whitespace-nowrap">
+									{updaterStore.terminalCommand}
+								</code>
+								<button
+									type="button"
+									class="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-fg/12 bg-bg-elevated px-2 py-1 text-[11px] font-medium text-fg"
+									onclick={copyTerminalCommand}
+								>
+									{#if copiedCommand}
+										<Check class="h-3 w-3 text-success" />
+										<span>Copiado</span>
+									{:else}
+										<Copy class="h-3 w-3" />
+										<span>Copiar</span>
+									{/if}
+								</button>
+							</div>
 						{:else}
 							<p class="text-center text-sm font-bold text-fg">Nova atualização disponível</p>
 							<p class="mt-1 text-center font-mono text-xs text-fg-muted">
