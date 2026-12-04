@@ -218,7 +218,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	onMount(() => {
 		const optOutKey = "luxmc.perfAutoOptOut";
 		let storing = false;
-		try { if (localStorage.getItem(optOutKey) === "1") return; } catch { return; }
+		try { if ((typeof navigator !== "undefined" && navigator.webdriver) || localStorage.getItem(optOutKey) === "1") return; } catch { return; }
 		let frames = 0;
 		let windowStart = performance.now();
 		let slowWindows = 0;

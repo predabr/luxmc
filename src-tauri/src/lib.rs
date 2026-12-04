@@ -692,7 +692,6 @@ fn configure_webview_permissions_and_media(window: &tauri::WebviewWindow) {
                             || kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ)
                     {
                         let _ = args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW);
-                        let _ = args.SetHandled(true);
                     }
                 }
                 Ok(())
