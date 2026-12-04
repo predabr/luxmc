@@ -675,12 +675,10 @@ const hydratedPeerProfiles = new Set<string>();
 
 function ownProfileMetadata(): { displayName: string; avatarUrl: string | null; banner: string | null } {
 	const displayName = friendsState.ownProfile?.displayName || friendsState.me?.displayName || selfUsername();
-	const avatarUrl = selfAvatar();
-	const banner = friendsState.ownProfile?.banner || null;
 	return {
 		displayName,
-		avatarUrl: avatarUrl && avatarUrl.length <= 16384 ? avatarUrl : null,
-		banner: banner && banner.length <= 24576 ? banner : null
+		avatarUrl: null,
+		banner: null
 	};
 }
 
@@ -723,7 +721,7 @@ async function sendSignal(
 ) {
 	if (!roomId) return;
 	const enrichedPayload =
-		["invite", "accept", "offer", "answer", "room_peers"].includes(kind) && !payload.profile
+		["invite", "accept", "room_peers"].includes(kind) && !payload.profile
 			? { ...payload, profile: ownProfileMetadata() }
 			: payload;
 	const localEnvelope = {
@@ -755,8 +753,11 @@ async function sendSignal(
 		signalingNotice = "";
 	} catch (err) {
 		const msg = String(err);
+		console.warn("Luxmc voice sendSignal error:", kind, msg);
 		if (msg.includes("Unknown action") || msg.includes("404")) {
-			signalingNotice = "Publique o site (publicar-site.cmd) para ativar chamadas remotas entre amigos.";
+			signalingNotice = "Atualize o portal do Luxmc para ativar chamadas remotas entre amigos.";
+		} else if (kind === "offer" || kind === "answer") {
+			signalingNotice = `Erro ao conectar chamada (${kind}): ${msg}`;
 		}
 		if (throwOnRemoteError) throw err;
 	}

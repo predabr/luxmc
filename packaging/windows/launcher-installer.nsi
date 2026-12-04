@@ -660,6 +660,12 @@ Section Install
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
+  ${If} $UpdateMode = 1
+    Sleep 2500
+    nsExec::Exec 'taskkill /F /IM "${MAINBINARYNAME}.exe"'
+    Sleep 400
+  ${EndIf}
+
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
 
@@ -799,6 +805,12 @@ Section Uninstall
   !ifmacrodef NSIS_HOOK_PREUNINSTALL
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
+
+  ${If} $UpdateMode = 1
+    Sleep 2500
+    nsExec::Exec 'taskkill /F /IM "${MAINBINARYNAME}.exe"'
+    Sleep 400
+  ${EndIf}
 
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 

@@ -342,17 +342,13 @@ async function onRequest({ request, env, params, waitUntil }) {
       const senderRow = await db.prepare("SELECT username, avatar_url FROM social_users WHERE id = ?").bind(me.id).first();
       const senderPublic = await db.prepare("SELECT display_name, portrait, banner FROM social_public_profiles WHERE user_id = ?").bind(me.id).first();
       const senderAvatar = senderPublic?.portrait || senderRow?.avatar_url || null;
-      if (["invite", "accept", "offer", "answer", "room_peers"].includes(kind)) {
-        const smallAvatar = typeof senderAvatar === "string" && senderAvatar.length <= 16384 ? senderAvatar : null;
-        const smallBanner = typeof senderPublic?.banner === "string" && senderPublic.banner.length <= 24576 ? senderPublic.banner : null;
+      if (["invite", "accept", "room_peers"].includes(kind)) {
         rawPayload._senderProfile = {
-          displayName: senderPublic?.display_name || "",
-          ...(smallAvatar ? { avatarUrl: smallAvatar } : {}),
-          ...(smallBanner ? { banner: smallBanner } : {})
+          displayName: senderPublic?.display_name || ""
         };
       }
       const payload = JSON.stringify(rawPayload);
-      if (payload.length > 56e3)
+      if (payload.length > 62e3)
         return respond({ error: "Sinal muito grande." }, 413);
       await db.prepare("INSERT INTO social_voice_signals(id, room_id, sender_id, sender_name, sender_avatar, target_id, kind, payload, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), roomId, me.id, senderRow?.username || me.username, typeof senderAvatar === "string" && senderAvatar.length <= 16384 ? senderAvatar : (senderRow?.avatar_url || null), body.targetId, kind, payload, now, now + 90).run();
       return respond({ ok: true });
