@@ -1,6 +1,6 @@
 {
   "name": "luxmc",
-  "version": "4.1.4",
+  "version": "4.1.5",
   "description": "Linux-first Minecraft launcher.",
   "type": "module",
   "private": true,

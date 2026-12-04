@@ -52,6 +52,8 @@
 	const selectedSource = $derived(
 		voiceChat.captureSources.find((s) => s.id === voiceChat.selectedSourceId) || voiceChat.captureSources[0] || null
 	);
+	const supportsBrowserDisplayMedia =
+		typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getDisplayMedia);
 
 	const presets: Array<{
 		id: Exclude<ScreenQualityPreset, "custom">;
@@ -262,6 +264,13 @@
 						<div class="grid h-36 place-items-center rounded-sm border border-fg/10 bg-bg-subtle/35 text-xs text-fg-muted">
 							Carregando telas e janelas abertas...
 						</div>
+					{:else if supportsBrowserDisplayMedia}
+						<div class="grid h-28 place-items-center rounded-sm border border-brand-400/25 bg-brand-500/[0.06] px-4 text-center text-xs text-fg-muted">
+							<div class="space-y-1">
+								<p class="font-semibold text-fg">Seletor de tela do sistema pronto</p>
+								<p class="text-[11px] text-fg-subtle">Clique em "Transmitir Agora" abaixo para escolher sua tela ou janela.</p>
+							</div>
+						</div>
 					{:else}
 						<div class="grid h-28 place-items-center rounded-sm border border-fg/10 bg-bg-subtle/35 text-xs text-fg-muted">
 							Nenhuma fonte encontrada nesta categoria.
@@ -422,6 +431,13 @@
 								· {voiceChat.screenSettings.resolution === "source" ? "Nativa" : voiceChat.screenSettings.resolution} · {voiceChat.screenSettings.fps} FPS
 							</span>
 						</p>
+					{:else if supportsBrowserDisplayMedia}
+						<p class="truncate font-semibold text-fg">
+							Seletor do sistema
+							<span class="ml-1.5 font-mono text-[11px] font-normal text-brand-300">
+								· {voiceChat.screenSettings.resolution === "source" ? "Nativa" : voiceChat.screenSettings.resolution} · {voiceChat.screenSettings.fps} FPS
+							</span>
+						</p>
 					{:else}
 						<p>Selecione uma tela ou janela acima</p>
 					{/if}
@@ -450,7 +466,7 @@
 					</button>
 					<button
 						type="button"
-						disabled={starting || !selectedSource}
+						disabled={starting || (!selectedSource && !supportsBrowserDisplayMedia)}
 						onclick={() => void startOrApply()}
 						class="inline-flex h-9 cursor-pointer items-center gap-2 rounded-sm bg-brand-500 px-4 text-xs font-bold text-brand-foreground shadow-soft transition-colors hover:bg-brand-400 disabled:opacity-45"
 					>

@@ -3,6 +3,7 @@ import {
 	socialVoiceLeave,
 	socialVoicePoll,
 	socialVoiceSignal,
+	socialVoiceIce,
 	socialPublicProfile,
 	type VoiceSignalEvent
 } from "$lib/api/social";
@@ -61,21 +62,31 @@ export interface IncomingVoiceInvite {
 	receivedAt: number;
 }
 
-const ICE_SERVERS: RTCIceServer[] = [
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
 	{ urls: "stun:stun.l.google.com:19302" },
 	{ urls: "stun:stun1.l.google.com:19302" },
 	{ urls: "stun:stun2.l.google.com:19302" },
-	{ urls: "stun:stun.cloudflare.com:3478" },
-	{
-		urls: [
-			"turn:openrelay.metered.ca:80",
-			"turn:openrelay.metered.ca:443",
-			"turn:openrelay.metered.ca:443?transport=tcp"
-		],
-		username: "openrelayproject",
-		credential: "openrelayproject"
-	}
+	{ urls: "stun:stun.cloudflare.com:3478" }
 ];
+
+let activeIceServers: RTCIceServer[] = DEFAULT_ICE_SERVERS;
+let iceLoadedAt = 0;
+
+async function refreshIceServers() {
+	if (Date.now() - iceLoadedAt < 25 * 60 * 1000 && activeIceServers.length > 0) return;
+	const accountId = friendsState.accountId;
+	if (!accountId) return;
+	try {
+		const fetched = await Promise.race([
+			socialVoiceIce(accountId),
+			new Promise<RTCIceServer[]>((_, reject) => setTimeout(() => reject(new Error("ice timeout")), 4000))
+		]);
+		if (Array.isArray(fetched) && fetched.length > 0) {
+			activeIceServers = fetched;
+			iceLoadedAt = Date.now();
+		}
+	} catch {}
+}
 
 const RESOLUTION_MAP: Record<Exclude<ScreenResolution, "source">, { width: number; height: number }> = {
 	"720p": { width: 1280, height: 720 },
@@ -189,6 +200,11 @@ const peerConnections = new Map<string, RTCPeerConnection>();
 const makingOfferPeers = new Set<string>();
 const pendingNegotiationPeers = new Set<string>();
 const pendingIceCandidates = new Map<string, RTCIceCandidateInit[]>();
+const holdingOutgoingIce = new Set<string>();
+const pendingOutgoingIce = new Map<string, RTCIceCandidateInit[]>();
+const peerSendQueues = new Map<string, Promise<void>>();
+const peerIceRestarts = new Map<string, number>();
+const peerWatchdogs = new Map<string, ReturnType<typeof setTimeout>>();
 let audioUnlockBound = false;
 
 function ensureAudioUnlockListener() {
@@ -257,23 +273,44 @@ function tuneOpusSdp(sdp: string): string {
 	}
 	if (!opusPayload) return sdp;
 	const fmtpPrefix = `a=fmtp:${opusPayload} `;
+	const desired: Record<string, string> = {
+		minptime: "10",
+		useinbandfec: "1",
+		usedtx: "0",
+		stereo: String(stereo),
+		"sprop-stereo": String(stereo),
+		maxaveragebitrate: String(bitrate),
+		maxplaybackrate: "48000"
+	};
 	let foundFmtp = false;
-	const extra = `minptime=10;useinbandfec=1;usedtx=0;stereo=${stereo};sprop-stereo=${stereo};maxaveragebitrate=${bitrate};maxplaybackrate=48000`;
 	const patched = lines.map((line) => {
 		if (!line.startsWith(fmtpPrefix)) return line;
 		foundFmtp = true;
-		const cleaned = line
-			.replace(/;?maxaveragebitrate=\d+/gi, "")
-			.replace(/;?stereo=\d+/gi, "")
-			.replace(/;?sprop-stereo=\d+/gi, "")
-			.replace(/;?useinbandfec=\d+/gi, "")
-			.replace(/;?usedtx=\d+/gi, "")
-			.replace(/;?maxplaybackrate=\d+/gi, "");
-		return `${cleaned};${extra}`;
+		const map = new Map<string, string>();
+		for (const rawParam of line.slice(fmtpPrefix.length).split(";")) {
+			const token = rawParam.trim();
+			if (!token) continue;
+			const eqIdx = token.indexOf("=");
+			if (eqIdx >= 0) {
+				map.set(token.slice(0, eqIdx).trim().toLowerCase(), token.slice(eqIdx + 1).trim());
+			} else {
+				map.set(token.toLowerCase(), "");
+			}
+		}
+		for (const [k, v] of Object.entries(desired)) {
+			map.set(k, v);
+		}
+		const serialized = Array.from(map.entries())
+			.map(([k, v]) => (v === "" ? k : `${k}=${v}`))
+			.join(";");
+		return `${fmtpPrefix}${serialized}`;
 	});
 	if (!foundFmtp) {
 		const idx = patched.findIndex((line) => line.startsWith(`a=rtpmap:${opusPayload} `));
-		if (idx >= 0) patched.splice(idx + 1, 0, `${fmtpPrefix}${extra}`);
+		const serialized = Object.entries(desired)
+			.map(([k, v]) => `${k}=${v}`)
+			.join(";");
+		if (idx >= 0) patched.splice(idx + 1, 0, `${fmtpPrefix}${serialized}`);
 	}
 	return patched.join("\r\n");
 }
@@ -407,6 +444,16 @@ function startStatsPolling() {
 			}
 		}
 		for (const [peerId, pc] of peerConnections.entries()) {
+			const isConnected =
+				pc.connectionState === "connected" ||
+				pc.iceConnectionState === "connected" ||
+				pc.iceConnectionState === "completed";
+			if (isConnected) {
+				const peer = participants.find((p) => p.id === peerId);
+				if (peer && peer.status !== "connected") {
+					markPeerConnected(peerId, peer.username, pc);
+				}
+			}
 			void pc
 				.getStats()
 				.then((report) => {
@@ -751,7 +798,86 @@ function upsertParticipant(peer: Partial<VoiceParticipant> & { id: string; usern
 	}
 }
 
+function enqueuePeerSignal(peerId: string, task: () => Promise<void>) {
+	const prev = peerSendQueues.get(peerId) ?? Promise.resolve();
+	const next = prev.then(task, task).finally(() => {
+		if (peerSendQueues.get(peerId) === next) {
+			peerSendQueues.delete(peerId);
+		}
+	});
+	peerSendQueues.set(peerId, next);
+	return next;
+}
+
+function flushOutgoingIce(peerId: string) {
+	holdingOutgoingIce.delete(peerId);
+	const queued = pendingOutgoingIce.get(peerId);
+	if (!queued?.length) return;
+	pendingOutgoingIce.delete(peerId);
+	for (const candidate of queued) {
+		void enqueuePeerSignal(peerId, () => sendSignal(peerId, "ice", { candidate }));
+	}
+}
+
+function clearPeerWatchdog(peerId: string) {
+	const timer = peerWatchdogs.get(peerId);
+	if (timer) {
+		clearTimeout(timer);
+		peerWatchdogs.delete(peerId);
+	}
+}
+
+function markPeerConnected(peerId: string, peerName: string, pc: RTCPeerConnection) {
+	clearPeerWatchdog(peerId);
+	peerIceRestarts.delete(peerId);
+	if (signalingNotice.includes("NAT")) {
+		signalingNotice = "";
+	}
+	upsertParticipant({ id: peerId, username: peerName, status: "connected" });
+	void applySenderQualityParams(pc);
+}
+
+function schedulePeerIceRestart(
+	peerId: string,
+	peerName: string,
+	peerAvatar: string | null,
+	pc: RTCPeerConnection,
+	delayMs = 2000
+) {
+	const attempts = peerIceRestarts.get(peerId) ?? 0;
+	if (attempts >= 3) {
+		signalingNotice = "Conexão P2P bloqueada pelo NAT/roteador. Verifique firewall ou configure TURN no portal.";
+		return;
+	}
+	clearPeerWatchdog(peerId);
+	peerWatchdogs.set(
+		peerId,
+		setTimeout(() => {
+			peerWatchdogs.delete(peerId);
+			if (peerConnections.get(peerId) !== pc) return;
+			if (
+				pc.connectionState === "connected" ||
+				pc.iceConnectionState === "connected" ||
+				pc.iceConnectionState === "completed" ||
+				pc.connectionState === "closed"
+			) {
+				return;
+			}
+			peerIceRestarts.set(peerId, attempts + 1);
+			try {
+				pc.restartIce();
+			} catch {}
+			void negotiateWithPeer(peerId, peerName, peerAvatar, true);
+		}, delayMs)
+	);
+}
+
 function cleanupPeer(peerId: string) {
+	clearPeerWatchdog(peerId);
+	peerIceRestarts.delete(peerId);
+	holdingOutgoingIce.delete(peerId);
+	pendingOutgoingIce.delete(peerId);
+	peerSendQueues.delete(peerId);
 	makingOfferPeers.delete(peerId);
 	pendingNegotiationPeers.delete(peerId);
 	const pc = peerConnections.get(peerId);
@@ -800,13 +926,30 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 	if (existing && existing.connectionState !== "closed") return existing;
 
 	const pc = new RTCPeerConnection({
-		iceServers: ICE_SERVERS,
+		iceServers: activeIceServers,
 		iceCandidatePoolSize: 4,
 		bundlePolicy: "max-bundle",
 		rtcpMuxPolicy: "require"
 	});
 	peerConnections.set(peerId, pc);
 	upsertParticipant({ id: peerId, username: peerName, avatarUrl: peerAvatar, status: "connecting" });
+
+	clearPeerWatchdog(peerId);
+	peerWatchdogs.set(
+		peerId,
+		setTimeout(() => {
+			peerWatchdogs.delete(peerId);
+			if (peerConnections.get(peerId) !== pc) return;
+			if (
+				pc.connectionState !== "connected" &&
+				pc.iceConnectionState !== "connected" &&
+				pc.iceConnectionState !== "completed" &&
+				(isRoomHost || !isPolitePeer(peerId))
+			) {
+				schedulePeerIceRestart(peerId, peerName, peerAvatar, pc, 200);
+			}
+		}, 10000)
+	);
 
 	if (localAudioStream && localAudioStream.getAudioTracks().length > 0) {
 		for (const track of localAudioStream.getAudioTracks()) {
@@ -825,23 +968,32 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 
 	pc.onicecandidate = (event) => {
 		if (event.candidate) {
-			void sendSignal(peerId, "ice", { candidate: event.candidate.toJSON() });
+			const candidate = event.candidate.toJSON();
+			if (holdingOutgoingIce.has(peerId)) {
+				const list = pendingOutgoingIce.get(peerId) ?? [];
+				list.push(candidate);
+				pendingOutgoingIce.set(peerId, list);
+			} else {
+				void enqueuePeerSignal(peerId, () => sendSignal(peerId, "ice", { candidate }));
+			}
 		}
 	};
 
 	pc.oniceconnectionstatechange = () => {
-		if (pc.iceConnectionState === "failed") {
-			try {
-				pc.restartIce();
-				void negotiateWithPeer(peerId, peerName, peerAvatar, true);
-			} catch {}
+		if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {
+			markPeerConnected(peerId, peerName, pc);
+		} else if (pc.iceConnectionState === "failed") {
+			schedulePeerIceRestart(peerId, peerName, peerAvatar, pc, 1500);
+		} else if (pc.iceConnectionState === "disconnected") {
+			schedulePeerIceRestart(peerId, peerName, peerAvatar, pc, 4000);
 		}
 	};
 
 	pc.onconnectionstatechange = () => {
 		if (pc.connectionState === "connected") {
-			upsertParticipant({ id: peerId, username: peerName, status: "connected" });
-			void applySenderQualityParams(pc);
+			markPeerConnected(peerId, peerName, pc);
+		} else if (pc.connectionState === "failed") {
+			schedulePeerIceRestart(peerId, peerName, peerAvatar, pc, 1500);
 		} else if (pc.connectionState === "closed") {
 			cleanupPeer(peerId);
 		}
@@ -865,6 +1017,12 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 			audio.srcObject = trackStream;
 			audio.muted = deafened;
 			audio.volume = desiredGain;
+			audio.oncanplay = () => {
+				void audio?.play().catch(() => {});
+			};
+			event.track.onunmute = () => {
+				void audio?.play().catch(() => {});
+			};
 			ensureAudioUnlockListener();
 			void audio.play().catch(() => {});
 			const ctx = ensureAudioContext();
@@ -971,16 +1129,21 @@ async function negotiateWithPeer(peerId: string, peerName: string, peerAvatar: s
 			return;
 		}
 		const tunedSdp = offer.sdp ? tuneOpusSdp(offer.sdp) : offer.sdp;
+		holdingOutgoingIce.add(peerId);
 		try {
 			await pc.setLocalDescription({ type: offer.type, sdp: tunedSdp });
 		} catch {
 			await pc.setLocalDescription(offer);
 		}
 		await applySenderQualityParams(pc);
-		await sendSignal(peerId, "offer", { sdp: pc.localDescription?.sdp ?? tunedSdp, type: offer.type });
+		await enqueuePeerSignal(peerId, () =>
+			sendSignal(peerId, "offer", { sdp: pc.localDescription?.sdp ?? tunedSdp, type: offer.type })
+		);
+		flushOutgoingIce(peerId);
 	} catch (err) {
 		console.warn("Luxmc voice negotiate error:", err);
 	} finally {
+		flushOutgoingIce(peerId);
 		makingOfferPeers.delete(peerId);
 		if (pc.signalingState === "stable") {
 			flushPendingNegotiation(peerId);
@@ -1176,13 +1339,20 @@ async function handleSignalEvent(event: VoiceSignalEvent) {
 		}
 		const answer = await pc.createAnswer();
 		const tunedSdp = answer.sdp ? tuneOpusSdp(answer.sdp) : answer.sdp;
+		holdingOutgoingIce.add(event.senderId);
 		try {
-			await pc.setLocalDescription({ type: answer.type, sdp: tunedSdp });
-		} catch {
-			await pc.setLocalDescription(answer);
+			try {
+				await pc.setLocalDescription({ type: answer.type, sdp: tunedSdp });
+			} catch {
+				await pc.setLocalDescription(answer);
+			}
+			await applySenderQualityParams(pc);
+			await enqueuePeerSignal(event.senderId, () =>
+				sendSignal(event.senderId, "answer", { sdp: pc.localDescription?.sdp ?? tunedSdp, type: answer.type })
+			);
+		} finally {
+			flushOutgoingIce(event.senderId);
 		}
-		await applySenderQualityParams(pc);
-		await sendSignal(event.senderId, "answer", { sdp: pc.localDescription?.sdp ?? tunedSdp, type: answer.type });
 		flushPendingNegotiation(event.senderId);
 		return;
 	}
@@ -1210,18 +1380,24 @@ async function handleSignalEvent(event: VoiceSignalEvent) {
 	}
 
 	if (event.kind === "ice") {
-		const candidate = event.payload.candidate as RTCIceCandidateInit | undefined;
+		const single = event.payload.candidate as RTCIceCandidateInit | undefined;
+		const batch = Array.isArray(event.payload.candidates)
+			? (event.payload.candidates as RTCIceCandidateInit[])
+			: [];
+		const incomingCandidates = single ? [single, ...batch] : batch;
+		if (incomingCandidates.length === 0) return;
 		const pc = peerConnections.get(event.senderId);
-		if (!pc || !candidate) return;
-		if (!pc.remoteDescription) {
+		if (!pc || !pc.remoteDescription) {
 			const list = pendingIceCandidates.get(event.senderId) ?? [];
-			list.push(candidate);
+			list.push(...incomingCandidates);
 			pendingIceCandidates.set(event.senderId, list);
 			return;
 		}
-		try {
-			await pc.addIceCandidate(candidate);
-		} catch {}
+		for (const candidate of incomingCandidates) {
+			try {
+				await pc.addIceCandidate(candidate);
+			} catch {}
+		}
 	}
 }
 
@@ -1237,7 +1413,21 @@ async function pollSignals() {
 			pollFailures = 0;
 			remoteSignalingAvailable = true;
 			signalingNotice = "";
-			for (const ev of events) {
+			const order: Record<string, number> = {
+				invite: 0,
+				accept: 1,
+				room_peers: 2,
+				offer: 3,
+				answer: 4,
+				ice: 5,
+				screen_state: 6,
+				leave: 7,
+				decline: 8
+			};
+			const ordered = [...events].sort(
+				(a, b) => a.createdAt - b.createdAt || (order[a.kind] ?? 9) - (order[b.kind] ?? 9)
+			);
+			for (const ev of ordered) {
 				try {
 					await handleSignalEvent(ev);
 				} catch (sigErr) {
@@ -1348,6 +1538,7 @@ export const voiceChat = {
 		active = true;
 		muted = false;
 		deafened = false;
+		await refreshIceServers();
 		await acquireMicrophone();
 		startAudioMeter();
 		startStatsPolling();
@@ -1580,51 +1771,63 @@ export const voiceChat = {
 		if (screenSharing) {
 			this.stopScreenShare();
 		}
-		if (!active) {
-			await this.joinOrCreateRoom();
-		}
 		screenError = "";
+
+		const isLinuxWebKit =
+			typeof navigator !== "undefined" &&
+			/linux/i.test(navigator.userAgent || "") &&
+			!/chrome|chromium|edg/i.test(navigator.userAgent || "");
 
 		if (typeof navigator !== "undefined" && navigator.mediaDevices?.getDisplayMedia) {
 			try {
-				const videoConstraints: MediaTrackConstraints & { displaySurface?: string } = {
-					frameRate: { ideal: screenSettings.fps, max: screenSettings.fps },
-					displaySurface: "monitor",
-					...(screenSettings.resolution !== "source"
-						? {
-								width: { ideal: RESOLUTION_MAP[screenSettings.resolution].width },
-								height: { ideal: RESOLUTION_MAP[screenSettings.resolution].height }
-							}
-						: {})
-				};
-				const displayOptions: DisplayMediaStreamOptions & Record<string, unknown> = {
-					video: videoConstraints,
-					audio: screenSettings.includeAudio
-						? {
-								echoCancellation: false,
-								noiseSuppression: false,
-								autoGainControl: false
-							}
-						: false,
-					systemAudio: screenSettings.includeAudio ? "include" : "exclude",
-					selfBrowserSurface: "exclude",
-					preferCurrentTab: false,
-					surfaceSwitching: "include",
-					monitorTypeSurfaces: "include"
-				};
 				let stream: MediaStream;
-				try {
-					stream = await navigator.mediaDevices.getDisplayMedia(displayOptions);
-				} catch (audioErr) {
-					const errName = audioErr instanceof DOMException ? audioErr.name : "";
-					if (errName === "AbortError" || errName === "NotAllowedError" || errName === "PermissionDeniedError") {
-						if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
-							screenError = "Permissão de captura de tela recusada. Clique novamente em Compartilhar Tela para permitir.";
-							toast(screenError, "warning");
+				if (isLinuxWebKit) {
+					stream = await navigator.mediaDevices.getDisplayMedia({
+						video: { frameRate: { ideal: screenSettings.fps } },
+						audio: false
+					});
+				} else {
+					const videoConstraints: MediaTrackConstraints & { displaySurface?: string } = {
+						frameRate: { ideal: screenSettings.fps, max: screenSettings.fps },
+						displaySurface: "monitor",
+						...(screenSettings.resolution !== "source"
+							? {
+									width: { ideal: RESOLUTION_MAP[screenSettings.resolution].width },
+									height: { ideal: RESOLUTION_MAP[screenSettings.resolution].height }
+								}
+							: {})
+					};
+					const displayOptions: DisplayMediaStreamOptions & Record<string, unknown> = {
+						video: videoConstraints,
+						audio: screenSettings.includeAudio
+							? {
+									echoCancellation: false,
+									noiseSuppression: false,
+									autoGainControl: false
+								}
+							: false,
+						systemAudio: screenSettings.includeAudio ? "include" : "exclude",
+						selfBrowserSurface: "exclude",
+						preferCurrentTab: false,
+						surfaceSwitching: "include",
+						monitorTypeSurfaces: "include"
+					};
+					try {
+						stream = await navigator.mediaDevices.getDisplayMedia(displayOptions);
+					} catch (audioErr) {
+						const errName = audioErr instanceof DOMException ? audioErr.name : "";
+						if (errName === "AbortError" || errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+							if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+								screenError = "Permissão de captura de tela recusada. Clique novamente em Compartilhar Tela para permitir.";
+								toast(screenError, "warning");
+							}
+							return;
 						}
-						return;
+						stream = await navigator.mediaDevices.getDisplayMedia({ video: videoConstraints, audio: false });
 					}
-					stream = await navigator.mediaDevices.getDisplayMedia({ video: videoConstraints, audio: false });
+				}
+				if (!active) {
+					await this.joinOrCreateRoom();
 				}
 				nativeScreenActive = false;
 				localScreenStream = stream;
@@ -1700,6 +1903,10 @@ export const voiceChat = {
 				}
 				console.warn("getDisplayMedia unavailable, falling back to native capture:", error);
 			}
+		}
+
+		if (!active) {
+			await this.joinOrCreateRoom();
 		}
 
 		const [mediaPort, mediaToken] = await Promise.all([getMediaServerPort(), getMediaServerToken()]);

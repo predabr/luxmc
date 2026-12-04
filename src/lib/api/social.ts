@@ -159,3 +159,16 @@ export async function socialVoicePoll(accountId: string, roomId?: string): Promi
 export async function socialVoiceLeave(accountId: string, roomId: string): Promise<void> {
 	await api.invoke("social_request", { accountId, request: { action: "voice_leave", roomId } });
 }
+
+export async function socialVoiceIce(accountId: string): Promise<RTCIceServer[]> {
+	const result = await api.invoke<unknown>("social_request", { accountId, request: { action: "voice_ice" } });
+	return z.object({
+		iceServers: z.array(
+			z.object({
+				urls: z.union([z.string(), z.array(z.string())]),
+				username: z.string().optional(),
+				credential: z.string().optional()
+			})
+		)
+	}).parse(result).iceServers;
+}

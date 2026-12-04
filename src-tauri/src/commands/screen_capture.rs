@@ -679,40 +679,42 @@ mod linux {
             }
         }
 
-        if let Some(display) = std::env::var("DISPLAY").ok().filter(|d| !d.is_empty()) {
-            if which::which("ffmpeg").is_ok() {
-                let target_w = max_w.clamp(320, screen_w.max(320) as u32);
-                let target_h = max_h.clamp(240, screen_h.max(240) as u32);
-                let scale_filter = format!(
-                    "scale=min(iw\\,{target_w}):min(ih\\,{target_h}):force_original_aspect_ratio=decrease"
-                );
-                let video_size = format!("{screen_w}x{screen_h}");
-                if let Ok(out) = Command::new("ffmpeg")
-                    .args([
-                        "-loglevel",
-                        "error",
-                        "-f",
-                        "x11grab",
-                        "-video_size",
-                        &video_size,
-                        "-i",
-                        &display,
-                        "-vframes",
-                        "1",
-                        "-vf",
-                        &scale_filter,
-                        "-f",
-                        "image2pipe",
-                        "-vcodec",
-                        "mjpeg",
-                        "-q:v",
-                        "6",
-                        "-",
-                    ])
-                    .output()
-                {
-                    if out.status.success() && !out.stdout.is_empty() {
-                        return Ok((out.stdout, "image/jpeg", true));
+        if !is_wayland {
+            if let Some(display) = std::env::var("DISPLAY").ok().filter(|d| !d.is_empty()) {
+                if which::which("ffmpeg").is_ok() {
+                    let target_w = max_w.clamp(320, screen_w.max(320) as u32);
+                    let target_h = max_h.clamp(240, screen_h.max(240) as u32);
+                    let scale_filter = format!(
+                        "scale=min(iw\\,{target_w}):min(ih\\,{target_h}):force_original_aspect_ratio=decrease"
+                    );
+                    let video_size = format!("{screen_w}x{screen_h}");
+                    if let Ok(out) = Command::new("ffmpeg")
+                        .args([
+                            "-loglevel",
+                            "error",
+                            "-f",
+                            "x11grab",
+                            "-video_size",
+                            &video_size,
+                            "-i",
+                            &display,
+                            "-vframes",
+                            "1",
+                            "-vf",
+                            &scale_filter,
+                            "-f",
+                            "image2pipe",
+                            "-vcodec",
+                            "mjpeg",
+                            "-q:v",
+                            "6",
+                            "-",
+                        ])
+                        .output()
+                    {
+                        if out.status.success() && !out.stdout.is_empty() {
+                            return Ok((out.stdout, "image/jpeg", true));
+                        }
                     }
                 }
             }
@@ -736,7 +738,25 @@ mod linux {
             let _ = std::fs::remove_file(&tmp);
         }
 
-        if which::which("scrot").is_ok() {
+        if which::which("spectacle").is_ok() {
+            let tmp = std::env::temp_dir().join(format!("luxmc-cap-{}.png", std::process::id()));
+            let ok = Command::new("spectacle")
+                .args(["-b", "-n", "-o", tmp.to_string_lossy().as_ref()])
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            if ok {
+                if let Ok(bytes) = std::fs::read(&tmp) {
+                    let _ = std::fs::remove_file(&tmp);
+                    if !bytes.is_empty() {
+                        return Ok((bytes, "image/png", false));
+                    }
+                }
+            }
+            let _ = std::fs::remove_file(&tmp);
+        }
+
+        if !is_wayland && which::which("scrot").is_ok() {
             let tmp = std::env::temp_dir().join(format!("luxmc-cap-{}.jpg", std::process::id()));
             let ok = Command::new("scrot")
                 .args(["-o", "-q", "75", tmp.to_string_lossy().as_ref()])
@@ -754,14 +774,23 @@ mod linux {
             let _ = std::fs::remove_file(&tmp);
         }
 
-        Err("Nenhuma ferramenta de captura encontrada no Linux (instale ffmpeg, grim ou scrot)".into())
+        Err("Nenhuma ferramenta de captura encontrada no Linux (instale grim ou use o compartilhamento nativo do sistema)".into())
     }
 
     pub fn list_sources() -> Vec<CaptureSource> {
-        let has_tool = which::which("ffmpeg").is_ok()
-            || which::which("grim").is_ok()
-            || which::which("gnome-screenshot").is_ok()
-            || which::which("scrot").is_ok();
+        let is_wayland = std::env::var("WAYLAND_DISPLAY")
+            .map(|v| !v.is_empty())
+            .unwrap_or(false);
+        let has_tool = if is_wayland {
+            which::which("grim").is_ok()
+                || which::which("gnome-screenshot").is_ok()
+                || which::which("spectacle").is_ok()
+        } else {
+            which::which("ffmpeg").is_ok()
+                || which::which("gnome-screenshot").is_ok()
+                || which::which("spectacle").is_ok()
+                || which::which("scrot").is_ok()
+        };
         if !has_tool {
             return Vec::new();
         }

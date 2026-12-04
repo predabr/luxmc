@@ -48,6 +48,8 @@ pub enum SocialRequest {
     VoicePoll { #[serde(default, skip_serializing_if="Option::is_none")] room_id: Option<String> },
     #[serde(rename = "voice_leave", rename_all = "camelCase")]
     VoiceLeave { room_id: String },
+    #[serde(rename = "voice_ice")]
+    VoiceIce,
 }
 
 static IDENTITY_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());

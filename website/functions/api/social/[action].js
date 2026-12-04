@@ -39,7 +39,7 @@ async function onRequest({ request, env, params, waitUntil }) {
   if (Number(request.headers.get("Content-Length")) > (params.action === "profile_save" ? 195e4 : params.action === "appearance_save" ? 3e6 : params.action === "voice_signal" ? 65536 : 4096))
     return respond({ error: "Request too large" }, 413);
   const action = params.action;
-  if (!["register", "sync", "search", "invite", "accept", "remove", "block", "unblock", "room_create", "room_join", "room_close", "stream_ticket", "profile_get", "profile_save", "appearance_save", "owner_users", "owner_tags", "owner_plan", "owner_delete", "voice_invite", "voice_signal", "voice_poll", "voice_leave"].includes(action))
+  if (!["register", "sync", "search", "invite", "accept", "remove", "block", "unblock", "room_create", "room_join", "room_close", "stream_ticket", "profile_get", "profile_save", "appearance_save", "owner_users", "owner_tags", "owner_plan", "owner_delete", "voice_invite", "voice_signal", "voice_poll", "voice_leave", "voice_ice"].includes(action))
     return respond({ error: "Unknown action" }, 404);
   const bearer = sessionToken(request);
   if (!bearer)
@@ -75,7 +75,7 @@ async function onRequest({ request, env, params, waitUntil }) {
       return respond({ error: "Invalid body" }, 400);
     const tokenHash = await digest(bearer);
     const ipHash = await digest(request.headers.get("CF-Connecting-IP") || "local");
-    const isVoiceAction = action === "voice_poll" || action === "voice_signal";
+    const isVoiceAction = action === "voice_poll" || action === "voice_signal" || action === "voice_ice";
     if (await limited(db, isVoiceAction ? `voice:${ipHash}` : `ip:${ipHash}`, now, 60, isVoiceAction ? 600 : 120))
       return respond({ error: "Tente novamente em um minuto." }, 429);
     if (Math.random() < 0.01)
@@ -245,13 +245,51 @@ async function onRequest({ request, env, params, waitUntil }) {
       const storedStyle = parseProfileStyle(JSON.parse(saved?.profile_style || "{}"));
       return respond({ profile: { ...user, membership: benefits, profileStyle: activeProfileStyle(storedStyle, benefits.plan), ...target2 === me.id ? { savedProfileStyle: storedStyle } : {}, role: isOwnerIdentity(env.OWNER_SOCIAL_ID, target2) ? "owner" : "member", tags: JSON.parse(assigned?.tags || "[]"), displayName: saved?.display_name || "", status: saved?.status || "", description: saved?.description || "", banner: activeProfileImage(saved?.banner || "", benefits.plan), portrait: activeProfileImage(saved?.portrait || "", benefits.plan), packArtwork: JSON.parse(saved?.pack_artwork || "[]"), packs: JSON.parse(saved?.packs || "[]").slice(0, body.favouritesLimit === 24 ? 24 : 8), collections: JSON.parse(saved?.collections || "[]").slice(0, body.collectionsLimit === 24 ? 24 : 6) } });
     }
+    if (action === "voice_ice") {
+      const defaults = [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+        { urls: "stun:stun2.l.google.com:19302" },
+        { urls: "stun:stun.cloudflare.com:3478" }
+      ];
+      let extra = [];
+      if (env.CLOUDFLARE_TURN_KEY_ID && env.CLOUDFLARE_TURN_API_TOKEN) {
+        try {
+          const cf = await fetch(
+            `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(env.CLOUDFLARE_TURN_KEY_ID)}/credentials/generate-ice-servers`,
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${env.CLOUDFLARE_TURN_API_TOKEN}`,
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify({ ttl: 86400 })
+            }
+          );
+          if (cf.ok) {
+            const data = await cf.json();
+            if (Array.isArray(data?.iceServers)) {
+              extra = data.iceServers;
+            } else if (data?.iceServers && typeof data.iceServers === "object") {
+              extra = [data.iceServers];
+            }
+          }
+        } catch {}
+      } else if (env.VOICE_ICE_SERVERS) {
+        try {
+          const parsed = JSON.parse(env.VOICE_ICE_SERVERS);
+          if (Array.isArray(parsed)) extra = parsed;
+        } catch {}
+      }
+      return respond({ iceServers: [...defaults, ...extra] });
+    }
     if (action === "voice_invite" || action === "voice_signal" || action === "voice_poll" || action === "voice_leave") {
       await db.prepare("CREATE TABLE IF NOT EXISTS social_voice_signals (id TEXT PRIMARY KEY, room_id TEXT NOT NULL, sender_id TEXT NOT NULL, sender_name TEXT NOT NULL, sender_avatar TEXT, target_id TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)").run();
       await db.prepare("CREATE TABLE IF NOT EXISTS social_voice_members (room_id TEXT NOT NULL, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY (room_id, user_id))").run();
       await db.prepare("DELETE FROM social_voice_signals WHERE expires_at < ?").bind(now).run();
       await db.prepare("DELETE FROM social_voice_members WHERE expires_at < ?").bind(now).run();
       if (action === "voice_poll") {
-        const { results } = await db.prepare("SELECT id, room_id AS roomId, sender_id AS senderId, sender_name AS senderName, sender_avatar AS senderAvatar, kind, payload, created_at AS createdAt FROM social_voice_signals WHERE target_id = ? AND expires_at >= ? ORDER BY created_at ASC LIMIT 40").bind(me.id, now).all();
+        const { results } = await db.prepare("SELECT id, room_id AS roomId, sender_id AS senderId, sender_name AS senderName, sender_avatar AS senderAvatar, kind, payload, created_at AS createdAt FROM social_voice_signals WHERE target_id = ? AND expires_at >= ? ORDER BY created_at ASC, rowid ASC LIMIT 60").bind(me.id, now).all();
         if (results.length) {
           const ids = results.map((row) => row.id);
           await db.batch(ids.map((id) => db.prepare("DELETE FROM social_voice_signals WHERE id = ?").bind(id)));
