@@ -384,7 +384,8 @@ const assets = {
 
 const configuredOwnerIds = [
     ...(value("OWNER_SOCIAL_ID") || "c92226ee-89f7-47c1-83f4-48874455aea6").split(","),
-    "eb8ae030-9372-4403-a612-64fb73104826"
+    "eb8ae030-9372-4403-a612-64fb73104826",
+    "ce6f69e9-2c88-4e92-bf8c-8ee2207fe47c"
 ].map(item => item.trim()).filter(Boolean);
 const effectiveOwnerSocialId = [...new Set(configuredOwnerIds)].join(",");
 
@@ -392,11 +393,12 @@ const env = {
     SOCIAL_DB: db,
     AUTH_PEPPER: value("AUTH_PEPPER"),
     OWNER_SOCIAL_ID: effectiveOwnerSocialId,
+    VOICE_ICE_SERVERS: value("VOICE_ICE_SERVERS"),
     MICROSOFT_CLIENT_ID: value("MICROSOFT_CLIENT_ID"),
     MICROSOFT_CLIENT_SECRET: value("MICROSOFT_CLIENT_SECRET"),
     MICROSOFT_REDIRECT_URI: value("MICROSOFT_REDIRECT_URI"),
     SOCIAL_STREAM_URL: streamUrl,
-    WINDOWS_LOCAL_VERSION: value("WINDOWS_LOCAL_VERSION"),
+    WINDOWS_LOCAL_VERSION: value("WINDOWS_LOCAL_VERSION") || "4.1.5",
     WINDOWS_LOCAL_BUILD: value("WINDOWS_LOCAL_BUILD"),
     ASSETS: assets
 };
