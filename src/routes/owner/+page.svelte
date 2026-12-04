@@ -25,6 +25,16 @@
     let deletionError = $state('');
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
+    let copiedSocialId = $state(false);
+    const activeSocialId = $derived(friendsState.me?.id ?? friendsState.ownProfile?.id ?? '');
+    async function copyActiveSocialId() {
+        if (!activeSocialId || !navigator?.clipboard) return;
+        try {
+            await navigator.clipboard.writeText(activeSocialId);
+            copiedSocialId = true;
+            setTimeout(() => { copiedSocialId = false; }, 2000);
+        } catch {}
+    }
     const allowed = $derived(isOwnerRole(friendsState.ownProfile?.role ?? friendsState.me?.role, friendsState.ownProfile ?? friendsState.me ?? account.value));
     async function refresh(search = query, start = offset) {
         if (busy || !allowed) return;
@@ -95,8 +105,30 @@
 <div class="mx-auto w-full max-w-6xl space-y-6 pb-10" use:pageMotion={'owner'}>
     <a href="/friends" class={button({variant:'ghost',size:'sm'})}><ArrowLeft class="h-4 w-4" />Amigos</a>
     <header class="product-header rounded-3xl border border-brand-400/20 bg-bg-elevated luxmc-card p-6"><p class="page-eyebrow flex items-center gap-2"><ShieldCheck class="h-4 w-4" />Acesso do dono</p><h1 class="mt-3 text-3xl font-semibold text-fg">Comunidade Luxmc</h1><p class="mt-2 text-sm text-fg-muted">Acompanhe a comunidade, conceda planos Plus/Pro e gerencie tags e perfis.</p></header>
-    {#if !allowed}<p role="status" class="rounded-3xl border border-border bg-bg-elevated luxmc-card p-6 text-sm text-fg-muted">Este painel está disponível apenas para a conta autenticada do dono.</p>{:else}
-        {#if error}<p role="alert" class="rounded-2xl border border-danger/25 bg-danger/10 p-4 text-sm text-danger">{error}</p>{/if}
+    {#if !allowed}
+        <div role="status" class="space-y-3 rounded-3xl border border-border bg-bg-elevated luxmc-card p-6 text-sm text-fg-muted">
+            <p>Este painel está disponível apenas para a conta autenticada do dono.</p>
+            {#if activeSocialId}
+                <div class="flex flex-wrap items-center gap-2 pt-1 text-xs">
+                    <span>ID social ativo nesta instalação: <code class="rounded bg-bg px-2 py-0.5 font-mono text-fg">{activeSocialId}</code></span>
+                    <button type="button" class={button({ variant: 'secondary', size: 'sm' })} onclick={() => void copyActiveSocialId()}>{copiedSocialId ? 'Copiado!' : 'Copiar ID'}</button>
+                </div>
+                <p class="text-xs text-fg-subtle">Em uma nova instalação no Linux/Debian, entre com a sua conta do portal Luxmc ou inclua este Social ID em <code>OWNER_SOCIAL_ID</code> no servidor do portal.</p>
+            {/if}
+        </div>
+    {:else}
+        {#if error}
+            <div role="alert" class="space-y-3 rounded-2xl border border-danger/25 bg-danger/10 p-4 text-sm text-danger">
+                <p>{error}</p>
+                {#if activeSocialId}
+                    <div class="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
+                        <span>ID social ativo nesta instalação: <code class="rounded bg-bg px-2 py-0.5 font-mono text-fg">{activeSocialId}</code></span>
+                        <button type="button" class={button({ variant: 'secondary', size: 'sm' })} onclick={() => void copyActiveSocialId()}>{copiedSocialId ? 'Copiado!' : 'Copiar ID'}</button>
+                    </div>
+                    <p class="text-xs text-fg-muted">Se o servidor retornou acesso restrito (403) nesta nova instalação no Linux/Debian, entre com a sua conta do portal Luxmc ou adicione este Social ID em <code>OWNER_SOCIAL_ID</code> no portal.</p>
+                {/if}
+            </div>
+        {/if}
         <div class="grid gap-4 sm:grid-cols-3">{#each [{label:'Online agora',value:overview?.stats.online,icon:Users},{label:'Jogando agora',value:overview?.stats.playing,icon:Gamepad2},{label:'Perfis cadastrados',value:overview?.stats.total,icon:ShieldCheck}] as metric (metric.label)}<section class="rounded-3xl border border-border bg-bg-elevated luxmc-card p-5"><metric.icon class="h-5 w-5 text-brand-400" /><p class="mt-4 text-3xl font-semibold text-fg">{metric.value ?? '—'}</p><p class="mt-1 text-sm text-fg-muted">{metric.label}</p></section>{/each}</div>
         <section class="overflow-hidden rounded-3xl border border-border bg-bg-elevated luxmc-card"><form class="flex flex-wrap items-center gap-3 border-b border-border p-5" onsubmit={(event) => {event.preventDefault(); void refresh(query,0);}}><label class="relative min-w-56 flex-1"><span class="sr-only">Buscar usuário</span><Search class="absolute left-3 top-3.5 h-4 w-4 text-fg-muted" /><input bind:value={query} maxlength="80" placeholder="Buscar nome ou perfil" class="w-full rounded-sm border border-fg/[0.08] bg-fg/[0.07] py-3 pl-10 pr-4 text-sm text-fg" /></label><button type="submit" class={button({variant:'primary'})} disabled={busy}>Buscar</button><button type="button" aria-label="Atualizar usuários" class={button({variant:'secondary'})} disabled={busy} onclick={() => refresh()}>{#if busy}<LoaderCircle class="h-4 w-4 animate-spin" />{:else}<RefreshCw class="h-4 w-4" />{/if}</button></form>
             <div class="space-y-3 p-5">

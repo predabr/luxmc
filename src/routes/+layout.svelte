@@ -215,7 +215,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	});
 
 	onMount(() => newsState.startAutoRefresh());
-	onMount(() => { modpackUpdates.watch(); });
 	onMount(() => {
 		const optOutKey = "luxmc.perfAutoOptOut";
 		let storing = false;
@@ -1010,13 +1009,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     });
 
 
-    $effect(() => {
+	const isLinuxPlatform = $derived(
+		runtimePlatform.isLinux || (typeof navigator !== "undefined" && /linux/i.test(navigator.userAgent || ""))
+	);
+	$effect(() => {
         const root = document.documentElement;
         root.style.setProperty("--interface-opacity", String(interfaceOpacityRatio(settings.value.interfaceOpacity)));
         root.style.setProperty("--wallpaper-dim", String(Math.max(0, Math.min(0.85, (settings.value.wallpaperDim ?? 35) / 100))));
         root.classList.toggle("density-compact", settings.value.density === "compact");
         root.classList.toggle("density-spacious", settings.value.density === "spacious");
-        root.classList.toggle("platform-linux", runtimePlatform.isLinux || (typeof navigator !== "undefined" && navigator.userAgent.includes("Linux")));
+        root.classList.toggle("platform-linux", isLinuxPlatform);
         const disableBlur = settings.value.blur === false || appState.performanceMode || appState.isLaunching || appState.isGameRunning;
         root.classList.toggle("resource-busy", appState.isLaunching || appState.isGameRunning);
         const disableAnim = settings.value.animations === false || appState.performanceMode;
@@ -1066,7 +1068,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		{/if}
 		<div class="absolute inset-0 pointer-events-none" style={themeStore.theme === "light" ? "background: rgb(var(--bg) / max(.5, var(--wallpaper-dim, .35)));" : "background: rgb(var(--shadow-color) / var(--wallpaper-dim, .35));"}></div>
 	{/if}
-	{#if themeStore.theme !== "light" && settings.value.animations !== false && !appState.performanceMode && !appState.isLaunching && !appState.isGameRunning && (themeStore.background !== "custom" || !themeStore.customWallpaperUrl)}
+	{#if !isLinuxPlatform && themeStore.theme !== "light" && settings.value.animations !== false && !appState.performanceMode && !appState.isLaunching && !appState.isGameRunning && (themeStore.background !== "custom" || !themeStore.customWallpaperUrl)}
 		<div class="lux-wallpaper-motion lux-wp-{themeStore.background}" aria-hidden="true">
 			<span class="lux-wp-orb lux-wp-orb-a"></span>
 			<span class="lux-wp-orb lux-wp-orb-b"></span>

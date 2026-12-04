@@ -1505,16 +1505,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
         };
         window.addEventListener('focus', refresh);
         document.addEventListener('visibilitychange', refresh);
-        const checkUpdates = () => { if (document.hidden || isCheckingUpdates || appState.isLaunching || appState.isGameRunning) return; if (Date.now() - lastModCheck < 240_000) return; void handleCheckModUpdates(true); };
-        const timer = setInterval(checkUpdates, 600_000);
-        const first = setTimeout(checkUpdates, 12_000);
-        return () => { clearInterval(timer); clearTimeout(first); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
-    });
-
-    $effect(() => {
-        const id = instanceId;
-        const timer = setTimeout(() => { void modpackUpdates.check(id).catch(() => {}); }, 2000);
-        return () => clearTimeout(timer);
+        return () => { window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
     });
 
     const syncedModCounts = new Set<string>();

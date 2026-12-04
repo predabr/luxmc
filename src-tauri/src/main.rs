@@ -35,7 +35,13 @@ fn main() {
         if std::env::var("G_PRGNAME").is_err() {
             std::env::set_var("G_PRGNAME", "luxmc");
         }
-        std::env::set_var("GDK_BACKEND", "wayland,x11");
+        if std::env::var_os("GDK_BACKEND").is_none() {
+            if std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty()) {
+                std::env::set_var("GDK_BACKEND", "x11");
+            } else {
+                std::env::set_var("GDK_BACKEND", "wayland,x11");
+            }
+        }
 
         if let Ok(appdir) = std::env::var("APPDIR") {
             let usr_dir = std::path::Path::new(&appdir).join("usr");
@@ -114,11 +120,6 @@ fn main() {
         {
             std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
             std::env::set_var("LIBGL_ALWAYS_SOFTWARE", "1");
-        } else if std::env::var("WEBKIT_DISABLE_DMABUF_RENDERER").is_err()
-            && std::path::Path::new("/proc/driver/nvidia/version").exists()
-        {
-            // Avoid WebKitGTK 4.1 DMABUF compositing stutter on NVIDIA Linux while keeping hardware OpenGL/WebGL active.
-            std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
         }
         if std::env::var("__NV_DISABLE_EXPLICIT_SYNC").is_err() {
             std::env::set_var("__NV_DISABLE_EXPLICIT_SYNC", "1");

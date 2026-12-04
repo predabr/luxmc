@@ -304,7 +304,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		} catch {}
 		loadColors();
 		window.addEventListener("keydown", handleInstanceKeydown);
-        const refreshVersions = () => { if (!document.hidden) { ensureVersions(); void modpackUpdates.checkLibrary(); } };
+        const refreshVersions = () => { if (!document.hidden) { ensureVersions(); } };
         const updateTimer = setTimeout(refreshVersions,1500);
         window.addEventListener("focus", refreshVersions);
         const timer = setInterval(refreshVersions, 60000);

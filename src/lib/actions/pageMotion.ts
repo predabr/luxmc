@@ -30,14 +30,6 @@ export function pageMotion(node: HTMLElement, route: string) {
             if (current !== generation || !node.isConnected || !enabled()) return;
             const root = document.documentElement;
             if (root.classList.contains('platform-linux')) {
-                const duration = settings.value.motionSpeed === 'fast' ? 75 : 95;
-                const animation = node.animate(
-                    [{ opacity: 0.92 }, { opacity: 1 }],
-                    { duration, easing: 'cubic-bezier(.2,.8,.2,1)' }
-                );
-                animation.id = 'luxmc-page-entry';
-                animations.add(animation);
-                animation.onfinish = () => { animation.cancel(); animations.delete(animation); };
                 return;
             }
             const candidates = Array.from(node.querySelectorAll<HTMLElement>(surfaces));

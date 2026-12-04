@@ -719,9 +719,21 @@ impl GameLauncher {
                 clean_skin_injection(game_dir).await?;
             } else if !is_msa || has_explicit_cape {
                 use base64::Engine;
-                let default_source = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(include_bytes!("../../../../static/steve.png")));
                 appearance_variant = "classic".to_string();
-                inject_player_skin(self.downloader.http(), game_dir, username, &default_source, "classic", effective_cape.as_deref(), clean_mc_ver).await?;
+                let msa_skin = if is_msa {
+                    Some(format!("https://mc-heads.net/skin/{}", uuid.replace('-', "")))
+                } else {
+                    None
+                };
+                let injected = if let Some(ref url) = msa_skin {
+                    inject_player_skin(self.downloader.http(), game_dir, username, url, "classic", effective_cape.as_deref(), clean_mc_ver).await.is_ok()
+                } else {
+                    false
+                };
+                if !injected {
+                    let default_source = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(include_bytes!("../../../../static/steve.png")));
+                    inject_player_skin(self.downloader.http(), game_dir, username, &default_source, "classic", effective_cape.as_deref(), clean_mc_ver).await?;
+                }
             }
 
 
@@ -854,6 +866,7 @@ impl GameLauncher {
         {
             let agent_path = crate::core::managed_skin::prepare(game_dir,false).await?;
             safe_jvm_args.push(format!("-Dluxmc.appearance.uuid={uuid}"));
+            safe_jvm_args.push(format!("-Dluxmc.appearance.username={username}"));
             safe_jvm_args.push(format!("-Dluxmc.lan.published={}", game_dir.join(".luxmc/lan-published.properties").display()));
             if let Some(path) = crate::network::p2p_tunnel::room_appearance_path() { safe_jvm_args.push(format!("-Dluxmc.appearance.room={}", path.display())); }
             if let Some(path) = crate::network::p2p_tunnel::private_lan_session_path() {
@@ -862,7 +875,9 @@ impl GameLauncher {
             if appearance_skin.is_file() {
                 safe_jvm_args.push(format!("-Dluxmc.appearance.skin={}", appearance_skin.display()));
                 safe_jvm_args.push(format!("-Dluxmc.appearance.model={}", appearance_variant));
-                if appearance_cape.is_file() { safe_jvm_args.push(format!("-Dluxmc.appearance.cape={}", appearance_cape.display())); }
+            }
+            if appearance_cape.is_file() {
+                safe_jvm_args.push(format!("-Dluxmc.appearance.cape={}", appearance_cape.display()));
             }
             if pvp {
                 tokio::fs::create_dir_all(game_dir.join(".luxmc")).await?;
@@ -3407,7 +3422,12 @@ async fn inject_player_skin(
                         let opti = canvas.clone();
                         (canvas, opti)
                     } else if cw == ch * 2 {
-                        (cape_rgba.clone(), cape_rgba)
+                        if cw > 512 {
+                            let resized = image::imageops::resize(&cape_rgba, 512, 256, image::imageops::FilterType::Nearest);
+                            (resized.clone(), resized)
+                        } else {
+                            (cape_rgba.clone(), cape_rgba)
+                        }
                     } else {
                         format_custom_cape_texture(&cape_rgba, cw, ch)
                     };

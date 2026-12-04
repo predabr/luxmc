@@ -1,7 +1,8 @@
 const OWNER_USERNAMES = new Set(["spect3rbw"]);
 const OWNER_SOCIAL_IDS = new Set([
 	"c92226ee-89f7-47c1-83f4-48874455aea6",
-	"eb8ae030-9372-4403-a612-64fb73104826"
+	"eb8ae030-9372-4403-a612-64fb73104826",
+	"ce6f69e9-2c88-4e92-bf8c-8ee2207fe47c"
 ]);
 
 export type OwnerIdentityHint = {

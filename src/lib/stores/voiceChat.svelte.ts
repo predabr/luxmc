@@ -482,6 +482,7 @@ async function acquireMicrophone(forceReacquire = false): Promise<MediaStream | 
 		let outgoingStream = rawStream;
 		const ctx = ensureAudioContext();
 		if (ctx) {
+			if (ctx.state === "suspended") void ctx.resume().catch(() => {});
 			if (localSourceNode) {
 				try { localSourceNode.disconnect(); } catch {}
 				localSourceNode = null;
@@ -510,9 +511,18 @@ async function acquireMicrophone(forceReacquire = false): Promise<MediaStream | 
 		}
 		if (newTrack) {
 			for (const [peerId, pc] of peerConnections.entries()) {
-				const audioSender = pc.getSenders().find((s) => s.track?.kind === "audio");
-				if (audioSender) {
-					try { await audioSender.replaceTrack(newTrack); } catch {}
+				const audioTransceiver = pc.getTransceivers().find(
+					(t) => t.sender?.track?.kind === "audio" || t.receiver?.track?.kind === "audio"
+				);
+				if (audioTransceiver) {
+					try { await audioTransceiver.sender.replaceTrack(newTrack); } catch {}
+					if (audioTransceiver.direction !== "sendrecv" && audioTransceiver.direction !== "sendonly") {
+						try { audioTransceiver.direction = "sendrecv"; } catch {}
+						const peer = participants.find((p) => p.id === peerId);
+						if (peer) {
+							void negotiateWithPeer(peerId, peer.username, peer.avatarUrl);
+						}
+					}
 				} else {
 					pc.addTrack(newTrack, outgoingStream);
 					const peer = participants.find((p) => p.id === peerId);
@@ -798,10 +808,14 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 	peerConnections.set(peerId, pc);
 	upsertParticipant({ id: peerId, username: peerName, avatarUrl: peerAvatar, status: "connecting" });
 
-	if (localAudioStream) {
+	if (localAudioStream && localAudioStream.getAudioTracks().length > 0) {
 		for (const track of localAudioStream.getAudioTracks()) {
 			pc.addTrack(track, localAudioStream);
 		}
+	} else {
+		try {
+			pc.addTransceiver("audio", { direction: "recvonly" });
+		} catch {}
 	}
 	if (localScreenStream) {
 		for (const track of localScreenStream.getTracks()) {
@@ -957,9 +971,13 @@ async function negotiateWithPeer(peerId: string, peerName: string, peerAvatar: s
 			return;
 		}
 		const tunedSdp = offer.sdp ? tuneOpusSdp(offer.sdp) : offer.sdp;
-		await pc.setLocalDescription({ type: offer.type, sdp: tunedSdp });
+		try {
+			await pc.setLocalDescription({ type: offer.type, sdp: tunedSdp });
+		} catch {
+			await pc.setLocalDescription(offer);
+		}
 		await applySenderQualityParams(pc);
-		await sendSignal(peerId, "offer", { sdp: tunedSdp, type: offer.type });
+		await sendSignal(peerId, "offer", { sdp: pc.localDescription?.sdp ?? tunedSdp, type: offer.type });
 	} catch (err) {
 		console.warn("Luxmc voice negotiate error:", err);
 	} finally {
@@ -1132,11 +1150,39 @@ async function handleSignalEvent(event: VoiceSignalEvent) {
 		}
 		await pc.setRemoteDescription({ type: "offer", sdp });
 		await flushPendingIce(event.senderId, pc);
+		const localTracks = localAudioStream?.getAudioTracks() ?? [];
+		if (localTracks.length > 0) {
+			const hasLiveAudioSender = pc.getTransceivers().some(
+				(t) =>
+					(t.sender?.track?.kind === "audio" || t.receiver?.track?.kind === "audio") &&
+					Boolean(t.sender?.track) &&
+					(t.direction === "sendrecv" || t.direction === "sendonly")
+			);
+			if (!hasLiveAudioSender) {
+				const audioTransceiver = pc.getTransceivers().find(
+					(t) => t.sender?.track?.kind === "audio" || t.receiver?.track?.kind === "audio"
+				);
+				if (audioTransceiver) {
+					try { await audioTransceiver.sender.replaceTrack(localTracks[0]); } catch {}
+					if (audioTransceiver.direction !== "sendrecv" && audioTransceiver.direction !== "sendonly") {
+						try { audioTransceiver.direction = "sendrecv"; } catch {}
+						pendingNegotiationPeers.add(event.senderId);
+					}
+				} else {
+					pc.addTrack(localTracks[0], localAudioStream!);
+					pendingNegotiationPeers.add(event.senderId);
+				}
+			}
+		}
 		const answer = await pc.createAnswer();
 		const tunedSdp = answer.sdp ? tuneOpusSdp(answer.sdp) : answer.sdp;
-		await pc.setLocalDescription({ type: answer.type, sdp: tunedSdp });
+		try {
+			await pc.setLocalDescription({ type: answer.type, sdp: tunedSdp });
+		} catch {
+			await pc.setLocalDescription(answer);
+		}
 		await applySenderQualityParams(pc);
-		await sendSignal(event.senderId, "answer", { sdp: tunedSdp, type: answer.type });
+		await sendSignal(event.senderId, "answer", { sdp: pc.localDescription?.sdp ?? tunedSdp, type: answer.type });
 		flushPendingNegotiation(event.senderId);
 		return;
 	}

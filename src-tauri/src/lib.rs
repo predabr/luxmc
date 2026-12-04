@@ -518,6 +518,198 @@ fn ensure_linux_desktop_integration() {
     let _ = std::process::Command::new("gtk-update-icon-cache").args(["-f", "-t", &data_dir.join("icons/hicolor").to_string_lossy()]).output();
 }
 
+#[cfg(target_os = "linux")]
+fn configure_webview_permissions_and_media(window: &tauri::WebviewWindow) {
+    let _ = window.with_webview(|_| {
+        #[repr(C)]
+        struct GList {
+            data: *mut std::ffi::c_void,
+            next: *mut GList,
+            prev: *mut GList,
+        }
+
+        extern "C" {
+            fn gtk_window_list_toplevels() -> *mut GList;
+            fn gtk_container_get_type() -> usize;
+            fn gtk_container_get_children(container: *mut std::ffi::c_void) -> *mut GList;
+            fn g_list_free(list: *mut GList);
+            fn g_type_check_instance_is_a(
+                instance: *mut std::ffi::c_void,
+                iface_type: usize,
+            ) -> i32;
+            fn g_object_class_find_property(
+                oclass: *mut std::ffi::c_void,
+                property_name: *const std::ffi::c_char,
+            ) -> *mut std::ffi::c_void;
+            fn g_object_set(
+                object: *mut std::ffi::c_void,
+                first_property_name: *const std::ffi::c_char,
+                ...
+            );
+            fn g_object_get_data(
+                object: *mut std::ffi::c_void,
+                key: *const std::ffi::c_char,
+            ) -> *mut std::ffi::c_void;
+            fn g_object_set_data(
+                object: *mut std::ffi::c_void,
+                key: *const std::ffi::c_char,
+                data: *mut std::ffi::c_void,
+            );
+            fn g_signal_connect_data(
+                instance: *mut std::ffi::c_void,
+                detailed_signal: *const std::ffi::c_char,
+                c_handler: *const std::ffi::c_void,
+                data: *mut std::ffi::c_void,
+                destroy_data: *mut std::ffi::c_void,
+                connect_flags: i32,
+            ) -> usize;
+            fn webkit_web_view_get_type() -> usize;
+            fn webkit_web_view_get_settings(
+                web_view: *mut std::ffi::c_void,
+            ) -> *mut std::ffi::c_void;
+            fn webkit_settings_set_hardware_acceleration_policy(
+                settings: *mut std::ffi::c_void,
+                policy: i32,
+            );
+            fn webkit_user_media_permission_request_get_type() -> usize;
+            fn webkit_device_info_permission_request_get_type() -> usize;
+            fn webkit_permission_request_allow(request: *mut std::ffi::c_void);
+        }
+
+        extern "C" fn on_webkit_permission_request(
+            _view: *mut std::ffi::c_void,
+            request: *mut std::ffi::c_void,
+            _data: *mut std::ffi::c_void,
+        ) -> i32 {
+            if request.is_null() {
+                return 0;
+            }
+            unsafe {
+                let is_media = g_type_check_instance_is_a(
+                    request,
+                    webkit_user_media_permission_request_get_type(),
+                ) != 0
+                    || g_type_check_instance_is_a(
+                        request,
+                        webkit_device_info_permission_request_get_type(),
+                    ) != 0;
+                if is_media {
+                    webkit_permission_request_allow(request);
+                    return 1;
+                }
+            }
+            0
+        }
+
+        unsafe fn visit_widget(widget: *mut std::ffi::c_void) {
+            if widget.is_null() {
+                return;
+            }
+            if g_type_check_instance_is_a(widget, webkit_web_view_get_type()) != 0 {
+                let settings = webkit_web_view_get_settings(widget);
+                if !settings.is_null() {
+                    let oclass = *(settings as *const *mut std::ffi::c_void);
+                    if !oclass.is_null() {
+                        for prop in [
+                            b"enable-media-stream\0".as_ptr(),
+                            b"enable-webrtc\0".as_ptr(),
+                            b"enable-media-capabilities\0".as_ptr(),
+                            b"enable-webgl\0".as_ptr(),
+                        ] {
+                            if !g_object_class_find_property(
+                                oclass,
+                                prop as *const std::ffi::c_char,
+                            )
+                            .is_null()
+                            {
+                                g_object_set(
+                                    settings,
+                                    prop as *const std::ffi::c_char,
+                                    1i32,
+                                    std::ptr::null::<std::ffi::c_void>(),
+                                );
+                            }
+                        }
+                    }
+                    webkit_settings_set_hardware_acceleration_policy(settings, 1);
+                }
+                let key = b"luxmc-perm-hooked\0".as_ptr() as *const std::ffi::c_char;
+                if g_object_get_data(widget, key).is_null() {
+                    g_object_set_data(widget, key, 1usize as *mut std::ffi::c_void);
+                    g_signal_connect_data(
+                        widget,
+                        b"permission-request\0".as_ptr() as *const std::ffi::c_char,
+                        on_webkit_permission_request as *const std::ffi::c_void,
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                        0,
+                    );
+                }
+            }
+            if g_type_check_instance_is_a(widget, gtk_container_get_type()) != 0 {
+                let children = gtk_container_get_children(widget);
+                let mut cur = children;
+                while !cur.is_null() {
+                    visit_widget((*cur).data);
+                    cur = (*cur).next;
+                }
+                if !children.is_null() {
+                    g_list_free(children);
+                }
+            }
+        }
+
+        unsafe {
+            let toplevels = gtk_window_list_toplevels();
+            let mut cur = toplevels;
+            while !cur.is_null() {
+                visit_widget((*cur).data);
+                cur = (*cur).next;
+            }
+            if !toplevels.is_null() {
+                g_list_free(toplevels);
+            }
+        }
+    });
+}
+
+#[cfg(windows)]
+fn configure_webview_permissions_and_media(window: &tauri::WebviewWindow) {
+    let _ = window.with_webview(|webview| unsafe {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_PERMISSION_KIND_CAMERA, COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ,
+            COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+        };
+        use webview2_com::PermissionRequestedEventHandler;
+        let setup = || -> windows::core::Result<()> {
+            let core = webview.controller().CoreWebView2()?;
+            let handler = PermissionRequestedEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let mut kind = Default::default();
+                    if args.PermissionKind(&mut kind).is_ok()
+                        && (kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE
+                            || kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA
+                            || kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ)
+                    {
+                        let _ = args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW);
+                        let _ = args.SetHandled(true);
+                    }
+                }
+                Ok(())
+            }));
+            let mut token = 0;
+            core.add_PermissionRequested(&handler, &mut token)?;
+            Ok(())
+        };
+        if let Err(error) = setup() {
+            tracing::warn!(%error, "WebView2 permission handler unavailable");
+        }
+    });
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn configure_webview_permissions_and_media(_window: &tauri::WebviewWindow) {}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub async fn run() {
     tracing_subscriber::fmt()
@@ -584,6 +776,7 @@ pub async fn run() {
                 if let Some(icon) = app.default_window_icon() {
                     let _ = window.set_icon(icon.clone());
                 }
+                configure_webview_permissions_and_media(&window);
             }
 
             let handle_overlay = app.handle().clone();

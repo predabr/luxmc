@@ -14,6 +14,8 @@ import org.objectweb.asm.*;
 
 public final class AppearanceAgent {
     private static String owner;
+    private static String ownerName;
+    private static String ownerOffline;
     private static String skinUrl;
     private static String capeUrl;
     private static String model;
@@ -34,10 +36,17 @@ public final class AppearanceAgent {
 
     public static void install(Instrumentation instrumentation) {
         owner = System.getProperty("luxmc.appearance.uuid", "").replace("-", "").toLowerCase(Locale.ROOT);
-        if (!owner.matches("[a-f0-9]{32}")) return;
+        ownerName = System.getProperty("luxmc.appearance.username", "").trim();
+        if (ownerName.matches("[A-Za-z0-9_]{3,16}")) {
+            ownerOffline = UUID.nameUUIDFromBytes(("OfflinePlayer:" + ownerName).getBytes(StandardCharsets.UTF_8))
+                .toString().replace("-", "").toLowerCase(Locale.ROOT);
+        }
+        if (!owner.matches("[a-f0-9]{32}") && ownerOffline == null) return;
         try {
-            String skin = addImage(System.getProperty("luxmc.appearance.skin", ""));
-            String cape = addImage(System.getProperty("luxmc.appearance.cape", ""));
+            String skin = null;
+            String cape = null;
+            try { skin = addImage(System.getProperty("luxmc.appearance.skin", "")); } catch (Throwable ignored) {}
+            try { cape = addImage(System.getProperty("luxmc.appearance.cape", "")); } catch (Throwable ignored) {}
             model = "slim".equals(System.getProperty("luxmc.appearance.model")) ? "slim" : "default";
             final ServerSocket server = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"));
             String base = "http://127.0.0.1:" + server.getLocalPort();
@@ -110,7 +119,7 @@ public final class AppearanceAgent {
 
     private static String addBytes(byte[] bytes) throws Exception {
         java.awt.image.BufferedImage decoded = javax.imageio.ImageIO.read(new ByteArrayInputStream(bytes));
-        if (decoded == null || decoded.getWidth() > 512 || decoded.getHeight() > 512) throw new IOException("Invalid texture dimensions");
+        if (decoded == null || decoded.getWidth() > 1024 || decoded.getHeight() > 1024) throw new IOException("Invalid texture dimensions");
         byte[] hash = MessageDigest.getInstance("SHA-256").digest(bytes);
         StringBuilder name = new StringBuilder("/");
         for (byte b : hash) name.append(String.format("%02x", b & 255));
@@ -122,18 +131,19 @@ public final class AppearanceAgent {
 
     private static String fetchTexture(String name, String asset, String[] variant) throws Exception {
         HttpURLConnection connection = (HttpURLConnection)new URL("https://luxmc-official-3.sldz.shop/api/appearance/" + name + "?asset=" + asset).openConnection();
-        connection.setConnectTimeout(1000);
-        connection.setReadTimeout(1000);
+        connection.setConnectTimeout(2000);
+        connection.setReadTimeout(2500);
         connection.setInstanceFollowRedirects(false);
         try {
-            if (connection.getResponseCode() != 200 || connection.getContentLengthLong() > 131072 || !"image/png".equals(connection.getContentType())) return null;
+            String contentType = connection.getContentType();
+            if (connection.getResponseCode() != 200 || connection.getContentLengthLong() > 524288 || contentType == null || !contentType.toLowerCase(Locale.ROOT).startsWith("image/png")) return null;
             variant[0] = "slim".equals(connection.getHeaderField("X-Luxmc-Model")) ? "slim" : "default";
             InputStream input = connection.getInputStream();
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             byte[] buffer = new byte[4096];
             int count;
             while ((count = input.read(buffer)) != -1) {
-                if (bytes.size() + count > 131072) throw new IOException("Texture too large");
+                if (bytes.size() + count > 524288) throw new IOException("Texture too large");
                 bytes.write(buffer, 0, count);
             }
             return textureBase + addBytes(bytes.toByteArray());
@@ -179,6 +189,39 @@ public final class AppearanceAgent {
         return new RemoteAppearance(skin, officialTexture(textures, "CAPE"), model, System.currentTimeMillis() + 300000);
     }
 
+    private static String[] extractExistingSkin(Object input) {
+        try {
+            String payload = null;
+            if (input.getClass().getName().equals("com.mojang.authlib.GameProfile")) {
+                Object props = call(input, "getProperties", "properties");
+                if (props != null) {
+                    Object colObj = props.getClass().getMethod("get", Object.class).invoke(props, "textures");
+                    if (colObj instanceof Collection) {
+                        for (Object prop : (Collection<?>) colObj) {
+                            Object value = call(prop, "getValue", "value");
+                            if (value instanceof String && ((String) value).length() <= 65536) {
+                                payload = new String(Base64.getDecoder().decode((String) value), StandardCharsets.UTF_8);
+                                break;
+                            }
+                        }
+                    }
+                }
+            } else {
+                Object value = call(input, "getValue", "value");
+                if (value instanceof String && ((String) value).length() <= 65536) {
+                    payload = new String(Base64.getDecoder().decode((String) value), StandardCharsets.UTF_8);
+                }
+            }
+            if (payload == null) return null;
+            String skin = officialTexture(payload, "SKIN");
+            if (skin == null) return null;
+            String skinModel = Pattern.compile("\\\"model\\\"\\s*:\\s*\\\"slim\\\"").matcher(payload).find() ? "slim" : "default";
+            return new String[] { skin, skinModel };
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     private static RemoteAppearance sharedAppearance(Object input) throws Exception {
         String id = null, name = null;
         if (input.getClass().getName().equals("com.mojang.authlib.GameProfile")) {
@@ -197,24 +240,59 @@ public final class AppearanceAgent {
         String offlineId = UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8)).toString().replace("-", "");
         RemoteAppearance privateAppearance = roomAppearance(name, id, offlineId);
         if (privateAppearance != null) return privateAppearance;
-        if (!offlineId.equalsIgnoreCase(id)) return null;
-        RemoteAppearance cached = remote.get(name);
-        if (cached != null && cached.expires > System.currentTimeMillis()) return cached;
+        boolean isOffline = offlineId.equalsIgnoreCase(id);
+        String cacheKey = name.toLowerCase(Locale.ROOT) + ":" + (isOffline ? "offline" : "online");
+        RemoteAppearance cached = remote.get(cacheKey);
+        if (cached != null && cached.expires > System.currentTimeMillis()) {
+            return cached.skin == null && cached.cape == null ? null : cached;
+        }
         if (remote.size() >= 256) return null;
         String[] variant = new String[] {"default"};
         String skin = null, cape = null;
         try {
+            cape = fetchTexture(name, "cape", variant);
+        } catch (IOException ignored) {}
+        if (!isOffline) {
+            if (cape == null) {
+                RemoteAppearance miss = new RemoteAppearance(null, null, "default", System.currentTimeMillis() + 60000);
+                remote.put(cacheKey, miss);
+                return null;
+            }
+            String[] existing = extractExistingSkin(input);
+            if (existing != null) {
+                skin = existing[0];
+                variant[0] = existing[1];
+            } else {
+                try {
+                    RemoteAppearance official = officialAppearance(name);
+                    if (official != null && official.skin != null) {
+                        skin = official.skin;
+                        variant[0] = official.model;
+                    }
+                } catch (IOException ignored) {}
+                if (skin == null) {
+                    try { skin = fetchTexture(name, "skin", variant); } catch (IOException ignored) {}
+                }
+            }
+            RemoteAppearance appearance = new RemoteAppearance(skin, cape, variant[0], System.currentTimeMillis() + 300000);
+            remote.put(cacheKey, appearance);
+            return appearance;
+        }
+        try {
             skin = fetchTexture(name, "skin", variant);
-            if (skin != null) { String[] capeVariant = new String[1]; cape = fetchTexture(name, "cape", capeVariant); }
         } catch (IOException ignored) {}
         if (skin == null) {
             try {
                 RemoteAppearance official = officialAppearance(name);
-                if (official != null) { remote.put(name, official); return official; }
+                if (official != null) {
+                    RemoteAppearance appearance = new RemoteAppearance(official.skin, cape != null ? cape : official.cape, official.model, System.currentTimeMillis() + 300000);
+                    remote.put(cacheKey, appearance);
+                    return appearance;
+                }
             } catch (IOException ignored) {}
         }
-        RemoteAppearance appearance = new RemoteAppearance(skin, cape, variant[0], System.currentTimeMillis() + (skin == null ? 60000 : 300000));
-        remote.put(name, appearance);
+        RemoteAppearance appearance = new RemoteAppearance(skin, cape, variant[0], System.currentTimeMillis() + (skin == null && cape == null ? 60000 : 300000));
+        remote.put(cacheKey, appearance);
         return appearance;
     }
 
@@ -277,17 +355,23 @@ public final class AppearanceAgent {
         return null;
     }
 
+    private static boolean matchesOwnerId(String rawId) {
+        if (rawId == null) return false;
+        String clean = rawId.replace("-", "");
+        return owner.equalsIgnoreCase(clean) || (ownerOffline != null && ownerOffline.equalsIgnoreCase(clean));
+    }
+
     private static boolean owns(Object input) throws Exception {
         if (input == null) return false;
         if (input.getClass().getName().equals("com.mojang.authlib.GameProfile")) {
             Object id = call(input, "getId", "id");
-            return id != null && owner.equalsIgnoreCase(id.toString().replace("-", ""));
+            return id != null && matchesOwnerId(id.toString());
         }
         Object value = call(input, "getValue", "value");
         if (!(value instanceof String) || ((String)value).length() > 65536) return false;
         String payload = new String(Base64.getDecoder().decode((String)value), StandardCharsets.UTF_8);
         Matcher matcher = PROFILE_ID.matcher(payload);
-        return matcher.find() && owner.equalsIgnoreCase(matcher.group(1).replace("-", ""));
+        return matcher.find() && matchesOwnerId(matcher.group(1));
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
@@ -295,7 +379,24 @@ public final class AppearanceAgent {
         try {
             if (owner == null || input == null) return null;
             String selectedSkin = skinUrl, selectedCape = capeUrl, selectedModel = model;
-            if (!owns(input) || selectedSkin == null) {
+            if (owns(input)) {
+                if (selectedSkin == null && selectedCape != null) {
+                    String[] existing = extractExistingSkin(input);
+                    if (existing != null) {
+                        selectedSkin = existing[0];
+                        selectedModel = existing[1];
+                    } else if (ownerName != null && ownerName.matches("[A-Za-z0-9_]{3,16}")) {
+                        try {
+                            RemoteAppearance official = officialAppearance(ownerName);
+                            if (official != null && official.skin != null) {
+                                selectedSkin = official.skin;
+                                selectedModel = official.model;
+                            }
+                        } catch (IOException ignored) {}
+                    }
+                }
+                if (selectedSkin == null) return null;
+            } else {
                 RemoteAppearance appearance = sharedAppearance(input);
                 if (appearance == null || appearance.skin == null) return null;
                 selectedSkin = appearance.skin; selectedCape = appearance.cape; selectedModel = appearance.model;

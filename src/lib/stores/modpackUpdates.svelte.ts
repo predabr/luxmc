@@ -102,14 +102,8 @@ async function apply(profileId: string, versionId: string, source: string, proje
     }
 }
 
-let watcher: ReturnType<typeof setInterval> | null = null;
-function watch(): void {
-    if (watcher || typeof window === 'undefined') return;
-    const tick = () => { if (!document.hidden) void checkLibrary().catch(() => {}); };
-    watcher = setInterval(tick, 900_000);
-    setTimeout(tick, 45_000);
-    window.addEventListener('focus', tick);
-    document.addEventListener('visibilitychange', tick);
+function watch(): () => void {
+    return () => {};
 }
 
 export const modpackUpdates = {
