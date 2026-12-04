@@ -1,6 +1,8 @@
-# LuxMC Launcher `v4.1.5`
-
-[Português](README.md) | **English** | [Español](README.es.md)
+<div align="center">
+  <img src="static/logo.png" alt="LuxMC Launcher" width="84" />
+  <h1>LuxMC Launcher <code>v4.1.5</code></h1>
+  <p><a href="README.md">Português</a> | <strong>English</strong> | <a href="README.es.md">Español</a></p>
+</div>
 
 Free, open-source Minecraft launcher for **Windows, Linux, and macOS**, built with **Rust + Tauri 2** and **Svelte 5 + TypeScript**.
 
