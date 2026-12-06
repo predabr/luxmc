@@ -238,25 +238,27 @@ async function onRequest({ request, env, params, waitUntil }) {
       const rawQuery = typeof body.query === "string" ? body.query.trim().slice(0, 32) : "";
       const offset = Number.isInteger(body.offset) && body.offset >= 0 ? Math.min(body.offset, 500) : 0;
       const pattern = `%${rawQuery.replace(/[%_]/g, "")}%`;
-      const { results } = rawQuery
-        ? await db.prepare(
-            "SELECT u.id, u.username, u.avatar_url AS avatarUrl, u.last_seen AS lastSeen, u.activity, p.display_name AS displayName, p.portrait, p.banner, t.tags FROM social_users u LEFT JOIN social_public_profiles p ON p.user_id = u.id LEFT JOIN social_user_tags t ON t.user_id = u.id WHERE u.removed_at = 0 AND u.id NOT IN (SELECT target FROM social_blocks WHERE owner = ? UNION SELECT owner FROM social_blocks WHERE target = ?) AND (lower(u.username) LIKE lower(?) OR lower(COALESCE(p.display_name, '')) LIKE lower(?)) ORDER BY u.last_seen DESC, u.username ASC LIMIT 100 OFFSET ?"
-          ).bind(me.id, me.id, pattern, pattern, offset).all()
-        : await db.prepare(
-            "SELECT u.id, u.username, u.avatar_url AS avatarUrl, u.last_seen AS lastSeen, u.activity, p.display_name AS displayName, p.portrait, p.banner, t.tags FROM social_users u LEFT JOIN social_public_profiles p ON p.user_id = u.id LEFT JOIN social_user_tags t ON t.user_id = u.id WHERE u.removed_at = 0 AND u.id NOT IN (SELECT target FROM social_blocks WHERE owner = ? UNION SELECT owner FROM social_blocks WHERE target = ?) ORDER BY u.last_seen DESC, u.username ASC LIMIT 100 OFFSET ?"
-          ).bind(me.id, me.id, offset).all();
+      const { results } = rawQuery ? await db.prepare(
+        "SELECT u.id, u.username, u.avatar_url AS avatarUrl, u.last_seen AS lastSeen, u.activity, p.display_name AS displayName, p.portrait, p.banner, t.tags FROM social_users u LEFT JOIN social_public_profiles p ON p.user_id = u.id LEFT JOIN social_user_tags t ON t.user_id = u.id WHERE u.removed_at = 0 AND u.id NOT IN (SELECT target FROM social_blocks WHERE owner = ? UNION SELECT owner FROM social_blocks WHERE target = ?) AND (lower(u.username) LIKE lower(?) OR lower(COALESCE(p.display_name, '')) LIKE lower(?)) ORDER BY u.last_seen DESC, u.username ASC LIMIT 100 OFFSET ?"
+      ).bind(me.id, me.id, pattern, pattern, offset).all() : await db.prepare(
+        "SELECT u.id, u.username, u.avatar_url AS avatarUrl, u.last_seen AS lastSeen, u.activity, p.display_name AS displayName, p.portrait, p.banner, t.tags FROM social_users u LEFT JOIN social_public_profiles p ON p.user_id = u.id LEFT JOIN social_user_tags t ON t.user_id = u.id WHERE u.removed_at = 0 AND u.id NOT IN (SELECT target FROM social_blocks WHERE owner = ? UNION SELECT owner FROM social_blocks WHERE target = ?) ORDER BY u.last_seen DESC, u.username ASC LIMIT 100 OFFSET ?"
+      ).bind(me.id, me.id, offset).all();
       const rels = await db.prepare("SELECT sender, recipient, accepted FROM social_relationships WHERE sender = ? OR recipient = ?").bind(me.id, me.id).all();
-      const relMap = new Map();
+      const relMap = /* @__PURE__ */ new Map();
       for (const r of rels.results || []) {
         const other = r.sender === me.id ? r.recipient : r.sender;
         relMap.set(other, r.accepted ? "friend" : r.sender === me.id ? "pending_out" : "pending_in");
       }
+      const myId = me.id;
       const members = await Promise.all((results || []).map(async (row) => {
         const benefits = await membership(db, row.id);
         const online = Number(row.lastSeen || 0) >= now - 150 && row.activity !== "offline";
         const status = !online ? "offline" : row.activity === "in_game" ? "in_game" : "online";
         let parsedTags = [];
-        try { parsedTags = JSON.parse(row.tags || "[]"); } catch {}
+        try {
+          parsedTags = JSON.parse(row.tags || "[]");
+        } catch {
+        }
         return {
           id: row.id,
           username: row.username,
@@ -264,11 +266,11 @@ async function onRequest({ request, env, params, waitUntil }) {
           avatarUrl: activeProfileImage(row.portrait || "", benefits.plan) || row.avatarUrl || null,
           cardBackground: activeProfileImage(row.banner || "", benefits.plan) || "",
           status,
-          lastSeen: row.lastSeen ? new Date(Number(row.lastSeen) * 1000).toISOString() : null,
+          lastSeen: row.lastSeen ? new Date(Number(row.lastSeen) * 1e3).toISOString() : null,
           role: isOwnerIdentity(env.OWNER_SOCIAL_ID, row.id) ? "owner" : "member",
           plan: benefits.plan,
           tags: Array.isArray(parsedTags) ? parsedTags : [],
-          relationship: row.id === me.id ? "self" : (relMap.get(row.id) || "none")
+          relationship: row.id === myId ? "self" : relMap.get(row.id) || "none"
         };
       }));
       const tierRank = (m) => {
@@ -278,11 +280,9 @@ async function onRequest({ request, env, params, waitUntil }) {
         if (m.plan === "plus") return 3;
         return 4;
       };
-      const statusRank = (s) => (s === "in_game" ? 0 : s === "online" ? 1 : 2);
-      members.sort((a, b) =>
-        tierRank(a) - tierRank(b) ||
-        statusRank(a.status) - statusRank(b.status) ||
-        a.username.localeCompare(b.username)
+      const statusRank = (s) => s === "in_game" ? 0 : s === "online" ? 1 : 2;
+      members.sort(
+        (a, b) => tierRank(a) - tierRank(b) || statusRank(a.status) - statusRank(b.status) || a.username.localeCompare(b.username)
       );
       return respond({ members });
     }
@@ -315,12 +315,14 @@ async function onRequest({ request, env, params, waitUntil }) {
               extra = [data.iceServers];
             }
           }
-        } catch {}
+        } catch {
+        }
       } else if (env.VOICE_ICE_SERVERS) {
         try {
           const parsed = JSON.parse(env.VOICE_ICE_SERVERS);
           if (Array.isArray(parsed)) extra = parsed;
-        } catch {}
+        } catch {
+        }
       }
       return respond({ iceServers: [...defaults, ...extra] });
     }
@@ -391,7 +393,7 @@ async function onRequest({ request, env, params, waitUntil }) {
       const payload = JSON.stringify(rawPayload);
       if (payload.length > 62e3)
         return respond({ error: "Sinal muito grande." }, 413);
-      await db.prepare("INSERT INTO social_voice_signals(id, room_id, sender_id, sender_name, sender_avatar, target_id, kind, payload, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), roomId, me.id, senderRow?.username || me.username, typeof senderAvatar === "string" && senderAvatar.length <= 16384 ? senderAvatar : (senderRow?.avatar_url || null), body.targetId, kind, payload, now, now + 90).run();
+      await db.prepare("INSERT INTO social_voice_signals(id, room_id, sender_id, sender_name, sender_avatar, target_id, kind, payload, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), roomId, me.id, senderRow?.username || me.username, typeof senderAvatar === "string" && senderAvatar.length <= 16384 ? senderAvatar : senderRow?.avatar_url || null, body.targetId, kind, payload, now, now + 90).run();
       return respond({ ok: true });
     }
     if (action === "stream_ticket") {

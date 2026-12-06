@@ -48,7 +48,9 @@ test("owner role follows the authenticated configured identity and cannot be cla
     assert.equal((await request('profile_get',bobToken,{},undefined,owner.id)).body.profile.role,'member');
     assert.equal((await request('profile_get',aliceToken,{},undefined,owner.id)).body.profile.role,'owner');
     assert.equal((await request('profile_get',aliceToken,{})).body.profile.role,'member');
-    assert.equal((await request('profile_get',bobToken,{targetId:owner.id},undefined,owner.id)).status,403);
+    const ownerView = await request('profile_get',bobToken,{targetId:owner.id},undefined,owner.id);
+    assert.equal(ownerView.status,200);
+    assert.equal(ownerView.body.profile.role,'owner');
   } finally { sqlite.close(); }
 });
 
@@ -228,7 +230,7 @@ test("duplicate nicknames remain distinct and friend codes select the recipient"
   } finally { sqlite.close(); }
 });
 
-test("public profiles persist offline and require an accepted friendship", async () => {
+test("public profiles persist offline and remain visible to non-blocked community members", async () => {
   const {sqlite,request} = fixture();
   try {
     const a = 'a'.repeat(64), b = 'b'.repeat(64), stranger = 'c'.repeat(64);
@@ -237,7 +239,7 @@ test("public profiles persist offline and require an accepted friendship", async
     await request('register',stranger,{username:'Stranger'});
     const saved = await request('profile_save',a,{displayName:'Explorer',status:'Building today',description:'Building worlds',banner:'',portrait:'',packs:['Homestead'],collections:[{id:'group-one',title:'Co-op',description:'Play together',entries:[{source:'modrinth',projectId:'project123',versionId:'exact123',name:'Homestead'}]}]});
     assert.equal(saved.status,200);
-    assert.equal((await request('profile_get',b,{targetId:alice.id})).status,403);
+    assert.equal((await request('profile_get',b,{targetId:alice.id})).status,200);
     await request('invite',a,{targetId:bob.id}); await request('accept',b,{targetId:alice.id});
     assert.deepEqual((await request('profile_get',b,{targetId:alice.id})).body.profile.packs,['Homestead']);
     const identity = (await request('profile_get',b,{targetId:alice.id})).body.profile;
@@ -248,7 +250,7 @@ test("public profiles persist offline and require an accepted friendship", async
     assert.equal(preserved.collections[0].entries[0].versionId,'exact123');
     assert.equal(preserved.displayName,'Explorer');
     assert.equal(preserved.status,'Building today');
-    assert.equal((await request('profile_get',stranger,{targetId:alice.id})).status,403);
+    assert.equal((await request('profile_get',stranger,{targetId:alice.id})).status,200);
     await request('block',b,{targetId:alice.id});
     assert.equal((await request('profile_get',b,{targetId:alice.id})).status,403);
     assert.equal((await request('profile_save',a,{description:'ok',banner:'javascript:alert(1)',portrait:'',packs:[]})).status,400);
