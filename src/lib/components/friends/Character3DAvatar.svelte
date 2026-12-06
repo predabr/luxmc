@@ -44,6 +44,7 @@
 	let remoteLiveSkin = $state("");
 	let remoteLiveSlim = $state<boolean | undefined>(undefined);
 	let remoteHeadDataUrl = $state("");
+	let remoteCapeUrl = $state("");
 
 	$effect(() => {
 		username;
@@ -54,6 +55,7 @@
 	$effect(() => {
 		if (!username) {
 			remoteHeadDataUrl = "";
+			remoteCapeUrl = "";
 			remoteLiveSkin = skinUrl || "/steve.png";
 			remoteLiveSlim = slim;
 			return;
@@ -70,6 +72,7 @@
 			.then((resolved) => {
 				if (!active) return;
 				remoteHeadDataUrl = resolved.headDataUrl || "";
+				remoteCapeUrl = resolved.capeUrl || "";
 				if (!targetSkin) {
 					remoteLiveSkin = resolved.dataUrl;
 					remoteLiveSlim = resolved.slim;
@@ -78,6 +81,7 @@
 			.catch(() => {
 				if (active) {
 					remoteHeadDataUrl = "";
+					remoteCapeUrl = "";
 					if (!targetSkin) remoteLiveSkin = "/steve.png";
 				}
 			});
@@ -124,6 +128,8 @@
 
 	const resolvedLiveSkin = $derived(skinUrl || remoteLiveSkin || "/steve.png");
 	const resolvedLiveSlim = $derived(slim !== undefined ? slim : (remoteLiveSlim ?? false));
+	const resolvedCape = $derived<CapeType>(cape !== "none" ? cape : remoteCapeUrl ? "custom" : "none");
+	const resolvedCustomCape = $derived(customCapeUrl || remoteCapeUrl);
 
 	const dotColor = $derived(
 		status === "in_game"
@@ -185,8 +191,8 @@
 				<div class="h-full w-full transition-opacity duration-200 {liveReady ? 'opacity-100' : 'opacity-0'}">
 					<SkinViewer3D
 						skinUrl={resolvedLiveSkin}
-						{cape}
-						{customCapeUrl}
+						cape={resolvedCape}
+						customCapeUrl={resolvedCustomCape}
 						slim={resolvedLiveSlim}
 						animation={speaking ? "run" : "walk"}
 						autoRotate={false}

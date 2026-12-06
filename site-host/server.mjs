@@ -398,7 +398,7 @@ const env = {
     MICROSOFT_CLIENT_SECRET: value("MICROSOFT_CLIENT_SECRET"),
     MICROSOFT_REDIRECT_URI: value("MICROSOFT_REDIRECT_URI"),
     SOCIAL_STREAM_URL: streamUrl,
-    WINDOWS_LOCAL_VERSION: value("WINDOWS_LOCAL_VERSION") || "4.1.6",
+    WINDOWS_LOCAL_VERSION: value("WINDOWS_LOCAL_VERSION") || "4.1.7",
     WINDOWS_LOCAL_BUILD: value("WINDOWS_LOCAL_BUILD"),
     ASSETS: assets
 };
@@ -634,10 +634,14 @@ function digest(value) {
     return createHash("sha256").update(value).digest("hex");
 }
 
+const voiceRelayRooms = new Map();
+
 server.on("upgrade", async (incoming, socket) => {
     try {
         const url = requestUrl(incoming);
-        if (url.pathname !== "/connect" || String(incoming.headers.upgrade || "").toLowerCase() !== "websocket") { rejectUpgrade(socket, 400, "Bad request"); return; }
+        const isConnect = url.pathname === "/connect";
+        const isVoiceRelay = url.pathname === "/voice-relay";
+        if ((!isConnect && !isVoiceRelay) || String(incoming.headers.upgrade || "").toLowerCase() !== "websocket") { rejectUpgrade(socket, 400, "Bad request"); return; }
         const key = incoming.headers["sec-websocket-key"];
         if (!key) { rejectUpgrade(socket, 400, "Missing key"); return; }
         const ticket = url.searchParams.get("ticket") || "";
@@ -647,10 +651,114 @@ server.on("upgrade", async (incoming, socket) => {
         if (!ticketRow?.user_id) { rejectUpgrade(socket, 401, "Unauthorized"); return; }
         const profile = await db.prepare("SELECT removed_at FROM social_users WHERE id = ?").bind(ticketRow.user_id).first();
         if (!profile || profile.removed_at) { rejectUpgrade(socket, 401, "Unauthorized"); return; }
+        const userId = String(ticketRow.user_id);
+
+        if (isVoiceRelay) {
+            const roomId = String(url.searchParams.get("room") || "").trim().slice(0, 64);
+            if (!roomId || !/^[A-Za-z0-9_-]{4,64}$/.test(roomId)) { rejectUpgrade(socket, 400, "Invalid room"); return; }
+            const accept = createHash("sha1").update(`${key}${websocketGuid}`).digest("base64");
+            socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+            socket.setNoDelay(true);
+            const room = voiceRelayRooms.get(roomId) || new Set();
+            for (const existing of [...room]) {
+                if (existing.userId === userId) {
+                    closeStream(existing.socket, 1000, "Replaced");
+                    room.delete(existing);
+                }
+            }
+            const senderIdBuf = Buffer.from(userId.padEnd(36, " ").slice(0, 36), "ascii");
+            const member = { socket, userId, closed: false, pingTimer: undefined };
+            room.add(member);
+            voiceRelayRooms.set(roomId, room);
+            const currentPeers = [...room].filter(m => m.userId !== userId && !m.closed).map(m => m.userId);
+            try { sendFrame(socket, 0x1, Buffer.from(JSON.stringify({ type: "peers", peers: currentPeers }))); } catch { }
+            const joinMsg = Buffer.from(JSON.stringify({ type: "peer_join", userId }));
+            for (const other of room) {
+                if (other !== member && !other.closed && !other.socket.destroyed) {
+                    try { sendFrame(other.socket, 0x1, joinMsg); } catch { }
+                }
+            }
+            const cleanupRelay = () => {
+                if (member.closed) return;
+                member.closed = true;
+                clearInterval(member.pingTimer);
+                room.delete(member);
+                const leaveMsg = Buffer.from(JSON.stringify({ type: "peer_leave", userId }));
+                for (const other of room) {
+                    if (!other.closed && !other.socket.destroyed) {
+                        try { sendFrame(other.socket, 0x1, leaveMsg); } catch { }
+                    }
+                }
+                if (!room.size && voiceRelayRooms.get(roomId) === room) voiceRelayRooms.delete(roomId);
+            };
+            member.pingTimer = setInterval(() => {
+                if (!member.closed && !socket.destroyed) {
+                    try { sendFrame(socket, 0x9, Buffer.alloc(0)); } catch { cleanupRelay(); }
+                }
+            }, 20000);
+            socket.on("close", cleanupRelay);
+            socket.on("error", cleanupRelay);
+            socket.on("end", cleanupRelay);
+            let relayBuf = Buffer.alloc(0);
+            socket.on("data", chunk => {
+                relayBuf = Buffer.concat([relayBuf, chunk]);
+                while (relayBuf.length >= 2) {
+                    const opcode = relayBuf[0] & 0x0f;
+                    const masked = (relayBuf[1] & 0x80) !== 0;
+                    let length = relayBuf[1] & 0x7f;
+                    let offset = 2;
+                    if (length === 126) {
+                        if (relayBuf.length < 4) return;
+                        length = relayBuf.readUInt16BE(2);
+                        offset = 4;
+                    } else if (length === 127) {
+                        if (relayBuf.length < 10) return;
+                        const big = relayBuf.readBigUInt64BE(2);
+                        if (big > 262144n) { closeStream(socket, 1009, "Frame too large"); cleanupRelay(); return; }
+                        length = Number(big);
+                        offset = 10;
+                    }
+                    let mask;
+                    if (masked) {
+                        if (relayBuf.length < offset + 4) return;
+                        mask = relayBuf.subarray(offset, offset + 4);
+                        offset += 4;
+                    }
+                    if (relayBuf.length < offset + length) return;
+                    let payload = relayBuf.subarray(offset, offset + length);
+                    if (masked) payload = Buffer.from(payload.map((b, i) => b ^ mask[i % 4]));
+                    relayBuf = relayBuf.subarray(offset + length);
+                    if (opcode === 0x8) { closeStream(socket, 1000, "Closed"); cleanupRelay(); return; }
+                    if (opcode === 0x9) { sendFrame(socket, 0xA, payload); continue; }
+                    if (opcode === 0xA) continue;
+                    if (opcode === 0x2 && payload.length >= 2 && payload.length <= 262144) {
+                        const kindByte = payload.subarray(0, 1);
+                        const body = payload.subarray(1);
+                        const outFrame = Buffer.concat([kindByte, senderIdBuf, body]);
+                        for (const other of room) {
+                            if (other !== member && !other.closed && !other.socket.destroyed && other.socket.writableLength < 512 * 1024) {
+                                try { sendFrame(other.socket, 0x2, outFrame); } catch { }
+                            }
+                        }
+                    } else if (opcode === 0x1 && payload.length <= 8192) {
+                        try {
+                            const parsed = JSON.parse(payload.toString("utf8"));
+                            const out = Buffer.from(JSON.stringify({ ...parsed, from: userId }));
+                            for (const other of room) {
+                                if (other !== member && !other.closed && !other.socket.destroyed) {
+                                    try { sendFrame(other.socket, 0x1, out); } catch { }
+                                }
+                            }
+                        } catch { }
+                    }
+                }
+            });
+            return;
+        }
+
         const accept = createHash("sha1").update(`${key}${websocketGuid}`).digest("base64");
         socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
         socket.setNoDelay(true);
-        const userId = String(ticketRow.user_id);
         const connection = { socket, userId, last: "", timer: undefined, pingTimer: undefined, sending: false, closed: false };
         const group = streams.get(userId) || new Set();
         if (group.size >= 4) closeStream([...group][0].socket, 1008, "Connection limit");

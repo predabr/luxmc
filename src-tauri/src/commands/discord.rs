@@ -328,12 +328,20 @@ pub async fn discord_set_activity(
         });
 
         let s_img = match smallImage.as_deref() {
-            Some("") | None => MINECRAFT_GRASS_ASSET.to_string(),
+            Some("") | None => {
+                if is_game {
+                    Some(MINECRAFT_GRASS_ASSET.to_string())
+                } else {
+                    None
+                }
+            }
             Some(val) => {
                 if val.starts_with("http://") || val.starts_with("https://") || val == "grass" {
-                    val.to_string()
+                    Some(val.to_string())
+                } else if is_game {
+                    Some(MINECRAFT_GRASS_ASSET.to_string())
                 } else {
-                    MINECRAFT_GRASS_ASSET.to_string()
+                    None
                 }
             }
         };
@@ -346,16 +354,20 @@ pub async fn discord_set_activity(
             }
         });
 
+        let mut assets_obj = serde_json::json!({
+            "large_image": img,
+            "large_text": activity_text(&txt, 128)
+        });
+        if let Some(small_key) = s_img {
+            assets_obj["small_image"] = serde_json::json!(small_key);
+            assets_obj["small_text"] = serde_json::json!(activity_text(&s_txt, 128));
+        }
+
         let mut activity_obj = serde_json::json!({
             "details": activity_text(&det, 128),
             "state": activity_text(&st, 128),
             "timestamps": { "start": now },
-            "assets": {
-                "large_image": img,
-                "large_text": activity_text(&txt, 128),
-                "small_image": s_img,
-                "small_text": activity_text(&s_txt, 128)
-            }
+            "assets": assets_obj
         });
 
         if let Some(btns) = buttons {
@@ -365,7 +377,8 @@ pub async fn discord_set_activity(
             }
         } else {
             activity_obj["buttons"] = serde_json::json!([
-                { "label": "Baixar Luxmc", "url": "https://luxmc-official-3.sldz.shop" }
+                { "label": "Baixar Luxmc", "url": "https://luxmc-official-3.sldz.shop" },
+                { "label": "Discord Oficial", "url": "https://discord.gg/ddXZSgEd" }
             ]);
         }
 

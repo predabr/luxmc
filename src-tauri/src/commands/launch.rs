@@ -489,7 +489,11 @@ async fn launch_game_inner(
 
     emit_log(&format!("Game launched with PID {}. Launcher preparation: {:.2}s", pid, preparation_started.elapsed().as_secs_f64()));
     phases.push(serde_json::json!({"name":"javaLoaderAndProcess","seconds":runtime_started.elapsed().as_secs_f64()}));
-    let _ = crate::commands::experience::record_performance(&request.profile_id,serde_json::json!({"kind":"preparation","seconds":preparation_started.elapsed().as_secs_f64(),"pid":pid,"phases":phases})).await;
+    let perf_profile_id = request.profile_id.clone();
+    let perf_payload = serde_json::json!({"kind":"preparation","seconds":preparation_started.elapsed().as_secs_f64(),"pid":pid,"phases":phases});
+    tokio::spawn(async move {
+        let _ = crate::commands::experience::record_performance(&perf_profile_id, perf_payload).await;
+    });
     Ok(LaunchResponse { pid, session_id: session.id() })
 }
 

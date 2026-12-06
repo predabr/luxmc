@@ -42,7 +42,7 @@ export async function onRequest({ request, env, params, waitUntil }: SiteContext
     if (Number(request.headers.get("Content-Length")) > (params.action === "profile_save" ? 1950000 : params.action === "appearance_save" ? 3000000 : params.action === "voice_signal" ? 65536 : 4096))
         return respond({ error: "Request too large" }, 413);
     const action = params.action;
-    if (!["register", "sync", "search", "invite", "accept", "remove", "block", "unblock", "room_create", "room_join", "room_close", "stream_ticket", "profile_get", "profile_save", "appearance_save", "owner_users", "owner_tags", "owner_plan", "owner_delete", "voice_invite", "voice_signal", "voice_poll", "voice_leave", "voice_ice"].includes(action))
+    if (!["register", "sync", "search", "community", "invite", "accept", "remove", "block", "unblock", "room_create", "room_join", "room_close", "stream_ticket", "profile_get", "profile_save", "appearance_save", "owner_users", "owner_tags", "owner_plan", "owner_delete", "voice_invite", "voice_signal", "voice_poll", "voice_leave", "voice_ice"].includes(action))
         return respond({ error: "Unknown action" }, 404);
     const bearer = sessionToken(request);
     if (!bearer)
@@ -234,17 +234,6 @@ export async function onRequest({ request, env, params, waitUntil }: SiteContext
                 const blocked = await db.prepare("SELECT 1 FROM social_blocks WHERE (owner = ? AND target = ?) OR (owner = ? AND target = ?)").bind(me.id, target, target, me.id).first();
                 if (blocked)
                     return respond({ error: "Perfil indisponível." }, 403);
-                const relation = await db.prepare("SELECT 1 FROM social_relationships WHERE pair_key = ? AND accepted = 1").bind([me.id, target].sort().join(':')).first();
-                let voicePeers = null;
-                if (!relation) {
-                    try {
-                        voicePeers = await db.prepare("SELECT 1 FROM social_voice_members a JOIN social_voice_members b ON a.room_id = b.room_id WHERE a.user_id = ? AND b.user_id = ? AND a.expires_at >= ? AND b.expires_at >= ? LIMIT 1").bind(me.id, target, now, now).first();
-                    } catch {
-                        voicePeers = null;
-                    }
-                }
-                if (!relation && !voicePeers)
-                    return respond({ error: "Perfil indisponível." }, 403);
             }
             const user = await db.prepare("SELECT id, username, avatar_url AS avatarUrl FROM social_users WHERE id = ? AND removed_at = 0").bind(target).first();
             if (!user)
@@ -254,6 +243,59 @@ export async function onRequest({ request, env, params, waitUntil }: SiteContext
             const benefits = await membership(db, target);
             const storedStyle = parseProfileStyle(JSON.parse(saved?.profile_style || '{}'));
             return respond({ profile: { ...user, membership: benefits, profileStyle: activeProfileStyle(storedStyle, benefits.plan), ...(target === me.id ? { savedProfileStyle: storedStyle } : {}), role: isOwnerIdentity(env.OWNER_SOCIAL_ID, target) ? "owner" : "member", tags: JSON.parse(assigned?.tags || '[]'), displayName: saved?.display_name || '', status: saved?.status || '', description: saved?.description || '', banner: activeProfileImage(saved?.banner || '', benefits.plan), portrait: activeProfileImage(saved?.portrait || '', benefits.plan), packArtwork: JSON.parse(saved?.pack_artwork || '[]'), packs: JSON.parse(saved?.packs || '[]').slice(0, body.favouritesLimit === 24 ? 24 : 8), collections: JSON.parse(saved?.collections || '[]').slice(0, body.collectionsLimit === 24 ? 24 : 6) } });
+        }
+        if (action === "community") {
+            const rawQuery = typeof body.query === "string" ? body.query.trim().slice(0, 32) : "";
+            const offset = Number.isInteger(body.offset) && body.offset >= 0 ? Math.min(body.offset, 500) : 0;
+            const pattern = `%${rawQuery.replace(/[%_]/g, "")}%`;
+            const { results } = rawQuery
+                ? await db.prepare(
+                    "SELECT u.id, u.username, u.avatar_url AS avatarUrl, u.last_seen AS lastSeen, u.activity, p.display_name AS displayName, p.portrait, p.banner, t.tags FROM social_users u LEFT JOIN social_public_profiles p ON p.user_id = u.id LEFT JOIN social_user_tags t ON t.user_id = u.id WHERE u.removed_at = 0 AND u.id NOT IN (SELECT target FROM social_blocks WHERE owner = ? UNION SELECT owner FROM social_blocks WHERE target = ?) AND (lower(u.username) LIKE lower(?) OR lower(COALESCE(p.display_name, '')) LIKE lower(?)) ORDER BY u.last_seen DESC, u.username ASC LIMIT 100 OFFSET ?"
+                  ).bind(me.id, me.id, pattern, pattern, offset).all()
+                : await db.prepare(
+                    "SELECT u.id, u.username, u.avatar_url AS avatarUrl, u.last_seen AS lastSeen, u.activity, p.display_name AS displayName, p.portrait, p.banner, t.tags FROM social_users u LEFT JOIN social_public_profiles p ON p.user_id = u.id LEFT JOIN social_user_tags t ON t.user_id = u.id WHERE u.removed_at = 0 AND u.id NOT IN (SELECT target FROM social_blocks WHERE owner = ? UNION SELECT owner FROM social_blocks WHERE target = ?) ORDER BY u.last_seen DESC, u.username ASC LIMIT 100 OFFSET ?"
+                  ).bind(me.id, me.id, offset).all();
+            const rels = await db.prepare("SELECT sender, recipient, accepted FROM social_relationships WHERE sender = ? OR recipient = ?").bind(me.id, me.id).all();
+            const relMap = new Map<string, string>();
+            for (const r of rels.results || []) {
+                const other = r.sender === me.id ? r.recipient : r.sender;
+                relMap.set(other, r.accepted ? "friend" : r.sender === me.id ? "pending_out" : "pending_in");
+            }
+            const myId = me.id;
+            const members = await Promise.all((results || []).map(async (row: any) => {
+                const benefits = await membership(db, row.id);
+                const online = Number(row.lastSeen || 0) >= now - 150 && row.activity !== "offline";
+                const status = !online ? "offline" : row.activity === "in_game" ? "in_game" : "online";
+                let parsedTags: string[] = [];
+                try { parsedTags = JSON.parse(row.tags || "[]"); } catch {}
+                return {
+                    id: row.id,
+                    username: row.username,
+                    displayName: row.displayName || "",
+                    avatarUrl: activeProfileImage(row.portrait || "", benefits.plan) || row.avatarUrl || null,
+                    cardBackground: activeProfileImage(row.banner || "", benefits.plan) || "",
+                    status,
+                    lastSeen: row.lastSeen ? new Date(Number(row.lastSeen) * 1000).toISOString() : null,
+                    role: isOwnerIdentity(env.OWNER_SOCIAL_ID, row.id) ? "owner" : "member",
+                    plan: benefits.plan,
+                    tags: Array.isArray(parsedTags) ? parsedTags : [],
+                    relationship: row.id === myId ? "self" : (relMap.get(row.id) || "none")
+                };
+            }));
+            const tierRank = (m: any) => {
+                if (m.role === "owner") return 0;
+                if (m.relationship === "friend") return 1;
+                if (m.plan === "pro") return 2;
+                if (m.plan === "plus") return 3;
+                return 4;
+            };
+            const statusRank = (s: string) => (s === "in_game" ? 0 : s === "online" ? 1 : 2);
+            members.sort((a: any, b: any) =>
+                tierRank(a) - tierRank(b) ||
+                statusRank(a.status) - statusRank(b.status) ||
+                a.username.localeCompare(b.username)
+            );
+            return respond({ members });
         }
         if (action === "voice_ice") {
             const defaults = [

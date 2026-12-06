@@ -42,8 +42,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     }
 </script>
 
-<section class="surface-glass space-y-4 p-6" aria-label={uiText("ui.06c23075d12f7697")}>
-    <h3 class="text-base font-semibold text-fg">{uiText(section === "general" ? "settings.refinement.feedbackTitle" : "ui.5d951376c42f3cf3")}</h3>
+<section class="space-y-4 rounded-xl border border-fg/[0.09] bg-bg-subtle/45 p-5" aria-label={uiText("ui.06c23075d12f7697")}>
+    <h3 class="text-sm font-bold tracking-tight text-fg">{uiText(section === "general" ? "settings.refinement.feedbackTitle" : "ui.5d951376c42f3cf3")}</h3>
     {#if section === "general"}
         <div class="grid gap-4 md:grid-cols-2">
             <label class="flex items-center gap-4 rounded-2xl border border-border bg-fg/[0.025] p-4 text-sm text-fg"><span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-500/10 text-brand-400"><BellRing class="h-5 w-5" /></span><span class="flex-1"><span class="block font-semibold">{uiText("ui.9a3fc17fda62df41")}</span><span class="mt-1 block text-xs text-fg-muted">{uiText("settings.autoCheckDesc")}</span></span><input class="h-5 w-5 shrink-0 accent-brand-500" type="checkbox" checked={settings.value.autoCheckUpdates !== false} onchange={event => patch({ autoCheckUpdates: event.currentTarget.checked })} /></label>

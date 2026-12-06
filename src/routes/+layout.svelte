@@ -298,13 +298,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		setToastInstance(toastsInstance);
 		return () => setToastInstance(null);
 	});
-    const LUXMC_PRESENCE_IMAGE = "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png?v=4.1.0";
+    const LUXMC_PRESENCE_IMAGE = "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png";
 
     let latestDiscordActivity: Exclude<Parameters<typeof discordSetActivity>[0], string | undefined> | null = null;
     function updateDiscordActivity(activity: Exclude<Parameters<typeof discordSetActivity>[0], string | undefined>) {
         latestDiscordActivity = activity;
         const privateMode = settings.value.hideDiscordDetails || settings.value.streamerMode;
-        return discordSetActivity({ ...activity, ...(privateMode ? { details: activity.inGame ? "Jogando Minecraft" : "No Luxmc", state: "Luxmc Launcher", largeText: "Minecraft via Luxmc", largeImage: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png?v=4.1.0" } : {}), clientId: settings.value.discordClientId || undefined });
+        return discordSetActivity({ ...activity, ...(privateMode ? { details: activity.inGame ? "Jogando Minecraft" : "No Luxmc", state: "Luxmc Launcher", largeText: `Luxmc Launcher v${APP_VERSION}`, largeImage: LUXMC_PRESENCE_IMAGE } : {}), clientId: settings.value.discordClientId || undefined });
     }
 	const launcherStartTime = Math.floor(Date.now() / 1000);
 	const LAUNCH_STAGE_LABELS: Record<string, string> = $derived({
@@ -808,39 +808,40 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				let details = "No Menu Principal";
 				let state = `Luxmc v${APP_VERSION}`;
 				if (currentPath === "/") {
-					details = "No Menu Principal";
-					state = uiText("home.readyToPlay");
+					details = profiles.active ? `Pronto · ${profiles.active.name}` : "No Menu Principal";
+					state = `Luxmc Launcher v${APP_VERSION}`;
 				} else if (currentPath === "/instances") {
-					details = uiText("ui.415c231bb2db2014");
-					state = uiText("ui.5e388a4c2ba47ae3", {arg0: (profiles.list.length)});
+					details = "Biblioteca de Instâncias";
+					state = `${profiles.list.length} instâncias prontas`;
 				} else if (currentPath.startsWith("/instances/")) {
-					details = profiles.active ? `Ajustando ${profiles.active.name}` : uiText("ui.8934ad0e0aac239f");
-					state = profiles.active ? `${profiles.active.mcVersion} · ${profiles.active.loader.toUpperCase()}` : uiText("ui.28147e5059f65a54");
+					details = profiles.active ? `Configurando ${profiles.active.name}` : "Configurando Instância";
+					state = profiles.active ? `${profiles.active.mcVersion} · ${profiles.active.loader.toUpperCase()}` : `Luxmc v${APP_VERSION}`;
 				} else if (currentPath === "/mods") {
 					details = "Explorando Mods & Modpacks";
 					state = "Modrinth & CurseForge";
 				} else if (currentPath === "/skins") {
-					details = "Personalizador de Skins 3D";
-					state = account.value?.username ? `Skin de ${account.value.username}` : uiText("ui.8a669dcfd02103be");
+					details = "Estúdio de Skins 3D";
+					state = account.value?.username ? `Visual de ${account.value.username}` : "Personalizando visual";
 				} else if (currentPath === "/friends") {
-					details = uiText("ui.583a0c2814f1f2ad");
-					state = "Rede P2P Luxmc";
+					details = voiceChat.active ? `Em call no Luxmc (${voiceChat.participants.length + 1})` : "Amigos & Comunidade";
+					state = voiceChat.active ? "Voz & Transmissão" : "Rede Social Luxmc";
+				} else if (currentPath.startsWith("/hosting")) {
+					details = "Gerenciador de Servidor";
+					state = "Hospedagem Luxmc";
 				} else if (currentPath === "/settings") {
-					details = uiText("ui.7cccac6544c65648");
-					state = uiText("ui.d632e0cd3495ec0f");
+					details = "Configurações";
+					state = `Luxmc v${APP_VERSION}`;
 				}
 				updateDiscordActivity({
 					details,
 					state,
-					largeText: "Luxmc Launcher",
-					largeImage: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png?v=4.1.0",
-					smallImage: "grass",
-					smallText: `Luxmc v${APP_VERSION}`,
+					largeText: `Luxmc Launcher v${APP_VERSION}`,
+					largeImage: LUXMC_PRESENCE_IMAGE,
 					startTime: launcherStartTime,
 					inGame: false,
 					buttons: [
-						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
-						{ label: uiText("common.download"), url: "https://luxmc-official-3.sldz.shop/#download" }
+						{ label: "Baixar Luxmc", url: "https://luxmc-official-3.sldz.shop" },
+						{ label: "Discord Oficial", url: "https://discord.gg/ddXZSgEd" }
 					]
 				}).catch(() => {});
 			}
@@ -930,46 +931,47 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			let state = `Luxmc v${APP_VERSION}`;
 
 			if (currentPath === "/") {
-				details = "No Menu Principal";
-				state = uiText("home.readyToPlay");
+				details = profiles.active ? `Pronto · ${profiles.active.name}` : "No Menu Principal";
+				state = `Luxmc Launcher v${APP_VERSION}`;
 			} else if (currentPath === "/instances") {
-				details = uiText("ui.415c231bb2db2014");
-				state = uiText("ui.5e388a4c2ba47ae3", {arg0: (profiles.list.length)});
+				details = "Biblioteca de Instâncias";
+				state = `${profiles.list.length} instâncias prontas`;
 			} else if (currentPath.startsWith("/instances/")) {
-				details = profiles.active ? `Ajustando ${profiles.active.name}` : uiText("ui.8934ad0e0aac239f");
-				state = profiles.active ? `${profiles.active.mcVersion} · ${profiles.active.loader.toUpperCase()}` : uiText("ui.28147e5059f65a54");
+				details = profiles.active ? `Configurando ${profiles.active.name}` : "Configurando Instância";
+				state = profiles.active ? `${profiles.active.mcVersion} · ${profiles.active.loader.toUpperCase()}` : `Luxmc v${APP_VERSION}`;
 			} else if (currentPath === "/mods") {
 				details = "Explorando Mods & Modpacks";
 				state = "Modrinth & CurseForge";
 			} else if (currentPath === "/skins") {
-				details = "Personalizador de Skins 3D";
-				state = account.value?.username ? `Skin de ${account.value.username}` : uiText("ui.8a669dcfd02103be");
+				details = "Estúdio de Skins 3D";
+				state = account.value?.username ? `Visual de ${account.value.username}` : "Personalizando visual";
 			} else if (currentPath === "/screenshots") {
-				details = uiText("ui.96f82c5751ca27e2");
+				details = "Galeria de Capturas";
 				state = "Visualizando Screenshots";
 			} else if (currentPath === "/logs" || currentPath === "/logs-history") {
 				details = "Analisando Logs";
-				state = uiText("ui.81a1eaf0b2009051");
+				state = `Luxmc v${APP_VERSION}`;
 			} else if (currentPath === "/friends") {
-				details = uiText("ui.583a0c2814f1f2ad");
-				state = "Rede P2P Luxmc";
+				details = voiceChat.active ? `Em call no Luxmc (${voiceChat.participants.length + 1})` : "Amigos & Comunidade";
+				state = voiceChat.active ? "Voz & Transmissão" : "Rede Social Luxmc";
+			} else if (currentPath.startsWith("/hosting")) {
+				details = "Gerenciador de Servidor";
+				state = "Hospedagem Luxmc";
 			} else if (currentPath === "/settings") {
-				details = uiText("ui.7cccac6544c65648");
-				state = uiText("ui.d632e0cd3495ec0f");
+				details = "Configurações";
+				state = `Luxmc v${APP_VERSION}`;
 			}
 
 			updateDiscordActivity({
 				details,
 				state,
-				largeText: "Luxmc Launcher",
-				largeImage: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png?v=4.1.0",
-				smallImage: "grass",
-				smallText: `Luxmc v${APP_VERSION}`,
+				largeText: `Luxmc Launcher v${APP_VERSION}`,
+				largeImage: LUXMC_PRESENCE_IMAGE,
 				startTime: launcherStartTime,
 				inGame: false,
 				buttons: [
-					{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
-					{ label: uiText("common.download"), url: "https://luxmc-official-3.sldz.shop/#download" }
+					{ label: "Baixar Luxmc", url: "https://luxmc-official-3.sldz.shop" },
+					{ label: "Discord Oficial", url: "https://discord.gg/ddXZSgEd" }
 				]
 			}).catch(() => {});
 		}, 300);

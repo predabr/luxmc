@@ -246,7 +246,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				renderPaused: true,
 				preserveDrawingBuffer: false,
 				pixelRatio: compact
-					? Math.min(dpr, interactive ? 2 : 1.5)
+					? (appState.performanceMode ? 1 : Math.min(dpr, interactive ? 1.75 : 1.25))
 					: skinPreviewPixelRatio(settings.value.skinPreviewQuality, dpr),
 				enableControls: false
 			});
@@ -467,7 +467,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			return;
 		}
 
-		const fps = settings.value.skinPreviewFps === 30 || appState.isLaunching || appState.isGameRunning || (!interactive && appState.performanceMode) ? 30 : 60;
+		const isLinux = typeof document !== "undefined" && document.documentElement.classList.contains("platform-linux");
+		const fps = isLinux
+			? (compact && !interactive ? 20 : 24)
+			: (settings.value.skinPreviewFps === 30 || appState.isLaunching || appState.isGameRunning || (!interactive && appState.performanceMode) ? 30 : 60);
 		const clock = createAnimationClock(performance.now(), 0);
 
 		let capePitch = 0.18;

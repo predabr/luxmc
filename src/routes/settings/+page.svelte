@@ -28,8 +28,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		Layers,
 		FileText,
 		Database,
-        SlidersHorizontal,
-        ArrowLeft
+		SlidersHorizontal,
+		ArrowLeft,
+		Search,
+		X,
+		Wrench
 	} from "lucide-svelte";
 	import { storageFullReport, storageClearLogs, storageClearCache, storageOptimize, storageOpenPath, storageDeleteInstance } from "$lib/api/system";
     import { storageActivity } from "$lib/stores/storageActivity.svelte";
@@ -76,6 +79,43 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         | "wallpaper";
 
 	let activeTab = $state<SettingsTab>("general");
+	let settingsSearch = $state("");
+
+	const settingsSearchIndex: Array<{ tab: SettingsTab; keywords: string }> = [
+		{ tab: "general", keywords: "geral general updates atualizador versao resolucao resolution fullscreen discord rpc bandeja tray backup desempenho performance som audio downloads" },
+		{ tab: "language", keywords: "idioma language portugues english espanol traducao locale" },
+		{ tab: "appearance", keywords: "aparencia appearance tema theme escuro claro dark light cor accent densidade opacidade capa skin 3d fps" },
+		{ tab: "interface", keywords: "interface animacoes animations motion gif preload fluidez" },
+		{ tab: "wallpaper", keywords: "wallpaper papel de parede fundo video imagem shader renderizacao blur" },
+		{ tab: "catalog", keywords: "catalogo catalog modrinth curseforge mods modpacks downloads" },
+		{ tab: "plugins", keywords: "plugins extensoes addons" },
+		{ tab: "accounts", keywords: "conta contas accounts microsoft offline login portal skin" },
+		{ tab: "privacy", keywords: "privacidade privacy streamer discord telemetria telemetry cache" },
+		{ tab: "java", keywords: "java ram memoria memory gb jvm flags g1gc wayland caminho path" },
+		{ tab: "commands", keywords: "comandos commands pre-launch post-exit hook gamemode wrapper" },
+		{ tab: "runtime", keywords: "armazenamento storage disco disk cache logs otimizar instancias pasta runtime" }
+	];
+
+	const matchingSearchTabs = $derived.by(() => {
+		const q = settingsSearch.trim().toLowerCase();
+		if (!q) return null;
+		const matched = new Set<SettingsTab>();
+		for (const item of settingsSearchIndex) {
+			if (item.keywords.includes(q)) matched.add(item.tab);
+		}
+		for (const tab of settingsTabs) {
+			if (tab.label.toLowerCase().includes(q)) matched.add(tab.id as SettingsTab);
+		}
+		return matched;
+	});
+
+	$effect(() => {
+		if (!matchingSearchTabs || matchingSearchTabs.size === 0) return;
+		if (!matchingSearchTabs.has(activeTab)) {
+			const first = Array.from(matchingSearchTabs)[0];
+			if (first) activeTab = first;
+		}
+	});
 
 	let releaseChannel = $state<AppSettings["releaseChannel"]>(settings.value.releaseChannel === "beta" ? "beta" : "stable");
 	let concurrentDownloads = $state(settings.value.concurrentDownloads ?? 24);
@@ -284,7 +324,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             ]
         },
         {
-            label: "Conta",
+            label: t("settings.tabs.accounts"),
             tabs: [
                 { id: "accounts", label: t("settings.tabs.accounts"), icon: Users },
                 { id: "privacy", label: t("settings.tabs.privacy"), icon: ShieldCheck }
@@ -565,32 +605,58 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 </script>
 
-<div class="settings-page mx-auto flex w-full max-w-6xl flex-col gap-4 pb-8">
+<div class="settings-page mx-auto flex w-full flex-col gap-4 pb-8">
 	<div class="settings-shell overflow-hidden">
-		<header class="flex flex-wrap items-center justify-between gap-4 border-b border-fg/[0.07] bg-gradient-to-r from-brand-500/[0.07] via-transparent to-transparent px-6 py-4">
+		<header class="flex flex-wrap items-center justify-between gap-4 border-b border-fg/[0.08] bg-gradient-to-r from-brand-500/[0.08] via-transparent to-amethyst-500/[0.05] px-6 py-4">
 			<div class="flex items-center gap-3.5">
-				<span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-brand-400/25 bg-brand-500/14 text-brand-300 shadow-soft">
+				<span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-brand-400/30 bg-brand-500/15 text-brand-300">
 					<SlidersHorizontal class="h-5 w-5" />
 				</span>
 				<div>
-					<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-brand-300/90">Luxmc</p>
+					<div class="flex items-center gap-2">
+						<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-brand-300/90">Luxmc</p>
+						<span class="rounded-full border border-fg/12 bg-bg/55 px-2 py-0.5 font-mono text-[10px] font-semibold text-fg-muted">v{APP_VERSION}</span>
+					</div>
 					<h1 class="text-lg font-bold tracking-tight text-fg sm:text-xl">{uiText("settings.refinement.settingsTitle")}</h1>
 				</div>
 			</div>
-			<div class="flex items-center gap-2">
+
+			<div class="flex flex-1 flex-wrap items-center justify-end gap-2.5">
+				<div class="relative w-full max-w-xs">
+					<Search class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
+					<input
+						type="text"
+						bind:value={settingsSearch}
+						placeholder={uiText("settingsUi.searchPlaceholder")}
+						aria-label={uiText("settingsUi.searchPlaceholder")}
+						class="h-9 w-full rounded-xl border border-fg/12 bg-bg/60 pl-9 pr-8 text-xs text-fg outline-none placeholder:text-fg-subtle transition-colors focus:border-brand-400/60"
+					/>
+					{#if settingsSearch}
+						<button
+							type="button"
+							onclick={() => (settingsSearch = "")}
+							aria-label="Limpar busca"
+							class="absolute right-2 top-1/2 grid h-5 w-5 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-fg-subtle hover:text-fg"
+						>
+							<X class="h-3.5 w-3.5" />
+						</button>
+					{/if}
+				</div>
+
 				<a
 					href="/workshop"
-					class="inline-flex h-9 items-center gap-2 rounded-xl border border-fg/12 bg-bg/50 px-3.5 text-xs font-semibold text-fg transition-colors hover:border-brand-400/45 hover:bg-bg-subtle"
+					class="inline-flex h-9 items-center gap-2 rounded-xl border border-fg/12 bg-bg/55 px-3.5 text-xs font-semibold text-fg transition-colors hover:border-brand-400/45 hover:bg-bg-subtle"
 				>
+					<Wrench class="h-3.5 w-3.5 text-brand-300" />
 					{uiText("workshop.title")}
 				</a>
 				<button
 					type="button"
 					onclick={() => goto("/")}
-					class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-fg/12 bg-bg/50 px-3.5 text-xs font-semibold text-fg transition-colors hover:border-fg/25 hover:bg-bg-subtle"
+					class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-fg/12 bg-bg/55 px-3.5 text-xs font-semibold text-fg transition-colors hover:border-fg/25 hover:bg-bg-subtle"
 				>
 					<ArrowLeft class="h-3.5 w-3.5" />
-					Voltar
+					{uiText("settingsUi.back")}
 				</button>
 			</div>
 		</header>
@@ -598,22 +664,28 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		<div class="settings-workspace">
 			<div class="settings-navigation" role="tablist" aria-label={uiText("settings.refinement.settingsTitle")} tabindex="-1" onkeydown={handleSettingsTabKeys}>
 				{#each settingsTabGroups as group}
-					<span class="settings-nav-group">{group.label}</span>
-					{#each group.tabs as tab}
-						<button
-							type="button"
-							role="tab"
-							id={`settings-tab-${tab.id}`}
-							aria-controls="settings-panel"
-							aria-selected={activeTab === tab.id}
-							tabindex={activeTab === tab.id ? 0 : -1}
-							onclick={() => activeTab = tab.id as SettingsTab}
-						>
-							<tab.icon class="h-4 w-4" />
-							<span>{tab.label}</span>
-						</button>
-					{/each}
+					{@const visibleTabs = matchingSearchTabs ? group.tabs.filter((tab) => matchingSearchTabs.has(tab.id as SettingsTab)) : group.tabs}
+					{#if visibleTabs.length > 0}
+						<span class="settings-nav-group">{group.label}</span>
+						{#each visibleTabs as tab}
+							<button
+								type="button"
+								role="tab"
+								id={`settings-tab-${tab.id}`}
+								aria-controls="settings-panel"
+								aria-selected={activeTab === tab.id}
+								tabindex={activeTab === tab.id ? 0 : -1}
+								onclick={() => activeTab = tab.id as SettingsTab}
+							>
+								<tab.icon class="h-4 w-4" />
+								<span>{tab.label}</span>
+							</button>
+						{/each}
+					{/if}
 				{/each}
+				{#if matchingSearchTabs && matchingSearchTabs.size === 0}
+					<p class="px-3 py-4 text-xs text-fg-muted">{uiText("settingsUi.noResults")}</p>
+				{/if}
 			</div>
 
 			<div use:pageMotion={activeTab} id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${activeTab}`} class="min-w-0 space-y-5">
@@ -693,9 +765,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				</div>
 			</div>
 
-			<div class="divide-y divide-fg/[0.08]">
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5">
+			<div class="settings-row-list">
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
 						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.releaseChannel")}</h3>
 						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.releaseChannelDesc")}</p>
 					</div>
@@ -703,15 +775,15 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						bind:value={releaseChannel}
 						aria-label={t("settings.releaseChannel")}
 						onchange={saveGeneral}
-						class="min-w-[168px] cursor-pointer text-xs font-semibold text-fg outline-none focus:border-brand-400"
+						class="min-w-[180px] cursor-pointer text-xs font-semibold text-fg outline-none focus:border-brand-400"
 					>
 						<option value="stable">{uiText("ui.90ee305714d71033")}</option>
 						<option value="beta">{uiText("ui.703390318bd55aef")}</option>
 					</select>
 				</div>
 
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5">
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
 						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.concurrentDownloads")}</h3>
 						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.concurrentDownloadsDesc")}</p>
 					</div>
@@ -719,7 +791,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						bind:value={concurrentDownloads}
 						aria-label={t("settings.concurrentDownloads")}
 						onchange={saveGeneral}
-						class="min-w-[168px] cursor-pointer text-xs font-semibold text-fg outline-none focus:border-brand-400"
+						class="min-w-[180px] cursor-pointer text-xs font-semibold text-fg outline-none focus:border-brand-400"
 					>
 						<option value={2}>2</option>
 						<option value={4}>4</option>
@@ -729,8 +801,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					</select>
 				</div>
 
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5">
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
 						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.gameResolution")}</h3>
 						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.gameResolutionDesc")}</p>
 					</div>
@@ -738,7 +810,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						bind:value={gameResolution}
 						aria-label={t("settings.gameResolution")}
 						onchange={saveGeneral}
-						class="min-w-[168px] cursor-pointer text-xs font-semibold text-fg outline-none focus:border-brand-400"
+						class="min-w-[180px] cursor-pointer text-xs font-semibold text-fg outline-none focus:border-brand-400"
 					>
 						<option value="default">{t("settings.resolutionDefault")}</option>
 						<option value="1920x1080">{uiText("ui.b885a510fc820652")}</option>
@@ -749,14 +821,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				</div>
 
 				{#if gameResolution === "custom"}
-					<div class="grid grid-cols-1 gap-4 py-4 sm:grid-cols-2">
-						<label class="space-y-1.5 text-xs font-medium text-fg"><span>{uiText("settings.refinement.resolutionWidth")}</span><input type="number" min="640" max="7680" step="1" bind:value={customResWidth} onchange={updateDefaultResolution} class="h-9 w-full rounded-sm border border-fg/14 bg-bg/65 px-3 text-fg outline-none focus:border-brand-400" /></label>
-						<label class="space-y-1.5 text-xs font-medium text-fg"><span>{uiText("settings.refinement.resolutionHeight")}</span><input type="number" min="360" max="4320" step="1" bind:value={customResHeight} onchange={updateDefaultResolution} class="h-9 w-full rounded-sm border border-fg/14 bg-bg/65 px-3 text-fg outline-none focus:border-brand-400" /></label>
+					<div class="settings-row">
+						<div class="grid w-full grid-cols-1 gap-4 sm:grid-cols-2">
+							<label class="space-y-1.5 text-xs font-medium text-fg"><span>{uiText("settings.refinement.resolutionWidth")}</span><input type="number" min="640" max="7680" step="1" bind:value={customResWidth} onchange={updateDefaultResolution} class="h-9 w-full rounded-lg border border-fg/14 bg-bg/65 px-3 text-fg outline-none focus:border-brand-400" /></label>
+							<label class="space-y-1.5 text-xs font-medium text-fg"><span>{uiText("settings.refinement.resolutionHeight")}</span><input type="number" min="360" max="4320" step="1" bind:value={customResHeight} onchange={updateDefaultResolution} class="h-9 w-full rounded-lg border border-fg/14 bg-bg/65 px-3 text-fg outline-none focus:border-brand-400" /></label>
+						</div>
 					</div>
 				{/if}
 
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5">
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
 						<div class="flex items-center gap-2">
 							<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.discordRpcTitle")}</h3>
 							<span class="rounded-xs border border-brand-400/25 bg-brand-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand-300">{uiText("app.version")}</span>
@@ -769,14 +843,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						aria-checked={discordIntegration}
 						aria-label={uiText("ui.d2c28d6a2e6a0a47")}
 						onclick={() => { discordIntegration = !discordIntegration; saveGeneral(); }}
-						class="w-12 h-6 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 relative cursor-pointer border {discordIntegration ? 'bg-brand-500 border-brand-400 shadow-md shadow-brand-500/30' : 'bg-fg/15 border-fg/15 hover:bg-fg/25 backdrop-blur-md'}"
+						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 {discordIntegration ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15 hover:bg-fg/25'}"
 					>
-						<span class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform duration-200 shadow-md {discordIntegration ? 'translate-x-6' : ''}"></span>
+						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 {discordIntegration ? 'translate-x-6' : ''}"></span>
 					</button>
 				</div>
 
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5">
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
 						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.launcherActionTitle")}</h3>
 						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.launcherActionDesc")}</p>
 					</div>
@@ -784,7 +858,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						bind:value={launcherAction}
 						aria-label={t("settings.launcherActionTitle")}
 						onchange={saveGeneral}
-						class="min-w-[168px] cursor-pointer text-xs font-semibold text-fg outline-none focus:border-brand-400"
+						class="min-w-[180px] cursor-pointer text-xs font-semibold text-fg outline-none focus:border-brand-400"
 					>
 						<option value="keep_open">{t("settings.launcherActionNone")}</option>
 						<option value="hide_reopen">{t("settings.launcherActionHide")}</option>
@@ -792,13 +866,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					</select>
 				</div>
 
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5"><h3 class="text-[13.5px] font-semibold text-fg">{uiText("settings.closeToTrayTitle")}</h3><p class="text-xs leading-relaxed text-fg-muted">{uiText("settings.closeToTrayDesc")}</p></div>
-					<button type="button" role="switch" aria-checked={settings.value.closeToTray !== false} aria-label={uiText("settings.closeToTrayTitle")} onclick={() => settings.patch({ closeToTray: settings.value.closeToTray === false })} class="relative h-6 w-12 shrink-0 rounded-full border transition-colors {settings.value.closeToTray !== false ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15'}"><span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-fg transition-transform {settings.value.closeToTray !== false ? 'translate-x-6' : ''}"></span></button>
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5"><h3 class="text-[13.5px] font-semibold text-fg">{uiText("settings.closeToTrayTitle")}</h3><p class="text-xs leading-relaxed text-fg-muted">{uiText("settings.closeToTrayDesc")}</p></div>
+					<button type="button" role="switch" aria-checked={settings.value.closeToTray !== false} aria-label={uiText("settings.closeToTrayTitle")} onclick={() => { settings.patch({ closeToTray: settings.value.closeToTray === false }); schedulePersist(); }} class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 {settings.value.closeToTray !== false ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15 hover:bg-fg/25'}"><span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 {settings.value.closeToTray !== false ? 'translate-x-6' : ''}"></span></button>
 				</div>
 
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5">
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
 						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.closeWarningTitle")}</h3>
 						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.closeWarningDesc")}</p>
 					</div>
@@ -808,14 +882,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						aria-checked={showCloseWarning}
 						aria-label={uiText("ui.879656dc191a6a26")}
 						onclick={() => { showCloseWarning = !showCloseWarning; saveGeneral(); }}
-						class="w-12 h-6 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 relative cursor-pointer border {showCloseWarning ? 'bg-brand-500 border-brand-400 shadow-md shadow-brand-500/30' : 'bg-fg/15 border-fg/15 hover:bg-fg/25 backdrop-blur-md'}"
+						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 {showCloseWarning ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15 hover:bg-fg/25'}"
 					>
-						<span class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform duration-200 shadow-md {showCloseWarning ? 'translate-x-6' : ''}"></span>
+						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 {showCloseWarning ? 'translate-x-6' : ''}"></span>
 					</button>
 				</div>
 
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5">
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
 						<div class="flex items-center gap-2">
 							<h3 class="text-[13.5px] font-semibold text-fg">Backup automático de mundos</h3>
 							<span class="rounded-xs border border-success/30 bg-success/12 px-1.5 py-0.5 text-[10px] font-bold text-success">Proteção</span>
@@ -827,15 +901,15 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						role="switch"
 						aria-checked={Boolean(settings.value.autoBackup)}
 						aria-label="Backup automático de mundos"
-						onclick={() => settings.patch({ autoBackup: !settings.value.autoBackup })}
-						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors {settings.value.autoBackup ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15'}"
+						onclick={() => { settings.patch({ autoBackup: !settings.value.autoBackup }); schedulePersist(); }}
+						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 {settings.value.autoBackup ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15 hover:bg-fg/25'}"
 					>
-						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-fg transition-transform {settings.value.autoBackup ? 'translate-x-6' : ''}"></span>
+						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 {settings.value.autoBackup ? 'translate-x-6' : ''}"></span>
 					</button>
 				</div>
 
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5">
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
 						<h3 class="text-[13.5px] font-semibold text-fg">Pré-carregar ícones de mods e pacotes</h3>
 						<p class="text-xs leading-relaxed text-fg-muted">Carrega em segundo plano as capas dos mods da instância ativa para abrir a aba instantaneamente.</p>
 					</div>
@@ -844,53 +918,19 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						role="switch"
 						aria-checked={settings.value.preloadContentIcons !== false}
 						aria-label="Pré-carregar ícones de mods e pacotes"
-						onclick={() => settings.patch({ preloadContentIcons: settings.value.preloadContentIcons === false })}
-						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors {settings.value.preloadContentIcons !== false ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15'}"
+						onclick={() => { settings.patch({ preloadContentIcons: settings.value.preloadContentIcons === false }); schedulePersist(); }}
+						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 {settings.value.preloadContentIcons !== false ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15 hover:bg-fg/25'}"
 					>
-						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-fg transition-transform {settings.value.preloadContentIcons !== false ? 'translate-x-6' : ''}"></span>
+						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 {settings.value.preloadContentIcons !== false ? 'translate-x-6' : ''}"></span>
 					</button>
 				</div>
 
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5">
-						<h3 class="text-[13.5px] font-semibold text-fg">Efeitos sonoros da interface</h3>
-						<p class="text-xs leading-relaxed text-fg-muted">Ativa ou desativa os sons sutis de cliques, conquistas e notificações do launcher.</p>
-					</div>
-					<button
-						type="button"
-						role="switch"
-						aria-checked={settings.value.soundEnabled !== false}
-						aria-label="Efeitos sonoros da interface"
-						onclick={() => settings.patch({ soundEnabled: settings.value.soundEnabled === false })}
-						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors {settings.value.soundEnabled !== false ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15'}"
-					>
-						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-fg transition-transform {settings.value.soundEnabled !== false ? 'translate-x-6' : ''}"></span>
-					</button>
-				</div>
-
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5">
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
 						<div class="flex items-center gap-2">
-							<h3 class="text-[13.5px] font-semibold text-fg">Modo Desempenho & Motor Multi-Thread</h3>
-							<span class="rounded-xs border border-brand-400/30 bg-brand-500/12 px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-300">3 threads</span>
+							<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.perfModeTitle")}</h3>
+							<span class="rounded-xs border border-success/30 bg-success/12 px-1.5 py-0.5 font-mono text-[10px] font-bold text-success">FPS+</span>
 						</div>
-						<p class="text-xs leading-relaxed text-fg-muted">Reduz efeitos visuais pesados da interface enquanto o motor dedicado de 3 threads mantém downloads e catálogos fluidos.</p>
-					</div>
-					<button
-						type="button"
-						role="switch"
-						aria-checked={performanceMode}
-						aria-label="Modo Desempenho"
-						onclick={() => { performanceMode = !performanceMode; saveGeneral(); }}
-						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors {performanceMode ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15'}"
-					>
-						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-fg transition-transform {performanceMode ? 'translate-x-6' : ''}"></span>
-					</button>
-				</div>
-
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5">
-						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.perfModeTitle")}</h3>
 						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.perfModeDesc")}</p>
 					</div>
 					<button
@@ -899,9 +939,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						aria-checked={performanceMode}
 						aria-label={uiText("ui.64b61bb4b7584561")}
 						onclick={() => { performanceMode = !performanceMode; appState.performanceMode = performanceMode; saveGeneral(); }}
-						class="w-12 h-6 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 relative cursor-pointer border {performanceMode ? 'bg-emerald-500 border-emerald-400 shadow-md shadow-emerald-500/30' : 'bg-fg/15 border-fg/15 hover:bg-fg/25 backdrop-blur-md'}"
+						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 {performanceMode ? 'border-emerald-400 bg-emerald-500' : 'border-fg/15 bg-fg/15 hover:bg-fg/25'}"
 					>
-						<span class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform duration-200 shadow-md {performanceMode ? 'translate-x-6' : ''}"></span>
+						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 {performanceMode ? 'translate-x-6' : ''}"></span>
 					</button>
 				</div>
 			</div>
@@ -1070,33 +1110,33 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		<div class="space-y-5">
 			<h2 class="text-lg font-bold tracking-tight text-fg">{t("settings.tabs.java")}</h2>
 
-			<div class="divide-y divide-fg/[0.08]">
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5">
+			<div class="settings-row-list">
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
 						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.javaPath")}</h3>
 						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.javaPathHint")}</p>
 					</div>
-					<div class="flex items-center gap-2">
+					<div class="flex w-full items-center gap-2 sm:w-auto sm:min-w-[380px]">
 						<input
 							type="text"
 							placeholder={t("settings.javaPathAuto")}
 							bind:value={javaPathInput}
 							onchange={saveJava}
-							class="h-9 w-56 rounded-sm border border-fg/14 bg-bg/65 px-3 font-mono text-xs text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400"
+							class="h-9 min-w-0 flex-1 rounded-lg border border-fg/14 bg-bg/70 px-3 font-mono text-xs text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400"
 						/>
 						<button
 							type="button"
 							onclick={browseJavaPath}
-							class={launcherButton({ variant: "secondary", size: "sm", class: "rounded-sm" })}
+							class={launcherButton({ variant: "secondary", size: "sm", class: "shrink-0 rounded-lg" })}
 						>
 							{t("settings.browse")}
 						</button>
 					</div>
 				</div>
 
-				<div class="space-y-3 py-4">
-					<div class="flex items-center justify-between gap-6">
-						<div class="max-w-xl space-y-0.5">
+				<div class="settings-row !flex-col !items-stretch">
+					<div class="flex flex-wrap items-center justify-between gap-4">
+						<div class="min-w-0 flex-1 space-y-0.5">
 							<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.ramAllocation")}</h3>
 							<p class="text-xs leading-relaxed text-fg-muted">{t("settings.ramAllocationDesc", { current: maxRamGb })}</p>
 						</div>
@@ -1108,9 +1148,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								step={0.5}
 								bind:value={maxRamGb}
 								onchange={saveJava}
-								class="w-36 cursor-pointer accent-[rgb(var(--brand-500))]"
+								class="w-44 cursor-pointer accent-[rgb(var(--brand-500))]"
 							/>
-							<span class="min-w-[70px] rounded-xs border border-fg/12 bg-bg/65 px-3 py-1.5 text-center font-mono text-xs font-bold text-fg">
+							<span class="min-w-[72px] rounded-lg border border-fg/12 bg-bg/70 px-3 py-1.5 text-center font-mono text-xs font-bold text-fg">
 								{maxRamGb} GB
 							</span>
 						</div>
@@ -1121,7 +1161,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							<button
 								type="button"
 								onclick={() => setRamPreset(preset)}
-								class={launcherButton({ variant: maxRamGb === preset ? "primary" : "secondary", size: "sm", class: "rounded-sm" })}
+								class={launcherButton({ variant: maxRamGb === preset ? "primary" : "secondary", size: "sm", class: "rounded-lg" })}
 							>
 								{preset}G
 							</button>
@@ -1130,16 +1170,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							type="button"
 							onclick={applyRecommendedRam}
 							disabled={recommendingRam}
-							class={launcherButton({ variant: "secondary", size: "sm", class: "rounded-sm" })}
+							class={launcherButton({ variant: "secondary", size: "sm", class: "rounded-lg" })}
 						>
 							{uiText(recommendingRam ? "settings.checking" : "settings.refinement.recommendRam")}
 						</button>
 					</div>
 				</div>
 
-				<div class="space-y-3 py-4">
-					<div class="flex items-center justify-between gap-6">
-						<div class="max-w-xl space-y-0.5">
+				<div class="settings-row !flex-col !items-stretch">
+					<div class="flex flex-wrap items-center justify-between gap-4">
+						<div class="min-w-0 flex-1 space-y-0.5">
 							<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.jvmFlags")}</h3>
 							<p class="text-xs leading-relaxed text-fg-muted">{t("settings.jvmFlagsDesc")}</p>
 						</div>
@@ -1148,20 +1188,20 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							bind:value={jvmArgsInput}
 							aria-label={t("settings.jvmFlags")}
 							onchange={saveJava}
-							class="h-9 w-80 rounded-sm border border-fg/14 bg-bg/65 px-3 font-mono text-xs text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400"
+							class="h-9 w-full rounded-lg border border-fg/14 bg-bg/70 px-3 font-mono text-xs text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400 sm:w-96"
 						/>
 					</div>
 					<div class="flex flex-wrap items-center gap-2 pt-1">
 						<span class="mr-1 text-[11px] font-semibold text-fg-muted">{uiText("ui.1d096828d28c5cc3")}</span>
-						<button type="button" onclick={() => setJvmPreset('automatic')} class={launcherButton({ variant: jvmArgsInput ? "secondary" : "primary", size: "sm", class: "rounded-sm" })}>{uiText("settings.refinement.automaticJvm")}</button>
-						<button type="button" onclick={() => setJvmPreset('g1gc')} class={launcherButton({ variant: jvmArgsInput === '-XX:+UseG1GC -XX:MaxGCPauseMillis=200' ? "primary" : "secondary", size: "sm", class: "rounded-sm" })}>G1GC</button>
-						<p class="w-full pt-2 text-xs leading-relaxed text-fg-muted">{uiText("settings.refinement.jvmPresetsDesc")}</p>
+						<button type="button" onclick={() => setJvmPreset('automatic')} class={launcherButton({ variant: jvmArgsInput ? "secondary" : "primary", size: "sm", class: "rounded-lg" })}>{uiText("settings.refinement.automaticJvm")}</button>
+						<button type="button" onclick={() => setJvmPreset('g1gc')} class={launcherButton({ variant: jvmArgsInput === '-XX:+UseG1GC -XX:MaxGCPauseMillis=200' ? "primary" : "secondary", size: "sm", class: "rounded-lg" })}>G1GC</button>
+						<p class="w-full pt-1 text-xs leading-relaxed text-fg-muted">{uiText("settings.refinement.jvmPresetsDesc")}</p>
 					</div>
 				</div>
 
 				{#if runtimePlatform.isLinux}
-					<div class="flex items-center justify-between gap-6 py-4">
-						<div class="max-w-xl space-y-0.5">
+					<div class="settings-row">
+						<div class="min-w-0 flex-1 space-y-0.5">
 							<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.waylandTitle")}</h3>
 							<p class="text-xs leading-relaxed text-fg-muted">{t("settings.waylandDesc")}</p>
 						</div>
@@ -1171,9 +1211,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							aria-checked={waylandNative}
 							aria-label={uiText("ui.e3793b5f9778ce4c")}
 							onclick={() => { waylandNative = !waylandNative; saveJava(); }}
-							class="w-12 h-6 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 relative cursor-pointer border {waylandNative ? 'bg-brand-500 border-brand-400 shadow-md shadow-brand-500/30' : 'bg-fg/15 border-fg/15 hover:bg-fg/25 backdrop-blur-md'}"
+							class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 {waylandNative ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15 hover:bg-fg/25'}"
 						>
-							<span class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform duration-200 shadow-md {waylandNative ? 'translate-x-6' : ''}"></span>
+							<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 {waylandNative ? 'translate-x-6' : ''}"></span>
 						</button>
 					</div>
 				{/if}
@@ -1187,12 +1227,12 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					<h2 class="text-lg font-bold tracking-tight text-fg">{t("settings.tabs.commands")}</h2>
 					<p class="mt-0.5 text-xs text-fg-muted">{uiText("ui.cb504267d059e7fa")} {profiles.active?.name || uiText("ui.64a557b3767a7f20")}{uiText("ui.a913800b3da80d80")}</p>
 				</div>
-				<button class={launcherButton({ variant: "primary", size: "sm", class: "rounded-sm" })} disabled={!profiles.active || savingCommands || appState.isGameRunning} onclick={saveCommands}>{uiText("ui.69c0d3db22b1c35b")}</button>
+				<button class={launcherButton({ variant: "primary", size: "sm", class: "rounded-lg" })} disabled={!profiles.active || savingCommands || appState.isGameRunning} onclick={saveCommands}>{uiText("ui.69c0d3db22b1c35b")}</button>
 			</div>
 
-			<div class="divide-y divide-fg/[0.08]">
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5">
+			<div class="settings-row-list">
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
 						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.preLaunchTitle")}</h3>
 						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.preLaunchDesc")}</p>
 					</div>
@@ -1200,20 +1240,20 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						type="text"
 						placeholder={runtimePlatform.isWindows ? "ex: echo Iniciando Minecraft" : "ex: notify-send 'Iniciando Minecraft'"}
 						bind:value={preLaunchCmd}
-						class="h-9 w-72 rounded-sm border border-fg/14 bg-bg/65 px-3 font-mono text-xs text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400"
+						class="h-9 w-full rounded-lg border border-fg/14 bg-bg/70 px-3 font-mono text-xs text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400 sm:w-80"
 					/>
 				</div>
 
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5">
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
 						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.gameWrapperTitle")}</h3>
 						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.gameWrapperDesc")}</p>
 					</div>
-					<select bind:value={gameWrapper} disabled={!runtimePlatform.isLinux} class="min-w-[168px] text-xs font-semibold text-fg outline-none"><option value="">{uiText("ui.12780577b0b8c5c7")}</option>{#if runtimePlatform.isLinux}<option value="gamemoderun">{uiText("ui.d0fba50ac6075a55")}</option>{/if}</select>
+					<select bind:value={gameWrapper} disabled={!runtimePlatform.isLinux} class="min-w-[180px] text-xs font-semibold text-fg outline-none"><option value="">{uiText("ui.12780577b0b8c5c7")}</option>{#if runtimePlatform.isLinux}<option value="gamemoderun">{uiText("ui.d0fba50ac6075a55")}</option>{/if}</select>
 				</div>
 
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5">
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
 						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.postExitTitle")}</h3>
 						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.postExitDesc")}</p>
 					</div>
@@ -1221,7 +1261,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						type="text"
 						placeholder={runtimePlatform.isWindows ? "ex: echo Minecraft encerrado" : "ex: sync"}
 						bind:value={postExitCmd}
-						class="h-9 w-72 rounded-sm border border-fg/14 bg-bg/65 px-3 font-mono text-xs text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400"
+						class="h-9 w-full rounded-lg border border-fg/14 bg-bg/70 px-3 font-mono text-xs text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400 sm:w-80"
 					/>
 				</div>
 			</div>
@@ -1234,9 +1274,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				<p class="mt-0.5 text-xs text-fg-muted">{t("settings.privacyDesc")}</p>
 			</div>
 
-			<div class="divide-y divide-fg/[0.08]">
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5">
+			<div class="settings-row-list">
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
 						<div class="flex items-center gap-2">
 							<ShieldCheck class="h-4 w-4 text-brand-400" />
 							<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.streamerModeTitle")}</h3>
@@ -1249,14 +1289,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						aria-checked={streamerMode}
 						aria-label={uiText("ui.a0dfc9fa1730ed71")}
 						onclick={() => { streamerMode = !streamerMode; savePrivacy(); }}
-						class="w-12 h-6 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 relative cursor-pointer border {streamerMode ? 'bg-brand-500 border-brand-400 shadow-md shadow-brand-500/30' : 'bg-fg/15 border-fg/15 hover:bg-fg/25 backdrop-blur-md'}"
+						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 {streamerMode ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15 hover:bg-fg/25'}"
 					>
-						<span class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform duration-200 shadow-md {streamerMode ? 'translate-x-6' : ''}"></span>
+						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 {streamerMode ? 'translate-x-6' : ''}"></span>
 					</button>
 				</div>
 
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5">
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
 						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.discordPrivacyTitle")}</h3>
 						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.discordPrivacyDesc")}</p>
 					</div>
@@ -1266,14 +1306,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						aria-checked={hideDiscordDetails}
 						aria-label={uiText("ui.d86d8509da3b38ca")}
 						onclick={() => { hideDiscordDetails = !hideDiscordDetails; savePrivacy(); }}
-						class="w-12 h-6 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 relative cursor-pointer border {hideDiscordDetails ? 'bg-brand-500 border-brand-400 shadow-md shadow-brand-500/30' : 'bg-fg/15 border-fg/15 hover:bg-fg/25 backdrop-blur-md'}"
+						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 {hideDiscordDetails ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15 hover:bg-fg/25'}"
 					>
-						<span class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform duration-200 shadow-md {hideDiscordDetails ? 'translate-x-6' : ''}"></span>
+						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 {hideDiscordDetails ? 'translate-x-6' : ''}"></span>
 					</button>
 				</div>
 
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5">
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
 						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.telemetryTitle")}</h3>
 						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.telemetryDesc")}</p>
 					</div>
@@ -1283,21 +1323,21 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						aria-checked={anonymousTelemetry}
 						aria-label={uiText("ui.6e81faba288eafe9")}
 						onclick={() => { anonymousTelemetry = !anonymousTelemetry; savePrivacy(); }}
-						class="w-12 h-6 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 relative cursor-pointer border {anonymousTelemetry ? 'bg-brand-500 border-brand-400 shadow-md shadow-brand-500/30' : 'bg-fg/15 border-fg/15 hover:bg-fg/25 backdrop-blur-md'}"
+						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 {anonymousTelemetry ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15 hover:bg-fg/25'}"
 					>
-						<span class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform duration-200 shadow-md {anonymousTelemetry ? 'translate-x-6' : ''}"></span>
+						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 {anonymousTelemetry ? 'translate-x-6' : ''}"></span>
 					</button>
 				</div>
 
-				<div class="flex items-center justify-between gap-6 py-4">
-					<div class="max-w-xl space-y-0.5">
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
 						<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.clearCache")}</h3>
 						<p class="text-xs leading-relaxed text-fg-muted">{t("settings.clearCacheDesc")}</p>
 					</div>
 					<button
 						type="button"
 						onclick={() => handleClearCache()}
-						class={launcherButton({ variant: "danger", size: "sm", class: "flex items-center gap-2 rounded-sm" })}
+						class={launcherButton({ variant: "danger", size: "sm", class: "flex shrink-0 items-center gap-2 rounded-lg" })}
 					>
 						<Trash2 class="h-3.5 w-3.5" />
 						<span>{t("settings.clearCache")}</span>

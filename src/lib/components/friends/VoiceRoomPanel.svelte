@@ -28,7 +28,9 @@
 	import { activeSkinStore } from "$lib/stores/skin.svelte";
 	import Character3DAvatar from "./Character3DAvatar.svelte";
 	import ScreenShareModal from "./ScreenShareModal.svelte";
+	import { publicProfile } from "$lib/stores/publicProfile.svelte";
 	import { toast } from "$lib/stores/toasts.svelte";
+	import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	let {
 		onRequestInvite,
@@ -43,7 +45,8 @@
 	let showInvitePicker = $state(false);
 	let showStreamConfig = $state(false);
 	let showAudioConfig = $state(false);
-	let showLocalPreview = $state(true);
+	const isLinuxClient = typeof navigator !== "undefined" && /linux/i.test(navigator.userAgent || "");
+	let showLocalPreview = $state(!isLinuxClient);
 	let theaterMode = $state(false);
 	let multiViewMode = $state<"grid" | "focus">("grid");
 
@@ -129,10 +132,10 @@
 	);
 
 	$effect(() => {
-		if (voiceChat.screenSharing) {
+		if (voiceChat.screenSharing && !isLinuxClient) {
 			showLocalPreview = true;
 		}
-		voiceChat.localPreviewVisible = voiceChat.screenSharing;
+		voiceChat.localPreviewVisible = voiceChat.screenSharing && showLocalPreview;
 	});
 
 	function attachStream(node: HTMLVideoElement, stream: MediaStream | null) {
@@ -188,7 +191,7 @@
 		<div class="flex flex-wrap items-center justify-between gap-2">
 			<div class="flex items-center gap-2">
 				<span class="inline-flex h-2 w-2 rounded-full bg-success shadow-[0_0_8px_rgb(var(--success)/0.8)]"></span>
-				<span class="text-xs font-bold text-fg">Voz & Transmissão</span>
+				<span class="text-xs font-bold text-fg">{uiText("socialUi.voiceAndStream")}</span>
 				<span class="rounded-xs border border-success/30 bg-success/10 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-success">
 					{voiceChat.audioSettings.quality === "studio" ? "Opus 128 kbps" : "Opus 64 kbps"}
 				</span>
@@ -202,7 +205,7 @@
 						class="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-xs border border-fg/10 bg-bg-subtle/70 px-2.5 text-[11px] font-semibold text-fg-muted transition-colors hover:border-brand-400/40 hover:text-fg"
 					>
 						<UserPlus class="h-3 w-3" />
-						Chamar amigo
+						{uiText("socialUi.inviteFriend")}
 					</button>
 				{/if}
 				{#if voiceChat.roomId}
@@ -719,38 +722,44 @@
 						<img src={banner} alt="" aria-hidden="true" class="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-55" />
 						<div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-bg-elevated/92 via-bg-elevated/55 to-bg-elevated/35"></div>
 					{/if}
-					<Character3DAvatar
-						username={peer.username}
-						avatarUrl={peer.avatarUrl}
-						liveMini={true}
-						interactiveMini={false}
-						speaking={peer.speaking}
-						status={peer.status === "connected" ? "online" : "pending"}
-						headSizeClass="h-12 w-12"
-						miniSizeClass="h-16 w-11"
-						class="relative z-10"
-					/>
-					<div class="relative z-10 min-w-0 w-full">
-						<div class="flex items-center justify-center gap-1">
-							<p class="truncate text-xs font-semibold text-fg">{peer.displayName || peer.username}</p>
-							{#if peer.pingMs !== null}
-								<span class="inline-flex items-center gap-0.5 font-mono text-[9px] {peer.pingMs < 90 ? 'text-success' : peer.pingMs < 180 ? 'text-warning' : 'text-danger'}">
-									<Signal class="h-2.5 w-2.5" />{peer.pingMs}ms
-								</span>
-							{/if}
+					<button
+						type="button"
+						onclick={() => publicProfile.show({ id: peer.id, username: peer.username, avatarUrl: peer.avatarUrl })}
+						class="relative z-10 flex w-full cursor-pointer flex-col items-center gap-2 rounded-xs focus-visible:ring-2 focus-visible:ring-brand-400"
+						aria-label={`Ver perfil de ${peer.displayName || peer.username}`}
+					>
+						<Character3DAvatar
+							username={peer.username}
+							avatarUrl={peer.avatarUrl}
+							liveMini={true}
+							interactiveMini={false}
+							speaking={peer.speaking}
+							status={peer.status === "connected" ? "online" : "pending"}
+							headSizeClass="h-12 w-12"
+							miniSizeClass="h-16 w-11"
+						/>
+						<div class="min-w-0 w-full">
+							<div class="flex items-center justify-center gap-1">
+								<p class="truncate text-xs font-semibold text-fg">{peer.displayName || peer.username}</p>
+								{#if peer.pingMs !== null}
+									<span class="inline-flex items-center gap-0.5 font-mono text-[9px] {peer.pingMs < 90 ? 'text-success' : peer.pingMs < 180 ? 'text-warning' : 'text-danger'}">
+										<Signal class="h-2.5 w-2.5" />{peer.pingMs}ms
+									</span>
+								{/if}
+							</div>
+							<p class="mt-0.5 text-[10px] {peer.speaking ? 'text-success' : peer.status === 'calling' ? 'text-warning' : 'text-fg-muted'}">
+								{peer.screenSharing
+									? "Transmitindo tela"
+									: peer.speaking
+										? "Falando..."
+										: peer.status === "calling"
+											? "Chamando..."
+											: peer.status === "connecting"
+												? "Conectando..."
+												: "Conectado"}
+							</p>
 						</div>
-						<p class="mt-0.5 text-[10px] {peer.speaking ? 'text-success' : peer.status === 'calling' ? 'text-warning' : 'text-fg-muted'}">
-							{peer.screenSharing
-								? "Transmitindo tela"
-								: peer.speaking
-									? "Falando..."
-									: peer.status === "calling"
-										? "Chamando..."
-										: peer.status === "connecting"
-											? "Conectando..."
-											: "Conectado"}
-						</p>
-					</div>
+					</button>
 					{#if peer.status === "connected"}
 						<div class="relative z-10 flex w-full items-center gap-1.5 pt-0.5">
 							<Volume2 class="h-3 w-3 shrink-0 text-fg-subtle" />
@@ -823,10 +832,10 @@
 				>
 					{#if voiceChat.muted}
 						<MicOff class="h-3.5 w-3.5" />
-						Mutado
+						{uiText("socialUi.muted")}
 					{:else}
 						<Mic class="h-3.5 w-3.5 text-success" />
-						Microfone
+						{uiText("socialUi.microphone")}
 					{/if}
 				</button>
 
@@ -839,10 +848,10 @@
 				>
 					{#if voiceChat.deafened}
 						<HeadphoneOff class="h-3.5 w-3.5" />
-						Áudio off
+						{uiText("socialUi.audioOff")}
 					{:else}
 						<Headphones class="h-3.5 w-3.5 text-fg-muted" />
-						Áudio
+						{uiText("socialUi.audio")}
 					{/if}
 				</button>
 
@@ -859,10 +868,10 @@
 					>
 						{#if voiceChat.screenSharing}
 							<MonitorOff class="h-3.5 w-3.5" />
-							Parar tela
+							{uiText("socialUi.stopScreen")}
 						{:else}
 							<MonitorUp class="h-3.5 w-3.5 text-brand-400" />
-							Transmitir tela
+							{uiText("socialUi.shareScreen")}
 						{/if}
 					</button>
 					<button
@@ -905,7 +914,7 @@
 					title="Qualidade de áudio e microfone"
 				>
 					<SlidersHorizontal class="h-3.5 w-3.5" />
-					Áudio HD
+					{uiText("socialUi.hdAudio")}
 				</button>
 			</div>
 
@@ -915,7 +924,7 @@
 				class="inline-flex h-9 cursor-pointer items-center gap-2 rounded-sm border border-danger/30 bg-danger/15 px-3.5 text-xs font-semibold text-danger transition-colors hover:bg-danger/25"
 			>
 				<PhoneOff class="h-3.5 w-3.5" />
-				Desconectar
+				{uiText("socialUi.disconnect")}
 			</button>
 		</div>
 	</div>

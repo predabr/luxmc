@@ -12,10 +12,15 @@ function schedule() {
 
 function tick(now: number) {
 	frame = 0;
+	if (typeof document !== "undefined" && document.hidden) {
+		if (animations.size) {
+			document.addEventListener("visibilitychange", onVisible, { once: true });
+		}
+		return;
+	}
 	ticking = true;
 	try {
-		for (const animation of [...animations]) {
-			if (!animations.has(animation)) continue;
+		for (const animation of animations) {
 			if (animation.interval > 0 && animation.next !== undefined && now < animation.next - 1.5) continue;
 			try {
 				animation.render(now);
@@ -32,6 +37,12 @@ function tick(now: number) {
 		}
 	} finally {
 		ticking = false;
+		schedule();
+	}
+}
+
+function onVisible() {
+	if (!document.hidden && animations.size && !ticking && !frame) {
 		schedule();
 	}
 }

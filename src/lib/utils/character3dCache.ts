@@ -7,8 +7,8 @@ const PORTAL_APPEARANCE_BASE = "https://luxmc-official-3.sldz.shop/api/appearanc
 
 const renderCache = new Map<string, string>();
 const inFlight = new Map<string, Promise<string>>();
-const skinDataCache = new Map<string, { at: number; dataUrl: string; slim?: boolean; headDataUrl?: string }>();
-const skinDataInFlight = new Map<string, Promise<{ dataUrl: string; slim?: boolean; headDataUrl?: string }>>();
+const skinDataCache = new Map<string, { at: number; dataUrl: string; slim?: boolean; headDataUrl?: string; capeUrl?: string }>();
+const skinDataInFlight = new Map<string, Promise<{ dataUrl: string; slim?: boolean; headDataUrl?: string; capeUrl?: string }>>();
 
 function extractSkinHeadDataUrl(skinCanvas: HTMLCanvasElement): string | undefined {
 	try {
@@ -199,7 +199,7 @@ function shortKey(value?: string | null): string {
 	return `${value.length}:${(hash >>> 0).toString(16)}`;
 }
 
-function storeSkinCache(key: string, entry: { dataUrl: string; slim?: boolean; headDataUrl?: string }) {
+function storeSkinCache(key: string, entry: { dataUrl: string; slim?: boolean; headDataUrl?: string; capeUrl?: string }) {
 	if (skinDataCache.size >= 160) {
 		const oldest = skinDataCache.keys().next().value;
 		if (oldest) skinDataCache.delete(oldest);
@@ -207,10 +207,35 @@ function storeSkinCache(key: string, entry: { dataUrl: string; slim?: boolean; h
 	skinDataCache.set(key, { at: Date.now(), ...entry });
 }
 
+async function fetchPortalCape(username: string, parentSignal: AbortSignal): Promise<string | undefined> {
+	const url = `${PORTAL_APPEARANCE_BASE}/${encodeURIComponent(username)}?asset=cape`;
+	const timeoutCtrl = new AbortController();
+	const onParentAbort = () => timeoutCtrl.abort();
+	parentSignal.addEventListener("abort", onParentAbort, { once: true });
+	const timer = setTimeout(() => timeoutCtrl.abort(), 3500);
+	try {
+		const res = await fetch(url, { method: "GET", mode: "cors", signal: timeoutCtrl.signal });
+		if (res.ok) {
+			const buffer = await res.arrayBuffer();
+			if (buffer.byteLength && buffer.byteLength <= 1024 * 1024) {
+				const bytes = new Uint8Array(buffer);
+				if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50) {
+					return bytesToBase64DataUrl(bytes);
+				}
+			}
+		}
+	} catch {
+	} finally {
+		clearTimeout(timer);
+		parentSignal.removeEventListener("abort", onParentAbort);
+	}
+	return undefined;
+}
+
 async function fetchPortalAppearance(
 	username: string,
 	parentSignal: AbortSignal
-): Promise<{ dataUrl: string; slim?: boolean; headDataUrl?: string } | null> {
+): Promise<{ dataUrl: string; slim?: boolean; headDataUrl?: string; capeUrl?: string } | null> {
 	const url = `${PORTAL_APPEARANCE_BASE}/${encodeURIComponent(username)}?asset=skin`;
 	const timeoutCtrl = new AbortController();
 	const onParentAbort = () => timeoutCtrl.abort();
@@ -330,19 +355,19 @@ export async function resolveRemotePlayerSkin(
 	username: string,
 	explicitSkinUrl?: string | null,
 	avatarUrl?: string | null
-): Promise<{ dataUrl: string; slim?: boolean; headDataUrl?: string }> {
+): Promise<{ dataUrl: string; slim?: boolean; headDataUrl?: string; capeUrl?: string }> {
 	const avatarKey = shortKey(avatarUrl);
 	const skinKey = shortKey(explicitSkinUrl);
 	const cacheKey = `${username.toLowerCase()}|${skinKey}|${avatarKey}`;
 	const cached = skinDataCache.get(cacheKey);
 	const ttl = cached?.dataUrl === "/steve.png" ? 90000 : 180000;
 	if (cached && Date.now() - cached.at < ttl) {
-		return { dataUrl: cached.dataUrl, slim: cached.slim, headDataUrl: cached.headDataUrl };
+		return { dataUrl: cached.dataUrl, slim: cached.slim, headDataUrl: cached.headDataUrl, capeUrl: cached.capeUrl };
 	}
 	const inflight = skinDataInFlight.get(cacheKey);
 	if (inflight) return inflight;
 
-	const task = (async (): Promise<{ dataUrl: string; slim?: boolean; headDataUrl?: string }> => {
+	const task = (async (): Promise<{ dataUrl: string; slim?: boolean; headDataUrl?: string; capeUrl?: string }> => {
 		const controller = new AbortController();
 		if (explicitSkinUrl) {
 			try {
@@ -361,10 +386,14 @@ export async function resolveRemotePlayerSkin(
 		}
 
 		if (username && /^[A-Za-z0-9_]{3,16}$/.test(username)) {
-			const portalSkin = await fetchPortalAppearance(username, controller.signal);
+			const [portalSkin, portalCape] = await Promise.all([
+				fetchPortalAppearance(username, controller.signal),
+				fetchPortalCape(username, controller.signal)
+			]);
 			if (portalSkin) {
-				storeSkinCache(cacheKey, portalSkin);
-				return portalSkin;
+				const withCape = portalCape ? { ...portalSkin, capeUrl: portalCape } : portalSkin;
+				storeSkinCache(cacheKey, withCape);
+				return withCape;
 			}
 
 			const encoded = encodeURIComponent(username);
@@ -383,13 +412,13 @@ export async function resolveRemotePlayerSkin(
 						if (avatarUrl && steveSig && sig === steveSig) {
 							const composited = await buildAvatarCompositedSkin(avatarUrl, img, controller.signal);
 							if (composited) {
-								const result = { dataUrl: composited, slim: false };
+								const result = { dataUrl: composited, slim: false, capeUrl: portalCape };
 								storeSkinCache(cacheKey, result);
 								return result;
 							}
 						}
 						const slim = inferSkinModelType(canvas) === "alex";
-						const result = { dataUrl: canvas.toDataURL("image/png"), slim, headDataUrl: extractSkinHeadDataUrl(canvas) };
+						const result = { dataUrl: canvas.toDataURL("image/png"), slim, headDataUrl: extractSkinHeadDataUrl(canvas), capeUrl: portalCape };
 						storeSkinCache(cacheKey, result);
 						return result;
 					}

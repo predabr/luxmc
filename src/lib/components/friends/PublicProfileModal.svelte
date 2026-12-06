@@ -87,6 +87,8 @@
 			? activeSkinStore.current.type === "alex" || account.value?.skinVariant?.toLowerCase() === "slim"
 			: undefined
 	);
+	const ownCapeType = $derived(publicProfile.own ? (activeSkinStore.current.capeType ?? "none") : "none");
+	const ownCustomCapeUrl = $derived(publicProfile.own ? (activeSkinStore.current.customCapeUrl ?? "") : "");
 
 	$effect(() => {
 		const open = publicProfile.open;
@@ -328,8 +330,11 @@
 													username={profile.username}
 													skinUrl={ownSkinUrl}
 													avatarUrl={profile.avatarUrl}
+													cape={ownCapeType}
+													customCapeUrl={ownCustomCapeUrl}
 													slim={ownSlim}
 													liveMini={true}
+													interactiveMini={true}
 													status="online"
 													headSizeClass="h-16 w-16"
 													miniSizeClass="h-20 w-14"
@@ -352,8 +357,11 @@
 												username={profile.username}
 												skinUrl={ownSkinUrl}
 												avatarUrl={profile.avatarUrl}
+												cape={ownCapeType}
+												customCapeUrl={ownCustomCapeUrl}
 												slim={ownSlim}
 												liveMini={true}
+												interactiveMini={true}
 												showMini={true}
 												status="online"
 												headSizeClass="h-11 w-11"

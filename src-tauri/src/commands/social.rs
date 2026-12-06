@@ -10,6 +10,8 @@ pub enum SocialRequest {
     Sync { status: String, instance_name: Option<String>, mc_version: Option<String>, loader: Option<String>, server_host: Option<String>, server_port: Option<u16>, #[serde(skip_serializing_if = "Option::is_none")] avatar_url: Option<String> },
     #[serde(rename = "search")]
     Search { query: String },
+    #[serde(rename = "community")]
+    Community { query: Option<String>, offset: Option<u32> },
     #[serde(rename = "owner_users")]
     OwnerUsers { query: Option<String>, offset: Option<u32> },
     #[serde(rename = "owner_tags", rename_all = "camelCase")]

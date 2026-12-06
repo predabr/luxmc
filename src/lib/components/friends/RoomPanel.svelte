@@ -44,6 +44,7 @@
 	import { button } from "$lib/components/ui/button";
 	import AccountBadges from "$lib/components/ui/AccountBadges.svelte";
 	import RoomAvatar from "./RoomAvatar.svelte";
+	import { publicProfile } from "$lib/stores/publicProfile.svelte";
 	import type { ProfileStyle } from "$lib/utils/profileStyle";
 
 	let status = $state<TunnelStatus | null>(null);
@@ -135,7 +136,7 @@
 					ready = true;
 				}
 			}
-			if (!disposed) timer = setTimeout(refresh, document.hidden ? 6000 : 2000);
+			if (!disposed) timer = setTimeout(refresh, document.hidden ? 10000 : status ? 2500 : 5000);
 		}
 		void refresh();
 		return () => {
@@ -310,6 +311,16 @@
 							<input
 								bind:value={invitation}
 								placeholder="Cole o convite da sala aqui..."
+								onkeydown={(e) => {
+									if (e.key === "Enter" && invitation.trim() && !busy) {
+										void run(async () => {
+											if (status) {
+												try { await stopSession(); } catch {}
+											}
+											await joinTunnel(invitation.trim());
+										});
+									}
+								}}
 								class="h-10 w-full rounded-sm border border-fg/12 bg-bg/75 px-3.5 text-xs text-fg outline-none placeholder:text-fg-subtle transition-colors focus:border-brand-400/65 focus:bg-bg"
 							/>
 						</label>
@@ -338,11 +349,14 @@
 					<div class="flex flex-wrap items-center justify-between gap-3 border-b border-fg/[0.08] bg-bg-subtle/40 p-4 sm:p-5">
 						<div>
 							<h2 class="text-sm font-bold tracking-tight text-fg">Sua sala está conectada</h2>
-							<p class="mt-1 flex items-center gap-2 text-xs text-fg-muted">
+							<p class="mt-1 flex flex-wrap items-center gap-2 text-xs text-fg-muted">
 								<span class="h-2 w-2 animate-pulse rounded-full bg-success"></span>
-								{status.members.length} de {status.maxPlayers} participantes
+								<span>{status.members.length} de {status.maxPlayers} participantes</span>
+								{#if status.transport}
+									<span class="rounded-xs border border-brand-400/25 bg-brand-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-brand-300">{status.transport}</span>
+								{/if}
 								{#if status.pingMs !== null}
-									· <span class="font-mono">{status.pingMs} ms</span>
+									<span class="font-mono font-semibold {status.pingMs < 60 ? 'text-success' : status.pingMs < 140 ? 'text-warning' : 'text-danger'}">{status.pingMs} ms</span>
 								{/if}
 							</p>
 						</div>
@@ -355,16 +369,31 @@
 					<div class="grid gap-3 p-4 sm:grid-cols-2 sm:p-5">
 						{#each status.members as member (member.id)}
 							{@const person = visible(member)}
+							{@const matchedFriend = friendsState.list.find((f) => f.username === member.username || f.displayName === member.username)}
 							<article
-								class="flex items-center gap-3 rounded-sm border border-fg/10 bg-bg/55 p-3"
+								class="flex items-center gap-3 rounded-sm border border-fg/10 bg-bg/55 p-3 transition-colors hover:border-brand-400/35"
 								in:fly={{ y: 8, duration: duration ? 200 : 0 }}
 							>
-								<RoomAvatar member={person} />
-								<div class="min-w-0 flex-1">
-									<p class="truncate text-sm font-bold text-fg">{person.displayName || person.username}</p>
-									<AccountBadges role={person.role} tags={person.tags} />
-									<p class="mt-0.5 text-[11px] text-fg-muted">{member.isHost ? "Criador da sala" : "Conectado"}</p>
-								</div>
+								<button
+									type="button"
+									class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+									onclick={() => {
+										if (matchedFriend) {
+											publicProfile.show(matchedFriend);
+										} else if (friendsState.me && (friendsState.me.username === member.username || friendsState.ownProfile?.displayName === member.username)) {
+											publicProfile.show(friendsState.me);
+										} else {
+											publicProfile.show({ id: member.id, username: member.username, avatarUrl: person.avatarUrl || undefined });
+										}
+									}}
+								>
+									<RoomAvatar member={person} />
+									<div class="min-w-0 flex-1">
+										<p class="truncate text-sm font-bold text-fg">{person.displayName || person.username}</p>
+										<AccountBadges role={person.role} tags={person.tags} />
+										<p class="mt-0.5 text-[11px] text-fg-muted">{member.isHost ? "Criador da sala" : "Conectado"}</p>
+									</div>
+								</button>
 								{#if status.mode === "host" && !member.isHost}
 									<button
 										aria-label={`Remover ${person.username}`}
@@ -572,6 +601,7 @@
 		box-shadow:
 			inset 0 1px 0 rgb(var(--fg) / 0.045),
 			0 8px 28px rgb(0 0 0 / 0.22);
+		contain: layout style;
 	}
 	.lan-cta-btn {
 		background: linear-gradient(90deg, rgb(var(--info)), rgb(var(--brand-500)) 48%, rgb(var(--amethyst-500)));

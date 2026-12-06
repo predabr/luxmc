@@ -172,3 +172,26 @@ export async function socialVoiceIce(accountId: string): Promise<RTCIceServer[]>
 		)
 	}).parse(result).iceServers;
 }
+
+const communityMemberSchema = z.object({
+	id: z.string().uuid(),
+	username: z.string(),
+	displayName: z.string().default(""),
+	avatarUrl: z.string().nullable().optional().transform((v) => v ?? null),
+	cardBackground: z.string().default(""),
+	status: z.enum(["online", "in_game", "offline"]).default("offline"),
+	lastSeen: z.string().nullable().optional().transform((v) => v ?? null),
+	role: z.enum(["owner", "member"]).default("member"),
+	plan: z.enum(["free", "plus", "pro"]).default("free"),
+	tags: z.array(z.string()).default([]),
+	relationship: z.enum(["self", "friend", "pending_out", "pending_in", "none"]).default("none")
+});
+export type CommunityMember = z.infer<typeof communityMemberSchema>;
+
+export async function socialCommunity(accountId: string, query?: string, offset = 0): Promise<CommunityMember[]> {
+	const result = await api.invoke<unknown>("social_request", {
+		accountId,
+		request: { action: "community", query: query?.trim() || undefined, offset }
+	});
+	return z.object({ members: z.array(communityMemberSchema) }).parse(result).members;
+}

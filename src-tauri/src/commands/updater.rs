@@ -8,9 +8,9 @@ use crate::error::{AppError, AppResult};
 fn schedule_clean_exit(app: tauri::AppHandle) {
     crate::set_close_to_tray(false);
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(350));
+        std::thread::sleep(std::time::Duration::from_millis(150));
         app.exit(0);
-        std::thread::sleep(std::time::Duration::from_millis(1500));
+        std::thread::sleep(std::time::Duration::from_millis(900));
         std::process::exit(0);
     });
 }

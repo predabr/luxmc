@@ -652,62 +652,52 @@ impl GameLauncher {
 
         self.emit_stage(LaunchStage::ExtractingNatives);
         let natives_started = std::time::Instant::now();
-        let natives_dir = self.prepare_natives(detail).await?;
-        let natives_dir = if loader_native_archives.is_empty() { natives_dir } else {
-            tokio::task::spawn_blocking(move || loader_natives::prepare(&natives_dir, &loader_native_archives)).await
-                .map_err(|error| crate::error::AppError::Internal(error.to_string()))??
+        let natives_task = async {
+            let dir = self.prepare_natives(detail).await?;
+            if loader_native_archives.is_empty() {
+                Ok::<PathBuf, AppError>(dir)
+            } else {
+                tokio::task::spawn_blocking(move || loader_natives::prepare(&dir, &loader_native_archives))
+                    .await
+                    .map_err(|error| crate::error::AppError::Internal(error.to_string()))?
+            }
         };
-        self.emit_log(&format!("Bibliotecas nativas preparadas em {:.2}s.",natives_started.elapsed().as_secs_f64()));
-        self.emit_log(&format!("Natives dir: {}", natives_dir.display()));
 
-        // Apply customized player skin if configured
         let is_msa = user_type == "msa";
         let mut appearance_variant = skin_variant.unwrap_or("classic").to_string();
 
-        let effective_cape = if let Some(c) = cape_url.filter(|c| !c.trim().is_empty()) {
-            Some(c.to_string())
-        } else if let Ok(db) = crate::db::shared_db().await {
-            use sqlx::Row;
-            if let Ok(Some(row)) = sqlx::query("SELECT cape_url FROM accounts WHERE username = ? OR uuid = ? OR id = ? LIMIT 1")
-                .bind(username)
-                .bind(uuid)
-                .bind(uuid)
-                .fetch_optional(db.pool())
-                .await
-            {
-                row.try_get::<Option<String>, _>("cape_url").ok().flatten().filter(|c| !c.trim().is_empty())
+        let explicit_cape = cape_url.filter(|c| !c.trim().is_empty()).map(str::to_string);
+        let explicit_skin = skin_url.filter(|s| !s.trim().is_empty()).map(str::to_string);
+        let (db_cape, db_skin, db_variant) = if explicit_cape.is_none() || explicit_skin.is_none() {
+            if let Ok(db) = crate::db::shared_db().await {
+                use sqlx::Row;
+                if let Ok(Some(row)) = sqlx::query("SELECT cape_url, skin_url, skin_variant FROM accounts WHERE username = ? OR uuid = ? OR id = ? LIMIT 1")
+                    .bind(username)
+                    .bind(uuid)
+                    .bind(uuid)
+                    .fetch_optional(db.pool())
+                    .await
+                {
+                    (
+                        row.try_get::<Option<String>, _>("cape_url").ok().flatten().filter(|c| !c.trim().is_empty()),
+                        row.try_get::<Option<String>, _>("skin_url").ok().flatten().filter(|s| !s.trim().is_empty()),
+                        row.try_get::<Option<String>, _>("skin_variant").ok().flatten(),
+                    )
+                } else {
+                    (None, None, None)
+                }
             } else {
-                None
+                (None, None, None)
             }
         } else {
-            None
+            (None, None, None)
         };
 
-        let has_explicit_cape = effective_cape
-            .as_deref()
-            .map(|c| !c.trim().is_empty())
-            .unwrap_or(false);
-
-        let skin_info = if let Some(s_url) = skin_url.filter(|s| !s.trim().is_empty()) {
-            Some((s_url.to_string(), skin_variant.unwrap_or("classic").to_string()))
-        } else if let Ok(db) = crate::db::shared_db().await {
-            use sqlx::Row;
-            if let Ok(Some(row)) = sqlx::query("SELECT skin_url, skin_variant FROM accounts WHERE username = ? OR uuid = ? OR id = ? LIMIT 1")
-                .bind(username)
-                .bind(uuid)
-                .bind(uuid)
-                .fetch_optional(db.pool())
-                .await
-            {
-                let s_url: Option<String> = row.try_get::<Option<String>, _>("skin_url").ok().flatten().filter(|s| !s.trim().is_empty());
-                let s_var: Option<String> = row.try_get::<Option<String>, _>("skin_variant").ok().flatten();
-                s_url.map(|u| (u, s_var.unwrap_or_else(|| "classic".to_string())))
-            } else {
-                None
-            }
-        } else {
-            None
-        };
+        let effective_cape = explicit_cape.or(db_cape);
+        let has_explicit_cape = effective_cape.as_deref().map(|c| !c.trim().is_empty()).unwrap_or(false);
+        let skin_info = explicit_skin
+            .map(|u| (u, skin_variant.unwrap_or("classic").to_string()))
+            .or_else(|| db_skin.map(|u| (u, db_variant.unwrap_or_else(|| "classic".to_string()))));
 
         let appearance_preparation = async {
             if let Some((skin_source, variant)) = skin_info {
@@ -735,25 +725,31 @@ impl GameLauncher {
                     inject_player_skin(self.downloader.http(), game_dir, username, &default_source, "classic", effective_cape.as_deref(), clean_mc_ver).await?;
                 }
             }
-
-
             Ok::<(), AppError>(())
         };
-        let appearance_started = std::time::Instant::now();
+
         let shield_profile = profile.clone();
         let skip_shield_scan = tokio::task::spawn_blocking(move || crate::core::launcher::launch_state::is_valid(&shield_profile))
             .await
             .unwrap_or(false);
-        if skip_shield_scan {
-            self.emit_log("Fast Launch: Luxmc Shield reutilizou a verificação íntegra dos mods.");
-            appearance_preparation.await?;
+        let natives_dir = if skip_shield_scan {
+            self.emit_log("Fast Launch: nativos e aparência preparados em paralelo.");
+            let (dir, _) = tokio::try_join!(Box::pin(natives_task), Box::pin(appearance_preparation))?;
+            dir
         } else {
-            tokio::try_join!(Box::pin(appearance_preparation), crate::commands::launch::scan_before_launch(profile, &self.app))?;
-        }
-        self.emit_log(&format!("Aparência e Shield preparados em {:.2}s.",appearance_started.elapsed().as_secs_f64()));
-        let verified_profile = profile.clone();
-        tokio::task::spawn_blocking(move || crate::core::launcher::launch_state::store(&verified_profile))
-            .await.map_err(|error| crate::error::AppError::Internal(error.to_string()))??;
+            let (dir, _, _) = tokio::try_join!(
+                Box::pin(natives_task),
+                Box::pin(appearance_preparation),
+                crate::commands::launch::scan_before_launch(profile, &self.app)
+            )?;
+            let verified_profile = profile.clone();
+            tokio::task::spawn_blocking(move || {
+                let _ = crate::core::launcher::launch_state::store(&verified_profile);
+            });
+            dir
+        };
+        self.emit_log(&format!("Nativos, aparência e Shield prontos em {:.2}s.", natives_started.elapsed().as_secs_f64()));
+        self.emit_log(&format!("Natives dir: {}", natives_dir.display()));
         self.emit_stage(LaunchStage::ResolvingArgs);
         let jvm_args = self.build_jvm_args(detail, &classpath, &natives_dir, game_dir, profile, &extra_jvm_args)?;
 
@@ -1549,7 +1545,7 @@ impl GameLauncher {
         self.emit_stage(LaunchStage::WaitingForWindow);
         if let Err(reason) = startup::confirm_startup(startup_watch,
             || self.session.as_ref().map_or(true, |session| session.owns_process(pid)) && crate::core::process::has_visible_window(pid),
-            std::time::Duration::from_millis(150)).await {
+            std::time::Duration::from_millis(60)).await {
             self.emit_stage(LaunchStage::Failed);
             return Err(AppError::InvalidState(reason));
         }
@@ -1994,7 +1990,17 @@ impl GameLauncher {
         let mut generated_flags = if custom_collector {
             vec![format!("-Xms{}M", ram_mb.min(1024)), format!("-Xmx{}M", ram_mb)]
         } else {
-            crate::core::optimizer::generate_standard_flags(ram_mb.max(0) as u64)
+            let mut optimized = crate::core::optimizer::generate_client_flags_for(ram_mb.max(0) as u64, is_heavy_modded);
+            if effective_java_major >= 17 {
+                optimized.push("-XX:+OptimizeStringConcat".into());
+                optimized.push("-XX:+UseStringDeduplication".into());
+                if ram_mb >= 2048 {
+                    optimized.push("-XX:G1NewSizePercent=25".into());
+                    optimized.push("-XX:G1ReservePercent=15".into());
+                    optimized.push(if ram_mb >= 6144 { "-XX:G1HeapRegionSize=16M".into() } else { "-XX:G1HeapRegionSize=8M".into() });
+                }
+            }
+            optimized
         };
 
         let uses_zgc = generated_flags.iter().any(|f| f == "-XX:+UseZGC");

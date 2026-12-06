@@ -18,7 +18,7 @@ const svelteCssGuard = () => ({
 
 // https://vite.dev/config/
 export default defineConfig(({ isSsrBuild, mode }) => ({
-  plugins: [sveltekit(), svelteCssGuard(), { name: "luxmc-runtime-chunks", configResolved(config) { serverBuild = Boolean(config.build.ssr); } }],
+  plugins: [sveltekit(), { name: "luxmc-runtime-chunks", configResolved(config) { serverBuild = Boolean(config.build.ssr); } }],
 
   optimizeDeps: {
     include: [

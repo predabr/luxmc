@@ -24,6 +24,7 @@
 	} from "$lib/stores/voiceChat.svelte";
 	import { focusTrap } from "$lib/utils/focusTrap";
 	import { portal } from "$lib/actions/portal";
+	import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	let {
 		open = $bindable(false)
@@ -154,10 +155,10 @@
 					</span>
 					<div>
 						<h3 id="screenshare-modal-title" class="text-sm font-bold tracking-tight text-fg">
-							Transmitir Tela ou Jogo
+							{uiText("socialUi.screenModalTitle")}
 						</h3>
 						<p class="text-[11px] text-fg-muted">
-							Escolha o que compartilhar — clique duplo inicia na hora.
+							{uiText("socialUi.screenModalSubtitle")}
 						</p>
 					</div>
 				</div>
@@ -267,8 +268,8 @@
 					{:else if supportsBrowserDisplayMedia}
 						<div class="grid h-28 place-items-center rounded-sm border border-brand-400/25 bg-brand-500/[0.06] px-4 text-center text-xs text-fg-muted">
 							<div class="space-y-1">
-								<p class="font-semibold text-fg">Seletor de tela do sistema pronto</p>
-								<p class="text-[11px] text-fg-subtle">Clique em "Transmitir Agora" abaixo para escolher sua tela ou janela.</p>
+								<p class="font-semibold text-fg">{uiText("socialUi.screenSystemPicker")}</p>
+								<p class="text-[11px] text-fg-subtle">{uiText("socialUi.screenSystemHint")}</p>
 							</div>
 						</div>
 					{:else}
@@ -362,7 +363,7 @@
 								: 'border-fg/12 bg-bg/60 text-fg-muted hover:text-fg'}"
 						>
 							<span class="h-1.5 w-1.5 rounded-full {voiceChat.screenSettings.includeAudio ? 'bg-success' : 'bg-fg-subtle'}"></span>
-							Áudio do sistema
+							{uiText("socialUi.systemAudio")}
 						</button>
 						<button
 							type="button"
@@ -370,7 +371,7 @@
 							class="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-fg-muted transition-colors hover:text-fg"
 						>
 							<SlidersHorizontal class="h-3 w-3" />
-							Avançado
+							{uiText("socialUi.advanced")}
 							<ChevronDown class="h-3.5 w-3.5 transition-transform {showAdvanced ? 'rotate-180' : ''}" />
 						</button>
 					</div>
@@ -454,7 +455,7 @@
 							class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm border border-danger/35 bg-danger/15 px-3.5 text-xs font-semibold text-danger transition-colors hover:bg-danger/25"
 						>
 							<MonitorOff class="h-3.5 w-3.5" />
-							Parar Transmissão
+							{uiText("socialUi.screenStop")}
 						</button>
 					{/if}
 					<button
@@ -462,7 +463,7 @@
 						onclick={() => (open = false)}
 						class="inline-flex h-9 cursor-pointer items-center rounded-sm border border-fg/12 bg-bg-subtle/70 px-3.5 text-xs font-semibold text-fg-muted transition-colors hover:text-fg"
 					>
-						{voiceChat.screenSharing ? "Fechar" : "Cancelar"}
+						{voiceChat.screenSharing ? uiText("socialUi.screenClose") : uiText("socialUi.screenCancel")}
 					</button>
 					<button
 						type="button"
@@ -471,7 +472,7 @@
 						class="inline-flex h-9 cursor-pointer items-center gap-2 rounded-sm bg-brand-500 px-4 text-xs font-bold text-brand-foreground shadow-soft transition-colors hover:bg-brand-400 disabled:opacity-45"
 					>
 						<MonitorUp class="h-3.5 w-3.5" />
-						{voiceChat.screenSharing ? "Aplicar ao Vivo" : "Transmitir Agora"}
+						{voiceChat.screenSharing ? uiText("socialUi.screenApply") : uiText("socialUi.screenStart")}
 					</button>
 				</div>
 			</footer>

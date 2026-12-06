@@ -5,12 +5,12 @@ const assert = require('node:assert/strict');
     const browser = await chromium.launch({ headless: true, executablePath: process.env.LUXMC_CHROMIUM_EXECUTABLE });
     try {
         for (const [tag, display, title] of [
-            ['v3.7.0', 'v4.1.6', 'Luxmc 4.1.6'],
-            ['v4.0.1', 'v4.1.6', 'Luxmc 4.1.6'],
-            ['v4.1.7-revision.2', 'v4.1.6', 'Luxmc 4.1.6 — revisão 2'],
-            ['v4.1.6-build.123456.1', 'v4.1.6', 'Luxmc 4.1.6 — build 123456.1'],
-            ['v4.0.0-build.123455.1', 'v4.1.6', 'Luxmc 4.1.6'],
-            ['v4.1.6', 'v4.1.6', 'Luxmc 4.1.6'],
+            ['v3.7.0', 'v4.1.7', 'Luxmc 4.1.7'],
+            ['v4.0.1', 'v4.1.7', 'Luxmc 4.1.7'],
+            ['v4.1.8-revision.2', 'v4.1.7', 'Luxmc 4.1.7 — revisão 2'],
+            ['v4.1.7-build.123456.1', 'v4.1.7', 'Luxmc 4.1.7 — build 123456.1'],
+            ['v4.0.0-build.123455.1', 'v4.1.7', 'Luxmc 4.1.7'],
+            ['v4.1.7', 'v4.1.7', 'Luxmc 4.1.7'],
             ['v4.2.0', 'v4.2.0', 'Luxmc 4.2.0']
         ]) {
             const page = await browser.newPage({locale:'pt-BR'});

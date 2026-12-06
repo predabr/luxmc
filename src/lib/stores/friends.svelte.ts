@@ -62,7 +62,7 @@ function clearSyncError() {
 function withProfile(friend: Friend): Friend {
     const profile = profileCache.get(friend.id)?.profile;
     const role = resolveRole(friend.role ?? profile?.role, friend);
-    return profile && friend.status !== 'pending' ? { ...friend, displayName: friend.displayName ?? profile.displayName, avatarUrl: activeProfileImage(profile.portrait, friend.membership?.plan || profile.membership?.plan || 'free') || friend.avatarUrl, role, tags: friend.tags ?? profile.tags, profileStatus: friend.profileStatus ?? profile.status, profileStyle: friend.profileStyle ?? profile.profileStyle, cardBackground: profile.banner || undefined } : { ...friend, role };
+    return profile && friend.status !== 'pending' ? { ...friend, displayName: friend.displayName ?? profile.displayName, avatarUrl: activeProfileImage(profile.portrait, friend.membership?.plan || profile.membership?.plan || 'free') || friend.avatarUrl, role, tags: friend.tags ?? profile.tags, profileStatus: friend.profileStatus ?? profile.status, profileStyle: friend.profileStyle ?? profile.profileStyle, cardBackground: profile.banner || friend.cardBackground || undefined } : { ...friend, role };
 }
 
 async function loadFriendProfiles() {
@@ -70,14 +70,23 @@ async function loadFriendProfiles() {
     profileLoading = true;
     const run = generation;
     const accountId = identity;
-    const queue = list.filter(friend => friend.status !== 'pending' && (visibleProfiles.get(friend.id) || 0) > 0 && Date.now() - (profileCache.get(friend.id)?.at || 0) > 60000 && Date.now() - (profileAttempts.get(friend.id) || 0) > 30000);
+    const now = Date.now();
+    const queue = list
+        .filter(friend => friend.status !== 'pending' && now - (profileCache.get(friend.id)?.at || 0) > 180000 && now - (profileAttempts.get(friend.id) || 0) > 30000)
+        .sort((a, b) => {
+            const visA = (visibleProfiles.get(a.id) || 0) > 0 ? 0 : 1;
+            const visB = (visibleProfiles.get(b.id) || 0) > 0 ? 0 : 1;
+            const onA = a.status === 'in_game' ? 0 : a.status === 'online' ? 1 : 2;
+            const onB = b.status === 'in_game' ? 0 : b.status === 'online' ? 1 : 2;
+            return visA - visB || onA - onB;
+        })
+        .slice(0, 40);
     if (!queue.length) { profileLoading = false; return; }
     try {
-        await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
+        await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
             while (queue.length && run === generation) {
                 const friend = queue.shift()!;
-                if (!(visibleProfiles.get(friend.id) || 0)) continue;
-                profileAttempts.set(friend.id,Date.now());
+                profileAttempts.set(friend.id, Date.now());
                 try {
                     const profile = await socialPublicProfile(accountId, friend.id);
                     if (run !== generation || accountId !== identity) return;
@@ -87,7 +96,7 @@ async function loadFriendProfiles() {
                 } catch { }
             }
         }));
-    } finally { if (run === generation) { profileLoading = false; void loadFriendProfiles(); } }
+    } finally { if (run === generation) { profileLoading = false; } }
 }
 
 function applyFriends(next: Friend[]) {
@@ -126,9 +135,9 @@ async function connectStream(run: number, attempt = 0) {
         connection.onopen = () => { attempt = 0; void refresh(run); };
         connection.onclose = () => {
             if (socket === connection) socket = null;
-            if (run === generation) reconnect = setTimeout(() => void connectStream(run, attempt + 1), Math.min(60000, 2000 * 2 ** Math.min(attempt, 5)));
+            if (run === generation) reconnect = setTimeout(() => void connectStream(run, attempt + 1), Math.min(30000, 2000 * 2 ** Math.min(attempt, 4)));
         };
-    } catch { if (run === generation) reconnect = setTimeout(() => void connectStream(run, attempt + 1), 60000); }
+    } catch { if (run === generation) reconnect = setTimeout(() => void connectStream(run, attempt + 1), Math.min(30000, 2500 * 2 ** Math.min(attempt, 4))); }
 }
 
 async function refreshNow(run: number) {
@@ -241,8 +250,17 @@ export const friendsState = {
             void refreshProfile().catch(() => {});
 			try { const saved: unknown = JSON.parse(localStorage.getItem(`luxmc_social_favourites_${identity}`) || "[]"); favourites = Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string") : []; } catch { favourites = []; }
 			void connectStream(run);
-            wake = () => { if (!document.hidden && run === generation && Date.now() - lastSyncSuccessAt > 10000) { clearTimeout(timer); void poll(run); } };
+            wake = () => {
+                if (!document.hidden && run === generation) {
+                    if (!socket || socket.readyState === WebSocket.CLOSED) {
+                        clearTimeout(reconnect);
+                        void connectStream(run, 0);
+                    }
+                    if (Date.now() - lastSyncSuccessAt > 10000) { clearTimeout(timer); void poll(run); }
+                }
+            };
             window.addEventListener("focus", wake);
+            window.addEventListener("online", wake);
             document.addEventListener("visibilitychange", wake);
 			await poll(run);
 		} catch (cause) { if (run === generation) { recordSyncError(String(cause)); timer = setTimeout(() => void friendsState.connect(), 15000); } }
@@ -255,7 +273,7 @@ export const friendsState = {
         if (presenceSession && identity) void socialPresenceStop(identity, presenceSession).catch(() => {});
         presenceSession = undefined;
         stopPresenceListener?.(); stopPresenceListener = undefined;
-        if (wake) { window.removeEventListener("focus", wake); document.removeEventListener("visibilitychange", wake); wake = undefined; }
+        if (wake) { window.removeEventListener("focus", wake); window.removeEventListener("online", wake); document.removeEventListener("visibilitychange", wake); wake = undefined; }
         refreshing = null;
         clearTimeout(reconnect);
         if (socket) { socket.onclose = null; socket.onmessage = null; socket.close(); socket = null; }

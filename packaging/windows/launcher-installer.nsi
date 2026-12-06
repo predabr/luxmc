@@ -661,10 +661,14 @@ Section Install
   !endif
 
   ${If} $UpdateMode = 1
-    Sleep 2500
-    nsExec::Exec 'taskkill /F /IM "${MAINBINARYNAME}.exe"'
-    Sleep 400
+    Sleep 1500
   ${EndIf}
+  nsExec::Exec 'taskkill /F /T /IM "${MAINBINARYNAME}.exe"'
+  Sleep 450
+  Delete "$INSTDIR\${MAINBINARYNAME}.exe.old"
+  IfFileExists "$INSTDIR\${MAINBINARYNAME}.exe" 0 +3
+    Rename "$INSTDIR\${MAINBINARYNAME}.exe" "$INSTDIR\${MAINBINARYNAME}.exe.old"
+    Delete /REBOOTOK "$INSTDIR\${MAINBINARYNAME}.exe.old"
 
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
@@ -806,11 +810,8 @@ Section Uninstall
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
 
-  ${If} $UpdateMode = 1
-    Sleep 2500
-    nsExec::Exec 'taskkill /F /IM "${MAINBINARYNAME}.exe"'
-    Sleep 400
-  ${EndIf}
+  nsExec::Exec 'taskkill /F /T /IM "${MAINBINARYNAME}.exe"'
+  Sleep 400
 
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
