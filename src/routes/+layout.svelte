@@ -296,7 +296,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		showSplash = false;
 		appState.showCutscene = false;
 		try {
-			if (localStorage.getItem("luxmc_github_star_prompt_seen_v1") !== "1") {
+			const isAutomatedTest =
+				import.meta.env.MODE === "browser-test" ||
+				(typeof navigator !== "undefined" && Boolean(navigator.webdriver));
+			if (!isAutomatedTest && localStorage.getItem("luxmc_github_star_prompt_seen_v1") !== "1") {
 				showGithubStarModal = true;
 			}
 		} catch {}
