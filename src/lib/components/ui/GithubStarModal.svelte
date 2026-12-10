@@ -4,6 +4,9 @@
 	import { Star, Github, X } from "lucide-svelte";
 	import { openUrl } from "@tauri-apps/plugin-opener";
 	import { button as launcherButton } from "$lib/components/ui/button";
+	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
+
+	const { t } = useTranslation();
 
 	const STORAGE_KEY = "luxmc_github_star_prompt_seen_v1";
 	const GITHUB_REPO_URL = "https://github.com/predabr/luxmc";
@@ -32,7 +35,7 @@
 		class="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4"
 		role="dialog"
 		aria-modal="true"
-		aria-label="Apoie o Luxmc no GitHub"
+		aria-label={t("githubStar.title")}
 		tabindex="-1"
 		transition:fade={{ duration: 180 }}
 		onclick={(e) => {
@@ -49,7 +52,7 @@
 			<button
 				type="button"
 				onclick={dismissForever}
-				aria-label="Fechar"
+				aria-label={t("common.close")}
 				class="absolute right-3.5 top-3.5 grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-fg-subtle transition-colors hover:bg-fg/10 hover:text-fg"
 			>
 				<X class="h-4 w-4" />
@@ -59,9 +62,9 @@
 				<Star class="h-8 w-8 fill-amber-400 text-amber-400" />
 			</div>
 
-			<h2 class="text-xl font-extrabold tracking-tight text-fg">Apoie o Luxmc no GitHub</h2>
+			<h2 class="text-xl font-extrabold tracking-tight text-fg">{t("githubStar.title")}</h2>
 			<p class="mt-2 text-xs leading-relaxed text-fg-muted">
-				O Luxmc é gratuito e open-source! Deixe uma estrela no nosso repositório oficial no GitHub para apoiar o projeto e ajudar mais jogadores a descobrirem o launcher.
+				{t("githubStar.description")}
 			</p>
 
 			<div class="mt-6 flex flex-col gap-2.5">
@@ -72,14 +75,14 @@
 				>
 					<Github class="h-4 w-4" />
 					<Star class="h-4 w-4 fill-current" />
-					<span>Dar estrela no GitHub</span>
+					<span>{t("githubStar.starButton")}</span>
 				</button>
 				<button
 					type="button"
 					onclick={dismissForever}
 					class={launcherButton({ variant: "ghost", size: "md", block: true })}
 				>
-					Deixar para depois
+					{t("githubStar.laterButton")}
 				</button>
 			</div>
 		</div>

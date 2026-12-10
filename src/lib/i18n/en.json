@@ -164,7 +164,7 @@
   "app": {
     "name": "Luxmc",
     "tagline": "Minecraft launcher for Windows and Linux",
-    "version": "v4.1.7",
+    "version": "v4.1.8",
     "pressForShortcuts": "Press {{key}} for shortcuts",
     "systemOnline": "System Online",
     "navigation": "Navigation",
@@ -658,7 +658,8 @@
       "economy": "Economy · lower GPU usage",
       "fluency": "Animation smoothness",
       "help": "High quality smooths edges while preserving the pixel texture. Choose 30 FPS or economy quality to reduce GPU usage. These options do not change your Minecraft skin."
-    }
+    },
+    "modalTitle": "Luxmc Settings"
   },
   "auth": {
     "signIn": "Sign in with Microsoft",
@@ -4508,5 +4509,11 @@
     "searchPlaceholder": "Search settings...",
     "back": "Back",
     "noResults": "No matching tab found."
+  },
+  "githubStar": {
+    "title": "Support Luxmc on GitHub",
+    "description": "Luxmc is free and open-source! Leave a star on our official GitHub repository to support the project and help more players discover the launcher.",
+    "starButton": "Star on GitHub",
+    "laterButton": "Maybe later"
   }
 }

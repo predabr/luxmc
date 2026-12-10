@@ -20,7 +20,7 @@ describe("button", () => {
 
   it("renders with danger variant", () => {
     const classes = button({ variant: "danger" });
-    expect(classes).toContain("bg-danger/10");
+    expect(classes).toContain("bg-danger/12");
   });
 
   it("renders with sm size", () => {

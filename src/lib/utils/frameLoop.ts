@@ -21,7 +21,7 @@ function tick(now: number) {
 	ticking = true;
 	try {
 		for (const animation of animations) {
-			if (animation.interval > 0 && animation.next !== undefined && now < animation.next - 1.5) continue;
+			if (animation.interval > 0 && animation.next !== undefined && now + 0.5 < animation.next) continue;
 			try {
 				animation.render(now);
 			} catch (error) {
@@ -49,7 +49,7 @@ function onVisible() {
 
 export function frameLoop(render: (now: number) => void, fps: number): () => void {
 	const clampedFps = Math.max(1, Math.min(120, fps));
-	const interval = clampedFps >= 60 ? 0 : 1000 / clampedFps;
+	const interval = 1000 / clampedFps;
 	const animation: Animation = { render, interval };
 	animations.add(animation);
 	if (!ticking && !frame) schedule();

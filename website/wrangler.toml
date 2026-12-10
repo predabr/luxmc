@@ -3,6 +3,6 @@ compatibility_date = "2024-09-01"
 pages_build_output_dir = "."
 
 [vars]
-WINDOWS_LOCAL_VERSION = "4.1.7"
+WINDOWS_LOCAL_VERSION = "4.1.8"
 WINDOWS_LOCAL_BUILD = "4.0.1-build.40981660048.1"
 OWNER_SOCIAL_ID = "c92226ee-89f7-47c1-83f4-48874455aea6,eb8ae030-9372-4403-a612-64fb73104826,ce6f69e9-2c88-4e92-bf8c-8ee2207fe47c"

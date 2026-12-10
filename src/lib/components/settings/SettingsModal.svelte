@@ -2,7 +2,10 @@
 	import { fade, scale } from "svelte/transition";
 	import { cubicOut } from "svelte/easing";
 	import { appState } from "$lib/stores/app.svelte";
+	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
 	import SettingsPage from "../../../routes/settings/+page.svelte";
+
+	const { t } = useTranslation();
 
 	function handleKeydown(event: KeyboardEvent) {
 		if ((event.ctrlKey || event.metaKey) && event.key === ",") {
@@ -25,7 +28,7 @@
 		class="fixed inset-0 z-[90] flex items-center justify-center bg-black/65 p-4 sm:p-6"
 		role="dialog"
 		aria-modal="true"
-		aria-label="Configurações do Luxmc"
+		aria-label={t("settings.modalTitle")}
 		tabindex="-1"
 		transition:fade={{ duration: 140 }}
 		onclick={(e) => {

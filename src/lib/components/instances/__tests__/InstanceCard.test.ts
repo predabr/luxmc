@@ -118,7 +118,8 @@ describe("InstanceCard", () => {
 		const badgeTexts = Array.from(container.querySelectorAll("span")).map((el) =>
 			el.textContent?.trim().toLowerCase()
 		);
-		expect(badgeTexts).toContain("1.21.1");
+		expect(badgeTexts).not.toContain("1.21.1");
+		expect(badgeTexts).not.toContain("fabric");
 	});
 
 	it("renders compact action buttons and dispatches click handlers in grid and list views", async () => {
