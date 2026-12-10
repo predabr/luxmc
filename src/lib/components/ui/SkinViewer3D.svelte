@@ -246,7 +246,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				height: containerEl.clientHeight || 400,
 				renderPaused: true,
 				preserveDrawingBuffer: false,
-				pixelRatio: isLinux
+				pixelRatio: isLinux && settings.value.skinPreviewQuality !== "high"
 					? Math.min(dpr, 1.25)
 					: compact
 						? (appState.performanceMode ? 1 : Math.min(dpr, interactive ? 1.75 : 1.25))
@@ -326,7 +326,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         const dpr = window.devicePixelRatio || 1;
         const isLinux = document.documentElement.classList.contains("platform-linux");
         const limited = appState.performanceMode || appState.isLaunching || appState.isGameRunning;
-        const ratio = isLinux
+        const ratio = isLinux && quality !== "high"
             ? Math.min(dpr, limited ? 1 : 1.25)
             : compact
                 ? Math.min(dpr, limited ? 1 : interactive ? 2 : 1.75)
