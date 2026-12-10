@@ -11,7 +11,7 @@ use std::fs::OpenOptions;
 
 const MINECRAFT_CLIENT_ID: &str = "450485984333660181";
 const LUXMC_ICON_URL: &str =
-    "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png";
+    "https://luxmc-official-3.sldz.shop/assets/logo.png?v=4.1.8";
 const LUXMC_VERSION: &str = env!("CARGO_PKG_VERSION");
 const MINECRAFT_GRASS_ASSET: &str = "grass";
 
@@ -117,10 +117,18 @@ fn activity_text(value: &str, maximum: usize) -> String {
 }
 
 fn activity_buttons(buttons: Vec<DiscordButton>) -> Vec<DiscordButton> {
+    let mut seen_labels = std::collections::HashSet::new();
+    let mut seen_urls = std::collections::HashSet::new();
     buttons.into_iter().filter_map(|button| {
         let url = url::Url::parse(&button.url).ok()?;
         if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() || button.url.len() > 512 || button.label.trim().is_empty() { return None; }
-        Some(DiscordButton {label:activity_text(&button.label, 32), url:button.url})
+        let label = activity_text(&button.label, 32);
+        let label_key = label.to_lowercase();
+        let url_key = button.url.trim().to_lowercase();
+        if !seen_labels.insert(label_key) || !seen_urls.insert(url_key) {
+            return None;
+        }
+        Some(DiscordButton { label, url: button.url })
     }).take(2).collect()
 }
 

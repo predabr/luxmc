@@ -56,6 +56,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let skinType = $state<"steve" | "alex">("steve");
 	let isRotating = $state(true);
 	let activeAnimation = $state<"idle" | "walk" | "run" | "fly" | "none">("walk");
+	let activeCameraView = $state<"front" | "back" | "iso" | "custom">("iso");
 	let viewerRef = $state<SkinViewer3D | null>(null);
 
 	let searchNick = $state("");
@@ -860,13 +861,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				/>
 			</div>
 
-			<div class="studio-controls flex w-full flex-col items-center gap-3 p-4">
-				<div class="flex items-center gap-1.5 text-[11px] text-fg-muted">
-					<Move class="h-3 w-3" />
-					<span>{uiText("ui.7d6a6d773e0cd710")}</span>
+			<div class="studio-controls flex w-full flex-col gap-3 p-4">
+				<div class="flex items-center justify-between gap-2 px-0.5 text-[11px] text-fg-muted">
+					<span class="inline-flex items-center gap-1.5">
+						<Move class="h-3 w-3 text-brand-400/80" />
+						<span>{uiText("ui.7d6a6d773e0cd710")}</span>
+					</span>
+					<span class="rounded-md bg-fg/[0.05] px-1.5 py-0.5 text-[10px] font-medium text-fg-subtle">60 FPS</span>
 				</div>
 
-				<div class="studio-segment grid w-full grid-cols-4 gap-1 rounded-xl p-1">
+				<div class="studio-control-dock grid w-full grid-cols-4 gap-1 p-1" role="group" aria-label="Animação">
 					{#each [
 						{ id: "idle" as const, label: uiText("ui.31e8729fef873dd7") },
 						{ id: "walk" as const, label: uiText("ui.e3691dd454b50eb6") },
@@ -877,73 +881,90 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							type="button"
 							onclick={() => (activeAnimation = anim.id)}
 							aria-pressed={activeAnimation === anim.id}
-							class="h-8 cursor-pointer rounded-lg text-xs font-semibold transition-colors {activeAnimation === anim.id
-								? 'bg-brand-500 text-brand-foreground'
-								: 'text-fg-muted hover:bg-fg/[0.06] hover:text-fg'}"
+							class="studio-seg-btn {activeAnimation === anim.id ? 'studio-seg-btn-active' : ''}"
 						>
 							{anim.label}
 						</button>
 					{/each}
 				</div>
 
-				<div class="studio-segment grid w-full grid-cols-6 gap-1 rounded-xl p-1">
-					<button
-						type="button"
-						onclick={() => viewerRef?.setFrontView()}
-						class="h-8 cursor-pointer rounded-lg text-xs font-medium text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-fg"
-						title={uiText("ui.ce1785248bf1aa9e")}
-					>
-						{uiText("ui.ba711a7a53056618")}
-					</button>
-					<button
-						type="button"
-						onclick={() => viewerRef?.setBackView()}
-						class="h-8 cursor-pointer rounded-lg text-xs font-medium text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-fg"
-						title={uiText("ui.bddf50fe294ea9a8")}
-					>
-						{uiText("ui.357ac3567b470c10")}
-					</button>
-					<button
-						type="button"
-						onclick={() => viewerRef?.setIsometricView()}
-						class="h-8 cursor-pointer rounded-lg text-xs font-semibold text-fg transition-colors hover:bg-fg/[0.06]"
-						title={uiText("ui.3618d6380d8c5b40")}
-					>
-						3D
-					</button>
-					<button
-						type="button"
-						onclick={() => viewerRef?.resetCamera()}
-						class="grid h-8 cursor-pointer place-items-center rounded-lg text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-fg"
-						title={uiText("ui.3fdd339b0d171ddb")}
-					>
-						<RotateCcw class="h-3.5 w-3.5" />
-					</button>
-					<button
-						type="button"
-						onclick={() => viewerRef?.zoomIn()}
-						class="grid h-8 cursor-pointer place-items-center rounded-lg text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-fg"
-						aria-label={uiText("skinsStudio.zoomIn")}
-					>
-						<ZoomIn class="h-3.5 w-3.5" />
-					</button>
-					<button
-						type="button"
-						onclick={() => viewerRef?.zoomOut()}
-						class="grid h-8 cursor-pointer place-items-center rounded-lg text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-fg"
-						aria-label={uiText("skinsStudio.zoomOut")}
-					>
-						<ZoomOut class="h-3.5 w-3.5" />
-					</button>
+				<div class="flex w-full items-center gap-2">
+					<div class="studio-control-dock grid flex-1 grid-cols-3 gap-1 p-1" role="group" aria-label="Ângulo da câmera">
+						<button
+							type="button"
+							onclick={() => { activeCameraView = "front"; isRotating = false; viewerRef?.setFrontView(); }}
+							aria-pressed={activeCameraView === "front"}
+							class="studio-cam-btn {activeCameraView === 'front' ? 'studio-cam-btn-active' : ''}"
+							title={uiText("ui.ce1785248bf1aa9e")}
+						>
+							{uiText("ui.ba711a7a53056618")}
+						</button>
+						<button
+							type="button"
+							onclick={() => { activeCameraView = "back"; isRotating = false; viewerRef?.setBackView(); }}
+							aria-pressed={activeCameraView === "back"}
+							class="studio-cam-btn {activeCameraView === 'back' ? 'studio-cam-btn-active' : ''}"
+							title={uiText("ui.bddf50fe294ea9a8")}
+						>
+							{uiText("ui.357ac3567b470c10")}
+						</button>
+						<button
+							type="button"
+							onclick={() => { activeCameraView = "iso"; viewerRef?.setIsometricView(); }}
+							aria-pressed={activeCameraView === "iso"}
+							class="studio-cam-btn {activeCameraView === 'iso' ? 'studio-cam-btn-active' : ''}"
+							title={uiText("ui.3618d6380d8c5b40")}
+						>
+							3D
+						</button>
+					</div>
+
+					<div class="studio-control-dock flex items-center gap-0.5 p-1" role="group" aria-label="Zoom e reset">
+						<button
+							type="button"
+							onclick={() => { activeCameraView = "iso"; viewerRef?.resetCamera(); }}
+							class="studio-icon-btn"
+							title={uiText("ui.3fdd339b0d171ddb")}
+							aria-label={uiText("ui.3fdd339b0d171ddb")}
+						>
+							<RotateCcw class="h-3.5 w-3.5" />
+						</button>
+						<button
+							type="button"
+							onclick={() => viewerRef?.zoomIn()}
+							class="studio-icon-btn"
+							title={uiText("skinsStudio.zoomIn")}
+							aria-label={uiText("skinsStudio.zoomIn")}
+						>
+							<ZoomIn class="h-3.5 w-3.5" />
+						</button>
+						<button
+							type="button"
+							onclick={() => viewerRef?.zoomOut()}
+							class="studio-icon-btn"
+							title={uiText("skinsStudio.zoomOut")}
+							aria-label={uiText("skinsStudio.zoomOut")}
+						>
+							<ZoomOut class="h-3.5 w-3.5" />
+						</button>
+					</div>
 				</div>
 
 				<button
 					type="button"
 					onclick={() => (showEditModal = true)}
-					class="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-fg/12 bg-bg-subtle/70 text-xs font-semibold text-fg transition-colors hover:border-fg/25 hover:bg-bg-subtle"
+					class="studio-model-btn group"
 				>
-					<Pencil class="h-3.5 w-3.5 text-fg-muted" />
-					<span>{uiText("skinsStudio.model")}</span>
+					<span class="studio-model-icon">
+						<Pencil class="h-3.5 w-3.5" />
+					</span>
+					<span class="min-w-0 flex-1 text-left">
+						<span class="block text-xs font-semibold text-fg">{uiText("skinsStudio.model")}</span>
+						<span class="block truncate text-[11px] text-fg-muted">
+							{skinType === "alex" ? "Alex (Slim)" : "Steve (Clássico)"} · {selectedSkinNick || username}
+						</span>
+					</span>
+					<ChevronRight class="h-4 w-4 shrink-0 text-fg-subtle transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-fg" />
 				</button>
 			</div>
 		</div>
@@ -1396,21 +1417,113 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		content: "";
 		position: absolute;
 		z-index: -1;
-		bottom: 24px;
-		left: 24%;
-		right: 24%;
-		height: 18px;
+		bottom: 18px;
+		left: 20%;
+		right: 20%;
+		height: 26px;
 		border-radius: 50%;
-		background: rgb(var(--shadow-color) / 0.28);
-		filter: blur(8px);
+		background: radial-gradient(ellipse at center, rgb(var(--shadow-color) / 0.32) 0%, transparent 72%);
 	}
 	.studio-controls {
 		border-top: 1px solid rgb(var(--fg) / 0.08);
-		background: rgb(var(--bg-subtle) / 0.35);
+		background: linear-gradient(180deg, rgb(var(--bg-subtle) / 0.42), rgb(var(--bg) / 0.52));
 	}
-	.studio-segment {
-		background: rgb(var(--bg) / 0.55);
-		border: 1px solid rgb(var(--fg) / 0.08);
+	.studio-control-dock {
+		border-radius: 14px;
+		background: rgb(var(--bg) / 0.65);
+		border: 1px solid rgb(var(--fg) / 0.09);
+		box-shadow: inset 0 1px 0 rgb(var(--fg) / 0.04);
+	}
+	.studio-seg-btn {
+		height: 34px;
+		border-radius: 10px;
+		font-size: 12px;
+		font-weight: 600;
+		color: rgb(var(--fg-muted));
+		cursor: pointer;
+		transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 100ms ease;
+	}
+	.studio-seg-btn:hover {
+		color: rgb(var(--fg));
+		background: rgb(var(--fg) / 0.06);
+	}
+	.studio-seg-btn:active {
+		transform: scale(0.97);
+	}
+	.studio-seg-btn-active {
+		background: linear-gradient(180deg, rgb(var(--brand-400)), rgb(var(--brand-500)));
+		color: rgb(var(--brand-foreground));
+		box-shadow: 0 2px 10px rgb(var(--brand-500) / 0.34), inset 0 1px 0 rgb(255 255 255 / 0.22);
+	}
+	.studio-seg-btn-active:hover {
+		background: linear-gradient(180deg, rgb(var(--brand-400)), rgb(var(--brand-500)));
+		color: rgb(var(--brand-foreground));
+	}
+	.studio-cam-btn {
+		height: 32px;
+		border-radius: 9px;
+		font-size: 12px;
+		font-weight: 600;
+		color: rgb(var(--fg-muted));
+		cursor: pointer;
+		border: 1px solid transparent;
+		transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+	}
+	.studio-cam-btn:hover {
+		color: rgb(var(--fg));
+		background: rgb(var(--fg) / 0.06);
+	}
+	.studio-cam-btn-active {
+		background: rgb(var(--brand-500) / 0.14);
+		border-color: rgb(var(--brand-400) / 0.35);
+		color: rgb(var(--brand-300));
+	}
+	.studio-icon-btn {
+		display: grid;
+		place-items: center;
+		width: 32px;
+		height: 32px;
+		border-radius: 9px;
+		color: rgb(var(--fg-muted));
+		cursor: pointer;
+		transition: background-color 140ms ease, color 140ms ease, transform 100ms ease;
+	}
+	.studio-icon-btn:hover {
+		background: rgb(var(--fg) / 0.08);
+		color: rgb(var(--fg));
+	}
+	.studio-icon-btn:active {
+		transform: scale(0.94);
+	}
+	.studio-model-btn {
+		display: flex;
+		width: 100%;
+		align-items: center;
+		gap: 12px;
+		padding: 10px 12px;
+		border-radius: 14px;
+		border: 1px solid rgb(var(--fg) / 0.11);
+		background: rgb(var(--bg-subtle) / 0.6);
+		cursor: pointer;
+		transition: border-color 150ms ease, background-color 150ms ease, transform 120ms ease;
+	}
+	.studio-model-btn:hover {
+		border-color: rgb(var(--brand-400) / 0.42);
+		background: rgb(var(--bg-subtle) / 0.92);
+	}
+	.studio-model-btn:active {
+		transform: scale(0.99);
+	}
+	.studio-model-icon {
+		display: grid;
+		place-items: center;
+		width: 32px;
+		height: 32px;
+		flex-shrink: 0;
+		border-radius: 10px;
+		border: 1px solid rgb(var(--brand-400) / 0.25);
+		background: rgb(var(--brand-500) / 0.12);
+		color: rgb(var(--brand-400));
 	}
 	.studio-collection-heading {
 		border-bottom: 1px solid rgb(var(--fg) / 0.08);

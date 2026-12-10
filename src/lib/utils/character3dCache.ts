@@ -1,14 +1,53 @@
 import type { SkinViewer } from "skinview3d";
 import type { Mesh, MeshStandardMaterial, Texture } from "three";
-import { authResolveTexture } from "$lib/api/auth";
+import { get as idbGet, set as idbSet, del as idbDel, keys as idbKeys } from "idb-keyval";
+import { authResolveTexture, invalidateTextureCache } from "$lib/api/auth";
 import { loadTextureImage, textureCanvas, inferSkinModelType, classifyTexture } from "$lib/utils/textureImage";
 
 const PORTAL_APPEARANCE_BASE = "https://luxmc-official-3.sldz.shop/api/appearance";
+const IDB_RENDER_PREFIX = "luxmc_c3d_v1:";
+const IDB_RENDER_TTL_MS = 5 * 60 * 1000;
 
-const renderCache = new Map<string, string>();
+const renderCache = new Map<string, { at: number; dataUrl: string }>();
 const inFlight = new Map<string, Promise<string>>();
 const skinDataCache = new Map<string, { at: number; dataUrl: string; slim?: boolean; headDataUrl?: string; capeUrl?: string }>();
 const skinDataInFlight = new Map<string, Promise<{ dataUrl: string; slim?: boolean; headDataUrl?: string; capeUrl?: string }>>();
+
+export function invalidatePlayerSkinCache(username?: string): void {
+	if (!username) {
+		renderCache.clear();
+		skinDataCache.clear();
+		invalidateTextureCache();
+		void idbKeys()
+			.then((allKeys) => {
+				for (const k of allKeys) {
+					if (typeof k === "string" && k.startsWith(IDB_RENDER_PREFIX)) void idbDel(k).catch(() => {});
+				}
+			})
+			.catch(() => {});
+	} else {
+		const target = username.trim().toLowerCase();
+		for (const key of renderCache.keys()) {
+			if (key.includes(`|${target}|`)) renderCache.delete(key);
+		}
+		for (const key of skinDataCache.keys()) {
+			if (key.startsWith(`${target}|`)) skinDataCache.delete(key);
+		}
+		void idbKeys()
+			.then((allKeys) => {
+				for (const k of allKeys) {
+					if (typeof k === "string" && k.startsWith(IDB_RENDER_PREFIX) && k.includes(`|${target}|`)) {
+						void idbDel(k).catch(() => {});
+					}
+				}
+			})
+			.catch(() => {});
+		invalidateTextureCache(target);
+	}
+	if (typeof window !== "undefined") {
+		window.dispatchEvent(new CustomEvent("luxmc-skin-updated", { detail: { username: username?.trim() || "" } }));
+	}
+}
 
 function extractSkinHeadDataUrl(skinCanvas: HTMLCanvasElement): string | undefined {
 	try {
@@ -208,13 +247,14 @@ function storeSkinCache(key: string, entry: { dataUrl: string; slim?: boolean; h
 }
 
 async function fetchPortalCape(username: string, parentSignal: AbortSignal): Promise<string | undefined> {
-	const url = `${PORTAL_APPEARANCE_BASE}/${encodeURIComponent(username)}?asset=cape`;
+	const bucket = Math.floor(Date.now() / 15000);
+	const url = `${PORTAL_APPEARANCE_BASE}/${encodeURIComponent(username)}?asset=cape&_t=${bucket}`;
 	const timeoutCtrl = new AbortController();
 	const onParentAbort = () => timeoutCtrl.abort();
 	parentSignal.addEventListener("abort", onParentAbort, { once: true });
 	const timer = setTimeout(() => timeoutCtrl.abort(), 3500);
 	try {
-		const res = await fetch(url, { method: "GET", mode: "cors", signal: timeoutCtrl.signal });
+		const res = await fetch(url, { method: "GET", mode: "cors", cache: "no-store", signal: timeoutCtrl.signal });
 		if (res.ok) {
 			const buffer = await res.arrayBuffer();
 			if (buffer.byteLength && buffer.byteLength <= 1024 * 1024) {
@@ -236,7 +276,8 @@ async function fetchPortalAppearance(
 	username: string,
 	parentSignal: AbortSignal
 ): Promise<{ dataUrl: string; slim?: boolean; headDataUrl?: string; capeUrl?: string } | null> {
-	const url = `${PORTAL_APPEARANCE_BASE}/${encodeURIComponent(username)}?asset=skin`;
+	const bucket = Math.floor(Date.now() / 15000);
+	const url = `${PORTAL_APPEARANCE_BASE}/${encodeURIComponent(username)}?asset=skin&_t=${bucket}`;
 	const timeoutCtrl = new AbortController();
 	const onParentAbort = () => timeoutCtrl.abort();
 	parentSignal.addEventListener("abort", onParentAbort, { once: true });
@@ -245,6 +286,7 @@ async function fetchPortalAppearance(
 		const res = await fetch(url, {
 			method: "GET",
 			mode: "cors",
+			cache: "no-store",
 			signal: timeoutCtrl.signal
 		});
 		if (res.ok) {
@@ -360,7 +402,7 @@ export async function resolveRemotePlayerSkin(
 	const skinKey = shortKey(explicitSkinUrl);
 	const cacheKey = `${username.toLowerCase()}|${skinKey}|${avatarKey}`;
 	const cached = skinDataCache.get(cacheKey);
-	const ttl = cached?.dataUrl === "/steve.png" ? 90000 : 180000;
+	const ttl = cached?.dataUrl === "/steve.png" ? 20000 : 30000;
 	if (cached && Date.now() - cached.at < ttl) {
 		return { dataUrl: cached.dataUrl, slim: cached.slim, headDataUrl: cached.headDataUrl, capeUrl: cached.capeUrl };
 	}
@@ -460,11 +502,18 @@ export function renderCharacter3D(
 	const skinKey = shortKey(explicitSkinUrl);
 	const key = `v9|${username.toLowerCase()}|${skinKey}|${slim === undefined ? "auto" : slim ? "slim" : "classic"}|${avatarKey}`;
 	const cached = renderCache.get(key);
-	if (cached) return Promise.resolve(cached);
+	if (cached && Date.now() - cached.at < 30000) return Promise.resolve(cached.dataUrl);
 	const existing = inFlight.get(key);
 	if (existing) return existing;
 
 	const task: Promise<string> = (async (): Promise<string> => {
+		try {
+			const persisted = await idbGet<{ at: number; dataUrl: string }>(`${IDB_RENDER_PREFIX}${key}`);
+			if (persisted?.dataUrl && Date.now() - persisted.at < IDB_RENDER_TTL_MS) {
+				renderCache.set(key, persisted);
+				return persisted.dataUrl;
+			}
+		} catch {}
 		const controller = new AbortController();
 		const resolved = await resolveRemotePlayerSkin(username, explicitSkinUrl, avatarUrl);
 		const img = await loadTextureImage(resolved.dataUrl, controller.signal, 4000);
@@ -519,7 +568,9 @@ export function renderCharacter3D(
 						const firstKey = renderCache.keys().next().value;
 						if (firstKey) renderCache.delete(firstKey);
 					}
-					renderCache.set(key, dataUrl);
+					const entry = { at: Date.now(), dataUrl };
+					renderCache.set(key, entry);
+					void idbSet(`${IDB_RENDER_PREFIX}${key}`, entry).catch(() => {});
 				}
 				return dataUrl;
 			});

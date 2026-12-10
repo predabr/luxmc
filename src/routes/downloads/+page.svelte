@@ -164,6 +164,21 @@
 		activeDrive = list.find((drive) => root.path.toLowerCase().startsWith(drive.path.toLowerCase()));
 	}
 
+	const visibleDrives = $derived.by(() => {
+		const seen = new Set<string>();
+		const out: typeof drives = [];
+		const ignored = new Set(["/boot", "/boot/efi", "/root", "/srv", "/var/cache", "/var/log", "/var/tmp", "/tmp", "/home"]);
+		for (const drive of drives) {
+			const clean = drive.path.replace(/\/+$/, "") || "/";
+			if (ignored.has(clean) && clean !== activeDrive?.path?.replace(/\/+$/, "")) continue;
+			const sig = `${drive.totalBytes}:${Math.round(drive.freeBytes / (1024 * 1024 * 64))}`;
+			if (seen.has(sig) && clean !== activeDrive?.path?.replace(/\/+$/, "")) continue;
+			seen.add(sig);
+			out.push(drive);
+		}
+		return out;
+	});
+
 	async function openDownloadsFolder(): Promise<void> {
 		if (!rootPath) return;
 		rootError = "";
@@ -427,12 +442,12 @@
 					<p class="storage-error">{rootError}</p>
 				{/if}
 
-				{#if drives.length > 1}
+				{#if visibleDrives.length > 1}
 					<div class="storage-divider"></div>
 					<div class="drive-list">
-						{#each drives as drive (drive.path)}
+						{#each visibleDrives as drive (drive.path)}
 							<div class="drive-row" class:selected={drive.path === activeDrive?.path}>
-								<span class="drive-name">{drive.path.replace("\\", "").replace(":", "")}:</span>
+								<span class="drive-name">{drive.path === "/" ? "Sistema (/)" : drive.path.replace("\\", "").replace(":", "")}</span>
 								<span class="drive-free">{formatBytes(drive.freeBytes)} livres</span>
 							</div>
 						{/each}
@@ -604,9 +619,10 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1.65fr) minmax(290px, 0.9fr);
 		gap: 16px;
-		align-items: start;
+		align-items: stretch;
 	}
-	.main-col, .side-col { display: flex; flex-direction: column; gap: 14px; }
+	.main-col, .side-col { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+	.chart-card { flex: 1; display: flex; flex-direction: column; justify-content: space-between; min-height: 300px; }
 
 	.hero {
 		display: flex;
@@ -733,16 +749,17 @@
 	.idle-hint { margin-top: 5px; font-size: 12px; color: rgb(var(--fg-muted)); }
 
 	.card {
-		padding: 18px;
-		border-radius: 14px;
-		background: rgb(var(--bg-elevated) / 0.72);
+		padding: 20px;
+		border-radius: 18px;
+		border: 1px solid rgb(var(--fg) / 0.08);
+		background: rgb(var(--bg-elevated) / 0.82);
 	}
 
 	.storage-panel {
-		padding: 18px;
-		border-radius: 14px;
-		background: rgb(var(--bg-elevated) / 0.62);
-		border: none;
+		padding: 20px;
+		border-radius: 18px;
+		background: rgb(var(--bg-elevated) / 0.78);
+		border: 1px solid rgb(var(--fg) / 0.08);
 		box-shadow: none;
 	}
 

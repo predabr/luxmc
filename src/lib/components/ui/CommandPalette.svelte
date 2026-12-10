@@ -112,8 +112,8 @@
 					state: privateMode ? "Luxmc Launcher" : `Minecraft ${verId} · ${targetProfile.loader.toUpperCase()}`,
 					largeText: privateMode ? "Minecraft via Luxmc" : targetProfile.name,
 					largeImage: privateMode
-						? "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png?v=4.1.0"
-						: targetProfile.icon || "grass",
+						? "https://luxmc-official-3.sldz.shop/assets/logo.png?v=4.1.8"
+						: targetProfile.icon || "https://luxmc-official-3.sldz.shop/assets/logo.png?v=4.1.8",
 					smallImage: "grass",
 					smallText: `Luxmc · ${targetProfile.loader.toUpperCase()}`,
 					startTime: Math.floor(Date.now() / 1000),

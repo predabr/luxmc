@@ -5,6 +5,7 @@ import { account, saveCurrentAccount } from "./account.svelte";
 
 let pendingSave: Promise<void> = Promise.resolve();
 import { primeAvatar } from "$lib/utils/avatarCache";
+import { invalidatePlayerSkinCache } from "$lib/utils/character3dCache";
 
 export async function saveAppearance(skinUrl: string, variant: "classic" | "slim", capeUrl: string | null, avatarUrl?: string): Promise<void> {
     const current = account.value;
@@ -26,6 +27,7 @@ export async function saveAppearance(skinUrl: string, variant: "classic" | "slim
     const updated = { ...account.value, id: persistedId, skinUrl, skinVariant: variant, capeUrl, ...(avatarUrl ? { avatarUrl } : {}) };
     account.value = updated;
     await saveCurrentAccount(updated);
+    invalidatePlayerSkinCache(current.username);
     return request;
 }
 

@@ -5,11 +5,11 @@ use crate::core::auth::AuthService;
 static SHARED_HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
         .user_agent(concat!("Luxmc/", env!("CARGO_PKG_VERSION")))
-        .pool_max_idle_per_host(32)
+        .pool_max_idle_per_host(48)
         .tcp_nodelay(true)
         .tcp_keepalive(std::time::Duration::from_secs(30))
         .http2_adaptive_window(true)
-        .connect_timeout(std::time::Duration::from_secs(15))
+        .connect_timeout(std::time::Duration::from_secs(10))
         .read_timeout(std::time::Duration::from_secs(60))
         .build()
         .unwrap_or_else(|_| reqwest::Client::new())

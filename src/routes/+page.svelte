@@ -448,14 +448,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					details: privateMode ? "Jogando Minecraft" : targetProfile.name,
 					state: privateMode ? "Luxmc Launcher" : `Minecraft ${verId} · ${targetProfile.loader.toUpperCase()}`,
 					largeText: privateMode ? "Minecraft via Luxmc" : targetProfile.name,
-					largeImage: privateMode ? "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png?v=4.1.0" : (targetProfile.icon || "grass"),
+					largeImage: privateMode ? "https://luxmc-official-3.sldz.shop/assets/logo.png?v=4.1.8" : (targetProfile.icon || "https://luxmc-official-3.sldz.shop/assets/logo.png?v=4.1.8"),
 					smallImage: "grass",
 					smallText: `Luxmc · ${targetProfile.loader.toUpperCase()}`,
 					startTime: Math.floor(Date.now() / 1000),
 					clientId: settings.value.discordClientId || undefined,
 					buttons: [
 						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
-						{ label: uiText("ui.d4fb4e24ae3c7a8f"), url: "https://luxmc-official-3.sldz.shop/#download" }
+						{ label: "Discord Oficial", url: "https://discord.gg/ddXZSgEd" }
 					]
 				}).catch(() => {});
 			}
@@ -678,10 +678,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				<button type="button" class="login-icon-btn" onclick={() => (showMsClientIdModal = true)} title={uiText('ui.563dfb14d03e1d7f')}>
 					<User class="h-4 w-4" />
 					<span>Conta</span>
-				</button>
-				<button type="button" class="login-icon-btn" onclick={() => goto('/settings')} title="Configurações do launcher">
-					<Settings class="h-4 w-4" />
-					<span>Configurações</span>
 				</button>
 			</div>
 		</div>

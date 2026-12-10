@@ -314,7 +314,13 @@
 		friendsState.me ? `${friendsState.me.username}#${friendsState.me.id.slice(0, 8)}` : ""
 	);
 
-	const partyEmptySlots = $derived(Math.max(0, 4 - voiceChat.participants.length));
+	const partyEmptySlots = $derived(
+		voiceChat.participants.length + 1 >= 10
+			? 0
+			: voiceChat.participants.length < 4
+				? 4 - voiceChat.participants.length
+				: 1
+	);
 
 	let editingStatus = $state(false);
 	let statusDraft = $state("");
@@ -699,7 +705,9 @@
 											>
 												<Character3DAvatar
 													username={member.username}
-													avatarUrl={member.avatarUrl}
+													skinUrl={member.relationship === "self" ? selfSkinUrl : null}
+													slim={member.relationship === "self" ? selfSlim : undefined}
+													avatarUrl={member.relationship === "self" ? (selfAvatarUrl || member.avatarUrl) : member.avatarUrl}
 													status={member.status}
 													liveMini={false}
 													headSizeClass="h-11 w-11"
@@ -869,7 +877,7 @@
 						<div class="flex items-center justify-between gap-2">
 							<h2 class="text-sm font-bold tracking-tight text-fg">{uiText("socialUi.yourParty")}</h2>
 							<span class="rounded-xs border border-fg/12 bg-bg-subtle/70 px-2 py-0.5 font-mono text-[10px] font-semibold text-fg-muted">
-								{Math.min(5, voiceChat.participants.length + 1)}/5
+								{Math.min(10, voiceChat.participants.length + 1)}/10
 							</span>
 						</div>
 						<div class="friends-surface space-y-3.5 rounded-md border border-fg/12 p-4">
@@ -915,7 +923,7 @@
 									</div>
 								</button>
 
-								{#each voiceChat.participants.slice(0, 4) as peer, peerIdx (peer.id)}
+								{#each voiceChat.participants.slice(0, 9) as peer, peerIdx (peer.id)}
 									{@const peerCardBanner = peer.banner || friendsState.list.find((f) => f.id === peer.id)?.cardBackground || ""}
 									<button
 										type="button"

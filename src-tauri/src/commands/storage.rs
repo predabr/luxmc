@@ -254,7 +254,17 @@ fn collect_report(base: &Path, root: &Path, config: &Path, cache: &Path, local: 
         let path = if !profile.game_dir.is_empty() && configured.is_dir() { configured } else { base.join("instances").join(&profile.id).join(".minecraft") };
         add(&mut scan,"external_instances", &path);
         log_roots.extend([path.join("logs"),path.join("crash-reports")]);
-        instance_items.push(InstanceStorageInfo { id: profile.id, name: profile.name, mc_version: profile.mc_version, loader: profile.loader, icon: profile.icon, bytes: scan.instance_size(&path), path: path.to_string_lossy().into_owned() });
+        let mut inst_bytes = scan.instance_size(&path);
+        if !profile.mc_version.is_empty() {
+            let ver_base = base.join("versions").join(&profile.mc_version);
+            let ver_root = root.join("versions").join(&profile.mc_version);
+            if ver_base.is_dir() {
+                inst_bytes = inst_bytes.saturating_add(scan.logical_size(&ver_base));
+            } else if ver_root.is_dir() {
+                inst_bytes = inst_bytes.saturating_add(scan.logical_size(&ver_root));
+            }
+        }
+        instance_items.push(InstanceStorageInfo { id: profile.id, name: profile.name, mc_version: profile.mc_version, loader: profile.loader, icon: profile.icon, bytes: inst_bytes, path: path.to_string_lossy().into_owned() });
     }
     for mut instance in bedrock {
         let path = PathBuf::from(&instance.path);

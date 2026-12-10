@@ -287,6 +287,7 @@ pub struct LaunchDefaults {
     pub java_path: Option<String>,
     pub jvm_args: Option<String>,
     pub mangohud: Option<bool>,
+    pub gamemode: Option<bool>,
 }
 
 pub struct GameLauncher {
@@ -953,12 +954,15 @@ impl GameLauncher {
             };
 
             #[cfg(target_os = "linux")]
+            let auto_gamemode = self.defaults.gamemode != Some(false)
+                && (profile.use_gamemode || crate::core::linux::gamemode::is_gamemode_available());
+            #[cfg(target_os = "linux")]
             let mut wrappers: Vec<&str> = Vec::new();
             #[cfg(target_os = "linux")]
             {
-                if profile.use_gamemode && which::which("gamemoderun").is_ok() {
+                if auto_gamemode && which::which("gamemoderun").is_ok() {
                     wrappers.push("gamemoderun");
-                    self.emit_log("GameMode ativo para esta instância.");
+                    self.emit_log("GameMode detectado no Linux e ativado automaticamente para esta instância.");
                 }
                 if (profile.use_mangohud || self.defaults.mangohud == Some(true)) && which::which("mangohud").is_ok() {
                     wrappers.push("mangohud");
@@ -1212,18 +1216,18 @@ impl GameLauncher {
                 }
             }
 
-            if profile.use_gamemode && which::which("gamemoderun").is_err() {
-                let gamemode_libs = [
-                    "/usr/lib/libgamemodeauto.so.0",
-                    "/usr/lib64/libgamemodeauto.so.0",
-                    "/usr/lib/x86_64-linux-gnu/libgamemodeauto.so.0",
-                ];
-                for lib in gamemode_libs {
-                    if std::path::Path::new(lib).exists() {
-                        cmd.env("LD_PRELOAD", lib);
-                        self.emit_log(&format!("GameMode ativo via preload: {}", lib));
-                        break;
-                    }
+            let auto_gamemode = self.defaults.gamemode != Some(false)
+                && (profile.use_gamemode || crate::core::linux::gamemode::is_gamemode_available());
+            if auto_gamemode && which::which("gamemoderun").is_err() {
+                if let Some(lib) = crate::core::linux::gamemode::find_gamemode_preload() {
+                    let preload = match std::env::var("LD_PRELOAD") {
+                        Ok(existing) if !existing.trim().is_empty() && !existing.contains(lib) => {
+                            format!("{}:{}", lib, existing)
+                        }
+                        _ => lib.to_string(),
+                    };
+                    cmd.env("LD_PRELOAD", preload);
+                    self.emit_log(&format!("GameMode ativo automaticamente via preload: {}", lib));
                 }
             }
         }
@@ -1246,7 +1250,8 @@ impl GameLauncher {
 
         crate::commands::optimizer::optimizer_trim_memory();
 
-        if pid > 0 && profile.use_gamemode {
+        #[cfg(target_os = "linux")]
+        if pid > 0 && self.defaults.gamemode != Some(false) && (profile.use_gamemode || crate::core::linux::gamemode::is_gamemode_available()) {
             tokio::spawn(async move {
                 crate::core::linux::gamemode::request_gamemode_for_pid(pid).await;
             });
@@ -1948,12 +1953,8 @@ impl GameLauncher {
             || effective_mod_count >= 32;
 
         let is_pvp = profile.clean_mc_version().starts_with("1.8") || profile.clean_mc_version().starts_with("1.7");
-        let ram_mb = if let Some(manual) = profile.ram_mb.or(self.defaults.ram_mb) {
+        let raw_ram_mb = if let Some(manual) = profile.ram_mb.or(self.defaults.ram_mb) {
             if manual > 0 {
-                self.emit_log(&format!(
-                    "Luxmc RAM: {}MB alocados (configurado pelo usuário)",
-                    manual
-                ));
                 manual
             } else {
                 self.compute_auto_ram(is_heavy_modded, is_pvp, effective_mod_count)
@@ -1961,6 +1962,23 @@ impl GameLauncher {
         } else {
             self.compute_auto_ram(is_heavy_modded, is_pvp, effective_mod_count)
         }.max(256);
+
+        let total_system_mb = crate::core::optimizer::get_total_memory_mb();
+        let os_guard_mb = if total_system_mb >= 16384 { 3072 } else if total_system_mb >= 8192 { 2048 } else { 1536 };
+        let safe_max_mb = (total_system_mb - os_guard_mb).max(1024);
+        let ram_mb = if raw_ram_mb > safe_max_mb && total_system_mb > 0 {
+            self.emit_log(&format!(
+                "Luxmc RAM: {}MB excede o limite seguro do sistema ({}MB de {}MB totais). Ajustado automaticamente para {}MB para evitar crash de memória nativa (hs_err).",
+                raw_ram_mb, safe_max_mb, total_system_mb, safe_max_mb
+            ));
+            safe_max_mb
+        } else {
+            self.emit_log(&format!(
+                "Luxmc RAM: {}MB alocados",
+                raw_ram_mb
+            ));
+            raw_ram_mb
+        };
 
         let clean_ver = profile.clean_mc_version();
         let mut effective_java_major = detail.java_major_version().max(
@@ -1992,6 +2010,7 @@ impl GameLauncher {
         } else {
             let mut optimized = crate::core::optimizer::generate_client_flags_for(ram_mb.max(0) as u64, is_heavy_modded);
             if effective_java_major >= 17 {
+                optimized.push("-XX:+TieredCompilation".into());
                 optimized.push("-XX:+OptimizeStringConcat".into());
                 optimized.push("-XX:+UseStringDeduplication".into());
                 if ram_mb >= 2048 {
@@ -2337,6 +2356,7 @@ mod tests {
             java_path: None,
             jvm_args: Some("-DdefaultProp=true".into()),
             mangohud: Some(true),
+            gamemode: None,
         };
         let launcher = super::GameLauncher::new(
             crate::core::downloader::DownloadManager::new(http.clone(), path.clone()),

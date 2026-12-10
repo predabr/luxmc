@@ -277,11 +277,15 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		}
 	]);
 
-	let selectedTab = $state<"news" | "launcher" | "changelog">("news");
-    const officialNews: LauncherArticle[] = $derived(selectedTab === "launcher" ? launcherNews : newsState.items.map(item => ({
-        ...item, tag: item.category, tagColor: "text-emerald-400 bg-emerald-500/10 border-emerald-500/30", highlights: [],
-        date: new Date(`${item.date}T12:00:00Z`).toLocaleDateString(currentUiLocale(), { timeZone: "UTC" })
-    })));
+	const officialNews: LauncherArticle[] = $derived(
+		newsState.items.map((item) => ({
+			...item,
+			tag: item.category,
+			tagColor: "text-emerald-400 bg-emerald-500/10 border-emerald-500/30",
+			highlights: [],
+			date: new Date(`${item.date}T12:00:00Z`).toLocaleDateString(currentUiLocale(), { timeZone: "UTC" })
+		}))
+	);
 
 	async function openWebsite(url?: string) {
 		const target = url || "https://luxmc-official-3.sldz.shop";
@@ -324,35 +328,11 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		</div>
 	</header>
 
-	<div class="flex items-center gap-1.5 p-1.5 rounded-md bg-bg-elevated border border-fg/10 w-fit" role="tablist">
-		<button
-			type="button"
-			role="tab"
-			aria-selected={selectedTab === "news"}
-			onclick={() => selectedTab = "news"}
-			class="px-4 py-2 rounded-sm text-xs font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {selectedTab === 'news' ? 'bg-brand-500/18 text-brand-300 shadow-sm' : 'text-fg/60 hover:text-fg'}"
-		>
-			{uiText("ui.71651d2d36a58ca8")}{newsState.items.length})
-		</button>
-        <button type="button" role="tab" aria-selected={selectedTab === "launcher"} onclick={() => selectedTab = "launcher"} class="px-4 py-2 rounded-sm text-xs font-bold transition-colors cursor-pointer {selectedTab === 'launcher' ? 'bg-brand-500/18 text-brand-300' : 'text-fg/60 hover:text-fg'}">{uiText("ui.c95fb566afc11204")}{launcherNews.length})</button>
-		<button
-			type="button"
-			role="tab"
-			aria-selected={selectedTab === "changelog"}
-			onclick={() => selectedTab = "changelog"}
-			class="px-4 py-2 rounded-sm text-xs font-bold transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {selectedTab === 'changelog' ? 'bg-brand-500/18 text-brand-300 shadow-sm' : 'text-fg/60 hover:text-fg'}"
-		>
-			{uiText("ui.287076c525481ecf")}
-		</button>
+	<div class="flex flex-wrap items-center justify-between gap-3 text-xs text-fg-muted" role="status">
+		<span>{newsState.loading ? uiText("ui.d449a2691da0e880") : newsState.error || (newsState.offline ? uiText("ui.9198ccb48ed7bd1c") : uiText("ui.72ac8ad3be3dd73b", {arg0: (new Date(newsState.updatedAt).toLocaleTimeString(currentUiLocale()))}))}</span>
+		<button type="button" class={launcherButton({ variant: "ghost", size: "sm", class: "luxmc-control" })} disabled={newsState.loading} onclick={() => newsState.load(true)}>{uiText("ui.8f1e47af1f2c6d7f")}</button>
 	</div>
-
-	{#if selectedTab !== "changelog"}
-        {#if selectedTab === "news"}
-            <div class="flex flex-wrap items-center justify-between gap-3 text-xs text-fg-muted" role="status">
-                <span>{newsState.loading ? uiText("ui.d449a2691da0e880") : newsState.error || (newsState.offline ? uiText("ui.9198ccb48ed7bd1c") : uiText("ui.72ac8ad3be3dd73b", {arg0: (new Date(newsState.updatedAt).toLocaleTimeString(currentUiLocale()))}))}</span>
-                <button type="button" class={launcherButton({ variant: "ghost", size: "sm", class: "luxmc-control" })} disabled={newsState.loading} onclick={() => newsState.load(true)}>{uiText("ui.8f1e47af1f2c6d7f")}</button>
-            </div>
-        {/if}
+	{#if true}
 		{#if officialNews.length > 0}
 			{@const featured = officialNews[0]}
 			<article class="rounded-2xl bg-bg-elevated border border-brand-400/25 shadow-elevated relative overflow-hidden group flex flex-col lg:flex-row">

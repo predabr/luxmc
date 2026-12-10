@@ -485,7 +485,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				? "https://raw.githubusercontent.com/predabr/luxmc/main/build/modpack_cobblemon.webp"
 				: pNameLower.includes("fabulously optimized") || pNameLower.includes("fo")
 				? "https://raw.githubusercontent.com/predabr/luxmc/main/build/modpack_fo.webp"
-				: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png?v=4.1.0";
+				: "https://luxmc-official-3.sldz.shop/assets/logo.png?v=4.1.8";
 
 			if (settings.value.discordRpc !== false) {
 				const privateMode = Boolean(settings.value.hideDiscordDetails || settings.value.streamerMode);
@@ -494,14 +494,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					details: privateMode ? "Jogando Minecraft" : p.name,
 					state: privateMode ? "Luxmc Launcher" : `Minecraft ${verId} · ${p.loader ? p.loader.toUpperCase() : "Vanilla"}`,
 					largeText: privateMode ? "Minecraft via Luxmc" : p.name,
-					largeImage: privateMode ? "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png?v=4.1.0" : modpackCover,
+					largeImage: privateMode ? "https://luxmc-official-3.sldz.shop/assets/logo.png?v=4.1.8" : modpackCover,
 					smallImage: "grass",
 					smallText: `Luxmc · ${p.loader || "Vanilla"}`,
 					startTime: Math.floor(Date.now() / 1000),
 					clientId: settings.value.discordClientId || undefined,
 					buttons: [
 						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
-						{ label: uiText("ui.d4fb4e24ae3c7a8f"), url: "https://luxmc-official-3.sldz.shop/#download" }
+						{ label: "Discord Oficial", url: "https://discord.gg/ddXZSgEd" }
 					]
 				}).catch(() => {});
 			}
@@ -522,9 +522,26 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	} | null>(null);
 	let editName = $state("");
 	let editVersion = $state("");
+	let lastEditVersion = $state("");
 	let editIcon = $state("grass_block");
 	let editJvmArgs = $state("");
 	let editSaving = $state(false);
+
+	function replaceVersionInInstanceName(name: string, oldVer: string, newVer: string): string {
+		const trimmed = name.trim();
+		if (!oldVer || !newVer || oldVer === newVer) return trimmed;
+		const escaped = oldVer.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const pattern = new RegExp(`(^|[^0-9A-Za-z._-])${escaped}(?=$|[^0-9A-Za-z._-])`, "g");
+		return pattern.test(trimmed) ? trimmed.replace(pattern, `$1${newVer}`) : trimmed;
+	}
+
+	$effect(() => {
+		if (!editingInstance || !editVersion) return;
+		if (lastEditVersion && editVersion !== lastEditVersion) {
+			editName = replaceVersionInInstanceName(editName, lastEditVersion, editVersion);
+		}
+		lastEditVersion = editVersion;
+	});
 
 	function openEditInstance(p: Profile) {
 		ensureModalData();
@@ -534,6 +551,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		};
 		editName = p.name;
 		editVersion = p.mcVersion;
+		lastEditVersion = p.mcVersion;
 		editIcon = p.icon || "grass_block";
 		editJvmArgs = p.jvmArgs || "";
 	}
@@ -541,11 +559,12 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	async function saveEditInstance() {
 		if (!editingInstance || !editName.trim()) return;
 		editSaving = true;
+		const resolvedName = replaceVersionInInstanceName(editName, editingInstance.mcVersion, editVersion);
 		try {
 			await api.invoke("profiles_update", {
 				input: {
 					id: editingInstance.id,
-					name: editName.trim(),
+					name: resolvedName,
 					mcVersion: editVersion,
 					icon: editIcon,
 					...(editingInstance.ramMb !== undefined ? { ramMb: editingInstance.ramMb } : {}),
@@ -553,7 +572,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				}
 			});
 			profiles.update(editingInstance.id, {
-				name: editName.trim(),
+				name: resolvedName,
 				mcVersion: editVersion,
 				icon: editIcon,
 				...(editingInstance.ramMb !== undefined ? { ramMb: editingInstance.ramMb } : {}),

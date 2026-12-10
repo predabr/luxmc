@@ -533,6 +533,7 @@ async fn load_launch_defaults(db: &crate::db::Db) -> crate::core::launcher::Laun
         java_path: value.get("javaPath").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned),
         jvm_args: value.get("jvmArgs").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned),
         mangohud: value.get("mangohud").and_then(|v| v.as_bool()),
+        gamemode: value.get("gamemode").and_then(|v| v.as_bool()),
     }
 }
 

@@ -30,6 +30,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { afterNavigate } from "$app/navigation";
 	import Sidebar from "$lib/components/layout/Sidebar.svelte";
 	import ProfileModal from "$lib/components/profile/ProfileModal.svelte";
+	import SettingsModal from "$lib/components/settings/SettingsModal.svelte";
+	import GithubStarModal from "$lib/components/ui/GithubStarModal.svelte";
     import { publicProfile } from '$lib/stores/publicProfile.svelte';
     let publicProfileLoaded=$state(false);
     function loadPublicProfile() {return import('$lib/components/friends/PublicProfileModal.svelte').then(module=>{publicProfileLoaded=true;return module;});}
@@ -288,6 +290,17 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	});
 	let initialized = $state(false);
 	let showSplash = $state(true);
+	let showGithubStarModal = $state(false);
+
+	function handleCutsceneComplete() {
+		showSplash = false;
+		appState.showCutscene = false;
+		try {
+			if (localStorage.getItem("luxmc_github_star_prompt_seen_v1") !== "1") {
+				showGithubStarModal = true;
+			}
+		} catch {}
+	}
 	let shieldInfection = $state<{ threats: import("$lib/api/types").ShieldThreat[]; instanceName: string | null } | null>(null);
 	function dismissInfectionToCatalog() {
 		shieldInfection = null;
@@ -298,7 +311,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		setToastInstance(toastsInstance);
 		return () => setToastInstance(null);
 	});
-    const LUXMC_PRESENCE_IMAGE = "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png";
+    const LUXMC_PRESENCE_IMAGE = "https://luxmc-official-3.sldz.shop/assets/logo.png?v=4.1.8";
 
     let latestDiscordActivity: Exclude<Parameters<typeof discordSetActivity>[0], string | undefined> | null = null;
     function updateDiscordActivity(activity: Exclude<Parameters<typeof discordSetActivity>[0], string | undefined>) {
@@ -542,7 +555,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					details: "No Menu Principal",
 					state: `Luxmc v${APP_VERSION}`,
 					largeText: "Luxmc Launcher",
-					largeImage: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png?v=4.1.0",
+					largeImage: LUXMC_PRESENCE_IMAGE,
 					smallImage: "grass",
 					smallText: `Luxmc v${APP_VERSION}`,
 					startTime: launcherStartTime,
@@ -643,7 +656,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					details: "No Menu Principal",
 					state: `Luxmc v${APP_VERSION}`,
 					largeText: "Luxmc Launcher",
-					largeImage: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png?v=4.1.0",
+					largeImage: LUXMC_PRESENCE_IMAGE,
 					smallImage: "grass",
 					smallText: `Luxmc v${APP_VERSION}`,
 					startTime: launcherStartTime,
@@ -716,7 +729,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				startTime: gameStartTime || launcherStartTime,
 				buttons: [
 					{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
-					{ label: uiText("common.download"), url: "https://luxmc-official-3.sldz.shop/#download" }
+					{ label: "Discord Oficial", url: "https://discord.gg/ddXZSgEd" }
 				]
 			}).catch(() => {});
 		});
@@ -1091,7 +1104,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		ready={initialized}
 		greeting={account.value?.username ?? ""}
 		avatarUrl={account.value?.username ? (activeSkinStore.current.avatarUrl || account.value?.avatarUrl || (account.value?.uuid ? `https://mc-heads.net/avatar/${account.value.uuid}/112` : "")) : ""}
-		onComplete={() => { showSplash = false; appState.showCutscene = false; }}
+		onComplete={handleCutsceneComplete}
 	/>
 {:else if !initialized}
 	<div class="lux-window-frame flex w-full items-center justify-center bg-bg-overlay/70" in:fade={{ easing: quintOut, duration: 220 }}>
@@ -1110,9 +1123,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		<Sidebar notificationCount={0} />
 		<div class="flex h-full min-h-0 min-w-0 flex-1 flex-col relative z-10">
 			<main use:scrollActivity data-scroll-root data-refined-ui={page.url.pathname !== '/skins'} class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto {page.url.pathname === "/" ? "p-0" : "px-6 py-6"} custom-scrollbar custom-scrollbar-root relative">
-				<div use:pageMotion={page.url.pathname} data-page-route={page.url.pathname} class="mx-auto {page.url.pathname === "/" ? "" : "max-w-[1600px]"} min-h-full flex flex-col w-full">
-					{@render children?.()}
-				</div>
+				{#key page.url.pathname}
+					<div use:pageMotion={page.url.pathname} data-page-route={page.url.pathname} class="lux-route-stage mx-auto {page.url.pathname === "/" ? "" : "max-w-[1600px]"} min-h-full flex flex-col w-full">
+						{@render children?.()}
+					</div>
+				{/key}
 			</main>
 		</div>
 	</div>
@@ -1148,6 +1163,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 {#if appState.showProfileModal}
     <ProfileModal onClose={() => (appState.showProfileModal = false)} />
 {/if}
+<SettingsModal />
+<GithubStarModal open={showGithubStarModal} onClose={() => (showGithubStarModal = false)} />
 
 {#if publicProfile.open || publicProfileLoaded}
     {#await loadPublicProfile()}

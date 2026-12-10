@@ -231,11 +231,11 @@ pub async fn profiles_create(
             let raw: String = settings_row.try_get("value").unwrap_or_default();
             let parsed = serde_json::from_str::<serde_json::Value>(&raw).unwrap_or(serde_json::Value::Null);
             (
-                parsed.get("gamemode").and_then(|v| v.as_bool()).unwrap_or(cfg!(target_os = "linux")),
+                parsed.get("gamemode").and_then(|v| v.as_bool()).unwrap_or_else(crate::core::linux::gamemode::is_gamemode_available),
                 parsed.get("mangohud").and_then(|v| v.as_bool()).unwrap_or(false),
             )
         } else {
-            (cfg!(target_os = "linux"), false)
+            (crate::core::linux::gamemode::is_gamemode_available(), false)
         }
     } else {
         (cfg!(target_os = "linux"), false)
@@ -306,11 +306,27 @@ pub async fn profiles_update(
     };
 
     let now = Utc::now();
+    let new_mc_version = input
+        .mc_version
+        .map(|v| v.trim().trim_matches('\'').trim_matches('"').to_string())
+        .unwrap_or_else(|| existing.mc_version.clone());
+    let resolved_name = {
+        let base_name = input.name.unwrap_or_else(|| existing.name.clone());
+        if new_mc_version != existing.mc_version
+            && !existing.mc_version.is_empty()
+            && base_name.trim() == existing.name.trim()
+            && base_name.contains(&existing.mc_version)
+        {
+            base_name.replacen(&existing.mc_version, &new_mc_version, 1)
+        } else {
+            base_name
+        }
+    };
     let row = ProfileRow {
         id: existing.id,
-        name: input.name.unwrap_or(existing.name),
+        name: resolved_name,
         icon: input.icon.unwrap_or(existing.icon),
-        mc_version: input.mc_version.map(|v| v.trim().trim_matches('\'').trim_matches('"').to_string()).unwrap_or(existing.mc_version),
+        mc_version: new_mc_version,
         loader: input.loader.unwrap_or(existing.loader),
         loader_version: input.loader_version.unwrap_or(existing.loader_version),
         java_path: input.java_path.unwrap_or(existing.java_path),

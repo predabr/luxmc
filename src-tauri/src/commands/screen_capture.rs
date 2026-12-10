@@ -672,49 +672,68 @@ mod linux {
         let (screen_w, screen_h) = detect_primary_resolution();
 
         if is_wayland && which::which("grim").is_ok() {
-            if let Ok(out) = Command::new("grim").args(["-t", "jpeg", "-q", "75", "-"]).output() {
+            if let Ok(out) = Command::new("grim").args(["-t", "jpeg", "-q", "72", "-s", "0.75", "-"]).output() {
+                if out.status.success() && !out.stdout.is_empty() {
+                    return Ok((out.stdout, "image/jpeg", true));
+                }
+            }
+            if let Ok(out) = Command::new("grim").args(["-t", "jpeg", "-q", "72", "-"]).output() {
                 if out.status.success() && !out.stdout.is_empty() {
                     return Ok((out.stdout, "image/jpeg", true));
                 }
             }
         }
 
-        if !is_wayland {
-            if let Some(display) = std::env::var("DISPLAY").ok().filter(|d| !d.is_empty()) {
-                if which::which("ffmpeg").is_ok() {
-                    let target_w = max_w.clamp(320, screen_w.max(320) as u32);
-                    let target_h = max_h.clamp(240, screen_h.max(240) as u32);
-                    let scale_filter = format!(
-                        "scale=min(iw\\,{target_w}):min(ih\\,{target_h}):force_original_aspect_ratio=decrease"
-                    );
-                    let video_size = format!("{screen_w}x{screen_h}");
-                    if let Ok(out) = Command::new("ffmpeg")
-                        .args([
-                            "-loglevel",
-                            "error",
-                            "-f",
-                            "x11grab",
-                            "-video_size",
-                            &video_size,
-                            "-i",
-                            &display,
-                            "-vframes",
-                            "1",
-                            "-vf",
-                            &scale_filter,
-                            "-f",
-                            "image2pipe",
-                            "-vcodec",
-                            "mjpeg",
-                            "-q:v",
-                            "6",
-                            "-",
-                        ])
-                        .output()
-                    {
-                        if out.status.success() && !out.stdout.is_empty() {
-                            return Ok((out.stdout, "image/jpeg", true));
-                        }
+        if is_wayland && which::which("gst-launch-1.0").is_ok() {
+            let target_w = max_w.clamp(320, 1920);
+            let target_h = max_h.clamp(240, 1080);
+            let pipeline = format!(
+                "pipewiresrc num-buffers=1 ! videoconvert ! videoscale ! video/x-raw,width={target_w},height={target_h} ! jpegenc quality=72 ! fdsink fd=1"
+            );
+            if let Ok(out) = Command::new("sh")
+                .args(["-c", &format!("timeout 1.5 gst-launch-1.0 -q {pipeline}")])
+                .output()
+            {
+                if out.status.success() && out.stdout.len() > 256 && out.stdout[0] == 0xFF && out.stdout[1] == 0xD8 {
+                    return Ok((out.stdout, "image/jpeg", true));
+                }
+            }
+        }
+
+        if let Some(display) = std::env::var("DISPLAY").ok().filter(|d| !d.is_empty()) {
+            if which::which("ffmpeg").is_ok() {
+                let target_w = max_w.clamp(320, screen_w.max(320) as u32);
+                let target_h = max_h.clamp(240, screen_h.max(240) as u32);
+                let scale_filter = format!(
+                    "scale=min(iw\\,{target_w}):min(ih\\,{target_h}):force_original_aspect_ratio=decrease"
+                );
+                let video_size = format!("{screen_w}x{screen_h}");
+                if let Ok(out) = Command::new("ffmpeg")
+                    .args([
+                        "-loglevel",
+                        "error",
+                        "-f",
+                        "x11grab",
+                        "-video_size",
+                        &video_size,
+                        "-i",
+                        &display,
+                        "-vframes",
+                        "1",
+                        "-vf",
+                        &scale_filter,
+                        "-f",
+                        "image2pipe",
+                        "-vcodec",
+                        "mjpeg",
+                        "-q:v",
+                        "6",
+                        "-",
+                    ])
+                    .output()
+                {
+                    if out.status.success() && !out.stdout.is_empty() {
+                        return Ok((out.stdout, "image/jpeg", true));
                     }
                 }
             }
@@ -781,10 +800,13 @@ mod linux {
         let is_wayland = std::env::var("WAYLAND_DISPLAY")
             .map(|v| !v.is_empty())
             .unwrap_or(false);
+        let has_display = std::env::var("DISPLAY").map(|v| !v.is_empty()).unwrap_or(false);
         let has_tool = if is_wayland {
             which::which("grim").is_ok()
+                || which::which("gst-launch-1.0").is_ok()
                 || which::which("gnome-screenshot").is_ok()
                 || which::which("spectacle").is_ok()
+                || (has_display && which::which("ffmpeg").is_ok())
         } else {
             which::which("ffmpeg").is_ok()
                 || which::which("gnome-screenshot").is_ok()

@@ -15,6 +15,8 @@ import { getMediaServerPort, getMediaServerToken, hideSharingIndicator, listCapt
 import { createKrispPipeline, type NoiseSuppressionMode, type NoiseSuppressorHandle } from "$lib/utils/noiseSuppressor";
 export type { NoiseSuppressionMode };
 
+export const MAX_VOICE_PARTICIPANTS = 10;
+
 export type ScreenFps = 15 | 30 | 60;
 export type ScreenResolution = "720p" | "1080p" | "1440p" | "source";
 export type ScreenBitratePreset = "auto" | "1500" | "3500" | "6000" | "10000";
@@ -67,8 +69,19 @@ const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
 	{ urls: "stun:stun.l.google.com:19302" },
 	{ urls: "stun:stun1.l.google.com:19302" },
 	{ urls: "stun:stun2.l.google.com:19302" },
-	{ urls: "stun:stun.cloudflare.com:3478" }
+	{ urls: "stun:stun3.l.google.com:19302" },
+	{ urls: "stun:stun4.l.google.com:19302" },
+	{ urls: "stun:stun.cloudflare.com:3478" },
+	{ urls: "stun:global.stun.twilio.com:3478" }
 ];
+
+function isLinuxWebKitEnv(): boolean {
+	return (
+		typeof navigator !== "undefined" &&
+		/linux/i.test(navigator.userAgent || "") &&
+		!/chrome|chromium|edg/i.test(navigator.userAgent || "")
+	);
+}
 
 let activeIceServers: RTCIceServer[] = DEFAULT_ICE_SERVERS;
 let iceLoadedAt = 0;
@@ -267,11 +280,12 @@ function downsampleToInt16(input: Float32Array, fromRate: number, toRate: number
 }
 
 function startRelayAudioCapture() {
-	if (relayProcessor || !localAudioStream) return;
+	const captureStream = rawMicStream || localAudioStream;
+	if (relayProcessor || !captureStream) return;
 	const ctx = ensureAudioContext();
 	if (!ctx) return;
 	try {
-		const src = ctx.createMediaStreamSource(localAudioStream);
+		const src = ctx.createMediaStreamSource(captureStream);
 		const processor = ctx.createScriptProcessor(2048, 1, 1);
 		const silentGain = ctx.createGain();
 		silentGain.gain.value = 0;
@@ -544,12 +558,14 @@ async function connectVoiceRelay() {
 								}
 							}
 						}
+						if (localAudioStream) startRelayAudioCapture();
 					} else if (msg.type === "peer_join" && msg.userId && msg.userId !== selfId()) {
 						relayPeers.add(msg.userId);
 						const existing = participants.find((p) => p.id === msg.userId);
 						if (existing && existing.status !== "connected") {
 							upsertParticipant({ id: msg.userId, username: existing.username, status: "connected" });
 						}
+						if (localAudioStream) startRelayAudioCapture();
 					} else if (msg.type === "peer_leave" && msg.userId) {
 						relayPeers.delete(msg.userId);
 						relayPlaybackCursor.delete(msg.userId);
@@ -591,7 +607,11 @@ async function connectVoiceRelay() {
 			}
 		};
 		ws.onerror = () => {};
-	} catch {}
+	} catch {
+		if (active && roomId) {
+			relayReconnectTimer = setTimeout(() => void connectVoiceRelay(), 3000);
+		}
+	}
 }
 
 function ensureAudioUnlockListener() {
@@ -647,6 +667,7 @@ function ensureAudioContext(): AudioContext | null {
 }
 
 function tuneOpusSdp(sdp: string): string {
+	if (isLinuxWebKitEnv()) return sdp;
 	const bitrate = audioSettings.quality === "studio" ? 128000 : 64000;
 	const stereo = audioSettings.quality === "studio" ? 1 : 0;
 	const lines = sdp.split("\r\n");
@@ -703,6 +724,7 @@ function tuneOpusSdp(sdp: string): string {
 }
 
 function preferHardwareVideoCodecs(pc: RTCPeerConnection) {
+	if (isLinuxWebKitEnv()) return;
 	try {
 		if (typeof RTCRtpSender === "undefined" || typeof RTCRtpSender.getCapabilities !== "function") return;
 		const caps = RTCRtpSender.getCapabilities("video");
@@ -853,13 +875,43 @@ function startStatsPolling() {
 				.getStats()
 				.then((report) => {
 					let rttMs: number | null = null;
+					let hasSucceededPair = false;
+					let inboundAudioActive = false;
+					let inboundAudioLevel = 0;
 					report.forEach((stat) => {
-						if (stat.type === "candidate-pair" && stat.state === "succeeded" && typeof stat.currentRoundTripTime === "number") {
-							rttMs = Math.round(stat.currentRoundTripTime * 1000);
+						if (stat.type === "candidate-pair" && stat.state === "succeeded") {
+							hasSucceededPair = true;
+							if (typeof stat.currentRoundTripTime === "number") {
+								rttMs = Math.round(stat.currentRoundTripTime * 1000);
+							}
+						}
+						if (stat.type === "inbound-rtp" && (stat as { kind?: string; mediaType?: string }).kind === "audio") {
+							const bytes = (stat as { bytesReceived?: number }).bytesReceived ?? 0;
+							if (bytes > 0) inboundAudioActive = true;
+							const level = (stat as { audioLevel?: number }).audioLevel;
+							if (typeof level === "number" && level > inboundAudioLevel) {
+								inboundAudioLevel = level;
+							}
 						}
 					});
-					if (rttMs !== null) {
-						participants = participants.map((p) => (p.id === peerId ? { ...p, pingMs: rttMs } : p));
+					if (hasSucceededPair || inboundAudioActive) {
+						const peer = participants.find((p) => p.id === peerId);
+						if (peer && peer.status !== "connected") {
+							markPeerConnected(peerId, peer.username, pc);
+						}
+					}
+					if (rttMs !== null || (isLinuxWebKitEnv() && !deafened && inboundAudioActive)) {
+						participants = participants.map((p) =>
+							p.id === peerId
+								? {
+										...p,
+										...(rttMs !== null ? { pingMs: rttMs } : {}),
+										...(isLinuxWebKitEnv() && !deafened && !remoteAnalysers.has(peerId)
+											? { speaking: inboundAudioLevel > 0.015 }
+											: {})
+									}
+								: p
+						);
 					}
 				})
 				.catch(() => {});
@@ -929,10 +981,12 @@ async function acquireMicrophone(forceReacquire = false): Promise<MediaStream | 
 				try { localSourceNode.disconnect(); } catch {}
 				localSourceNode = null;
 			}
-			if (audioSettings.krispMode !== "off") {
+			if (audioSettings.krispMode !== "off" && !isLinuxWebKitEnv()) {
 				try {
+					if (ctx.state === "suspended") await ctx.resume().catch(() => {});
 					krispHandle = createKrispPipeline(ctx, rawStream, audioSettings.krispMode);
-					outgoingStream = krispHandle.stream;
+					const krispTrack = krispHandle.stream.getAudioTracks()[0];
+					outgoingStream = krispTrack && krispTrack.readyState === "live" ? krispHandle.stream : rawStream;
 				} catch {
 					outgoingStream = rawStream;
 				}
@@ -947,6 +1001,10 @@ async function acquireMicrophone(forceReacquire = false): Promise<MediaStream | 
 		}
 
 		localAudioStream = outgoingStream;
+		stopRelayAudioCapture();
+		if (relaySocket?.readyState === WebSocket.OPEN) {
+			startRelayAudioCapture();
+		}
 		const newTrack = outgoingStream.getAudioTracks()[0];
 		for (const track of outgoingStream.getAudioTracks()) {
 			track.enabled = !muted && !deafened;
@@ -982,6 +1040,9 @@ async function acquireMicrophone(forceReacquire = false): Promise<MediaStream | 
 		if (errName === "NotAllowedError" || errName === "PermissionDeniedError" || errName === "SecurityError") {
 			micPermissionDenied = true;
 			micError = "Permissão de microfone recusada ou bloqueada. Clique em Permitir / Tentar novamente abaixo ou redefina as permissões do Luxmc no sistema.";
+		} else if (isLinuxWebKitEnv()) {
+			micPermissionDenied = false;
+			micError = "Microfone/áudio WebRTC indisponível no Linux. Instale os plugins GStreamer (Arch/CachyOS: sudo pacman -S gst-plugins-base gst-plugins-good) e reinicie o launcher.";
 		} else {
 			micPermissionDenied = false;
 			micError = "Não foi possível acessar o microfone. Verifique as permissões do sistema.";
@@ -1160,6 +1221,11 @@ async function sendSignal(
 
 function upsertParticipant(peer: Partial<VoiceParticipant> & { id: string; username: string }) {
 	if (!peer.id || peer.id === selfId()) return;
+	const relayOrP2P = relayPeers.has(peer.id) || isPeerP2PConnected(peer.id);
+	const resolvedStatus: VoiceParticipant["status"] | undefined =
+		relayOrP2P && (!peer.status || peer.status === "connecting" || peer.status === "calling")
+			? "connected"
+			: peer.status;
 	const existing = participants.find((item) => item.id === peer.id);
 	if (existing) {
 		participants = participants.map((item) =>
@@ -1167,6 +1233,7 @@ function upsertParticipant(peer: Partial<VoiceParticipant> & { id: string; usern
 				? {
 						...item,
 						...peer,
+						status: resolvedStatus ?? (relayOrP2P ? "connected" : item.status),
 						displayName: peer.displayName ?? item.displayName ?? null,
 						avatarUrl: peer.avatarUrl !== undefined ? peer.avatarUrl : item.avatarUrl,
 						banner: peer.banner !== undefined ? peer.banner : item.banner ?? null
@@ -1183,7 +1250,7 @@ function upsertParticipant(peer: Partial<VoiceParticipant> & { id: string; usern
 				displayName: peer.displayName ?? knownFriend?.displayName ?? null,
 				avatarUrl: peer.avatarUrl ?? knownFriend?.avatarUrl ?? null,
 				banner: peer.banner ?? knownFriend?.cardBackground ?? null,
-				status: peer.status ?? "connecting",
+				status: resolvedStatus ?? (relayOrP2P ? "connected" : "connecting"),
 				muted: peer.muted ?? false,
 				speaking: peer.speaking ?? false,
 				screenSharing: peer.screenSharing ?? false,
@@ -1242,7 +1309,9 @@ function schedulePeerIceRestart(
 ) {
 	const attempts = peerIceRestarts.get(peerId) ?? 0;
 	if (attempts >= 3) {
-		signalingNotice = "Conexão P2P bloqueada pelo NAT/roteador. Verifique firewall ou configure TURN no portal.";
+		if (!relayPeers.has(peerId)) {
+			signalingNotice = "Conexão P2P bloqueada pelo NAT/roteador. Verifique firewall ou configure TURN no portal.";
+		}
 		return;
 	}
 	clearPeerWatchdog(peerId);
@@ -1321,12 +1390,20 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 	const existing = peerConnections.get(peerId);
 	if (existing && existing.connectionState !== "closed") return existing;
 
-	const pc = new RTCPeerConnection({
-		iceServers: activeIceServers,
-		iceCandidatePoolSize: 4,
-		bundlePolicy: "max-bundle",
-		rtcpMuxPolicy: "require"
-	});
+	const linuxWebKit = isLinuxWebKitEnv();
+	const pc = new RTCPeerConnection(
+		linuxWebKit
+			? {
+					iceServers: activeIceServers,
+					bundlePolicy: "max-bundle"
+				}
+			: {
+					iceServers: activeIceServers,
+					iceCandidatePoolSize: 4,
+					bundlePolicy: "max-bundle",
+					rtcpMuxPolicy: "require"
+				}
+	);
 	peerConnections.set(peerId, pc);
 	upsertParticipant({ id: peerId, username: peerName, avatarUrl: peerAvatar, status: "connecting" });
 
@@ -1353,7 +1430,7 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 		}
 	} else {
 		try {
-			pc.addTransceiver("audio", { direction: "recvonly" });
+			pc.addTransceiver("audio", { direction: "sendrecv" });
 		} catch {}
 	}
 	if (localScreenStream) {
@@ -1421,7 +1498,7 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 			};
 			ensureAudioUnlockListener();
 			void audio.play().catch(() => {});
-			const ctx = ensureAudioContext();
+			const ctx = !isLinuxWebKitEnv() ? ensureAudioContext() : null;
 			if (ctx) {
 				try {
 					const oldSrc = remoteSourceNodes.get(trackKey);
@@ -1709,7 +1786,10 @@ async function handleSignalEvent(event: VoiceSignalEvent) {
 		}
 		await pc.setRemoteDescription({ type: "offer", sdp });
 		await flushPendingIce(event.senderId, pc);
-		const localTracks = localAudioStream?.getAudioTracks() ?? [];
+		if (!localAudioStream || localAudioStream.getAudioTracks().every((t) => t.readyState !== "live")) {
+			await acquireMicrophone(Boolean(localAudioStream));
+		}
+		const localTracks = localAudioStream?.getAudioTracks().filter((t) => t.readyState === "live") ?? [];
 		if (localTracks.length > 0) {
 			const hasLiveAudioSender = pc.getTransceivers().some(
 				(t) =>
@@ -1960,6 +2040,10 @@ export const voiceChat = {
 		const alreadyConnected = participants.some((p) => p.id === friend.id && p.status === "connected");
 		if (alreadyConnected) {
 			toast(`${friend.username} já está na call com você.`, "info");
+			return;
+		}
+		if (participants.length + 1 >= MAX_VOICE_PARTICIPANTS) {
+			toast(`A call atingiu o limite máximo de ${MAX_VOICE_PARTICIPANTS} jogadores.`, "warning");
 			return;
 		}
 		upsertParticipant({
@@ -2297,7 +2381,7 @@ export const voiceChat = {
 				return;
 			} catch (error) {
 				const name = error instanceof DOMException ? error.name : "";
-				if (name === "AbortError" || name === "NotAllowedError" || name === "PermissionDeniedError") {
+				if (!isLinuxWebKit && (name === "AbortError" || name === "NotAllowedError" || name === "PermissionDeniedError")) {
 					if (name === "NotAllowedError" || name === "PermissionDeniedError") {
 						screenError = "Permissão de captura de tela recusada. Clique em Permitir quando o aviso aparecer.";
 						toast(screenError, "warning");
@@ -2349,7 +2433,8 @@ export const voiceChat = {
 				firstBitmap.close();
 				nativeCanvas = canvas;
 
-				const stream = canvas.captureStream(0);
+				const captureFps = isLinuxWebKit ? Math.min(30, screenSettings.fps) : 0;
+				const stream = canvas.captureStream(captureFps);
 				const canvasTrack = stream.getVideoTracks()[0] as (MediaStreamTrack & { requestFrame?: () => void }) | undefined;
 				if (canvasTrack && "contentHint" in canvasTrack) {
 					canvasTrack.contentHint = screenSettings.contentHint;
@@ -2374,7 +2459,7 @@ export const voiceChat = {
 				const pump = async () => {
 					if (token !== nativeCaptureToken || !nativeCanvas || !screenSharing) return;
 					const startedAt = performance.now();
-					const hasViewers = peerConnections.size > 0 || localPreviewVisible;
+					const hasViewers = peerConnections.size > 0 || relayPeers.size > 0 || localPreviewVisible;
 					const effectiveFps = !hasViewers ? 4 : hasFastBmp ? screenSettings.fps : Math.min(15, screenSettings.fps);
 					try {
 						const activeId = selectedSourceId || sourceId;

@@ -138,9 +138,27 @@ export async function onRequest({ request, env, params, waitUntil }: SiteContext
                 if (plan === "free") {
                     await db.prepare("DELETE FROM lux_memberships WHERE social_id = ?").bind(target.id).run();
                 } else {
+                    const rawHours = Number(body.hours);
                     const rawDays = Number(body.days);
-                    const days = Number.isFinite(rawDays) && rawDays >= 1 && rawDays <= 3650 ? Math.floor(rawDays) : 30;
-                    expiresAt = now + days * 86400;
+                    let deltaSeconds = 30 * 86400;
+                    if (Number.isFinite(rawHours) && rawHours > 0 && rawHours <= 3650 * 24) {
+                        deltaSeconds = Math.max(3600, Math.round(rawHours * 3600));
+                    } else if (Number.isFinite(rawDays) && rawDays > 0 && rawDays <= 3650) {
+                        deltaSeconds = Math.max(3600, Math.round(rawDays * 86400));
+                    }
+                    const extend = Boolean(body.extend);
+                    let baseTime = now;
+                    if (extend) {
+                        const currentMembership = await db
+                            .prepare("SELECT expires_at FROM lux_memberships WHERE social_id = ?")
+                            .bind(target.id)
+                            .first();
+                        const currentExp = Number(currentMembership?.expires_at || 0);
+                        if (Number.isFinite(currentExp) && currentExp > now) {
+                            baseTime = currentExp;
+                        }
+                    }
+                    expiresAt = baseTime + deltaSeconds;
                     await db.prepare("INSERT INTO lux_memberships(social_id, plan, expires_at, revision, change_id) VALUES (?, ?, ?, 1, ?) ON CONFLICT(social_id) DO UPDATE SET plan = excluded.plan, expires_at = excluded.expires_at, revision = lux_memberships.revision + 1, change_id = excluded.change_id")
                         .bind(target.id, plan, expiresAt, `owner:${me.id}:${now}`).run();
                 }

@@ -37,6 +37,15 @@ function createCrashDoctorStore() {
                 toast(uiText("ui.3d5656930afe1979", {arg0: (next)}), "success");
                 isOpen = false;
                 return true;
+            } else if (diagnosis.recommendedAction === "reduce_ram") {
+                const [profile, system] = await Promise.all([profilesGet(currentProfileId), getSystemSpecs()]);
+                const current = profile.ramMb || 6144;
+                const safeCap = Math.max(2048, Math.min(6144, Math.floor((system.totalRamMb - 3072) / 1024) * 1024));
+                const next = current > safeCap ? safeCap : Math.max(2048, current - 2048);
+                await profilesUpdate({ id: currentProfileId, ramMb: next });
+                toast(`RAM ajustada para um valor seguro (${next} MB). Tente iniciar novamente.`, "success");
+                isOpen = false;
+                return true;
             } else if (diagnosis.recommendedAction === "install_java") {
                 const match = diagnosis.logSnippet?.match(/class file version (\d+)/i);
                 const major = match ? Number(match[1]) - 44 : null;
@@ -103,7 +112,7 @@ function createCrashDoctorStore() {
 			if (!d.hasError) return false;
 			diagnosis = d;
 			currentProfileId = profileId;
-			if (d.recommendedAction && d.recommendedAction !== "increase_ram") {
+			if (d.recommendedAction && d.recommendedAction !== "increase_ram" && d.recommendedAction !== "reduce_ram") {
 				const fixed = await applyFix();
 				if (fixed) {
 					toast(uiText("ui.a974c6296b413f19", {arg0: (d.title)}), "success");

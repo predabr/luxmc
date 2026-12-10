@@ -615,6 +615,8 @@ fn configure_webview_permissions_and_media(window: &tauri::WebviewWindow) {
                             b"enable-webrtc\0".as_ptr(),
                             b"enable-media-capabilities\0".as_ptr(),
                             b"enable-webgl\0".as_ptr(),
+                            b"enable-smooth-scrolling\0".as_ptr(),
+                            b"enable-accelerated-2d-canvas\0".as_ptr(),
                         ] {
                             if !g_object_class_find_property(
                                 oclass,
@@ -674,7 +676,36 @@ fn configure_webview_permissions_and_media(window: &tauri::WebviewWindow) {
 }
 
 #[cfg(windows)]
+fn clear_stale_webview2_mic_denial() {
+    let Ok(local_app) = std::env::var("LOCALAPPDATA") else { return; };
+    let prefs_path = std::path::PathBuf::from(local_app)
+        .join("io.github.luxmc.Luxmc")
+        .join("EBWebView")
+        .join("Default")
+        .join("Preferences");
+    let Ok(raw) = std::fs::read_to_string(&prefs_path) else { return; };
+    let Ok(mut json) = serde_json::from_str::<serde_json::Value>(&raw) else { return; };
+    let mut changed = false;
+    if let Some(exceptions) = json
+        .pointer_mut("/profile/content_settings/exceptions")
+        .and_then(|v| v.as_object_mut())
+    {
+        for key in ["media_stream_mic", "media_stream_camera"] {
+            if exceptions.remove(key).is_some() {
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        if let Ok(updated) = serde_json::to_string(&json) {
+            let _ = std::fs::write(&prefs_path, updated);
+        }
+    }
+}
+
+#[cfg(windows)]
 fn configure_webview_permissions_and_media(window: &tauri::WebviewWindow) {
+    clear_stale_webview2_mic_denial();
     let _ = window.with_webview(|webview| unsafe {
         use webview2_com::Microsoft::Web::WebView2::Win32::{
             COREWEBVIEW2_PERMISSION_KIND_CAMERA, COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ,

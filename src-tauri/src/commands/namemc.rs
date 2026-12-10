@@ -57,7 +57,10 @@ pub struct NameMcCape {
 }
 
 fn is_namemc_host(host: &str) -> bool {
-    host == "namemc.com" || host.ends_with(".namemc.com")
+    host == "namemc.com"
+        || host.ends_with(".namemc.com")
+        || host == "challenges.cloudflare.com"
+        || host.ends_with(".cloudflare.com")
 }
 
 fn skin_id_from_url(source: &str) -> AppResult<String> {

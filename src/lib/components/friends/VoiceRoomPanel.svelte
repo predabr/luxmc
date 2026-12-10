@@ -22,6 +22,8 @@
 		Settings2,
 		X
 	} from "lucide-svelte";
+	import { openUrl } from "@tauri-apps/plugin-opener";
+	import { runtimePlatform } from "$lib/stores/platform.svelte";
 	import { voiceChat } from "$lib/stores/voiceChat.svelte";
 	import { friendsState } from "$lib/stores/friends.svelte";
 	import { account } from "$lib/stores/account.svelte";
@@ -236,7 +238,7 @@
 						</span>
 					</div>
 					<p class="text-[11px] text-fg-muted">
-						{voiceChat.participants.length + 1} na sala · Áudio WebRTC P2P criptografado
+						{voiceChat.participants.length + 1}/10 na sala · Áudio WebRTC P2P criptografado
 					</p>
 				</div>
 			</div>
@@ -281,6 +283,15 @@
 					{/if}
 				</div>
 				<div class="flex shrink-0 items-center gap-2">
+					{#if voiceChat.micPermissionDenied && runtimePlatform.isWindows}
+						<button
+							type="button"
+							onclick={() => void openUrl("ms-settings:privacy-microphone").catch(() => {})}
+							class="cursor-pointer rounded-xs border border-brand-400/45 bg-brand-500/20 px-2.5 py-1 text-[11px] font-bold text-brand-200 transition-colors hover:bg-brand-500/30"
+						>
+							Abrir Microfone do Windows
+						</button>
+					{/if}
 					{#if voiceChat.micPermissionDenied || voiceChat.micError}
 						<button
 							type="button"

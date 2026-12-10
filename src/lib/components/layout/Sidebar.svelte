@@ -50,19 +50,19 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     });
     function toggleSidebar() { expanded = !expanded; try { localStorage.setItem("luxmc_sidebar_expanded", String(expanded)); } catch {} }
 
-	type Item = { href: string; labelKey: string; icon: typeof import("lucide-svelte").Circle; title: string };
+	type Item = { href: string; labelKey: string; icon: typeof import("lucide-svelte").Circle; title: string; fx: string };
 
 	const items: Item[] = $derived([
-		{ href: "/hosting/server", labelKey: "", title: "Gerenciador de servidor", icon: ServerIcon },
-		{ href: "/mods", labelKey: "nav.mods", title: uiText("home.browseMods"), icon: Compass },
-		{ href: "/skins", labelKey: "nav.skins", title: uiText("ui.786fa4f02a1a0dfc"), icon: Shirt },
-		{ href: "/friends", labelKey: "nav.friends", title: uiText("ui.30b21c1ed5a0967b"), icon: Users },
-		{ href: "/instances", labelKey: "nav.instances", title: uiText("library.title"), icon: Layers },
-		{ href: "/downloads", labelKey: "nav.downloads", title: uiText("downloadsDesign.pageTitle"), icon: DownloadIcon },
+		{ href: "/hosting/server", labelKey: "", title: "Gerenciador de servidor", icon: ServerIcon, fx: "nav-fx-server" },
+		{ href: "/mods", labelKey: "nav.mods", title: uiText("home.browseMods"), icon: Compass, fx: "nav-fx-mods" },
+		{ href: "/skins", labelKey: "nav.skins", title: uiText("ui.786fa4f02a1a0dfc"), icon: Shirt, fx: "nav-fx-skins" },
+		{ href: "/friends", labelKey: "nav.friends", title: uiText("ui.30b21c1ed5a0967b"), icon: Users, fx: "nav-fx-friends" },
+		{ href: "/instances", labelKey: "nav.instances", title: uiText("library.title"), icon: Layers, fx: "nav-fx-instances" },
+		{ href: "/downloads", labelKey: "nav.downloads", title: uiText("downloadsDesign.pageTitle"), icon: DownloadIcon, fx: "nav-fx-downloads" },
 	]);
 
-	const isHomeActive = $derived(page.url.pathname === "/");
-	const settingsActive = $derived(page.url.pathname.startsWith("/settings"));
+	const isHomeActive = $derived(page.url.pathname === "/" && !appState.showSettingsModal);
+	const settingsActive = $derived(appState.showSettingsModal || page.url.pathname.startsWith("/settings"));
 	const incomingFriendCount = $derived(friendsState.list.filter((f) => f.status === "pending" && f.incoming).length);
 
 	function getAccountStatus(acc: typeof account.value) {
@@ -84,22 +84,23 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	<div class="relative group w-full flex justify-center mb-3">
 		<button
 			type="button"
-			onclick={() => goto("/")}
-			class="launcher-nav-link relative h-10 {expanded ? 'w-full mx-3 gap-3 px-3 justify-start' : 'w-10 justify-center'} rounded-sm flex items-center transition-[background-color,color,transform] duration-150 cursor-pointer {isHomeActive ? 'bg-brand-500/15 text-brand-400' : 'bg-fg/5 text-fg/60 hover:text-fg hover:bg-fg/10'}"
+			onclick={() => { appState.closeSettings(); goto("/"); }}
+			class="lux-nav-btn nav-fx-home relative h-10 {expanded ? 'w-full mx-3 gap-3 px-3 justify-start' : 'w-10 justify-center'} rounded-md flex items-center cursor-pointer"
+			class:is-active={isHomeActive}
 			aria-current={isHomeActive ? "page" : undefined}
 			title={t("nav.home") || uiText("nav.home")}
 		>
-			<Play class="h-5 w-5 fill-current ml-0.5 shrink-0" />
-			{#if expanded}<span class="text-sm font-medium">{t("nav.home") || uiText("nav.home")}</span>{/if}
+			<Play class="lux-nav-icon h-4 w-4 fill-current ml-0.5 shrink-0" />
+			{#if expanded}<span class="text-[13px] font-semibold tracking-[-0.01em]">{t("nav.home") || uiText("nav.home")}</span>{/if}
 		</button>
-		<div class="{expanded ? 'hidden' : ''} pointer-events-none absolute left-[70px] top-1/2 -translate-y-1/2 opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-[opacity,transform] duration-100 z-[9999] whitespace-nowrap bg-bg-elevated text-fg text-xs font-bold px-3 py-1.5 rounded-xl border border-fg/10 shadow-2xl">
+		<div class="{expanded ? 'hidden' : ''} pointer-events-none absolute left-[70px] top-1/2 -translate-y-1/2 opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-[opacity,transform] duration-100 z-[9999] whitespace-nowrap bg-bg-elevated text-fg text-xs font-bold px-3 py-1.5 rounded-md border border-fg/10 shadow-2xl">
 			{t("nav.home") || uiText("nav.home")}
 		</div>
 	</div>
 
-	<nav class="min-h-0 overflow-y-auto custom-scrollbar flex-1 w-full flex flex-col items-center gap-2">
+	<nav class="min-h-0 overflow-y-auto custom-scrollbar flex-1 w-full flex flex-col items-center gap-1.5">
 		{#each items as item}
-			{@const active = page.url.pathname.startsWith(item.href) || (item.href === "/friends" && page.url.pathname === "/hosting")}
+			{@const active = !appState.showSettingsModal && (page.url.pathname.startsWith(item.href) || (item.href === "/friends" && page.url.pathname === "/hosting"))}
 			<div class="relative group w-full flex justify-center">
 				<a
 					href={item.href}
@@ -108,14 +109,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
                     onpointerdown={() => preloadRoute(item.href, true)}
 					onclick={(e) => {
 						e.preventDefault();
+						appState.closeSettings();
 						goto(item.href);
 					}}
 					aria-label={t(item.labelKey) || item.title}
                     aria-current={active ? "page" : undefined}
-                    class="launcher-nav-link relative h-10 {expanded ? 'w-full mx-3 gap-3 px-3 justify-start' : 'w-10 justify-center'} rounded-sm flex items-center transition-[background-color,color,border-color,transform] duration-150 cursor-pointer {active ? 'bg-brand-500/15 text-brand-400 border border-brand-500/30' : 'bg-fg/[0.02] border border-transparent text-fg/50 hover:text-fg hover:bg-fg/[0.06]'}"
+                    class="lux-nav-btn {item.fx} relative h-10 {expanded ? 'w-full mx-3 gap-3 px-3 justify-start' : 'w-10 justify-center'} rounded-md flex items-center cursor-pointer"
+                    class:is-active={active}
 				>
-					<item.icon class="h-5 w-5 shrink-0" strokeWidth={active ? 2.2 : 1.8} />
-                    {#if expanded}<span class="text-sm font-medium">{t(item.labelKey) || item.title}</span>{/if}
+					<item.icon class="lux-nav-icon h-[18px] w-[18px] shrink-0" strokeWidth={active ? 2.15 : 1.85} />
+                    {#if expanded}<span class="text-[13px] font-semibold tracking-[-0.01em]">{t(item.labelKey) || item.title}</span>{/if}
                     {#if item.href === "/downloads" && downloadActivity.active}
                         {#if expanded}
                             <span class="ml-auto rounded-md border border-brand-400/30 bg-brand-500/12 px-1.5 py-0.5 font-mono text-[9px] font-bold text-brand-300 tabular-nums">{formatSpeed(downloadActivity.speedBps)}</span>
@@ -254,18 +257,20 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		</div>
 
 		<div class="relative group w-full flex justify-center">
-			<a
-				href="/settings"
-				onclick={(e) => {
-					e.preventDefault();
-					goto("/settings");
+			<button
+				type="button"
+				onclick={() => {
+					if (appState.showSettingsModal) appState.closeSettings();
+					else appState.openSettings();
 				}}
-				class="launcher-nav-link relative h-10 {expanded ? 'w-full mx-3 gap-3 px-3 justify-start' : 'w-10 justify-center'} rounded-sm flex items-center transition-[background-color,color,border-color] duration-150 cursor-pointer {settingsActive ? 'bg-brand-500/15 text-brand-400 border border-brand-500/30' : 'bg-fg/[0.02] text-fg/50 hover:text-fg hover:bg-fg/[0.06]'}"
-				aria-current={settingsActive ? "page" : undefined}
+				class="lux-nav-btn nav-fx-settings relative h-10 {expanded ? 'w-full mx-3 gap-3 px-3 justify-start' : 'w-10 justify-center'} rounded-md flex items-center cursor-pointer"
+				class:is-active={settingsActive}
+				aria-pressed={settingsActive}
+				aria-label={t("nav.settings") || uiText("ui.76b0fb6ad18939ac")}
 			>
-				<SettingsIcon class="h-4 w-4 shrink-0 transition-transform duration-200 {settingsActive ? 'rotate-90' : 'group-hover:rotate-45'}" strokeWidth={1.8} />
-				{#if expanded}<span class="text-sm font-medium">{t("nav.settings") || uiText("ui.76b0fb6ad18939ac")}</span>{/if}
-			</a>
+				<SettingsIcon class="lux-nav-icon h-[18px] w-[18px] shrink-0" strokeWidth={settingsActive ? 2.15 : 1.85} />
+				{#if expanded}<span class="text-[13px] font-semibold tracking-[-0.01em]">{t("nav.settings") || uiText("ui.76b0fb6ad18939ac")}</span>{/if}
+			</button>
 			<div class="{expanded ? 'hidden' : ''} pointer-events-none absolute left-[70px] top-1/2 -translate-y-1/2 opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-[opacity,transform] duration-100 z-[9999] whitespace-nowrap bg-bg-elevated text-fg text-xs font-bold px-3 py-1.5 rounded-xl border border-fg/10 shadow-2xl">
 				{t("nav.settings") || uiText("ui.76b0fb6ad18939ac")}
 			</div>
@@ -308,6 +313,75 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 </aside>
 
 <style>
+.lux-nav-btn {
+  position: relative;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgb(var(--fg) / 0.58);
+  transition: background-color 150ms ease,
+              border-color 150ms ease,
+              color 150ms ease,
+              box-shadow 170ms ease,
+              transform 110ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.lux-nav-btn::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 0;
+  border-radius: 0 3px 3px 0;
+  background: rgb(var(--brand-400));
+  box-shadow: 0 0 8px rgb(var(--brand-400) / 0.45);
+  transform: translateY(-50%);
+  opacity: 0;
+  transition: height 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease;
+}
+
+.lux-nav-btn:hover {
+  color: rgb(var(--fg));
+  background: rgb(var(--brand-500) / 0.1);
+  border-color: rgb(var(--brand-400) / 0.28);
+  box-shadow: 0 0 12px rgb(var(--brand-500) / 0.14);
+}
+
+.lux-nav-btn:active {
+  transform: scale(0.965);
+}
+
+.lux-nav-btn.is-active {
+  color: rgb(var(--fg));
+  background: linear-gradient(90deg, rgb(var(--brand-500) / 0.18) 0%, rgb(var(--brand-500) / 0.08) 100%);
+  border-color: rgb(var(--brand-400) / 0.38);
+  box-shadow: inset 0 1px 0 rgb(var(--brand-300) / 0.18), 0 0 14px rgb(var(--brand-500) / 0.18);
+}
+
+.lux-nav-btn.is-active::before {
+  height: 18px;
+  opacity: 1;
+}
+
+.lux-nav-btn:hover :global(.lux-nav-icon),
+.lux-nav-btn.is-active :global(.lux-nav-icon) {
+  color: rgb(var(--brand-300));
+}
+
+.lux-nav-btn :global(.lux-nav-icon) {
+  transition: transform 190ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms ease;
+}
+
+.nav-fx-home:hover :global(.lux-nav-icon) { transform: translateX(1.5px); }
+.nav-fx-mods:hover :global(.lux-nav-icon) { transform: rotate(35deg); }
+.nav-fx-skins:hover :global(.lux-nav-icon) { transform: translateY(-1px); }
+.nav-fx-friends:hover :global(.lux-nav-icon) { transform: scale(1.07); }
+.nav-fx-instances:hover :global(.lux-nav-icon) { transform: translateY(-1.5px); }
+.nav-fx-downloads:hover :global(.lux-nav-icon) { transform: translateY(1.5px); }
+.nav-fx-settings:hover :global(.lux-nav-icon),
+.nav-fx-settings.is-active :global(.lux-nav-icon) { transform: rotate(90deg); }
+
 .catalog-subnav {
   display: flex;
   flex-direction: column;

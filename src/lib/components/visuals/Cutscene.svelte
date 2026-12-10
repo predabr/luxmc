@@ -22,7 +22,7 @@
 		onComplete?: () => void;
 	} = $props();
 
-	const MIN_DURATION = 2200;
+	const MIN_DURATION = 650;
 
 	let revealed = $state(false);
 	let logoOut = $state(false);
@@ -95,88 +95,59 @@
 			minElapsed = true;
 			preloadDone = true;
 			beginExit();
-		}, 6500);
+		}, 2800);
 
 		let cancelled = false;
 		void (async () => {
 			const waitReadyStart = Date.now();
-			while (!ready && !cancelled && Date.now() - waitReadyStart < 2500) {
-				await new Promise((resolve) => setTimeout(resolve, 40));
+			while (!ready && !cancelled && Date.now() - waitReadyStart < 1200) {
+				await new Promise((resolve) => setTimeout(resolve, 25));
 			}
 			if (cancelled) return;
 
-			if (settings.value.autoCheckUpdates !== false) {
-				stageLabel = "Verificando atualizações…";
-				progress = 18;
-				try {
-					await Promise.race([
-						updaterStore.check(false),
-						new Promise((resolve) => setTimeout(resolve, 3500))
-					]);
-				} catch {}
-				if (cancelled) return;
+			stageLabel = "Verificando atualizações…";
+			progress = 35;
 
-				if (updaterStore.updateAvailable && updaterStore.downloadUrl) {
-					updaterStore.showModal = false;
-					updateRequired = true;
-					clearTimeout(safetyTimer);
-					stageLabel = "Atualização obrigatória encontrada";
-					progress = 100;
-					return;
-				}
+			const updateCheck = settings.value.autoCheckUpdates !== false
+				? Promise.race([
+						updaterStore.check(false).catch(() => {}),
+						new Promise((resolve) => setTimeout(resolve, 1600))
+					])
+				: Promise.resolve();
+
+			const warmInit = Promise.allSettled([
+				profiles.refresh().catch(() => {}),
+				friendsState.refresh().catch(() => {})
+			]);
+
+			preloadRoute("/", true);
+			preloadRoute("/instances", true);
+			preloadRoute("/friends", true);
+
+			await updateCheck;
+			if (cancelled) return;
+
+			if (updaterStore.updateAvailable && updaterStore.downloadUrl) {
+				updaterStore.showModal = false;
+				updateRequired = true;
+				clearTimeout(safetyTimer);
+				stageLabel = "Atualização obrigatória encontrada";
+				progress = 100;
+				return;
 			}
 
-			const pageSize = settings.value.catalogPageSize || 36;
-			const warmCatalog = (types: string[]) =>
-				Promise.allSettled(
-					types.map((ct) =>
+			stageLabel = "Preparando ambiente…";
+			progress = 85;
+			await Promise.race([warmInit, new Promise((r) => setTimeout(r, 450))]);
+
+			if (!cancelled) {
+				preloadDone = true;
+				const pageSize = settings.value.catalogPageSize || 36;
+				void Promise.allSettled(
+					["modpack", "mod"].map((ct) =>
 						modsSearch("", "", pageSize, 0, ct, "downloads", undefined, undefined, "all").catch(() => [])
 					)
 				);
-
-			const tasks: Array<{ label: string; pct: number; wait: number; run: () => void | Promise<unknown> }> = [
-				{ label: "Carregando configurações e tema…", pct: 28, wait: 150, run: () => { void settings.value; preloadRoute("/", true); } },
-				{ label: "Localizando suas instâncias…", pct: 42, wait: 180, run: () => { preloadRoute("/instances", true); return profiles.refresh().catch(() => {}); } },
-				{
-					label: "Pré-carregando modpacks e mods…",
-					pct: 58,
-					wait: 160,
-					run: () => {
-						preloadRoute("/mods", true);
-						return warmCatalog(["modpack", "mod"]);
-					}
-				},
-				{
-					label: "Pré-carregando texturas, shaders, datapacks e mundos…",
-					pct: 74,
-					wait: 160,
-					run: () => {
-						const initial = warmCatalog(["resourcepack", "shader"]);
-						void initial.then(async () => {
-							await new Promise((r) => setTimeout(r, 120));
-							await warmCatalog(["datapack", "world"]);
-						});
-						return initial;
-					}
-				},
-				{ label: "Sincronizando amigos e rede LAN/P2P…", pct: 86, wait: 160, run: () => { preloadRoute("/friends", true); return friendsState.refresh().catch(() => {}); } },
-				{ label: "Preparando personalização e downloads…", pct: 95, wait: 140, run: () => { preloadRoute("/skins", true); preloadRoute("/settings", true); preloadRoute("/downloads", true); } }
-			];
-
-			for (const task of tasks) {
-				if (cancelled) return;
-				stageLabel = task.label;
-				progress = task.pct;
-				try {
-					await Promise.race([
-						Promise.resolve(task.run()),
-						new Promise((r) => setTimeout(r, 900))
-					]);
-				} catch {}
-				await new Promise((r) => setTimeout(r, task.wait));
-			}
-			if (!cancelled) {
-				preloadDone = true;
 			}
 		})();
 
@@ -345,10 +316,7 @@
 		inset: -20% -15% 0 -15%;
 		pointer-events: none;
 		overflow: hidden;
-		filter: blur(22px);
-		mix-blend-mode: screen;
-		mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.98) 0%, rgba(0, 0, 0, 0.65) 56%, transparent 96%);
-		-webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.98) 0%, rgba(0, 0, 0, 0.65) 56%, transparent 96%);
+		opacity: 0.65;
 	}
 	.cutscene-ray {
 		position: absolute;
@@ -360,11 +328,9 @@
 		background: linear-gradient(
 			90deg,
 			transparent 0%,
-			rgb(var(--brand-500) / 0.08) 20%,
-			rgb(147 197 253 / 0.24) 42%,
-			rgb(236 248 255 / 0.34) 50%,
-			rgb(147 197 253 / 0.22) 58%,
-			rgb(139 92 246 / 0.08) 80%,
+			rgb(var(--brand-500) / 0.04) 24%,
+			rgb(var(--brand-300) / 0.11) 50%,
+			rgb(var(--brand-500) / 0.04) 76%,
 			transparent 100%
 		);
 	}

@@ -64,6 +64,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let dragPointerId: number | null = null;
 	let lastPointerX = 0;
 	let lastPointerY = 0;
+	let dragRenderFrame = 0;
 	let pointerHovered = $state(false);
 	let awakeUntil = $state(0);
 	let sleepTimer: ReturnType<typeof setTimeout> | null = null;
@@ -152,6 +153,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		return () => {
 			disposed = true;
             mounted=false;
+			if (dragRenderFrame) { cancelAnimationFrame(dragRenderFrame); dragRenderFrame = 0; }
 			if (recoveryTimer) { clearTimeout(recoveryTimer); recoveryTimer = null; }
 			if (sleepTimer) { clearTimeout(sleepTimer); sleepTimer = null; }
 			intersection.disconnect();
@@ -174,10 +176,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     });
 
 	function renderViewer(target: SkinViewer): boolean {
-		if (target.disposed) return false;
+		if (target.disposed || unavailable) return false;
 		try {
-			if (target.renderer.getContext().isContextLost()) throw new Error(uiText("ui.fcc0b41d0274c482"));
-			target.renderer.setRenderTarget(null);
 			target.renderer.render(target.scene, target.camera);
 			recoveryAttempts = 0;
 			return true;
@@ -239,15 +239,18 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		unavailable = false;
 		try {
 			const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+			const isLinux = typeof document !== "undefined" && document.documentElement.classList.contains("platform-linux");
 			const target = new library.SkinViewer({
 				canvas: canvasEl,
 				width: containerEl.clientWidth || 300,
 				height: containerEl.clientHeight || 400,
 				renderPaused: true,
 				preserveDrawingBuffer: false,
-				pixelRatio: compact
-					? (appState.performanceMode ? 1 : Math.min(dpr, interactive ? 1.75 : 1.25))
-					: skinPreviewPixelRatio(settings.value.skinPreviewQuality, dpr),
+				pixelRatio: isLinux
+					? Math.min(dpr, 1.25)
+					: compact
+						? (appState.performanceMode ? 1 : Math.min(dpr, interactive ? 1.75 : 1.25))
+						: skinPreviewPixelRatio(settings.value.skinPreviewQuality, dpr),
 				enableControls: false
 			});
 			target.controls.dispose();
@@ -288,7 +291,12 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		lastPointerY = e.clientY;
 		if (Number.isFinite(dx)) viewer.playerWrapper.rotation.y += dx * 0.012;
 		if (Number.isFinite(dy)) viewer.playerObject.rotation.x = Math.max(-0.5, Math.min(0.5, viewer.playerObject.rotation.x + dy * 0.008));
-		renderViewer(viewer);
+		if (!dragRenderFrame) {
+			dragRenderFrame = requestAnimationFrame(() => {
+				dragRenderFrame = 0;
+				if (viewer && !unavailable) renderViewer(viewer);
+			});
+		}
 	}
 
 	function stopDragging() {
@@ -316,10 +324,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         const quality = settings.value.skinPreviewQuality;
         if (!target || target.disposed || unavailable) return;
         const dpr = window.devicePixelRatio || 1;
+        const isLinux = document.documentElement.classList.contains("platform-linux");
         const limited = appState.performanceMode || appState.isLaunching || appState.isGameRunning;
-        const ratio = compact
-            ? Math.min(dpr, limited ? 1 : interactive ? 2 : 1.75)
-            : Math.min(skinPreviewPixelRatio(quality, dpr), limited ? (interactive ? 1.5 : 1) : 2);
+        const ratio = isLinux
+            ? Math.min(dpr, limited ? 1 : 1.25)
+            : compact
+                ? Math.min(dpr, limited ? 1 : interactive ? 2 : 1.75)
+                : Math.min(skinPreviewPixelRatio(quality, dpr), limited ? (interactive ? 1.5 : 1) : 2);
         if (target.pixelRatio !== ratio) {
             target.pixelRatio = ratio;
             renderViewer(target);
@@ -467,10 +478,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			return;
 		}
 
-		const isLinux = typeof document !== "undefined" && document.documentElement.classList.contains("platform-linux");
-		const fps = isLinux
-			? (compact && !interactive ? 20 : 24)
-			: (settings.value.skinPreviewFps === 30 || appState.isLaunching || appState.isGameRunning || (!interactive && appState.performanceMode) ? 30 : 60);
+		const fps =
+			settings.value.skinPreviewFps === 30 ||
+			appState.isLaunching ||
+			appState.isGameRunning ||
+			(!interactive && (appState.performanceMode || compact))
+				? 30
+				: 60;
 		const clock = createAnimationClock(performance.now(), 0);
 
 		let capePitch = 0.18;
@@ -550,6 +564,23 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				}
 			}
 		};
+
+		if (fps >= 60) {
+			let rafId = 0;
+			let stopped = false;
+			const step = (now: number) => {
+				if (stopped) return;
+				renderLoop(now);
+				if (!stopped && !unavailable) {
+					rafId = requestAnimationFrame(step);
+				}
+			};
+			rafId = requestAnimationFrame(step);
+			return () => {
+				stopped = true;
+				cancelAnimationFrame(rafId);
+			};
+		}
 
 		return frameLoop(renderLoop, fps);
 	});

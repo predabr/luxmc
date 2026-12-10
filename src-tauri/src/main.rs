@@ -36,7 +36,9 @@ fn main() {
             std::env::set_var("G_PRGNAME", "luxmc");
         }
         if std::env::var_os("GDK_BACKEND").is_none() {
-            if std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty()) {
+            if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty()) {
+                std::env::set_var("GDK_BACKEND", "wayland,x11");
+            } else if std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty()) {
                 std::env::set_var("GDK_BACKEND", "x11");
             } else {
                 std::env::set_var("GDK_BACKEND", "wayland,x11");

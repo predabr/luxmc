@@ -17,6 +17,19 @@
     let error = $state('');
     let saving = $state('');
     let planSaving = $state('');
+    let customPlanDrafts = $state<Record<string, { plan: 'plus' | 'pro'; days: string; hours: string; extend: boolean }>>({});
+    function getPlanDraft(user: OwnerUser) {
+        if (!customPlanDrafts[user.id]) {
+            const hasActivePlan = Boolean(user.plan && user.plan !== 'free' && user.planExpiresAt && user.planExpiresAt > Math.floor(Date.now() / 1000));
+            customPlanDrafts[user.id] = {
+                plan: user.plan === 'plus' ? 'plus' : 'pro',
+                days: '1',
+                hours: '0',
+                extend: hasActivePlan
+            };
+        }
+        return customPlanDrafts[user.id];
+    }
     let drafts = $state<Record<string,string>>({});
     let updatedAt = $state('');
     let deletion = $state<OwnerUser | null>(null);
@@ -64,11 +77,11 @@
         catch (failure) { error = String(failure); }
         finally { saving = ''; }
     }
-    async function grantPlan(user: OwnerUser, plan: 'free' | 'plus' | 'pro', days = 30) {
+    async function grantPlan(user: OwnerUser, plan: 'free' | 'plus' | 'pro', days = 30, options?: { hours?: number; extend?: boolean }) {
         if (saving || planSaving) return;
         planSaving = `${user.id}:${plan}`; error = '';
         try {
-            const result = await ownerSetPlan(friendsState.accountId, user.id, plan, days);
+            const result = await ownerSetPlan(friendsState.accountId, user.id, plan, days, options);
             if (overview) {
                 overview.users = overview.users.map(item => item.id === user.id
                     ? { ...item, plan: result.plan, planExpiresAt: result.expiresAt, tags: result.tags }
@@ -81,6 +94,15 @@
         } finally {
             planSaving = '';
         }
+    }
+
+    async function applyCustomPlan(user: OwnerUser) {
+        const draft = getPlanDraft(user);
+        const parsedDays = Math.max(0, Number(String(draft.days).replace(',', '.')) || 0);
+        const parsedHours = Math.max(0, Number(String(draft.hours).replace(',', '.')) || 0);
+        const totalHours = Math.max(1, parsedDays * 24 + parsedHours);
+        const totalDays = totalHours / 24;
+        await grantPlan(user, draft.plan, totalDays, { hours: totalHours, extend: draft.extend });
     }
     function formatPlanExpiry(ts: number | null | undefined): string {
         if (!ts) return '';
@@ -133,6 +155,7 @@
         <section class="overflow-hidden rounded-3xl border border-border bg-bg-elevated luxmc-card"><form class="flex flex-wrap items-center gap-3 border-b border-border p-5" onsubmit={(event) => {event.preventDefault(); void refresh(query,0);}}><label class="relative min-w-56 flex-1"><span class="sr-only">Buscar usuário</span><Search class="absolute left-3 top-3.5 h-4 w-4 text-fg-muted" /><input bind:value={query} maxlength="80" placeholder="Buscar nome ou perfil" class="w-full rounded-sm border border-fg/[0.08] bg-fg/[0.07] py-3 pl-10 pr-4 text-sm text-fg" /></label><button type="submit" class={button({variant:'primary'})} disabled={busy}>Buscar</button><button type="button" aria-label="Atualizar usuários" class={button({variant:'secondary'})} disabled={busy} onclick={() => refresh()}>{#if busy}<LoaderCircle class="h-4 w-4 animate-spin" />{:else}<RefreshCw class="h-4 w-4" />{/if}</button></form>
             <div class="space-y-3 p-5">
                 {#each overview?.users ?? [] as user (user.id)}
+                    {@const planDraft = getPlanDraft(user)}
                     <article class="rounded-2xl border border-border bg-bg/35 p-4">
                         <div class="flex flex-wrap items-center gap-3">
                             <MinecraftAvatar username={user.username} avatarUrl={user.avatarUrl} status={user.status === 'offline' ? 'offline' : 'online'} class="h-12 w-12" />
@@ -153,18 +176,51 @@
                         </div>
 
                         <div class="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-bg-elevated/40 p-3">
-                            <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-fg-muted mr-1"><Crown class="h-3.5 w-3.5 text-brand-400" />Conceder plano:</span>
-                            <button type="button" disabled={!!saving || !!planSaving} onclick={() => void grantPlan(user, 'plus', 30)} class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] border border-brand-400/30 bg-brand-500/12 px-3 text-xs font-semibold text-brand-300 transition-colors hover:bg-brand-500/22 disabled:opacity-50">
-                                {planSaving === `${user.id}:plus` ? 'Salvando…' : 'Plus (30d)'}
-                            </button>
-                            <button type="button" disabled={!!saving || !!planSaving} onclick={() => void grantPlan(user, 'pro', 30)} class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] border border-amethyst-400/35 bg-amethyst-500/15 px-3 text-xs font-semibold text-amethyst-300 transition-colors hover:bg-amethyst-500/25 disabled:opacity-50">
-                                {planSaving === `${user.id}:pro` ? 'Salvando…' : 'Pro (30d)'}
-                            </button>
-                            <button type="button" disabled={!!saving || !!planSaving} onclick={() => void grantPlan(user, 'pro', 365)} class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] border border-amethyst-400/35 bg-amethyst-500/20 px-3 text-xs font-semibold text-amethyst-200 transition-colors hover:bg-amethyst-500/30 disabled:opacity-50">
-                                Pro (1 ano)
+                            <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-fg-muted mr-1"><Crown class="h-3.5 w-3.5 text-brand-400" />Plano:</span>
+                            <select
+                                aria-label="Plano"
+                                bind:value={planDraft.plan}
+                                class="h-8 rounded-lg border border-fg/12 bg-bg-elevated px-2.5 text-xs font-semibold text-fg outline-none"
+                            >
+                                <option value="pro">Luxmc Pro</option>
+                                <option value="plus">Luxmc Plus</option>
+                            </select>
+                            <label class="inline-flex items-center gap-1 text-xs text-fg-muted">
+                                <input
+                                    type="number"
+                                    min="0"
+                                    max="3650"
+                                    step="0.5"
+                                    bind:value={planDraft.days}
+                                    class="h-8 w-16 rounded-lg border border-fg/12 bg-bg-elevated px-2 text-xs font-semibold text-fg outline-none"
+                                />
+                                <span>d</span>
+                            </label>
+                            <label class="inline-flex items-center gap-1 text-xs text-fg-muted">
+                                <input
+                                    type="number"
+                                    min="0"
+                                    max="720"
+                                    step="1"
+                                    bind:value={planDraft.hours}
+                                    class="h-8 w-14 rounded-lg border border-fg/12 bg-bg-elevated px-2 text-xs font-semibold text-fg outline-none"
+                                />
+                                <span>h</span>
+                            </label>
+                            <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-fg/10 bg-bg/60 px-2.5 h-8 text-[11px] font-medium text-fg-muted hover:text-fg">
+                                <input type="checkbox" bind:checked={planDraft.extend} class="accent-brand-400" />
+                                <span>Somar ao tempo atual</span>
+                            </label>
+                            <button
+                                type="button"
+                                disabled={!!saving || !!planSaving}
+                                onclick={() => void applyCustomPlan(user)}
+                                class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-brand-500 px-3 text-xs font-semibold text-brand-foreground transition-colors hover:bg-brand-400 disabled:opacity-50"
+                            >
+                                {planSaving.startsWith(`${user.id}:`) ? 'Salvando…' : planDraft.extend ? 'Somar tempo' : 'Aplicar plano'}
                             </button>
                             {#if user.plan && user.plan !== 'free'}
-                                <button type="button" disabled={!!saving || !!planSaving} onclick={() => void grantPlan(user, 'free', 0)} class="ml-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] border border-danger/30 bg-danger/10 px-3 text-xs font-semibold text-danger transition-colors hover:bg-danger/20 disabled:opacity-50">
+                                <button type="button" disabled={!!saving || !!planSaving} onclick={() => void grantPlan(user, 'free', 0)} class="ml-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-danger/30 bg-danger/10 px-3 text-xs font-semibold text-danger transition-colors hover:bg-danger/20 disabled:opacity-50">
                                     Remover plano
                                 </button>
                             {/if}

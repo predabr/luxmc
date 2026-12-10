@@ -62,6 +62,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import ThemeSection from "$lib/components/settings/ThemeSection.svelte";
 	import PluginManager from "$lib/components/plugins/PluginManager.svelte";
 
+	let { modal = false, onClose }: { modal?: boolean; onClose?: () => void } = $props();
+
 	const { t } = useTranslation();
 
 	type SettingsTab =
@@ -79,6 +81,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         | "wallpaper";
 
 	let activeTab = $state<SettingsTab>("general");
+	$effect(() => {
+		if (modal && appState.settingsModalTab) {
+			activeTab = appState.settingsModalTab as SettingsTab;
+		}
+	});
 	let settingsSearch = $state("");
 
 	const settingsSearchIndex: Array<{ tab: SettingsTab; keywords: string }> = [
@@ -605,38 +612,37 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 </script>
 
-<div class="settings-page mx-auto flex w-full flex-col gap-4 pb-8">
-	<div class="settings-shell overflow-hidden">
-		<header class="flex flex-wrap items-center justify-between gap-4 border-b border-fg/[0.08] bg-gradient-to-r from-brand-500/[0.08] via-transparent to-amethyst-500/[0.05] px-6 py-4">
-			<div class="flex items-center gap-3.5">
-				<span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-brand-400/30 bg-brand-500/15 text-brand-300">
-					<SlidersHorizontal class="h-5 w-5" />
+<div class="settings-page mx-auto flex w-full flex-col {modal ? 'settings-page-modal h-full' : 'gap-4 pb-8'}">
+	<div class="settings-shell overflow-hidden {modal ? 'flex h-full flex-col rounded-2xl border-0 shadow-none' : ''}">
+		<header class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-fg/[0.08] bg-bg-subtle/40 {modal ? 'px-5 py-3.5' : 'px-6 py-4'}">
+			<div class="flex items-center gap-3">
+				<span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-brand-400/25 bg-brand-500/12 text-brand-300">
+					<SlidersHorizontal class="h-4 w-4" />
 				</span>
 				<div>
 					<div class="flex items-center gap-2">
-						<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-brand-300/90">Luxmc</p>
-						<span class="rounded-full border border-fg/12 bg-bg/55 px-2 py-0.5 font-mono text-[10px] font-semibold text-fg-muted">v{APP_VERSION}</span>
+						<h1 class="text-base font-bold tracking-tight text-fg sm:text-lg">{t("nav.settings") || "Configurações"}</h1>
+						<span class="rounded-full border border-fg/12 bg-bg/60 px-2 py-0.5 font-mono text-[10px] font-semibold text-fg-muted">v{APP_VERSION}</span>
 					</div>
-					<h1 class="text-lg font-bold tracking-tight text-fg sm:text-xl">{uiText("settings.refinement.settingsTitle")}</h1>
 				</div>
 			</div>
 
-			<div class="flex flex-1 flex-wrap items-center justify-end gap-2.5">
-				<div class="relative w-full max-w-xs">
+			<div class="flex flex-1 flex-wrap items-center justify-end gap-2">
+				<div class="relative w-full max-w-[240px]">
 					<Search class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
 					<input
 						type="text"
 						bind:value={settingsSearch}
 						placeholder={uiText("settingsUi.searchPlaceholder")}
 						aria-label={uiText("settingsUi.searchPlaceholder")}
-						class="h-9 w-full rounded-xl border border-fg/12 bg-bg/60 pl-9 pr-8 text-xs text-fg outline-none placeholder:text-fg-subtle transition-colors focus:border-brand-400/60"
+						class="h-8 w-full rounded-lg border border-fg/12 bg-bg/65 pl-8 pr-7 text-xs text-fg outline-none placeholder:text-fg-subtle transition-colors focus:border-brand-400/60"
 					/>
 					{#if settingsSearch}
 						<button
 							type="button"
 							onclick={() => (settingsSearch = "")}
 							aria-label="Limpar busca"
-							class="absolute right-2 top-1/2 grid h-5 w-5 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-fg-subtle hover:text-fg"
+							class="absolute right-1.5 top-1/2 grid h-5 w-5 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-fg-subtle hover:text-fg"
 						>
 							<X class="h-3.5 w-3.5" />
 						</button>
@@ -645,19 +651,32 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 				<a
 					href="/workshop"
-					class="inline-flex h-9 items-center gap-2 rounded-xl border border-fg/12 bg-bg/55 px-3.5 text-xs font-semibold text-fg transition-colors hover:border-brand-400/45 hover:bg-bg-subtle"
+					onclick={() => { if (modal) onClose?.(); }}
+					class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-fg/12 bg-bg/55 px-3 text-xs font-semibold text-fg-muted transition-colors hover:border-brand-400/40 hover:bg-bg-subtle hover:text-fg"
 				>
 					<Wrench class="h-3.5 w-3.5 text-brand-300" />
-					{uiText("workshop.title")}
+					<span class="hidden sm:inline">{uiText("workshop.title")}</span>
 				</a>
-				<button
-					type="button"
-					onclick={() => goto("/")}
-					class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-fg/12 bg-bg/55 px-3.5 text-xs font-semibold text-fg transition-colors hover:border-fg/25 hover:bg-bg-subtle"
-				>
-					<ArrowLeft class="h-3.5 w-3.5" />
-					{uiText("settingsUi.back")}
-				</button>
+				{#if modal}
+					<button
+						type="button"
+						onclick={() => onClose?.()}
+						aria-label="Fechar configurações"
+						title="Fechar (Esc)"
+						class="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-fg/12 bg-bg/60 text-fg-muted transition-colors hover:border-danger/40 hover:bg-danger/15 hover:text-danger"
+					>
+						<X class="h-4 w-4" />
+					</button>
+				{:else}
+					<button
+						type="button"
+						onclick={() => goto("/")}
+						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-fg/12 bg-bg/55 px-3 text-xs font-semibold text-fg transition-colors hover:border-fg/25 hover:bg-bg-subtle"
+					>
+						<ArrowLeft class="h-3.5 w-3.5" />
+						{uiText("settingsUi.back")}
+					</button>
+				{/if}
 			</div>
 		</header>
 
@@ -1388,6 +1407,26 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								</span>
 							{/if}
 						</div>
+						{#if storageReport && storageReport.totalBytes > 0}
+							{@const total = Math.max(1, storageReport.totalBytes)}
+							{@const gamePct = Math.min(100, Math.round((gameContentBytes / total) * 100))}
+							{@const appPct = Math.min(100 - gamePct, Math.round((applicationBytes / total) * 100))}
+							{@const recPct = Math.min(100 - gamePct - appPct, Math.round((reclaimableBytes / total) * 100))}
+							<div class="mt-2.5 space-y-1.5 max-w-md">
+								<div class="flex h-2 w-full overflow-hidden rounded-full bg-fg/[0.08]">
+									<div class="h-full bg-brand-400 transition-all duration-300" style="width: {gamePct}%"></div>
+									<div class="h-full bg-amethyst-400 transition-all duration-300" style="width: {appPct}%"></div>
+									<div class="h-full bg-success transition-all duration-300" style="width: {recPct}%"></div>
+								</div>
+								<div class="flex flex-wrap items-center gap-3 text-[10.5px] text-fg-muted">
+									<span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-brand-400"></span>Jogo & Mods ({formatBytes(gameContentBytes)})</span>
+									<span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-amethyst-400"></span>App ({formatBytes(applicationBytes)})</span>
+									{#if reclaimableBytes > 0}
+										<span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-success"></span>Limpeza ({formatBytes(reclaimableBytes)})</span>
+									{/if}
+								</div>
+							</div>
+						{/if}
 					</div>
 
 					<div class="flex flex-wrap items-center gap-2">

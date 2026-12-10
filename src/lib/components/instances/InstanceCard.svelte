@@ -235,14 +235,6 @@
 				}}
 			/>
 			<div class="absolute inset-0 bg-gradient-to-t from-bg-elevated via-bg-elevated/25 to-transparent"></div>
-			<div class="absolute left-3 top-3 z-10 flex items-center gap-1.5">
-				<span class="rounded-[8px] border border-fg/15 bg-bg-elevated/85 px-2 py-0.5 font-mono text-[10px] font-bold text-fg">
-					{profile.mcVersion}
-				</span>
-				<span class="rounded-[8px] border border-brand-400/30 bg-brand-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-brand-200">
-					{profile.loader}
-				</span>
-			</div>
 			<div class="absolute right-3 top-3 z-10">{@render selection()}</div>
 			{#if showAvatarIcon}
 				<img

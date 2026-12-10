@@ -22,8 +22,28 @@ export async function ownerUsers(accountId:string,query='',offset=0):Promise<Own
 export async function ownerSetTags(accountId:string,targetId:string,tags:string[]):Promise<string[]> {
     return z.object({ok:z.literal(true),tags:z.array(z.string()).max(5)}).parse(await api.invoke('social_request',{accountId,request:{action:'owner_tags',targetId,tags}})).tags;
 }
-export async function ownerSetPlan(accountId:string,targetId:string,plan:'free'|'plus'|'pro',days=30):Promise<{plan:'free'|'plus'|'pro';expiresAt:number|null;tags:string[]}> {
-    return z.object({ok:z.literal(true),plan:z.enum(['free','plus','pro']),expiresAt:z.number().nullable(),tags:z.array(z.string()).max(5)}).parse(await api.invoke('social_request',{accountId,request:{action:'owner_plan',targetId,plan,days}}));
+export async function ownerSetPlan(
+    accountId: string,
+    targetId: string,
+    plan: 'free' | 'plus' | 'pro',
+    days = 30,
+    options?: { hours?: number; extend?: boolean }
+): Promise<{ plan: 'free' | 'plus' | 'pro'; expiresAt: number | null; tags: string[] }> {
+    return z
+        .object({ ok: z.literal(true), plan: z.enum(['free', 'plus', 'pro']), expiresAt: z.number().nullable(), tags: z.array(z.string()).max(5) })
+        .parse(
+            await api.invoke('social_request', {
+                accountId,
+                request: {
+                    action: 'owner_plan',
+                    targetId,
+                    plan,
+                    days,
+                    ...(options?.hours !== undefined ? { hours: options.hours } : {}),
+                    ...(options?.extend ? { extend: true } : {})
+                }
+            })
+        );
 }
 export async function ownerDeleteProfile(accountId:string,targetId:string,confirmation:string):Promise<void> {
     z.object({ok:z.literal(true)}).parse(await api.invoke('social_request',{accountId,request:{action:'owner_delete',targetId,confirmation}}));

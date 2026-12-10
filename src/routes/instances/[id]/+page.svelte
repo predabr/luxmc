@@ -1990,7 +1990,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 				? "https://raw.githubusercontent.com/predabr/luxmc/main/build/modpack_cobblemon.webp"
 				: pNameLower.includes("fabulously optimized") || pNameLower.includes("fo")
 				? "https://raw.githubusercontent.com/predabr/luxmc/main/build/modpack_fo.webp"
-				: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png";
+				: "https://luxmc-official-3.sldz.shop/assets/logo.png?v=4.1.8";
 
 			const loaderText = launchProfile?.loader ? launchProfile.loader.toUpperCase() : "Vanilla";
 			const activeModCount = enabledModCount || launchProfile?.modCount || 0;
@@ -2003,14 +2003,14 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 					details: privateMode ? "Jogando Minecraft" : (launchProfile?.name || "Minecraft"),
 					state: privateMode ? "Luxmc Launcher" : `Minecraft ${verId} · ${loaderText}${modCountText}`,
 					largeText: privateMode ? "Minecraft via Luxmc" : (launchProfile?.name || `Minecraft ${verId}`),
-					largeImage: privateMode ? "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png" : modpackCover,
+					largeImage: privateMode ? "https://luxmc-official-3.sldz.shop/assets/logo.png?v=4.1.8" : modpackCover,
 					smallImage: "grass",
 					smallText: `Luxmc · ${loaderText}`,
 					startTime: Math.floor(Date.now() / 1000),
 					clientId: settings.value.discordClientId || undefined,
 					buttons: [
 						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
-						{ label: uiText("ui.d4fb4e24ae3c7a8f"), url: "https://luxmc-official-3.sldz.shop/#download" }
+						{ label: "Discord Oficial", url: "https://discord.gg/ddXZSgEd" }
 					]
 				}).catch(() => {});
 			}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from "svelte";
 	import { renderCharacter3D, resolveRemotePlayerSkin } from "$lib/utils/character3dCache";
 	import SkinViewer3D from "$lib/components/ui/SkinViewer3D.svelte";
 	import Skin2DPreview from "$lib/components/ui/Skin2DPreview.svelte";
@@ -45,6 +46,28 @@
 	let remoteLiveSlim = $state<boolean | undefined>(undefined);
 	let remoteHeadDataUrl = $state("");
 	let remoteCapeUrl = $state("");
+	let skinRefreshNonce = $state(0);
+
+	onMount(() => {
+		const onSkinUpdated = (event: Event) => {
+			const detail = (event as CustomEvent<{ username?: string }>).detail;
+			const target = detail?.username?.trim().toLowerCase() || "";
+			if (!target || target === (username || "").trim().toLowerCase()) {
+				headFallback = 0;
+				skinRefreshNonce += 1;
+			}
+		};
+		window.addEventListener("luxmc-skin-updated", onSkinUpdated);
+		const poll = setInterval(() => {
+			if (!document.hidden && username) {
+				skinRefreshNonce += 1;
+			}
+		}, 45000);
+		return () => {
+			window.removeEventListener("luxmc-skin-updated", onSkinUpdated);
+			clearInterval(poll);
+		};
+	});
 
 	$effect(() => {
 		username;
@@ -53,6 +76,7 @@
 	});
 
 	$effect(() => {
+		skinRefreshNonce;
 		if (!username) {
 			remoteHeadDataUrl = "";
 			remoteCapeUrl = "";
@@ -91,6 +115,7 @@
 	});
 
 	$effect(() => {
+		skinRefreshNonce;
 		if (!showMini || !username) return;
 		const targetUser = username;
 		const targetSkin = skinUrl;

@@ -1062,12 +1062,24 @@ html.no-ui-motion :is(.creator,.creator-choice,.creator-result),html.no-anim :is
 }
 .settings-page .settings-workspace {
   display: grid;
-  grid-template-columns: 244px minmax(0, 1fr);
+  grid-template-columns: 224px minmax(0, 1fr);
   gap: 0;
   height: calc(100dvh - 154px);
   min-height: 520px;
   grid-template-rows: minmax(0, 1fr);
   align-items: stretch;
+}
+.settings-page-modal .settings-workspace {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  grid-template-columns: 204px minmax(0, 1fr);
+}
+.settings-page-modal [id="settings-panel"] {
+  height: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 20px 24px 28px;
 }
 .settings-page .settings-navigation {
   padding: 16px 12px;
@@ -1657,6 +1669,18 @@ html.platform-linux .lux-wp-orb {
 }
 
 /* ---- Linux (WebKitGTK) UI & WebGL compositor optimizations ---- */
+html.platform-linux [data-scroll-root] {
+  will-change: scroll-position;
+  transform: translateZ(0);
+  contain: layout style;
+}
+
+html.platform-linux .settings-shell,
+html.platform-linux .settings-shell section,
+html.platform-linux .studio-panel {
+  contain: layout style;
+}
+
 html.platform-linux .auth-surface,
 html.platform-linux .home-nav,
 html.platform-linux .lux-titlebar-version,
@@ -1674,7 +1698,7 @@ html.platform-linux .instances-shell,
 html.platform-linux .instances-card-glass,
 html.platform-linux .workshop-card,
 html.platform-linux .dl-card {
-  box-shadow: 0 2px 8px rgb(var(--shadow-color) / 0.16) !important;
+  box-shadow: 0 2px 8px rgb(var(--shadow-color) / 0.14) !important;
 }
 
 html.platform-linux .lux-titlebar-logo {
@@ -1682,22 +1706,58 @@ html.platform-linux .lux-titlebar-logo {
 }
 
 html.platform-linux :is(.launcher-button, .luxmc-control, .luxmc-card, .home-instance-card, .instance-library-card, .library-folder-card, .workshop-card, .friend-row, [data-bedrock-instance], .nav-pill-inactive, .instance-tabbar button) {
-  transition-duration: 75ms !important;
-  transition-property: background-color, border-color, color, opacity !important;
+  transition-duration: 140ms !important;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
+  transition-property: background-color, border-color, color, opacity, transform !important;
 }
 
-html.platform-linux :is(.home-instance-card, .instance-library-card, .library-folder-card, .workshop-card, .friend-row, [data-bedrock-instance]):hover,
-html.platform-linux .hover-lift:hover {
-  translate: none !important;
-  transform: none !important;
-}
-
-html.platform-linux :is(.animate-pulse-glow, .animate-pulse-green, .animate-shimmer, .dl-shine, .launcher-button[aria-pressed="true"], button[role="tab"][aria-selected="true"], .launcher-tab[aria-pressed="true"], .workshop-card, details[open] > :not(summary), .server-content > div, .instance-settings-content > section) {
+html.platform-linux :is(.animate-pulse-glow, .animate-pulse-green, .animate-shimmer, .dl-shine) {
   animation: none !important;
 }
 
-html.platform-linux :is(button, a, [role="tab"], [role="switch"]):active {
-  transform: none !important;
-  translate: none !important;
-  transition-duration: 0ms !important;
+/* ---- Adaptive wallpaper-colored square buttons with subtle low-key glow ---- */
+.launcher-button {
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 170ms ease, transform 110ms cubic-bezier(0.2, 0, 0, 1);
+}
+.launcher-button--primary,
+.launcher-button--play {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 0 12px rgb(var(--brand-500) / 0.16);
+}
+.launcher-button--primary:hover,
+.launcher-button--play:hover {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24), 0 0 16px rgb(var(--brand-500) / 0.24);
+}
+.launcher-button--secondary:hover,
+.launcher-button--outline:hover,
+.launcher-button--brand-outline:hover,
+.launcher-button--microsoft:hover {
+  box-shadow: 0 0 12px rgb(var(--brand-500) / 0.14);
+}
+.launcher-button--primary:active,
+.launcher-button--play:active,
+.launcher-button--secondary:active,
+.launcher-button--outline:active,
+.launcher-button--ghost:active,
+.launcher-button--danger:active,
+.launcher-button--brand-outline:active {
+  transform: scale(0.975);
+}
+
+/* ---- Smooth route view transition ---- */
+@keyframes luxRouteEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.lux-route-stage {
+  animation: luxRouteEnter 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+html.no-anim .lux-route-stage,
+html.perf-mode .lux-route-stage {
+  animation: none;
 }

@@ -122,9 +122,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					{uiText("ui.7b6364fb7c71ffd9")}
 				</button>
 
-				{#if diagnosis.recommendedAction === 'increase_ram' || diagnosis.recommendedAction === 'install_java'}
+				{#if diagnosis.recommendedAction === 'increase_ram' || diagnosis.recommendedAction === 'reduce_ram' || diagnosis.recommendedAction === 'install_java'}
                     <button class={launcherButton({ variant: "primary", size: "sm", class: "disabled:opacity-50" })} disabled={crashDoctor.isFixing} onclick={handleFix}>
-                        {crashDoctor.isFixing ? uiText("crash.applying") : diagnosis.recommendedAction === 'increase_ram' ? uiText("ui.903dc5af4673a6a8") : uiText("ui.154995d8266e1321")}
+                        {crashDoctor.isFixing ? uiText("crash.applying") : diagnosis.recommendedAction === 'reduce_ram' ? "Ajustar RAM segura" : diagnosis.recommendedAction === 'increase_ram' ? uiText("ui.903dc5af4673a6a8") : uiText("ui.154995d8266e1321")}
                     </button>
                 {:else if diagnosis.recommendedAction === 'repair_modpack'}
 					<button 
