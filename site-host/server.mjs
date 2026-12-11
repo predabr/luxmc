@@ -525,15 +525,35 @@ async function resolveHttpVoiceUser(bearer) {
     if (!bearer || bearer.length < 16) return null;
     const tokenHash = digest(bearer);
     const now = Date.now();
+    const nowSec = Math.floor(now / 1000);
     const cached = httpVoiceAuthCache.get(tokenHash);
     if (cached && cached.expiresAt > now) return cached.userId;
     let userId = null;
-    const regRow = await db.prepare("SELECT u.social_id FROM account_sessions s JOIN user_accounts u ON u.id = s.account_id WHERE s.token_hash = ? AND s.expires_at > ?").bind(tokenHash, Math.floor(now / 1000)).first().catch(() => null);
+    const regRow = await db
+        .prepare("SELECT a.social_id FROM lux_sessions s JOIN lux_accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND s.expires_at > ?")
+        .bind(tokenHash, nowSec)
+        .first()
+        .catch(() => null);
     if (regRow?.social_id) {
         userId = String(regRow.social_id);
     } else {
-        const socialRow = await db.prepare("SELECT id, removed_at FROM social_users WHERE token_hash = ?").bind(tokenHash).first().catch(() => null);
-        if (socialRow?.id && !socialRow.removed_at) userId = String(socialRow.id);
+        const msRow = await db
+            .prepare("SELECT a.social_id FROM lux_microsoft_devices d JOIN lux_accounts a ON a.id = d.account_id JOIN social_users u ON u.id = a.social_id WHERE d.token_hash = ? AND COALESCE(u.removed_at, 0) = 0")
+            .bind(tokenHash)
+            .first()
+            .catch(() => null);
+        if (msRow?.social_id) {
+            userId = String(msRow.social_id);
+        } else {
+            const socialRow = await db
+                .prepare("SELECT id, removed_at FROM social_users WHERE token_hash = ?")
+                .bind(tokenHash)
+                .first()
+                .catch(() => null);
+            if (socialRow?.id && Number(socialRow.removed_at || 0) === 0) {
+                userId = String(socialRow.id);
+            }
+        }
     }
     if (userId) {
         httpVoiceAuthCache.set(tokenHash, { userId, expiresAt: now + 60_000 });
