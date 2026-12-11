@@ -4,6 +4,7 @@ import {
 	socialVoicePoll,
 	socialVoiceSignal,
 	socialVoiceIce,
+	socialVoiceRelay,
 	socialStreamTicket,
 	socialPublicProfile,
 	type VoiceSignalEvent
@@ -233,6 +234,30 @@ const relayPeers = new Set<string>();
 const relayPlaybackCursor = new Map<string, number>();
 const relaySpeakingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const relayRemoteCanvases = new Map<string, { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; stream: MediaStream }>();
+let httpRelayActive = false;
+let httpRelayTimer: ReturnType<typeof setInterval> | undefined;
+let httpRelaySeq = 0;
+let httpRelayInFlight = false;
+let httpRelayAudioChunks: Uint8Array[] = [];
+let httpRelayPendingScreen: string | null = null;
+let httpRelayPendingScreenStop = false;
+let httpRelayFailures = 0;
+
+function bytesToBase64(bytes: Uint8Array): string {
+	let binary = "";
+	const step = 0x8000;
+	for (let i = 0; i < bytes.length; i += step) {
+		binary += String.fromCharCode(...bytes.subarray(i, i + step));
+	}
+	return btoa(binary);
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+	const binary = atob(b64);
+	const out = new Uint8Array(binary.length);
+	for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+	return out;
+}
 
 function isPeerP2PConnected(peerId: string): boolean {
 	const pc = peerConnections.get(peerId);
@@ -290,14 +315,14 @@ function startRelayAudioCapture() {
 		const silentGain = ctx.createGain();
 		silentGain.gain.value = 0;
 		processor.onaudioprocess = (ev) => {
+			const wsOpen = Boolean(relaySocket && relaySocket.readyState === WebSocket.OPEN);
 			if (
 				!active ||
 				muted ||
 				deafened ||
-				!relaySocket ||
-				relaySocket.readyState !== WebSocket.OPEN ||
+				(!wsOpen && !httpRelayActive) ||
 				!hasAnyRelayOnlyPeer() ||
-				relaySocket.bufferedAmount > 65536
+				(wsOpen && relaySocket!.bufferedAmount > 65536)
 			) {
 				return;
 			}
@@ -309,12 +334,19 @@ function startRelayAudioCapture() {
 			}
 			if (peak < 0.004) return;
 			const pcm = downsampleToInt16(input, ctx.sampleRate, RELAY_SAMPLE_RATE);
-			const frame = new Uint8Array(1 + pcm.byteLength);
-			frame[0] = 1;
-			frame.set(new Uint8Array(pcm.buffer), 1);
-			try {
-				relaySocket.send(frame);
-			} catch {}
+			if (wsOpen && relaySocket) {
+				const frame = new Uint8Array(1 + pcm.byteLength);
+				frame[0] = 1;
+				frame.set(new Uint8Array(pcm.buffer), 1);
+				try {
+					relaySocket.send(frame);
+				} catch {}
+			} else if (httpRelayActive) {
+				const copy = new Uint8Array(pcm.byteLength);
+				copy.set(new Uint8Array(pcm.buffer));
+				httpRelayAudioChunks.push(copy);
+				if (httpRelayAudioChunks.length > 10) httpRelayAudioChunks.shift();
+			}
 		};
 		src.connect(processor);
 		processor.connect(silentGain);
@@ -435,21 +467,21 @@ function startRelayScreenPump() {
 	relayScreenCanvas = canvas;
 	let encoding = false;
 	relayScreenTimer = setInterval(() => {
+		const wsOpen = Boolean(relaySocket && relaySocket.readyState === WebSocket.OPEN);
 		if (
 			encoding ||
 			!active ||
 			!screenSharing ||
-			!relaySocket ||
-			relaySocket.readyState !== WebSocket.OPEN ||
+			(!wsOpen && !httpRelayActive) ||
 			!hasAnyRelayOnlyPeer() ||
-			relaySocket.bufferedAmount > 262144 ||
+			(wsOpen && relaySocket!.bufferedAmount > 262144) ||
 			video.videoWidth === 0
 		) {
 			return;
 		}
 		encoding = true;
-		const maxW = 1280;
-		const maxH = 720;
+		const maxW = wsOpen ? 1280 : 960;
+		const maxH = wsOpen ? 720 : 540;
 		const scale = Math.min(1, maxW / video.videoWidth, maxH / video.videoHeight);
 		const w = Math.max(2, Math.round(video.videoWidth * scale));
 		const h = Math.max(2, Math.round(video.videoHeight * scale));
@@ -465,18 +497,22 @@ function startRelayScreenPump() {
 		ctx.drawImage(video, 0, 0, w, h);
 		canvas.toBlob(
 			(blob) => {
-				if (!blob || !relaySocket || relaySocket.readyState !== WebSocket.OPEN) {
+				if (!blob || (!wsOpen && !httpRelayActive)) {
 					encoding = false;
 					return;
 				}
 				void blob
 					.arrayBuffer()
 					.then((buf) => {
-						if (buf.byteLength > 0 && buf.byteLength <= 240000 && relaySocket?.readyState === WebSocket.OPEN) {
-							const frame = new Uint8Array(1 + buf.byteLength);
-							frame[0] = 2;
-							frame.set(new Uint8Array(buf), 1);
-							try { relaySocket.send(frame); } catch {}
+						if (buf.byteLength > 0 && buf.byteLength <= 240000) {
+							if (relaySocket?.readyState === WebSocket.OPEN) {
+								const frame = new Uint8Array(1 + buf.byteLength);
+								frame[0] = 2;
+								frame.set(new Uint8Array(buf), 1);
+								try { relaySocket.send(frame); } catch {}
+							} else if (httpRelayActive) {
+								httpRelayPendingScreen = bytesToBase64(new Uint8Array(buf));
+							}
 						}
 					})
 					.finally(() => {
@@ -484,9 +520,9 @@ function startRelayScreenPump() {
 					});
 			},
 			"image/jpeg",
-			0.62
+			wsOpen ? 0.62 : 0.52
 		);
-	}, 80);
+	}, 120);
 }
 
 function stopRelayScreenPump() {
@@ -501,11 +537,113 @@ function stopRelayScreenPump() {
 	relayScreenCanvas = null;
 }
 
+function stopHttpVoiceRelay() {
+	httpRelayActive = false;
+	httpRelayInFlight = false;
+	httpRelaySeq = 0;
+	httpRelayFailures = 0;
+	httpRelayAudioChunks = [];
+	httpRelayPendingScreen = null;
+	httpRelayPendingScreenStop = false;
+	if (httpRelayTimer) {
+		clearInterval(httpRelayTimer);
+		httpRelayTimer = undefined;
+	}
+}
+
+async function httpRelayTick() {
+	if (!httpRelayActive || httpRelayInFlight || !active || !roomId || !friendsState.accountId) return;
+	httpRelayInFlight = true;
+	try {
+		let audioB64: string | undefined;
+		if (httpRelayAudioChunks.length > 0 && hasAnyRelayOnlyPeer()) {
+			const total = httpRelayAudioChunks.reduce((sum, c) => sum + c.byteLength, 0);
+			const merged = new Uint8Array(total);
+			let offset = 0;
+			for (const chunk of httpRelayAudioChunks) {
+				merged.set(chunk, offset);
+				offset += chunk.byteLength;
+			}
+			httpRelayAudioChunks = [];
+			audioB64 = bytesToBase64(merged);
+		} else {
+			httpRelayAudioChunks = [];
+		}
+		const screenB64 = hasAnyRelayOnlyPeer() && httpRelayPendingScreen ? httpRelayPendingScreen : undefined;
+		httpRelayPendingScreen = null;
+		const screenStop = httpRelayPendingScreenStop || undefined;
+		httpRelayPendingScreenStop = false;
+
+		const res = await socialVoiceRelay(friendsState.accountId, {
+			roomId,
+			seq: httpRelaySeq,
+			audio: audioB64,
+			screen: screenB64,
+			screenStop
+		});
+		httpRelayFailures = 0;
+		httpRelaySeq = res.nextSeq;
+		for (const pid of res.peers) {
+			if (pid && pid !== selfId()) {
+				relayPeers.add(pid);
+				const existing = participants.find((p) => p.id === pid);
+				if (existing && existing.status !== "connected") {
+					upsertParticipant({ id: pid, username: existing.username, status: "connected" });
+				}
+			}
+		}
+		if (localAudioStream) startRelayAudioCapture();
+		if (screenSharing && localScreenStream && !relayScreenTimer) startRelayScreenPump();
+		for (const ev of res.events) {
+			if (!ev.from || ev.from === selfId()) continue;
+			relayPeers.add(ev.from);
+			const existing = participants.find((p) => p.id === ev.from);
+			if (existing && existing.status !== "connected") {
+				upsertParticipant({ id: ev.from, username: existing.username, status: "connected" });
+			}
+			if (ev.kind === "audio" && ev.data) {
+				playRelayAudio(ev.from, base64ToBytes(ev.data));
+			} else if (ev.kind === "screen" && ev.data) {
+				handleRelayScreenFrame(ev.from, base64ToBytes(ev.data));
+			} else if (ev.kind === "screen_stop") {
+				relayRemoteCanvases.delete(ev.from);
+				if (remoteScreenStreams[ev.from]) {
+					const next = { ...remoteScreenStreams };
+					delete next[ev.from];
+					remoteScreenStreams = next;
+					upsertParticipant({ id: ev.from, username: participants.find((p) => p.id === ev.from)?.username || "Amigo", screenSharing: false });
+				}
+			}
+		}
+	} catch {
+		httpRelayFailures += 1;
+		if (httpRelayFailures === 6 && participants.some((p) => p.status === "connecting")) {
+			signalingNotice = "Relay de voz indisponível no servidor do portal. Atualize o host com luxmc-sldz-host.zip ou configure Cloudflare TURN.";
+		}
+	} finally {
+		httpRelayInFlight = false;
+	}
+}
+
+function startHttpVoiceRelay() {
+	if (httpRelayActive || !active || !roomId || !friendsState.accountId) return;
+	httpRelayActive = true;
+	httpRelaySeq = 0;
+	httpRelayFailures = 0;
+	startRelayAudioCapture();
+	if (screenSharing && localScreenStream) startRelayScreenPump();
+	void httpRelayTick();
+	httpRelayTimer = setInterval(() => {
+		void httpRelayTick();
+	}, 180);
+}
+
 function disconnectVoiceRelay() {
 	if (relayReconnectTimer) {
 		clearTimeout(relayReconnectTimer);
 		relayReconnectTimer = undefined;
 	}
+	stopHttpVoiceRelay();
 	stopRelayAudioCapture();
 	stopRelayScreenPump();
 	if (relaySocket) {
@@ -526,18 +664,24 @@ async function connectVoiceRelay() {
 	}
 	try {
 		const streamUrl = await socialStreamTicket(friendsState.accountId);
-		if (!streamUrl || !active || !roomId) return;
+		if (!streamUrl || !active || !roomId) {
+			startHttpVoiceRelay();
+			return;
+		}
 		const parsed = new URL(streamUrl);
 		parsed.pathname = "/voice-relay";
 		parsed.searchParams.set("room", roomId);
 		const ws = new WebSocket(parsed.toString());
 		ws.binaryType = "arraybuffer";
 		relaySocket = ws;
+		let opened = false;
 		ws.onopen = () => {
 			if (relaySocket !== ws || !active) {
 				try { ws.close(); } catch {}
 				return;
 			}
+			opened = true;
+			stopHttpVoiceRelay();
 			startRelayAudioCapture();
 			if (screenSharing && localScreenStream) {
 				startRelayScreenPump();
@@ -603,13 +747,22 @@ async function connectVoiceRelay() {
 		ws.onclose = () => {
 			if (relaySocket === ws) relaySocket = null;
 			if (active && roomId) {
-				relayReconnectTimer = setTimeout(() => void connectVoiceRelay(), 3000);
+				if (!opened) {
+					// Proxy (e.g., Cloudflare / sldz.shop) does not forward WebSocket upgrades; fall back to HTTPS relay immediately
+					startHttpVoiceRelay();
+				} else {
+					relayReconnectTimer = setTimeout(() => void connectVoiceRelay(), 3000);
+				}
 			}
 		};
-		ws.onerror = () => {};
+		ws.onerror = () => {
+			if (!opened && active && roomId) {
+				startHttpVoiceRelay();
+			}
+		};
 	} catch {
 		if (active && roomId) {
-			relayReconnectTimer = setTimeout(() => void connectVoiceRelay(), 3000);
+			startHttpVoiceRelay();
 		}
 	}
 }
@@ -2544,6 +2697,8 @@ export const voiceChat = {
 
 	stopScreenShare() {
 		stopRelayScreenPump();
+		httpRelayPendingScreen = null;
+		if (httpRelayActive) httpRelayPendingScreenStop = true;
 		if (relaySocket?.readyState === WebSocket.OPEN) {
 			try { relaySocket.send(JSON.stringify({ type: "screen_stop" })); } catch {}
 		}

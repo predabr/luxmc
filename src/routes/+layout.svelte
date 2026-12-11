@@ -299,7 +299,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			const isAutomatedTest =
 				import.meta.env.MODE === "browser-test" ||
 				(typeof navigator !== "undefined" && Boolean(navigator.webdriver));
-			if (!isAutomatedTest && localStorage.getItem("luxmc_github_star_prompt_seen_v1") !== "1") {
+			if (!isAutomatedTest && localStorage.getItem("luxmc_github_star_prompt_seen_v2") !== "1") {
 				showGithubStarModal = true;
 			}
 		} catch {}

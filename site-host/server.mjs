@@ -518,10 +518,107 @@ function sendResponse(response, request, outgoing) {
     stream.pipe(outgoing);
 }
 
+const httpVoiceRelayRooms = new Map();
+const httpVoiceAuthCache = new Map();
+
+async function resolveHttpVoiceUser(bearer) {
+    if (!bearer || bearer.length < 16) return null;
+    const tokenHash = digest(bearer);
+    const now = Date.now();
+    const cached = httpVoiceAuthCache.get(tokenHash);
+    if (cached && cached.expiresAt > now) return cached.userId;
+    let userId = null;
+    const regRow = await db.prepare("SELECT u.social_id FROM account_sessions s JOIN user_accounts u ON u.id = s.account_id WHERE s.token_hash = ? AND s.expires_at > ?").bind(tokenHash, Math.floor(now / 1000)).first().catch(() => null);
+    if (regRow?.social_id) {
+        userId = String(regRow.social_id);
+    } else {
+        const socialRow = await db.prepare("SELECT id, removed_at FROM social_users WHERE token_hash = ?").bind(tokenHash).first().catch(() => null);
+        if (socialRow?.id && !socialRow.removed_at) userId = String(socialRow.id);
+    }
+    if (userId) {
+        httpVoiceAuthCache.set(tokenHash, { userId, expiresAt: now + 60_000 });
+        if (httpVoiceAuthCache.size > 500) {
+            for (const [k, v] of httpVoiceAuthCache) {
+                if (v.expiresAt <= now) httpVoiceAuthCache.delete(k);
+            }
+        }
+    }
+    return userId;
+}
+
+async function handleHttpVoiceRelay(incoming, outgoing) {
+    const authHeader = String(incoming.headers.authorization || "");
+    const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const userId = await resolveHttpVoiceUser(bearer);
+    if (!userId) {
+        outgoing.writeHead(401, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+        outgoing.end(JSON.stringify({ error: "Unauthorized" }));
+        return;
+    }
+    const raw = await readBody(incoming);
+    let payload;
+    try { payload = JSON.parse(raw.toString("utf8")); } catch {
+        outgoing.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+        outgoing.end(JSON.stringify({ error: "Invalid JSON" }));
+        return;
+    }
+    const roomId = typeof payload?.roomId === "string" ? payload.roomId.trim().slice(0, 64) : "";
+    if (!roomId || !/^[A-Za-z0-9_-]{4,64}$/.test(roomId)) {
+        outgoing.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+        outgoing.end(JSON.stringify({ error: "Invalid roomId" }));
+        return;
+    }
+    const now = Date.now();
+    let room = httpVoiceRelayRooms.get(roomId);
+    if (!room) {
+        room = { peers: new Map(), seq: 0, events: [] };
+        httpVoiceRelayRooms.set(roomId, room);
+    }
+    room.peers.set(userId, now);
+    for (const [pid, seen] of room.peers) {
+        if (now - seen > 15_000) room.peers.delete(pid);
+    }
+    const audio = typeof payload.audio === "string" && payload.audio.length > 0 && payload.audio.length <= 96_000 ? payload.audio : null;
+    const screen = typeof payload.screen === "string" && payload.screen.length > 0 && payload.screen.length <= 340_000 ? payload.screen : null;
+    const screenStop = payload.screenStop === true;
+    if (audio) {
+        room.events.push({ seq: ++room.seq, from: userId, kind: "audio", data: audio, at: now });
+    }
+    if (screen) {
+        // Replace any older unconsumed screen frame from the same sender so viewers always get the latest frame
+        room.events = room.events.filter((e) => !(e.from === userId && e.kind === "screen"));
+        room.events.push({ seq: ++room.seq, from: userId, kind: "screen", data: screen, at: now });
+    }
+    if (screenStop) {
+        room.events = room.events.filter((e) => !(e.from === userId && e.kind === "screen"));
+        room.events.push({ seq: ++room.seq, from: userId, kind: "screen_stop", at: now });
+    }
+    // Keep ring buffer bounded to last 60 events and 10 seconds
+    if (room.events.length > 60) room.events = room.events.slice(-60);
+    room.events = room.events.filter((e) => now - e.at <= 10_000);
+
+    const sinceSeq = typeof payload.seq === "number" && Number.isFinite(payload.seq) ? payload.seq : 0;
+    const events = room.events
+        .filter((e) => e.seq > sinceSeq && e.from !== userId)
+        .map((e) => (e.data ? { from: e.from, kind: e.kind, data: e.data } : { from: e.from, kind: e.kind }));
+
+    if (httpVoiceRelayRooms.size > 100) {
+        for (const [rid, r] of httpVoiceRelayRooms) {
+            if (r.peers.size === 0) httpVoiceRelayRooms.delete(rid);
+        }
+    }
+    outgoing.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+    outgoing.end(JSON.stringify({ peers: Array.from(room.peers.keys()), nextSeq: room.seq, events }));
+}
+
 const server = createServer(async (incoming, outgoing) => {
     try {
         const url = requestUrl(incoming);
         const pathname = url.pathname;
+        if (pathname === "/api/social/voice_relay" && incoming.method === "POST") {
+            await handleHttpVoiceRelay(incoming, outgoing);
+            return;
+        }
         if (pathname === "/__luxmc/health" || pathname === "/healthz") {
             outgoing.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
             outgoing.end(JSON.stringify({

@@ -8,7 +8,7 @@
 
 	const { t } = useTranslation();
 
-	const STORAGE_KEY = "luxmc_github_star_prompt_seen_v1";
+	const STORAGE_KEY = "luxmc_github_star_prompt_seen_v2";
 	const GITHUB_REPO_URL = "https://github.com/predabr/luxmc";
 
 	let { open = false, onClose }: { open?: boolean; onClose?: () => void } = $props();

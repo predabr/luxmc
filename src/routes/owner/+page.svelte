@@ -17,18 +17,23 @@
     let error = $state('');
     let saving = $state('');
     let planSaving = $state('');
-    let customPlanDrafts = $state<Record<string, { plan: 'plus' | 'pro'; days: string; hours: string; extend: boolean }>>({});
-    function getPlanDraft(user: OwnerUser) {
-        if (!customPlanDrafts[user.id]) {
-            const hasActivePlan = Boolean(user.plan && user.plan !== 'free' && user.planExpiresAt && user.planExpiresAt > Math.floor(Date.now() / 1000));
-            customPlanDrafts[user.id] = {
-                plan: user.plan === 'plus' ? 'plus' : 'pro',
-                days: '1',
-                hours: '0',
-                extend: hasActivePlan
-            };
-        }
-        return customPlanDrafts[user.id];
+    type PlanDraft = { plan: 'plus' | 'pro'; days: string; hours: string; extend: boolean };
+    let customPlanDrafts = $state<Record<string, PlanDraft>>({});
+    function defaultPlanDraft(user: OwnerUser): PlanDraft {
+        const hasActivePlan = Boolean(user.plan && user.plan !== 'free' && user.planExpiresAt && user.planExpiresAt > Math.floor(Date.now() / 1000));
+        return {
+            plan: user.plan === 'plus' ? 'plus' : 'pro',
+            days: '1',
+            hours: '0',
+            extend: hasActivePlan
+        };
+    }
+    function getPlanDraft(user: OwnerUser): PlanDraft {
+        return customPlanDrafts[user.id] ?? defaultPlanDraft(user);
+    }
+    function updatePlanDraft(user: OwnerUser, patch: Partial<PlanDraft>) {
+        const current = customPlanDrafts[user.id] ?? defaultPlanDraft(user);
+        customPlanDrafts = { ...customPlanDrafts, [user.id]: { ...current, ...patch } };
     }
     let drafts = $state<Record<string,string>>({});
     let updatedAt = $state('');
@@ -179,7 +184,8 @@
                             <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-fg-muted mr-1"><Crown class="h-3.5 w-3.5 text-brand-400" />Plano:</span>
                             <select
                                 aria-label="Plano"
-                                bind:value={planDraft.plan}
+                                value={planDraft.plan}
+                                onchange={(e) => updatePlanDraft(user, { plan: (e.currentTarget.value === 'plus' ? 'plus' : 'pro') })}
                                 class="h-8 rounded-lg border border-fg/12 bg-bg-elevated px-2.5 text-xs font-semibold text-fg outline-none"
                             >
                                 <option value="pro">Luxmc Pro</option>
@@ -191,7 +197,8 @@
                                     min="0"
                                     max="3650"
                                     step="0.5"
-                                    bind:value={planDraft.days}
+                                    value={planDraft.days}
+                                    oninput={(e) => updatePlanDraft(user, { days: e.currentTarget.value })}
                                     class="h-8 w-16 rounded-lg border border-fg/12 bg-bg-elevated px-2 text-xs font-semibold text-fg outline-none"
                                 />
                                 <span>d</span>
@@ -202,13 +209,19 @@
                                     min="0"
                                     max="720"
                                     step="1"
-                                    bind:value={planDraft.hours}
+                                    value={planDraft.hours}
+                                    oninput={(e) => updatePlanDraft(user, { hours: e.currentTarget.value })}
                                     class="h-8 w-14 rounded-lg border border-fg/12 bg-bg-elevated px-2 text-xs font-semibold text-fg outline-none"
                                 />
                                 <span>h</span>
                             </label>
                             <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-fg/10 bg-bg/60 px-2.5 h-8 text-[11px] font-medium text-fg-muted hover:text-fg">
-                                <input type="checkbox" bind:checked={planDraft.extend} class="accent-brand-400" />
+                                <input
+                                    type="checkbox"
+                                    checked={planDraft.extend}
+                                    onchange={(e) => updatePlanDraft(user, { extend: e.currentTarget.checked })}
+                                    class="accent-brand-400"
+                                />
                                 <span>Somar ao tempo atual</span>
                             </label>
                             <button

@@ -173,6 +173,39 @@ export async function socialVoiceIce(accountId: string): Promise<RTCIceServer[]>
 	}).parse(result).iceServers;
 }
 
+export interface HttpVoiceRelayEvent {
+	from: string;
+	kind: "audio" | "screen" | "screen_stop";
+	data?: string;
+}
+
+export interface HttpVoiceRelayResponse {
+	peers: string[];
+	nextSeq: number;
+	events: HttpVoiceRelayEvent[];
+}
+
+export async function socialVoiceRelay(
+	accountId: string,
+	payload: { roomId: string; seq: number; audio?: string; screen?: string; screenStop?: boolean }
+): Promise<HttpVoiceRelayResponse> {
+	const result = await api.invoke<unknown>("social_request", {
+		accountId,
+		request: { action: "voice_relay", ...payload }
+	});
+	return z.object({
+		peers: z.array(z.string()).default([]),
+		nextSeq: z.number().default(0),
+		events: z.array(
+			z.object({
+				from: z.string(),
+				kind: z.enum(["audio", "screen", "screen_stop"]),
+				data: z.string().optional()
+			})
+		).default([])
+	}).parse(result);
+}
+
 const communityMemberSchema = z.object({
 	id: z.string().uuid(),
 	username: z.string(),

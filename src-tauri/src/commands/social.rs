@@ -52,6 +52,17 @@ pub enum SocialRequest {
     VoiceLeave { room_id: String },
     #[serde(rename = "voice_ice")]
     VoiceIce,
+    #[serde(rename = "voice_relay", rename_all = "camelCase")]
+    VoiceRelay {
+        room_id: String,
+        seq: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        audio: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        screen: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        screen_stop: Option<bool>,
+    },
 }
 
 static IDENTITY_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
