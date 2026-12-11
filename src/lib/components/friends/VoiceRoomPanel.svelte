@@ -408,15 +408,25 @@
 								</div>
 
 								{#if !item.isLocal || showLocalPreview}
+									{@const frameUrl = item.isLocal ? voiceChat.localScreenFrameUrl : voiceChat.remoteScreenFrameUrls[item.id]}
 									<div class="relative aspect-video w-full bg-bg-overlay">
-										<video
-											use:attachStream={item.stream}
-											autoplay
-											playsinline
-											muted
-											ondblclick={(e) => requestElementFullscreen(e.currentTarget)}
-											class="h-full w-full object-contain"
-										></video>
+										{#if frameUrl}
+											<img
+												src={frameUrl}
+												alt={item.title}
+												ondblclick={(e) => requestElementFullscreen(e.currentTarget)}
+												class="h-full w-full object-contain"
+											/>
+										{:else}
+											<video
+												use:attachStream={item.stream}
+												autoplay
+												playsinline
+												muted
+												ondblclick={(e) => requestElementFullscreen(e.currentTarget)}
+												class="h-full w-full object-contain"
+											></video>
+										{/if}
 									</div>
 								{:else}
 									<div class="flex aspect-video w-full flex-col items-center justify-center gap-2.5 bg-bg-subtle/25 p-4 text-center">
@@ -514,15 +524,24 @@
 						</div>
 
 						{#if !focusedEntry.isLocal || showLocalPreview}
+							{@const focusedFrameUrl = focusedEntry.isLocal ? voiceChat.localScreenFrameUrl : voiceChat.remoteScreenFrameUrls[focusedEntry.id]}
 							<div class="relative w-full bg-bg-overlay {theaterMode ? 'aspect-video max-h-[70dvh]' : 'aspect-video max-h-[440px]'}">
-								<video
-									bind:this={focusedVideoEl}
-									use:attachStream={focusedEntry.stream}
-									autoplay
-									playsinline
-									muted
-									class="h-full w-full object-contain"
-								></video>
+								{#if focusedFrameUrl}
+									<img
+										src={focusedFrameUrl}
+										alt={focusedEntry.title}
+										class="h-full w-full object-contain"
+									/>
+								{:else}
+									<video
+										bind:this={focusedVideoEl}
+										use:attachStream={focusedEntry.stream}
+										autoplay
+										playsinline
+										muted
+										class="h-full w-full object-contain"
+									></video>
+								{/if}
 							</div>
 						{:else}
 							<div class="flex flex-wrap items-center justify-between gap-3 bg-bg-subtle/30 px-4 py-3 text-xs text-fg-muted">

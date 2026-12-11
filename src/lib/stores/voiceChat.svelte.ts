@@ -131,7 +131,9 @@ let localSpeaking = $state(false);
 let localAudioLevel = $state(0);
 let screenSharing = $state(false);
 let localScreenStream = $state<MediaStream | null>(null);
+let localScreenFrameUrl = $state<string | null>(null);
 let remoteScreenStreams = $state<Record<string, MediaStream>>({});
+let remoteScreenFrameUrls = $state<Record<string, string>>({});
 let activeScreenPeerId = $state<string | null>(null);
 let participants = $state<VoiceParticipant[]>([]);
 let incomingInvite = $state<IncomingVoiceInvite | null>(null);
@@ -235,13 +237,56 @@ const relayPlaybackCursor = new Map<string, number>();
 const relaySpeakingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const relayRemoteCanvases = new Map<string, { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; stream: MediaStream }>();
 let httpRelayActive = false;
-let httpRelayTimer: ReturnType<typeof setInterval> | undefined;
+let httpRelayTimer: ReturnType<typeof setTimeout> | undefined;
 let httpRelaySeq = 0;
 let httpRelayInFlight = false;
 let httpRelayAudioChunks: Uint8Array[] = [];
 let httpRelayPendingScreen: string | null = null;
 let httpRelayPendingScreenStop = false;
 let httpRelayFailures = 0;
+let relayLastSpeechAt = 0;
+
+function setLocalScreenFrame(blob: Blob) {
+	const nextUrl = URL.createObjectURL(blob);
+	const prev = localScreenFrameUrl;
+	localScreenFrameUrl = nextUrl;
+	if (prev) {
+		try { URL.revokeObjectURL(prev); } catch {}
+	}
+}
+
+function clearLocalScreenFrame() {
+	if (localScreenFrameUrl) {
+		try { URL.revokeObjectURL(localScreenFrameUrl); } catch {}
+		localScreenFrameUrl = null;
+	}
+}
+
+function setRemoteScreenFrame(peerId: string, blob: Blob) {
+	const nextUrl = URL.createObjectURL(blob);
+	const prev = remoteScreenFrameUrls[peerId];
+	remoteScreenFrameUrls = { ...remoteScreenFrameUrls, [peerId]: nextUrl };
+	if (prev) {
+		try { URL.revokeObjectURL(prev); } catch {}
+	}
+}
+
+function clearRemoteScreenFrame(peerId: string) {
+	const prev = remoteScreenFrameUrls[peerId];
+	if (prev) {
+		try { URL.revokeObjectURL(prev); } catch {}
+		const next = { ...remoteScreenFrameUrls };
+		delete next[peerId];
+		remoteScreenFrameUrls = next;
+	}
+}
+
+function clearAllRemoteScreenFrames() {
+	for (const url of Object.values(remoteScreenFrameUrls)) {
+		try { URL.revokeObjectURL(url); } catch {}
+	}
+	remoteScreenFrameUrls = {};
+}
 
 function bytesToBase64(bytes: Uint8Array): string {
 	let binary = "";
@@ -332,7 +377,12 @@ function startRelayAudioCapture() {
 				const v = Math.abs(input[i]);
 				if (v > peak) peak = v;
 			}
-			if (peak < 0.004) return;
+			const nowMs = performance.now();
+			if (peak >= 0.002) {
+				relayLastSpeechAt = nowMs;
+			} else if (nowMs - relayLastSpeechAt > 400) {
+				return;
+			}
 			const pcm = downsampleToInt16(input, ctx.sampleRate, RELAY_SAMPLE_RATE);
 			if (wsOpen && relaySocket) {
 				const frame = new Uint8Array(1 + pcm.byteLength);
@@ -345,7 +395,7 @@ function startRelayAudioCapture() {
 				const copy = new Uint8Array(pcm.byteLength);
 				copy.set(new Uint8Array(pcm.buffer));
 				httpRelayAudioChunks.push(copy);
-				if (httpRelayAudioChunks.length > 10) httpRelayAudioChunks.shift();
+				if (httpRelayAudioChunks.length > 24) httpRelayAudioChunks.shift();
 			}
 		};
 		src.connect(processor);
@@ -394,7 +444,15 @@ function playRelayAudio(peerId: string, pcmBytes: Uint8Array) {
 	gain.connect(ctx.destination);
 	const now = ctx.currentTime;
 	const prevEnd = relayPlaybackCursor.get(peerId) ?? 0;
-	const startAt = prevEnd > now + 0.005 && prevEnd < now + 0.35 ? prevEnd : now + 0.02;
+	const isGap = prevEnd <= now + 0.004 || prevEnd > now + 1.2;
+	const startAt = isGap ? now + 0.14 : prevEnd;
+	if (isGap && sampleCount > 64) {
+		// 3ms soft fade-in after a silence gap to prevent clicks/pops
+		const fadeLen = Math.min(48, sampleCount);
+		for (let i = 0; i < fadeLen; i++) {
+			channel[i] *= i / fadeLen;
+		}
+	}
 	relayPlaybackCursor.set(peerId, startAt + audioBuffer.duration);
 	try {
 		source.start(startAt);
@@ -420,6 +478,7 @@ function handleRelayScreenFrame(peerId: string, jpegBytes: Uint8Array) {
 	const copy = new Uint8Array(jpegBytes.byteLength);
 	copy.set(jpegBytes);
 	const blob = new Blob([copy], { type: "image/jpeg" });
+	setRemoteScreenFrame(peerId, blob);
 	void createImageBitmap(blob)
 		.then((bmp) => {
 			if (!active) {
@@ -546,7 +605,7 @@ function stopHttpVoiceRelay() {
 	httpRelayPendingScreen = null;
 	httpRelayPendingScreenStop = false;
 	if (httpRelayTimer) {
-		clearInterval(httpRelayTimer);
+		clearTimeout(httpRelayTimer);
 		httpRelayTimer = undefined;
 	}
 }
@@ -607,6 +666,7 @@ async function httpRelayTick() {
 				handleRelayScreenFrame(ev.from, base64ToBytes(ev.data));
 			} else if (ev.kind === "screen_stop") {
 				relayRemoteCanvases.delete(ev.from);
+				clearRemoteScreenFrame(ev.from);
 				if (remoteScreenStreams[ev.from]) {
 					const next = { ...remoteScreenStreams };
 					delete next[ev.from];
@@ -622,6 +682,11 @@ async function httpRelayTick() {
 		}
 	} finally {
 		httpRelayInFlight = false;
+		if (httpRelayActive && active && roomId) {
+			httpRelayTimer = setTimeout(() => {
+				void httpRelayTick();
+			}, 90);
+		}
 	}
 }
 
@@ -633,9 +698,6 @@ function startHttpVoiceRelay() {
 	startRelayAudioCapture();
 	if (screenSharing && localScreenStream) startRelayScreenPump();
 	void httpRelayTick();
-	httpRelayTimer = setInterval(() => {
-		void httpRelayTick();
-	}, 180);
 }
 
 function disconnectVoiceRelay() {
@@ -2089,7 +2151,9 @@ export const voiceChat = {
 	get localAudioLevel() { return localAudioLevel; },
 	get screenSharing() { return screenSharing; },
 	get localScreenStream() { return localScreenStream; },
+	get localScreenFrameUrl() { return localScreenFrameUrl; },
 	get remoteScreenStreams() { return remoteScreenStreams; },
+	get remoteScreenFrameUrls() { return remoteScreenFrameUrls; },
 	get activeScreenPeerId() { return activeScreenPeerId; },
 	set activeScreenPeerId(id: string | null) { activeScreenPeerId = id; },
 	get participants() { return participants; },
@@ -2412,7 +2476,7 @@ export const voiceChat = {
 			/linux/i.test(navigator.userAgent || "") &&
 			!/chrome|chromium|edg/i.test(navigator.userAgent || "");
 
-		if (typeof navigator !== "undefined" && navigator.mediaDevices?.getDisplayMedia) {
+		if (!isLinuxWebKit && typeof navigator !== "undefined" && navigator.mediaDevices?.getDisplayMedia) {
 			try {
 				let stream: MediaStream;
 				if (isLinuxWebKit) {
@@ -2568,6 +2632,12 @@ export const voiceChat = {
 				if (!firstRes.ok) throw new Error("Captura nativa indisponível");
 				const hasFastBmp = firstRes.headers.get("x-frame-fast") === "1";
 				const firstBlob = await firstRes.blob();
+				setLocalScreenFrame(firstBlob);
+				if (httpRelayActive && hasAnyRelayOnlyPeer() && firstBlob.type === "image/jpeg" && firstBlob.size <= 240000) {
+					void firstBlob.arrayBuffer().then((buf) => {
+						if (httpRelayActive) httpRelayPendingScreen = bytesToBase64(new Uint8Array(buf));
+					}).catch(() => {});
+				}
 				const firstBitmap = await createImageBitmap(firstBlob);
 				if (token !== nativeCaptureToken) {
 					firstBitmap.close();
@@ -2626,6 +2696,12 @@ export const voiceChat = {
 						if (res.status === 200) {
 							const fastHdr = res.headers.get("x-frame-fast") === "1";
 							const blob = await res.blob();
+							setLocalScreenFrame(blob);
+							if (httpRelayActive && hasAnyRelayOnlyPeer() && blob.type === "image/jpeg" && blob.size <= 240000) {
+								void blob.arrayBuffer().then((buf) => {
+									if (httpRelayActive) httpRelayPendingScreen = bytesToBase64(new Uint8Array(buf));
+								}).catch(() => {});
+							}
 							const bmp = await createImageBitmap(blob);
 							if (token !== nativeCaptureToken || !screenSharing) {
 								bmp.close();
@@ -2697,6 +2773,7 @@ export const voiceChat = {
 
 	stopScreenShare() {
 		stopRelayScreenPump();
+		clearLocalScreenFrame();
 		httpRelayPendingScreen = null;
 		if (httpRelayActive) httpRelayPendingScreenStop = true;
 		if (relaySocket?.readyState === WebSocket.OPEN) {
@@ -2788,6 +2865,8 @@ export const voiceChat = {
 		participants = [];
 		hydratedPeerProfiles.clear();
 		remoteScreenStreams = {};
+		clearAllRemoteScreenFrames();
+		clearLocalScreenFrame();
 		activeScreenPeerId = null;
 		activeStreamStats = null;
 		if (meterTimer) {
