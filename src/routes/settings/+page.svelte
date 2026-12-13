@@ -84,7 +84,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         | "plugins"
         | "wallpaper";
 
-	let activeTab = $state<SettingsTab>("appearance");
+	let activeTab = $state<SettingsTab>(untrack(() => (modal ? "appearance" : "general")));
 	$effect(() => {
 		if (modal && appState.settingsModalTab) {
 			activeTab = appState.settingsModalTab as SettingsTab;
