@@ -2,7 +2,7 @@
 import { APP_VERSION } from "$lib/version";
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { button as launcherButton } from "$lib/components/ui/button";
-	import { getSystemSpecs, appDataDirectory, appOpenDataDirectory } from "$lib/api/system";
+	import { getSystemSpecs, appDataDirectory, appOpenDataDirectory, type SystemSpecs } from "$lib/api/system";
 	import { recommendMemory } from "$lib/utils/platform";
 	import { runtimePlatform } from "$lib/stores/platform.svelte";
 	import { onMount, untrack } from "svelte";
@@ -32,7 +32,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		ArrowLeft,
 		Search,
 		X,
-		Wrench
+		Wrench,
+		Copy,
+		Activity
 	} from "lucide-svelte";
 	import { storageFullReport, storageClearLogs, storageClearCache, storageOptimize, storageOpenPath, storageDeleteInstance } from "$lib/api/system";
     import { storageActivity } from "$lib/stores/storageActivity.svelte";
@@ -46,6 +48,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { themeStore, THEMES, ACCENTS } from "$lib/stores/theme.svelte";
 	import { setLocale, schedulePersist } from "$lib/stores/persistence.svelte";
 	import { account } from "$lib/stores/account.svelte";
+	import { friendsState } from "$lib/stores/friends.svelte";
+	import { voiceChat } from "$lib/stores/voiceChat.svelte";
 	import { activeSkinStore } from "$lib/stores/skin.svelte";
 	import MicrosoftLogo from "$lib/components/ui/MicrosoftLogo.svelte";
 	import { toast } from "$lib/stores/toasts.svelte";
@@ -80,16 +84,31 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         | "plugins"
         | "wallpaper";
 
-	let activeTab = $state<SettingsTab>("general");
+	let activeTab = $state<SettingsTab>("appearance");
 	$effect(() => {
 		if (modal && appState.settingsModalTab) {
 			activeTab = appState.settingsModalTab as SettingsTab;
 		}
 	});
 	let settingsSearch = $state("");
+	let languageSearch = $state("");
+
+	const languageOptions = [
+		{ code: "pt-BR" as const, flag: "🇧🇷", native: "Português (Brasil)", english: "Portuguese (Brazil)", coverage: "100%" },
+		{ code: "en" as const, flag: "🇺🇸", native: "English (United States)", english: "Inglês (Estados Unidos)", coverage: "100%" },
+		{ code: "es" as const, flag: "🇪🇸", native: "Español (Latinoamérica)", english: "Spanish (Latin America)", coverage: "100%" }
+	];
+
+	const filteredLanguages = $derived.by(() => {
+		const q = languageSearch.trim().toLowerCase();
+		if (!q) return languageOptions;
+		return languageOptions.filter(
+			(l) => l.native.toLowerCase().includes(q) || l.english.toLowerCase().includes(q) || l.code.toLowerCase().includes(q)
+		);
+	});
 
 	const settingsSearchIndex: Array<{ tab: SettingsTab; keywords: string }> = [
-		{ tab: "general", keywords: "geral general updates atualizador versao resolucao resolution fullscreen discord rpc bandeja tray backup desempenho performance som audio downloads" },
+		{ tab: "general", keywords: "geral general updates atualizador versao resolucao resolution fullscreen discord rpc bandeja tray backup desempenho performance som audio downloads diagnostico diagnostic suporte support bug" },
 		{ tab: "language", keywords: "idioma language portugues english espanol traducao locale" },
 		{ tab: "appearance", keywords: "aparencia appearance tema theme escuro claro dark light cor accent densidade opacidade capa skin 3d fps" },
 		{ tab: "interface", keywords: "interface animacoes animations motion gif preload fluidez" },
@@ -99,8 +118,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		{ tab: "accounts", keywords: "conta contas accounts microsoft offline login portal skin" },
 		{ tab: "privacy", keywords: "privacidade privacy streamer discord telemetria telemetry cache" },
 		{ tab: "java", keywords: "java ram memoria memory gb jvm flags g1gc wayland caminho path" },
-		{ tab: "commands", keywords: "comandos commands pre-launch post-exit hook gamemode wrapper" },
-		{ tab: "runtime", keywords: "armazenamento storage disco disk cache logs otimizar instancias pasta runtime" }
+		{ tab: "commands", keywords: "comandos commands pre-launch post-exit hook gamemode wrapper" }
 	];
 
 	const matchingSearchTabs = $derived.by(() => {
@@ -319,15 +337,12 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
     const settingsTabGroups = $derived([
         {
-            label: "Launcher",
+            label: "Display",
             tabs: [
-                { id: "general", label: t("settings.tabs.general"), icon: Home },
-                { id: "language", label: t("settings.tabs.language"), icon: Globe },
                 { id: "appearance", label: t("settings.tabs.appearance"), icon: Palette },
                 { id: "interface", label: t("extendedSettings.interface"), icon: Sparkles },
                 { id: "wallpaper", label: t("extendedSettings.wallpaper"), icon: Layers },
-                { id: "catalog", label: t("extendedSettings.catalog"), icon: Download },
-                { id: "plugins", label: t("plugins.tab"), icon: Puzzle }
+                { id: "language", label: t("settings.tabs.language"), icon: Globe }
             ]
         },
         {
@@ -338,11 +353,18 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             ]
         },
         {
-            label: "Minecraft",
+            label: "Instâncias",
             tabs: [
                 { id: "java", label: t("settings.tabs.java"), icon: Coffee },
                 { id: "commands", label: t("settings.tabs.commands"), icon: Terminal },
-                { id: "runtime", label: t("settings.tabs.runtime"), icon: FolderOpen }
+                { id: "catalog", label: t("extendedSettings.catalog"), icon: Download },
+                { id: "plugins", label: t("plugins.tab"), icon: Puzzle }
+            ]
+        },
+        {
+            label: "Sistema",
+            tabs: [
+                { id: "general", label: t("settings.tabs.general"), icon: Home }
             ]
         }
     ]);
@@ -443,6 +465,86 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			}
 		} catch (e) {
 			toast(uiText("ui.74073fe81c568fb3") + String(e), "error");
+		}
+	}
+
+	let copyingDiagnostic = $state(false);
+	let diagnosticCopied = $state(false);
+	let diagnosticSpecs = $state<SystemSpecs | null>(null);
+	let diagnosticResetTimer: ReturnType<typeof setTimeout> | null = null;
+
+	async function copyDiagnosticSummary() {
+		if (copyingDiagnostic) return;
+		copyingDiagnostic = true;
+		try {
+			let specs = diagnosticSpecs;
+			if (!specs) {
+				try {
+					specs = await getSystemSpecs();
+					diagnosticSpecs = specs;
+				} catch {
+					specs = null;
+				}
+			}
+
+			const osLabel = runtimePlatform.isLinux
+				? "Linux"
+				: runtimePlatform.isWindows
+					? "Windows"
+					: "Desktop";
+			const navPlatform = typeof navigator !== "undefined" ? (navigator.platform || "N/A") : "N/A";
+			const threads = typeof navigator !== "undefined" && navigator.hardwareConcurrency
+				? `${navigator.hardwareConcurrency} threads`
+				: "N/A";
+			const screenInfo = typeof window !== "undefined"
+				? `${window.screen?.width ?? 0}x${window.screen?.height ?? 0} @ ${(window.devicePixelRatio || 1).toFixed(2)}x (viewport ${window.innerWidth}x${window.innerHeight})`
+				: "N/A";
+			const totalRamLabel = specs?.totalRamMb ? `${(specs.totalRamMb / 1024).toFixed(1)} GB` : "N/A";
+			const gpuLabel = specs?.gpuRenderer
+				? `${specs.gpuVendor ? `${specs.gpuVendor} · ` : ""}${specs.gpuRenderer}`
+				: specs?.gpuVendor || "N/A";
+			const osDetail = specs?.osDistro
+				? `${osLabel} (${specs.osDistro}${specs.arch ? `, ${specs.arch}` : ""}${specs.kernelVersion ? `, kernel ${specs.kernelVersion}` : ""})`
+				: `${osLabel} (${navPlatform})`;
+			const activeProfile = profiles.active;
+			const activeLoaderVersion = activeProfile
+				? `${activeProfile.loader} · MC ${activeProfile.mcVersion}`
+				: "Nenhuma";
+			const javaMode = javaPathInput.trim() ? "Personalizado (caminho omitido)" : "Automático";
+			const jvmMode = jvmArgsInput.trim() ? "Personalizado" : "Automático";
+			const netOnline = typeof navigator !== "undefined" ? (navigator.onLine ? "online" : "offline") : "unknown";
+			const socialNet = friendsState.connected ? "conectado" : friendsState.error ? "reconectando/erro" : "desconectado";
+			const voiceStatus = voiceChat.active
+				? `ativo (${voiceChat.participants.length} peer(s))`
+				: "inativo";
+			const signalingStatus = voiceChat.signalingNotice ? "degradado" : "ok";
+
+			const lines = [
+				"=== Luxmc Diagnóstico do Sistema (Anônimo) ===",
+				`Versão Luxmc: ${updaterStore.currentVersion || APP_VERSION} (canal: ${releaseChannel})`,
+				`Plataforma / OS: ${osDetail}`,
+				`Tela / DPR: ${screenInfo}`,
+				`CPU Threads: ${threads}`,
+				`Memória RAM: Total ${totalRamLabel} · Alocada ${maxRamGb} GB`,
+				`GPU: ${gpuLabel}${runtimePlatform.isLinux && specs ? ` · Zink: ${specs.gpuSupportsZink ? "sim" : "não"}` : ""}`,
+				`Java / JVM: ${javaMode} · Flags: ${jvmMode}`,
+				`Instâncias: ${profiles.list.length} total · Ativa: ${activeLoaderVersion}`,
+				`Gráficos / UI: PerformanceMode=${Boolean(settings.value.performanceMode)} · Blur=${Boolean(settings.value.blur)} · Animations=${settings.value.animations !== false} · Tema=${settings.value.theme} · Densidade=${settings.value.density}${runtimePlatform.isLinux ? ` · WaylandNative=${Boolean(settings.value.waylandNative)}` : ""}`,
+				`Rede / Voz: Rede=${netOnline} · Social=${socialNet} · Voz=${voiceStatus} · Sinalização=${signalingStatus}`,
+				`Idioma: ${currentLang}`
+			];
+
+			await navigator.clipboard.writeText(lines.join("\n"));
+			diagnosticCopied = true;
+			if (diagnosticResetTimer) clearTimeout(diagnosticResetTimer);
+			diagnosticResetTimer = setTimeout(() => {
+				diagnosticCopied = false;
+			}, 2500);
+			toast("Diagnóstico copiado! Cole no suporte ou Discord.", "success");
+		} catch (e) {
+			toast("Não foi possível copiar o diagnóstico: " + String(e), "error");
+		} finally {
+			copyingDiagnostic = false;
 		}
 	}
 
@@ -614,28 +716,20 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 <div class="settings-page mx-auto flex w-full flex-col {modal ? 'settings-page-modal h-full' : 'gap-4 pb-8'}">
 	<div class="settings-shell overflow-hidden {modal ? 'flex h-full flex-col rounded-2xl border-0 shadow-none' : ''}">
-		<header class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-fg/[0.08] bg-bg-subtle/40 {modal ? 'px-5 py-3.5' : 'px-6 py-4'}">
+		<header class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-fg/[0.08] bg-bg-elevated {modal ? 'px-6 py-4' : 'px-6 py-4'}">
 			<div class="flex items-center gap-3">
-				<span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-brand-400/25 bg-brand-500/12 text-brand-300">
-					<SlidersHorizontal class="h-4 w-4" />
-				</span>
-				<div>
-					<div class="flex items-center gap-2">
-						<h1 class="text-base font-bold tracking-tight text-fg sm:text-lg">{t("nav.settings") || "Configurações"}</h1>
-						<span class="rounded-full border border-fg/12 bg-bg/60 px-2 py-0.5 font-mono text-[10px] font-semibold text-fg-muted">v{APP_VERSION}</span>
-					</div>
-				</div>
+				<h1 class="text-[18px] font-bold tracking-tight text-fg">{t("nav.settings") || "Configurações"}</h1>
 			</div>
 
-			<div class="flex flex-1 flex-wrap items-center justify-end gap-2">
-				<div class="relative w-full max-w-[240px]">
+			<div class="flex flex-1 flex-wrap items-center justify-end gap-2.5">
+				<div class="relative w-full max-w-[220px]">
 					<Search class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
 					<input
 						type="text"
 						bind:value={settingsSearch}
 						placeholder={uiText("settingsUi.searchPlaceholder")}
 						aria-label={uiText("settingsUi.searchPlaceholder")}
-						class="h-8 w-full rounded-lg border border-fg/12 bg-bg/65 pl-8 pr-7 text-xs text-fg outline-none placeholder:text-fg-subtle transition-colors focus:border-brand-400/60"
+						class="h-8 w-full rounded-xl border border-fg/[0.1] bg-bg-subtle/80 pl-8 pr-7 text-xs text-fg outline-none placeholder:text-fg-subtle transition-colors focus:border-brand-500/70"
 					/>
 					{#if settingsSearch}
 						<button
@@ -652,9 +746,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				<a
 					href="/workshop"
 					onclick={() => { if (modal) onClose?.(); }}
-					class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-fg/12 bg-bg/55 px-3 text-xs font-semibold text-fg-muted transition-colors hover:border-brand-400/40 hover:bg-bg-subtle hover:text-fg"
+					class="inline-flex h-8 items-center gap-1.5 rounded-xl border border-fg/[0.1] bg-bg-subtle/80 px-3 text-xs font-semibold text-fg-muted transition-colors hover:border-fg/[0.2] hover:bg-fg/[0.1] hover:text-fg"
 				>
-					<Wrench class="h-3.5 w-3.5 text-brand-300" />
+					<Wrench class="h-3.5 w-3.5 text-brand-400" />
 					<span class="hidden sm:inline">{uiText("workshop.title")}</span>
 				</a>
 				{#if modal}
@@ -663,7 +757,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						onclick={() => onClose?.()}
 						aria-label="Fechar configurações"
 						title="Fechar (Esc)"
-						class="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-fg/12 bg-bg/60 text-fg-muted transition-colors hover:border-danger/40 hover:bg-danger/15 hover:text-danger"
+						class="grid h-8 w-8 cursor-pointer place-items-center rounded-full border border-fg/[0.1] bg-bg-subtle/90 text-fg-muted transition-colors hover:border-fg/[0.2] hover:bg-fg/[0.14] hover:text-fg"
 					>
 						<X class="h-4 w-4" />
 					</button>
@@ -671,7 +765,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					<button
 						type="button"
 						onclick={() => goto("/")}
-						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-fg/12 bg-bg/55 px-3 text-xs font-semibold text-fg transition-colors hover:border-fg/25 hover:bg-bg-subtle"
+						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-fg/[0.1] bg-bg-subtle/80 px-3 text-xs font-semibold text-fg transition-colors hover:border-fg/[0.2] hover:bg-fg/[0.1]"
 					>
 						<ArrowLeft class="h-3.5 w-3.5" />
 						{uiText("settingsUi.back")}
@@ -681,30 +775,40 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		</header>
 
 		<div class="settings-workspace">
-			<div class="settings-navigation" role="tablist" aria-label={uiText("settings.refinement.settingsTitle")} tabindex="-1" onkeydown={handleSettingsTabKeys}>
-				{#each settingsTabGroups as group}
-					{@const visibleTabs = matchingSearchTabs ? group.tabs.filter((tab) => matchingSearchTabs.has(tab.id as SettingsTab)) : group.tabs}
-					{#if visibleTabs.length > 0}
-						<span class="settings-nav-group">{group.label}</span>
-						{#each visibleTabs as tab}
-							<button
-								type="button"
-								role="tab"
-								id={`settings-tab-${tab.id}`}
-								aria-controls="settings-panel"
-								aria-selected={activeTab === tab.id}
-								tabindex={activeTab === tab.id ? 0 : -1}
-								onclick={() => activeTab = tab.id as SettingsTab}
-							>
-								<tab.icon class="h-4 w-4" />
-								<span>{tab.label}</span>
-							</button>
-						{/each}
+			<div class="settings-navigation flex flex-col" role="tablist" aria-label={uiText("settings.refinement.settingsTitle")} tabindex="-1" onkeydown={handleSettingsTabKeys}>
+				<div class="flex-1">
+					{#each settingsTabGroups as group}
+						{@const visibleTabs = matchingSearchTabs ? group.tabs.filter((tab) => matchingSearchTabs.has(tab.id as SettingsTab)) : group.tabs}
+						{#if visibleTabs.length > 0}
+							<span class="settings-nav-group">{group.label}</span>
+							{#each visibleTabs as tab}
+								<button
+									type="button"
+									role="tab"
+									id={`settings-tab-${tab.id}`}
+									aria-controls="settings-panel"
+									aria-selected={activeTab === tab.id}
+									tabindex={activeTab === tab.id ? 0 : -1}
+									onclick={() => activeTab = tab.id as SettingsTab}
+								>
+									<tab.icon class="h-4 w-4" />
+									<span>{tab.label}</span>
+								</button>
+							{/each}
+						{/if}
+					{/each}
+					{#if matchingSearchTabs && matchingSearchTabs.size === 0}
+						<p class="px-3 py-4 text-xs text-fg-muted">{uiText("settingsUi.noResults")}</p>
 					{/if}
-				{/each}
-				{#if matchingSearchTabs && matchingSearchTabs.size === 0}
-					<p class="px-3 py-4 text-xs text-fg-muted">{uiText("settingsUi.noResults")}</p>
-				{/if}
+				</div>
+
+				<div class="mt-4 hidden items-center gap-2.5 border-t border-fg/[0.08] px-2 pt-3.5 lg:flex">
+					<img src="/logo.png" alt="Luxmc" class="h-6 w-6 shrink-0 rounded-lg object-contain opacity-90" />
+					<div class="min-w-0 leading-tight">
+						<p class="truncate text-[11px] font-semibold text-fg-muted">Luxmc App {APP_VERSION}</p>
+						<p class="truncate text-[10px] text-fg-subtle">{runtimePlatform.isLinux ? "Linux" : runtimePlatform.isWindows ? "Windows" : "Desktop"}</p>
+					</div>
+				</div>
 			</div>
 
 			<div use:pageMotion={activeTab} id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${activeTab}`} class="min-w-0 space-y-5">
@@ -718,7 +822,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				</span>
 			</div>
 
-			<div class="flex flex-col justify-between gap-4 rounded-md border border-brand-400/25 bg-gradient-to-r from-brand-500/[0.14] via-bg-subtle/45 to-amethyst-500/[0.12] px-5 py-4 md:flex-row md:items-center">
+			<div class="flex flex-col justify-between gap-4 rounded-xl border border-fg/[0.09] bg-bg-subtle/50 px-5 py-4 md:flex-row md:items-center">
 				<div class="space-y-1">
 					<div class="flex flex-wrap items-center gap-2">
 						<span class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-brand-300">
@@ -782,6 +886,38 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						</button>
 					{/if}
 				</div>
+			</div>
+
+			<div class="flex flex-col justify-between gap-3 rounded-xl border border-fg/[0.08] bg-bg-subtle/50 px-5 py-3.5 sm:flex-row sm:items-center">
+				<div class="min-w-0 space-y-0.5">
+					<div class="flex items-center gap-2">
+						<Activity class="h-4 w-4 shrink-0 text-brand-400" />
+						<h3 class="text-[13.5px] font-semibold text-fg">Diagnóstico do Sistema</h3>
+						<span class="rounded-lg border border-fg/[0.08] bg-bg-elevated/95 px-2 py-0.5 text-[10px] font-semibold text-fg-muted">
+							Anônimo
+						</span>
+					</div>
+					<p class="text-xs leading-relaxed text-fg-muted">
+						Copia versão, hardware, instâncias e status de rede sem tokens, e-mails, IPs ou caminhos pessoais.
+					</p>
+				</div>
+				<button
+					type="button"
+					onclick={() => void copyDiagnosticSummary()}
+					disabled={copyingDiagnostic}
+					class={launcherButton({ variant: diagnosticCopied ? "primary" : "secondary", size: "sm", class: "flex shrink-0 items-center gap-2 rounded-xl" })}
+				>
+					{#if diagnosticCopied}
+						<Check class="h-3.5 w-3.5" />
+						<span>Copiado!</span>
+					{:else if copyingDiagnostic}
+						<RefreshCw class="h-3.5 w-3.5 animate-spin text-brand-400" />
+						<span>Coletando...</span>
+					{:else}
+						<Copy class="h-3.5 w-3.5 text-fg-muted" />
+						<span>Copiar Diagnóstico</span>
+					{/if}
+				</button>
 			</div>
 
 			<div class="settings-row-list">
@@ -1036,69 +1172,58 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		</div>
 
 	{:else if activeTab === "language"}
-		<div class="space-y-5">
+		<div class="space-y-4">
 			<div>
 				<h2 class="text-lg font-bold tracking-tight text-fg">{t("settings.languageTitle")}</h2>
-				<p class="mt-1 text-xs text-fg-muted">{t("settings.languageDesc")}</p>
 			</div>
 
-			<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-				<button
-					type="button"
-					onclick={() => handleLangChange("pt-BR")}
-					class="flex cursor-pointer items-center justify-between gap-4 rounded-sm border p-4 text-left transition-colors active:scale-[0.99] {currentLang === 'pt-BR' ? 'border-brand-400 bg-brand-500/15' : 'border-fg/10 bg-bg/45 hover:border-fg/25'}"
-				>
-					<div class="flex items-center gap-3.5">
-						<span class="text-2xl">🇧🇷</span>
-						<div>
-							<div class="text-sm font-bold text-fg">Português (Brasil)</div>
-							<div class="text-[11px] text-fg-muted">{uiText("ui.40e3de31827f82c2")}</div>
-						</div>
-					</div>
-					{#if currentLang === "pt-BR"}
-						<div class="flex h-6 w-6 shrink-0 items-center justify-center rounded-xs bg-brand-500 text-brand-foreground">
-							<Check class="h-3.5 w-3.5 stroke-[3]" />
-						</div>
-					{/if}
-				</button>
+			<div class="flex items-start gap-3 rounded-xl border border-amber-500/35 bg-amber-500/[0.07] px-4 py-3 text-xs leading-relaxed text-amber-200/90">
+				<AlertCircle class="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+				<p>{t("settings.languageDesc")}</p>
+			</div>
 
-				<button
-					type="button"
-					onclick={() => handleLangChange("en")}
-					class="flex cursor-pointer items-center justify-between gap-4 rounded-sm border p-4 text-left transition-colors active:scale-[0.99] {currentLang === 'en' ? 'border-brand-400 bg-brand-500/15' : 'border-fg/10 bg-bg/45 hover:border-fg/25'}"
-				>
-					<div class="flex items-center gap-3.5">
-						<span class="text-2xl">🇺🇸</span>
-						<div>
-							<div class="text-sm font-bold text-fg">{uiText("settings.languageEnglish")}</div>
-							<div class="text-[11px] text-fg-muted">{uiText("ui.e0c91282ad522a2b")}</div>
-						</div>
-					</div>
-					{#if currentLang === "en"}
-						<div class="flex h-6 w-6 shrink-0 items-center justify-center rounded-xs bg-brand-500 text-brand-foreground">
-							<Check class="h-3.5 w-3.5 stroke-[3]" />
-						</div>
-					{/if}
-				</button>
+			<div class="relative">
+				<Search class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-subtle" />
+				<input
+					type="search"
+					bind:value={languageSearch}
+					placeholder="Buscar idioma..."
+					class="h-10 w-full rounded-xl border border-fg/[0.1] bg-bg-subtle/70 pl-10 pr-4 text-sm text-fg placeholder:text-fg-subtle outline-none transition-colors focus:border-brand-500/60"
+				/>
+			</div>
 
-				<button
-					type="button"
-					onclick={() => handleLangChange("es")}
-					class="flex cursor-pointer items-center justify-between gap-4 rounded-sm border p-4 text-left transition-colors active:scale-[0.99] {currentLang === 'es' ? 'border-brand-400 bg-brand-500/15' : 'border-fg/10 bg-bg/45 hover:border-fg/25'}"
-				>
-					<div class="flex items-center gap-3.5">
-						<span class="text-2xl">🇪🇸</span>
-						<div>
-							<div class="text-sm font-bold text-fg">{uiText("ui.94b382b61b9dde0f")}</div>
-							<div class="text-[11px] text-fg-muted">{uiText("ui.54349b39698bfa7f")}</div>
-						</div>
-					</div>
-					{#if currentLang === "es"}
-						<div class="flex h-6 w-6 shrink-0 items-center justify-center rounded-xs bg-brand-500 text-brand-foreground">
-							<Check class="h-3.5 w-3.5 stroke-[3]" />
-						</div>
-					{/if}
-				</button>
+			<div class="space-y-1.5">
+				<p class="px-1 text-xs font-semibold text-fg-muted">Idiomas disponíveis</p>
+				<div class="space-y-1">
+					{#each filteredLanguages as lang (lang.code)}
+						{@const isSelected = currentLang === lang.code}
+						<button
+							type="button"
+							onclick={() => handleLangChange(lang.code)}
+							class="flex w-full cursor-pointer items-center justify-between gap-4 rounded-xl border px-3.5 py-2.5 text-left transition-colors duration-150 {isSelected ? 'border-brand-500/60 bg-brand-500/[0.14]' : 'border-transparent bg-transparent hover:bg-fg/[0.05]'}"
+						>
+							<div class="flex items-center gap-3 min-w-0">
+								<span class="text-lg leading-none shrink-0">{lang.flag}</span>
+								<div class="flex flex-wrap items-baseline gap-2 min-w-0">
+									<span class="text-[13.5px] font-semibold text-fg">{lang.native}</span>
+									<span class="text-xs text-fg-muted">{lang.english}</span>
+								</div>
+							</div>
+							<div class="flex items-center gap-3 shrink-0">
+								<span class="font-mono text-xs {isSelected ? 'font-semibold text-brand-300' : 'text-fg-subtle'}">{lang.coverage}</span>
+								{#if isSelected}
+									<span class="grid h-5 w-5 place-items-center rounded-full bg-brand-500 text-brand-foreground">
+										<Check class="h-3 w-3 stroke-[3]" />
+									</span>
+								{:else}
+									<span class="h-5 w-5 rounded-full border border-fg/20"></span>
+								{/if}
+							</div>
+						</button>
+					{:else}
+						<p class="px-2 py-4 text-center text-xs text-fg-muted">Nenhum idioma encontrado.</p>
+					{/each}
+				</div>
 			</div>
 		</div>
 

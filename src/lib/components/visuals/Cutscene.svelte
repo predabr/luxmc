@@ -165,37 +165,26 @@
 
 <div
 	data-cutscene
-	class="cutscene fixed inset-0 z-[99999] select-none overflow-hidden text-brand-50 transition-opacity duration-300 ease-out"
+	class="cutscene fixed inset-0 z-[99999] select-none overflow-hidden text-brand-50 transition-opacity duration-200 ease-out"
 	class:opacity-0={leaving}
 	class:pointer-events-none={leaving}
 	role="status"
 	aria-busy={!ready && !updateRequired}
 	aria-label={uiText("ui.6b516b49d3d1f7a3")}
 >
-	<div class="cutscene-ribbon cutscene-ribbon-a" aria-hidden="true"></div>
-	<div class="cutscene-ribbon cutscene-ribbon-b" aria-hidden="true"></div>
-	<div class="cutscene-rays" aria-hidden="true">
-		<span class="cutscene-ray cutscene-ray-1"></span>
-		<span class="cutscene-ray cutscene-ray-2"></span>
-		<span class="cutscene-ray cutscene-ray-3"></span>
-		<span class="cutscene-ray cutscene-ray-4"></span>
-		<span class="cutscene-ray cutscene-ray-5"></span>
-	</div>
-
 	<div class="relative z-10 flex h-full w-full flex-col items-center justify-center px-6">
 		<div
-			class="flex flex-col items-center transition-all duration-300 ease-out"
+			class="flex flex-col items-center transition-[opacity,transform] duration-200 ease-out"
 			class:opacity-0={logoOut}
 			class:scale-95={logoOut}
 		>
 			<div
-				class="flex flex-col items-center transition-all duration-500 ease-out"
+				class="flex flex-col items-center transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
 				class:opacity-0={!revealed}
-				class:translate-y-4={!revealed}
+				class:translate-y-3={!revealed}
 				class:scale-95={!revealed}
 			>
 				<div class="cutscene-emblem">
-					<div class="cutscene-aura" aria-hidden="true"></div>
 					<img src="/logo.png" alt="Luxmc" fetchpriority="high" class="cutscene-logo" />
 				</div>
 
@@ -223,7 +212,7 @@
 								<span class="ml-2 shrink-0 font-mono tabular-nums text-brand-300">{updaterStore.progressPercent}%</span>
 							</div>
 							<div class="cutscene-bar mt-3">
-								<div class="cutscene-bar-fill" style:width={`${updaterStore.progressPercent}%`}></div>
+								<div class="cutscene-bar-fill" style:transform={`scaleX(${Math.max(0, Math.min(100, updaterStore.progressPercent)) / 100})`}></div>
 							</div>
 							{#if transferLabel}
 								<p class="mt-2 text-center font-mono text-[11px] tabular-nums text-fg-muted">{transferLabel}</p>
@@ -271,7 +260,7 @@
 				{:else}
 					<div class="cutscene-loader">
 						<div class="cutscene-bar">
-							<div class="cutscene-bar-fill" style:width={`${progress}%`}></div>
+							<div class="cutscene-bar-fill" style:transform={`scaleX(${Math.max(0, Math.min(100, progress)) / 100})`}></div>
 						</div>
 						<div class="mt-3 flex items-center justify-between text-xs font-medium text-fg-muted/85">
 							<span>{stageLabel}</span>
@@ -286,150 +275,71 @@
 
 <style>
 	.cutscene {
-		background: linear-gradient(155deg, #060b1a 0%, #091024 46%, #040712 100%);
-	}
-
-	.cutscene-ribbon {
-		position: absolute;
-		border-radius: 46% 54% 62% 38% / 44% 48% 52% 56%;
-		pointer-events: none;
-		will-change: transform;
-	}
-	.cutscene-ribbon-a {
-		top: -22%;
-		left: -12%;
-		width: 78vw;
-		height: 64vh;
-		background: radial-gradient(ellipse at center, rgb(var(--brand-500) / 0.34) 0%, rgb(37 99 235 / 0.14) 44%, transparent 72%);
-		animation: csWaveA 10s ease-in-out infinite alternate;
-	}
-	.cutscene-ribbon-b {
-		bottom: -24%;
-		right: -14%;
-		width: 76vw;
-		height: 62vh;
-		background: radial-gradient(ellipse at center, rgb(139 92 246 / 0.3) 0%, rgb(56 189 248 / 0.14) 46%, transparent 72%);
-		animation: csWaveB 12s ease-in-out infinite alternate;
-	}
-	.cutscene-rays {
-		position: absolute;
-		inset: -20% -15% 0 -15%;
-		pointer-events: none;
-		overflow: hidden;
-		opacity: 0.65;
-	}
-	.cutscene-ray {
-		position: absolute;
-		top: -25%;
-		height: 145%;
-		transform-origin: top center;
-		pointer-events: none;
-		will-change: transform, opacity;
-		background: linear-gradient(
-			90deg,
-			transparent 0%,
-			rgb(var(--brand-500) / 0.04) 24%,
-			rgb(var(--brand-300) / 0.11) 50%,
-			rgb(var(--brand-500) / 0.04) 76%,
-			transparent 100%
-		);
-	}
-	.cutscene-ray-1 {
-		left: 4%;
-		width: 24vw;
-		animation: csRaySway1 9.5s ease-in-out infinite alternate;
-	}
-	.cutscene-ray-2 {
-		left: 24%;
-		width: 28vw;
-		animation: csRaySway2 11.2s ease-in-out infinite alternate;
-	}
-	.cutscene-ray-3 {
-		left: 42%;
-		width: 30vw;
-		animation: csRaySway3 8.8s ease-in-out infinite alternate;
-	}
-	.cutscene-ray-4 {
-		left: 60%;
-		width: 26vw;
-		animation: csRaySway2 12s ease-in-out infinite alternate-reverse;
-	}
-	.cutscene-ray-5 {
-		left: 76%;
-		width: 22vw;
-		animation: csRaySway1 10.4s ease-in-out infinite alternate-reverse;
+		background:
+			radial-gradient(ellipse 68% 52% at 50% 34%, rgb(var(--brand-500) / 0.22) 0%, transparent 66%),
+			radial-gradient(ellipse 52% 42% at 78% 82%, rgb(56 189 248 / 0.1) 0%, transparent 68%),
+			linear-gradient(155deg, #060b1a 0%, #091024 48%, #050814 100%);
+		contain: strict;
 	}
 
 	.cutscene-emblem {
 		position: relative;
 		display: grid;
 		place-items: center;
-		width: 12.5rem;
-		height: 12.5rem;
-		border-radius: 3rem;
+		width: 11.5rem;
+		height: 11.5rem;
+		border-radius: 2.75rem;
 		border: 1px solid rgb(255 255 255 / 0.14);
-		background: linear-gradient(155deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.02));
-		box-shadow: 0 32px 80px rgb(0 0 0 / 0.72), inset 0 1px 0 rgb(255 255 255 / 0.16);
-		padding: 1.65rem;
-		animation: csFloat 4.5s ease-in-out infinite;
-	}
-
-	.cutscene-aura {
-		position: absolute;
-		inset: -28px;
-		border-radius: 9999px;
-		background: radial-gradient(circle, rgb(var(--brand-500) / 0.34) 0%, rgb(56 189 248 / 0.1) 48%, transparent 72%);
-		pointer-events: none;
-		z-index: -1;
-		animation: csAura 4s ease-in-out infinite alternate;
+		background: linear-gradient(155deg, rgb(255 255 255 / 0.09), rgb(255 255 255 / 0.02));
+		box-shadow: 0 18px 42px rgb(0 0 0 / 0.48), inset 0 1px 0 rgb(255 255 255 / 0.16);
+		padding: 1.5rem;
+		transform: translateZ(0);
 	}
 
 	.cutscene-logo {
 		width: 100%;
 		height: 100%;
 		object-fit: contain;
-		border-radius: 1.5rem;
-		filter: drop-shadow(0 14px 30px rgb(0 0 0 / 0.55));
+		border-radius: 1.4rem;
 	}
 
 	.cutscene-wordmark {
-		margin-top: 2.1rem;
-		font-size: 2.5rem;
+		margin-top: 1.85rem;
+		font-size: 2.35rem;
 		font-weight: 800;
-		letter-spacing: 0.38em;
-		padding-left: 0.38em;
+		letter-spacing: 0.36em;
+		padding-left: 0.36em;
 		color: rgb(248 250 255 / 0.98);
-		text-shadow: 0 8px 36px rgb(var(--brand-500) / 0.5);
 	}
 
 	.cutscene-user {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.7rem;
-		margin-top: 1.3rem;
-		padding: 0.48rem 1.15rem 0.48rem 0.55rem;
+		margin-top: 1.2rem;
+		padding: 0.45rem 1.1rem 0.45rem 0.52rem;
 		border-radius: 9999px;
 		border: 1px solid rgb(255 255 255 / 0.12);
 		background: rgb(255 255 255 / 0.06);
 	}
 
 	.cutscene-avatar {
-		width: 2.1rem;
-		height: 2.1rem;
+		width: 2.05rem;
+		height: 2.05rem;
 		border-radius: 9999px;
 		object-fit: cover;
 		image-rendering: pixelated;
 	}
 
 	.cutscene-name {
-		font-size: 0.92rem;
+		font-size: 0.9rem;
 		font-weight: 700;
 		color: rgb(241 245 249 / 0.94);
 	}
 
 	.cutscene-loader {
-		margin-top: 2.5rem;
-		width: min(24rem, 78vw);
+		margin-top: 2.25rem;
+		width: min(23rem, 78vw);
 	}
 
 	.cutscene-bar {
@@ -441,21 +351,23 @@
 		overflow: hidden;
 	}
 	.cutscene-bar-fill {
+		width: 100%;
 		height: 100%;
 		border-radius: 9999px;
-		background: linear-gradient(90deg, rgb(var(--brand-500)), rgb(56 189 248), rgb(192 132 252));
-		box-shadow: 0 0 18px rgb(var(--brand-400) / 0.8);
-		transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+		transform-origin: left center;
+		background: linear-gradient(90deg, rgb(var(--brand-500)), rgb(56 189 248));
+		transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+		will-change: transform;
 	}
 
 	.cutscene-update-box {
-		margin-top: 2.2rem;
+		margin-top: 2rem;
 		width: min(23rem, 84vw);
 		border-radius: 1.25rem;
 		border: 1px solid rgb(var(--brand-400) / 0.3);
-		background: rgb(var(--bg-elevated) / 0.88);
+		background: rgb(var(--bg-elevated) / 0.94);
 		padding: 1.25rem 1.35rem;
-		box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
+		box-shadow: 0 18px 40px rgb(0 0 0 / 0.45);
 	}
 
 	.cutscene-update-btn {
@@ -471,44 +383,12 @@
 		font-size: 0.875rem;
 		font-weight: 700;
 		cursor: pointer;
-		transition: background-color 100ms ease, transform 100ms ease;
+		transition: background-color 120ms ease, transform 100ms ease;
 	}
 	.cutscene-update-btn:hover {
 		background: rgb(var(--brand-400));
 	}
 	.cutscene-update-btn:active {
 		transform: scale(0.985);
-	}
-
-	@keyframes csWaveA {
-		from { transform: translate3d(-6%, -4%, 0) rotate(-6deg) scale(1); }
-		to { transform: translate3d(10%, 8%, 0) rotate(8deg) scale(1.12); }
-	}
-	@keyframes csWaveB {
-		from { transform: translate3d(6%, 5%, 0) rotate(6deg) scale(1.06); }
-		to { transform: translate3d(-10%, -8%, 0) rotate(-8deg) scale(0.96); }
-	}
-	@keyframes csRaySway1 {
-		0% { transform: rotate(-18deg) translateX(-3%); opacity: 0.45; }
-		50% { transform: rotate(-10deg) translateX(2%); opacity: 0.85; }
-		100% { transform: rotate(-22deg) translateX(-1%); opacity: 0.55; }
-	}
-	@keyframes csRaySway2 {
-		0% { transform: rotate(-6deg) translateX(2%); opacity: 0.7; }
-		50% { transform: rotate(5deg) translateX(-3%); opacity: 0.4; }
-		100% { transform: rotate(-12deg) translateX(1%); opacity: 0.9; }
-	}
-	@keyframes csRaySway3 {
-		0% { transform: rotate(4deg) translateX(-2%); opacity: 0.5; }
-		50% { transform: rotate(-8deg) translateX(3%); opacity: 0.92; }
-		100% { transform: rotate(10deg) translateX(-1%); opacity: 0.55; }
-	}
-	@keyframes csFloat {
-		0%, 100% { transform: translateY(0); }
-		50% { transform: translateY(-6px); }
-	}
-	@keyframes csAura {
-		from { opacity: 0.6; transform: scale(0.94); }
-		to { opacity: 1; transform: scale(1.08); }
 	}
 </style>

@@ -1292,7 +1292,10 @@ pub async fn mods_update_core(
         file_name.clone()
     };
     let target_temp = prof_mods_dir.join(format!("{target_name}.part"));
-    tokio::fs::copy(&file_path, &target_temp).await?;
+    let _ = tokio::fs::remove_file(&target_temp).await;
+    if tokio::fs::hard_link(&file_path, &target_temp).await.is_err() {
+        tokio::fs::copy(&file_path, &target_temp).await?;
+    }
     tokio::fs::rename(&target_temp, prof_mods_dir.join(&target_name)).await?;
 
     if let Some(ref old_mod) = old {

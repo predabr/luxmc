@@ -164,7 +164,7 @@
   "app": {
     "name": "Luxmc",
     "tagline": "Launcher de Minecraft para Windows e Linux",
-    "version": "v4.1.10",
+    "version": "v4.2.0",
     "pressForShortcuts": "Pressione {{key}} para ver atalhos do teclado",
     "systemOnline": "Sistema Online",
     "navigation": "Navegação",
@@ -4514,6 +4514,12 @@
     "title": "Apoie o Luxmc no GitHub",
     "description": "O Luxmc é gratuito e open-source! Deixe uma estrela no nosso repositório oficial no GitHub para apoiar o projeto e ajudar mais jogadores a descobrirem o launcher.",
     "starButton": "Dar estrela no GitHub",
+    "laterButton": "Deixar para depois"
+  },
+  "discordInvite": {
+    "title": "Entre no servidor oficial do Luxmc",
+    "description": "Participe da nossa comunidade oficial no Discord! Fique por dentro das novidades, receba suporte rápido, compartilhe modpacks e encontre amigos para jogar.",
+    "joinButton": "Entrar no Discord oficial",
     "laterButton": "Deixar para depois"
   }
 }

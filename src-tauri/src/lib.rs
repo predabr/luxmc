@@ -613,6 +613,8 @@ fn configure_webview_permissions_and_media(window: &tauri::WebviewWindow) {
                         for prop in [
                             b"enable-media-stream\0".as_ptr(),
                             b"enable-webrtc\0".as_ptr(),
+                            b"enable-webaudio\0".as_ptr(),
+                            b"enable-media\0".as_ptr(),
                             b"enable-media-capabilities\0".as_ptr(),
                             b"enable-webgl\0".as_ptr(),
                             b"enable-smooth-scrolling\0".as_ptr(),
@@ -628,6 +630,23 @@ fn configure_webview_permissions_and_media(window: &tauri::WebviewWindow) {
                                     settings,
                                     prop as *const std::ffi::c_char,
                                     1i32,
+                                    std::ptr::null::<std::ffi::c_void>(),
+                                );
+                            }
+                        }
+                        for prop in [
+                            b"media-playback-requires-user-gesture\0".as_ptr(),
+                        ] {
+                            if !g_object_class_find_property(
+                                oclass,
+                                prop as *const std::ffi::c_char,
+                            )
+                            .is_null()
+                            {
+                                g_object_set(
+                                    settings,
+                                    prop as *const std::ffi::c_char,
+                                    0i32,
                                     std::ptr::null::<std::ffi::c_void>(),
                                 );
                             }

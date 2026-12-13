@@ -39,8 +39,8 @@
 		}}
 	>
 		<div
-			class="settings-floating-dialog relative h-[min(82vh,680px)] w-full max-w-[940px] overflow-hidden rounded-2xl border border-fg/[0.14] bg-bg-elevated shadow-[0_28px_80px_rgb(0_0_0/0.65)]"
-			transition:scale={{ start: 0.96, duration: 170, easing: cubicOut }}
+			class="settings-floating-dialog relative h-[min(84vh,700px)] w-full max-w-[960px] overflow-hidden rounded-2xl border border-fg/[0.11] bg-bg-elevated shadow-[0_28px_80px_rgb(0_0_0/0.72)]"
+			transition:scale={{ start: 0.97, duration: 150, easing: cubicOut }}
 		>
 			<SettingsPage modal={true} onClose={() => appState.closeSettings()} />
 		</div>

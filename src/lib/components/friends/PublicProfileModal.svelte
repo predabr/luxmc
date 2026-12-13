@@ -337,7 +337,7 @@
 													interactiveMini={true}
 													status="online"
 													headSizeClass="h-16 w-16"
-													miniSizeClass="h-20 w-14"
+													miniSizeClass="h-24 w-16"
 												/>
 											</div>
 										{/if}

@@ -32,6 +32,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import ProfileModal from "$lib/components/profile/ProfileModal.svelte";
 	import SettingsModal from "$lib/components/settings/SettingsModal.svelte";
 	import GithubStarModal from "$lib/components/ui/GithubStarModal.svelte";
+	import DiscordInviteModal from "$lib/components/ui/DiscordInviteModal.svelte";
     import { publicProfile } from '$lib/stores/publicProfile.svelte';
     let publicProfileLoaded=$state(false);
     function loadPublicProfile() {return import('$lib/components/friends/PublicProfileModal.svelte').then(module=>{publicProfileLoaded=true;return module;});}
@@ -220,6 +221,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	onMount(() => {
 		const optOutKey = "luxmc.perfAutoOptOut";
 		let storing = false;
+		// On Linux WebKitGTK, idle rAF pacing naturally drops below 45fps; never auto-force performanceMode there.
+		const onLinux = runtimePlatform.isLinux || (typeof navigator !== "undefined" && /linux/i.test(navigator.userAgent || ""));
+		if (onLinux) return;
 		try { if ((typeof navigator !== "undefined" && navigator.webdriver) || localStorage.getItem(optOutKey) === "1") return; } catch { return; }
 		let frames = 0;
 		let windowStart = performance.now();
@@ -246,7 +250,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			windowStart = now;
 			if (appState.isLaunching) { slowWindows = 0; return; }
 			totalWindows += 1;
-			if (fps >= 45) { slowWindows = 0; return; }
+			if (fps >= 24) { slowWindows = 0; return; }
 			slowWindows += 1;
 			if (slowWindows < 2 || storing) return;
 			storing = true;
@@ -291,6 +295,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let initialized = $state(false);
 	let showSplash = $state(true);
 	let showGithubStarModal = $state(false);
+	let showDiscordInviteModal = $state(false);
 
 	function handleCutsceneComplete() {
 		showSplash = false;
@@ -299,7 +304,19 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			const isAutomatedTest =
 				import.meta.env.MODE === "browser-test" ||
 				(typeof navigator !== "undefined" && Boolean(navigator.webdriver));
-			if (!isAutomatedTest && localStorage.getItem("luxmc_github_star_prompt_seen_v2") !== "1") {
+			if (isAutomatedTest) return;
+			if (localStorage.getItem("luxmc_discord_invite_prompt_seen_v1") !== "1") {
+				showDiscordInviteModal = true;
+			} else if (localStorage.getItem("luxmc_github_star_prompt_seen_v2") !== "1") {
+				showGithubStarModal = true;
+			}
+		} catch {}
+	}
+
+	function handleDiscordInviteClose() {
+		showDiscordInviteModal = false;
+		try {
+			if (localStorage.getItem("luxmc_github_star_prompt_seen_v2") !== "1") {
 				showGithubStarModal = true;
 			}
 		} catch {}
@@ -732,7 +749,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				startTime: gameStartTime || launcherStartTime,
 				buttons: [
 					{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
-					{ label: "Discord Oficial", url: "https://discord.gg/ddXZSgEd" }
+					{ label: "Discord Oficial", url: "https://discord.gg/MYd7HspVYv" }
 				]
 			}).catch(() => {});
 		});
@@ -857,7 +874,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					inGame: false,
 					buttons: [
 						{ label: "Baixar Luxmc", url: "https://luxmc-official-3.sldz.shop" },
-						{ label: "Discord Oficial", url: "https://discord.gg/ddXZSgEd" }
+						{ label: "Discord Oficial", url: "https://discord.gg/MYd7HspVYv" }
 					]
 				}).catch(() => {});
 			}
@@ -987,7 +1004,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				inGame: false,
 				buttons: [
 					{ label: "Baixar Luxmc", url: "https://luxmc-official-3.sldz.shop" },
-					{ label: "Discord Oficial", url: "https://discord.gg/ddXZSgEd" }
+					{ label: "Discord Oficial", url: "https://discord.gg/MYd7HspVYv" }
 				]
 			}).catch(() => {});
 		}, 300);
@@ -1167,6 +1184,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     <ProfileModal onClose={() => (appState.showProfileModal = false)} />
 {/if}
 <SettingsModal />
+<DiscordInviteModal open={showDiscordInviteModal} onClose={handleDiscordInviteClose} />
 <GithubStarModal open={showGithubStarModal} onClose={() => (showGithubStarModal = false)} />
 
 {#if publicProfile.open || publicProfileLoaded}

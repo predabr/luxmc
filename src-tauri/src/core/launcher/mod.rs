@@ -1209,8 +1209,12 @@ impl GameLauncher {
                 }
 
                 cmd.env("MESA_SHADER_CACHE_MAX_SIZE", "100G");
+                cmd.env("MESA_SHADER_CACHE_DISABLE", "false");
+                cmd.env("__GL_SHADER_DISK_CACHE", "1");
+                cmd.env("__GL_SHADER_DISK_CACHE_SKIP_CLEANUP", "1");
                 if gpu.vendor == "AMD" {
                     cmd.env("AMD_POWERXPRESS_REQUEST_HIGH_PERFORMANCE", "1");
+                    cmd.env("RADV_PERFTEST", "aco");
                 } else if gpu.vendor == "Intel" {
                     cmd.env("ANV_ENABLE_PIPELINE_CACHE", "1");
                 }
@@ -2009,11 +2013,24 @@ impl GameLauncher {
             vec![format!("-Xms{}M", ram_mb.min(1024)), format!("-Xmx{}M", ram_mb)]
         } else {
             let mut optimized = crate::core::optimizer::generate_client_flags_for(ram_mb.max(0) as u64, is_heavy_modded);
+            // Strip AlwaysPreTouch on large heaps (> 4 GB) so modpacks boot seconds faster instead of zeroing all pages up front
+            if ram_mb > 4096 {
+                optimized.retain(|f| f != "-XX:+AlwaysPreTouch");
+            }
+            if !optimized.iter().any(|f| f == "-XX:+PerfDisableSharedMem") {
+                optimized.push("-XX:+PerfDisableSharedMem".into());
+            }
+            if !optimized.iter().any(|f| f == "-XX:+ParallelRefProcEnabled") {
+                optimized.push("-XX:+ParallelRefProcEnabled".into());
+            }
             if effective_java_major >= 17 {
                 optimized.push("-XX:+TieredCompilation".into());
                 optimized.push("-XX:+OptimizeStringConcat".into());
                 optimized.push("-XX:+UseStringDeduplication".into());
+                optimized.push("-XX:+UseFastUnorderedTimeStamps".into());
                 if ram_mb >= 2048 {
+                    optimized.push("-XX:MaxGCPauseMillis=35".into());
+                    optimized.push("-XX:InitiatingHeapOccupancyPercent=20".into());
                     optimized.push("-XX:G1NewSizePercent=25".into());
                     optimized.push("-XX:G1ReservePercent=15".into());
                     optimized.push(if ram_mb >= 6144 { "-XX:G1HeapRegionSize=16M".into() } else { "-XX:G1HeapRegionSize=8M".into() });
@@ -2025,7 +2042,8 @@ impl GameLauncher {
         let uses_zgc = generated_flags.iter().any(|f| f == "-XX:+UseZGC");
         if !cfg!(windows) && !uses_zgc && (is_heavy_modded || profile.loader == "forge" || profile.loader == "neoforge" || profile.loader == "fabric" || profile.loader == "quilt") && !custom_collector {
             if let Some(pos) = generated_flags.iter().position(|f| f.starts_with("-Xms")) {
-                let initial_ms = (ram_mb / 4).max(2048).min(ram_mb);
+                // Keep initial heap lean (max 1024M) so modpacks launch significantly faster and grow smoothly on demand
+                let initial_ms = (ram_mb / 6).clamp(512, 1024).min(ram_mb);
                 generated_flags[pos] = format!("-Xms{}M", initial_ms);
             }
         }

@@ -4243,7 +4243,7 @@ pub async fn instance_mod_add(
                     "Já existe um arquivo chamado {file_name} com conteúdo diferente nesta instância."
                 )));
             }
-        } else {
+        } else if std::fs::hard_link(&src, &dest).is_err() {
             std::fs::copy(&src, &dest)?;
         }
         Ok(())

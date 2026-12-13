@@ -17,7 +17,16 @@ pub enum SocialRequest {
     #[serde(rename = "owner_tags", rename_all = "camelCase")]
     OwnerTags { target_id: String, tags: Vec<String> },
     #[serde(rename = "owner_plan", rename_all = "camelCase")]
-    OwnerPlan { target_id: String, plan: String, days: Option<u32> },
+    OwnerPlan {
+        target_id: String,
+        plan: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        days: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hours: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        extend: Option<bool>,
+    },
     #[serde(rename = "owner_delete", rename_all = "camelCase")]
     OwnerDelete { target_id: String, confirmation: String },
     #[serde(rename = "invite", rename_all = "camelCase")]

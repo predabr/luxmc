@@ -18,8 +18,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		Settings as SettingsIcon,
 		Github,
 		Globe,
-		Download as DownloadIcon,
-		Server as ServerIcon
+		Server as ServerIcon,
+		ChevronRight
 	} from "lucide-svelte";
 	import { openUrl } from "@tauri-apps/plugin-opener";
 	import { friendsState } from "$lib/stores/friends.svelte";
@@ -58,7 +58,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		{ href: "/skins", labelKey: "nav.skins", title: uiText("ui.786fa4f02a1a0dfc"), icon: Shirt, fx: "nav-fx-skins" },
 		{ href: "/friends", labelKey: "nav.friends", title: uiText("ui.30b21c1ed5a0967b"), icon: Users, fx: "nav-fx-friends" },
 		{ href: "/instances", labelKey: "nav.instances", title: uiText("library.title"), icon: Layers, fx: "nav-fx-instances" },
-		{ href: "/downloads", labelKey: "nav.downloads", title: uiText("downloadsDesign.pageTitle"), icon: DownloadIcon, fx: "nav-fx-downloads" },
 	]);
 
 	const isHomeActive = $derived(page.url.pathname === "/" && !appState.showSettingsModal);
@@ -76,16 +75,30 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	const accountStatus = $derived(getAccountStatus(account.value));
 </script>
 
-<aside use:navigationMotion={page.url.pathname} class="launcher-sidebar flex h-full min-h-0 {expanded ? 'w-60' : 'w-[66px]'} shrink-0 flex-col items-center py-3 bg-bg-elevated/94 border-r border-fg/[0.08] transition-[width] duration-150 z-40 relative select-none">
+<aside use:navigationMotion={page.url.pathname} class="launcher-sidebar flex h-full min-h-0 {expanded ? 'w-[236px]' : 'w-[68px]'} shrink-0 flex-col items-center py-3 bg-bg-elevated border-r border-fg/[0.07] transition-[width] duration-150 ease-[cubic-bezier(0.2,0,0,1)] z-40 relative select-none">
 	
-    <button class={launcherButton({ variant: "secondary", size: "sm", class: `mb-3 flex items-center gap-3 ${expanded ? 'w-[calc(100%_-_1.5rem)] justify-between' : ''}` })} aria-label={uiText(expanded ? "design.collapseMenu" : "design.expandMenu")} aria-expanded={expanded} onclick={toggleSidebar}>
-        {#if expanded}<PanelLeftClose class="h-4 w-4" /><span class="font-semibold tracking-wide text-fg">LUXMC</span>{:else}<PanelLeftOpen class="h-4 w-4" />{/if}
-    </button>
-	<div class="relative group w-full flex justify-center mb-3">
+	<div class="mb-3 flex items-center {expanded ? 'w-full justify-between px-4' : 'justify-center'}">
+		{#if expanded}
+			<div class="flex items-center gap-2.5 min-w-0">
+				<img src="/logo.png" alt="Luxmc" class="h-6 w-6 shrink-0 rounded-lg object-contain" />
+				<span class="text-[13px] font-bold tracking-tight text-fg truncate">Luxmc</span>
+			</div>
+		{/if}
+		<button
+			type="button"
+			class="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-xl text-fg-muted transition-colors hover:bg-fg/[0.08] hover:text-fg"
+			aria-label={uiText(expanded ? "design.collapseMenu" : "design.expandMenu")}
+			aria-expanded={expanded}
+			onclick={toggleSidebar}
+		>
+			{#if expanded}<PanelLeftClose class="h-4 w-4" />{:else}<PanelLeftOpen class="h-4 w-4" />{/if}
+		</button>
+	</div>
+	<div class="relative group w-full flex justify-center mb-1.5">
 		<button
 			type="button"
 			onclick={() => { appState.closeSettings(); goto("/"); }}
-			class="lux-nav-btn nav-fx-home relative h-10 {expanded ? 'w-full mx-3 gap-3 px-3 justify-start' : 'w-10 justify-center'} rounded-md flex items-center cursor-pointer"
+			class="lux-nav-btn nav-fx-home relative h-10 {expanded ? 'w-full mx-3 gap-3 px-3 justify-start' : 'w-10 justify-center'} rounded-xl flex items-center cursor-pointer"
 			class:is-active={isHomeActive}
 			aria-current={isHomeActive ? "page" : undefined}
 			title={t("nav.home") || uiText("nav.home")}
@@ -93,7 +106,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			<Play class="lux-nav-icon h-4 w-4 fill-current ml-0.5 shrink-0" />
 			{#if expanded}<span class="text-[13px] font-semibold tracking-[-0.01em]">{t("nav.home") || uiText("nav.home")}</span>{/if}
 		</button>
-		<div class="{expanded ? 'hidden' : ''} pointer-events-none absolute left-[70px] top-1/2 -translate-y-1/2 opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-[opacity,transform] duration-100 z-[9999] whitespace-nowrap bg-bg-elevated text-fg text-xs font-bold px-3 py-1.5 rounded-md border border-fg/10 shadow-2xl">
+		<div class="{expanded ? 'hidden' : ''} pointer-events-none absolute left-[70px] top-1/2 -translate-y-1/2 opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-[opacity,transform] duration-100 z-[9999] whitespace-nowrap bg-bg-elevated text-fg text-xs font-bold px-3 py-1.5 rounded-xl border border-fg/10 shadow-2xl">
 			{t("nav.home") || uiText("nav.home")}
 		</div>
 	</div>
@@ -114,7 +127,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					}}
 					aria-label={t(item.labelKey) || item.title}
                     aria-current={active ? "page" : undefined}
-                    class="lux-nav-btn {item.fx} relative h-10 {expanded ? 'w-full mx-3 gap-3 px-3 justify-start' : 'w-10 justify-center'} rounded-md flex items-center cursor-pointer"
+                    class="lux-nav-btn {item.fx} relative h-10 {expanded ? 'w-full mx-3 gap-3 px-3 justify-start' : 'w-10 justify-center'} rounded-xl flex items-center cursor-pointer"
                     class:is-active={active}
 				>
 					<item.icon class="lux-nav-icon h-[18px] w-[18px] shrink-0" strokeWidth={active ? 2.15 : 1.85} />
@@ -161,7 +174,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		<div class="w-7 h-[1px] bg-fg/10 my-1"></div>
 		
 		{#if profiles.list.length > 0}
-			<div class="w-full flex flex-col items-center gap-2 overflow-y-auto overflow-x-hidden max-h-[30vh] custom-scrollbar px-1 py-0.5">
+			<div class="w-full flex flex-col items-center gap-1.5 overflow-y-auto overflow-x-hidden max-h-[36vh] custom-scrollbar px-3 py-1">
 				{#each profiles.list as prof (prof.id)}
 					{@const active = page.url.pathname === `/instances/${prof.id}` || (page.url.pathname === "/instances" && profiles.activeId === prof.id)}
 					{@const isRunningThis = appState.isGameRunning && appState.activeGameDetails?.profileId === prof.id}
@@ -175,23 +188,30 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								e.preventDefault();
 								goto(`/instances/${prof.id}`);
 							}}
-							class="launcher-nav-link relative {expanded ? 'h-14 w-full mx-2 px-2 gap-3 justify-start' : 'h-10 w-10 justify-center'} rounded-sm overflow-hidden flex items-center transition-[background-color,border-color] duration-150 border cursor-pointer {isRunningThis ? 'border-success/55 bg-success/10' : active ? 'border-brand-500/40 bg-brand-500/10' : 'border-fg/10 bg-fg/[0.03] hover:bg-fg/[0.08] hover:border-fg/30'}"
+							class="launcher-nav-link relative {expanded ? 'h-[54px] w-full px-2.5 gap-3 justify-start' : 'h-11 w-11 justify-center'} rounded-xl overflow-hidden flex items-center border transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.2,0,0,1)] cursor-pointer hover:translate-x-[2px] active:scale-[0.985] {isRunningThis ? 'border-success/45 bg-success/12' : active ? 'border-brand-400/45 bg-brand-500/[0.14]' : 'border-fg/[0.07] bg-fg/[0.03] hover:bg-fg/[0.08] hover:border-brand-400/35'}"
 							aria-current={active ? "page" : undefined}
 							aria-label={prof.name}
 						>
-							{#if isRunningThis}
-								<span class="absolute right-1 top-1 h-2 w-2 rounded-full bg-success"></span>
-							{/if}
-							<div class="h-9 w-9 shrink-0 rounded-lg overflow-hidden flex items-center justify-center">
+							<div class="relative h-10 w-10 shrink-0 rounded-xl overflow-hidden flex items-center justify-center bg-fg/[0.06] ring-1 ring-fg/[0.08] transition-transform duration-150 group-hover:scale-[1.04]">
 							{#if iconSrc !== "/grass_block.png"}
 								<img loading="lazy" decoding="async" src={iconSrc} alt={prof.name} class="w-full h-full object-cover" onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; }} />
 							{:else}
-								<div class="w-full h-full bg-fg/[0.04] border border-fg/[0.08] flex items-center justify-center">
-									<img loading="eager" decoding="async" src="/grass_block.png" alt={prof.name} class="w-8 h-8 object-contain" />
-								</div>
+								<img loading="eager" decoding="async" src="/grass_block.png" alt={prof.name} class="w-7 h-7 object-contain" />
 							{/if}
 							</div>
-							{#if expanded}<span class="min-w-0 flex-1 text-left"><span class="block truncate text-xs font-semibold text-fg">{prof.name}</span><span class="mt-1 block truncate text-[10px] text-fg-muted">{prof.mcVersion} · {prof.loader}</span></span>{/if}
+							{#if expanded}
+								<span class="min-w-0 flex-1 text-left">
+									<span class="block truncate text-[13px] font-semibold text-fg leading-tight group-hover:text-brand-300 transition-colors">{prof.name}</span>
+									<span class="mt-0.5 block truncate text-[10.5px] text-fg-muted">{prof.mcVersion} · {prof.loader}</span>
+								</span>
+								{#if isRunningThis}
+									<span class="h-2 w-2 shrink-0 rounded-full bg-success"></span>
+								{:else}
+									<span class="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-brand-500/15 text-brand-300 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+										<Play class="h-3 w-3 fill-current ml-0.5" />
+									</span>
+								{/if}
+							{/if}
 						</a>
 
 						<div class="{expanded ? 'hidden' : ''} pointer-events-none absolute left-[70px] top-1/2 -translate-y-1/2 opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-[opacity,transform] duration-100 z-[9999] whitespace-nowrap bg-bg-elevated text-fg text-xs font-bold px-3 py-2 rounded-xl border border-fg/10 shadow-2xl flex flex-col gap-0.5">
@@ -201,7 +221,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					</div>
 				{/each}
 			</div>
-			<div class="w-7 h-[1px] bg-fg/10 my-0.5"></div>
+			<div class="w-7 h-[1px] bg-fg/[0.08] my-1"></div>
 		{/if}
 
 		<div class="relative group w-full flex justify-center mt-1">
@@ -211,11 +231,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					e.preventDefault();
 					goto("/instances?new=true");
 				}}
-				class={launcherButton({ variant: "brandOutline", size: expanded ? "md" : "icon", class: expanded ? "w-[calc(100%_-_1.5rem)] justify-start" : "" })}
+				class="lux-new-instance-btn group/new relative overflow-hidden inline-flex items-center {expanded ? 'h-10 w-[calc(100%_-_1.5rem)] justify-start gap-2.5 px-2.5' : 'h-10 w-10 justify-center'} rounded-xl text-[12.5px] font-semibold"
 				title={uiText("instances.newInstance")}
 			>
-				<Plus class="h-4 w-4" />
-				{#if expanded}<span class="truncate">{uiText("instances.newInstance")}</span>{/if}
+				<span class="lux-new-instance-badge grid h-6 w-6 shrink-0 place-items-center rounded-lg">
+					<Plus class="h-3.5 w-3.5 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/new:rotate-90" strokeWidth={2.4} />
+				</span>
+				{#if expanded}
+					<span class="truncate flex-1 text-left tracking-[-0.01em]">{uiText("instances.newInstance")}</span>
+					<ChevronRight class="h-3.5 w-3.5 shrink-0 opacity-45 -translate-x-0.5 transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/new:opacity-100 group-hover/new:translate-x-0.5" strokeWidth={2.2} />
+				{/if}
 			</a>
 			<div class="{expanded ? 'hidden' : ''} pointer-events-none absolute left-[70px] top-1/2 -translate-y-1/2 opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-[opacity,transform] duration-100 z-[9999] whitespace-nowrap bg-bg-elevated text-fg text-xs font-bold px-3 py-1.5 rounded-xl border border-fg/10 shadow-2xl">
 				{t("home.createInstance") || uiText("instances.newInstance")}
@@ -263,7 +288,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					if (appState.showSettingsModal) appState.closeSettings();
 					else appState.openSettings();
 				}}
-				class="lux-nav-btn nav-fx-settings relative h-10 {expanded ? 'w-full mx-3 gap-3 px-3 justify-start' : 'w-10 justify-center'} rounded-md flex items-center cursor-pointer"
+				class="lux-nav-btn nav-fx-settings relative h-10 {expanded ? 'w-full mx-3 gap-3 px-3 justify-start' : 'w-10 justify-center'} rounded-xl flex items-center cursor-pointer"
 				class:is-active={settingsActive}
 				aria-pressed={settingsActive}
 				aria-label={t("nav.settings") || uiText("ui.76b0fb6ad18939ac")}
@@ -284,25 +309,26 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			class="relative group flex cursor-pointer items-center gap-2.5 rounded-xl py-1.5 transition-colors hover:bg-fg/[0.07] {expanded ? 'w-[calc(100%_-_1.5rem)] justify-start px-2' : 'w-11 justify-center px-0'}"
 			onclick={() => (appState.showProfileModal = true)}
 		>
-			<div class="h-10 w-10 rounded-full overflow-hidden bg-fg/[0.04] border border-fg/10 group-hover:border-brand-500 transition-[border-color] duration-150 shadow-sm flex items-center justify-center p-0.5">
-				<img loading="lazy" decoding="async" 
-					src={friendsState.ownProfile?.portrait || activeSkinStore.current.avatarUrl || account.value?.avatarUrl || (account.value ? "https://mc-heads.net/avatar/" + (account.value.username || account.value.uuid) + "/100" : "/logo.png")}
-					alt={uiText("ui.ca8e826d9c2ec401")} 
-					class="w-full h-full object-cover rounded-full" 
-					onerror={(e) => {
-						const img = e.currentTarget as HTMLImageElement;
-						const fallback = account.value?.username ? `https://mc-heads.net/avatar/${account.value.username}/100` : "/logo.png";
-						if (img.src !== fallback) img.src = fallback;
-						else img.src = "/logo.png";
-					}}
-				/>
+			<div class="relative h-9 w-9 shrink-0">
+				<div class="h-full w-full rounded-xl overflow-hidden bg-fg/[0.05] border border-fg/[0.08] group-hover:border-fg/20 transition-colors">
+					<img loading="lazy" decoding="async" 
+						src={friendsState.ownProfile?.portrait || activeSkinStore.current.avatarUrl || account.value?.avatarUrl || (account.value ? "https://mc-heads.net/avatar/" + (account.value.username || account.value.uuid) + "/100" : "/logo.png")}
+						alt={uiText("ui.ca8e826d9c2ec401")} 
+						class="w-full h-full object-cover" 
+						onerror={(e) => {
+							const img = e.currentTarget as HTMLImageElement;
+							const fallback = account.value?.username ? `https://mc-heads.net/avatar/${account.value.username}/100` : "/logo.png";
+							if (img.src !== fallback) img.src = fallback;
+							else img.src = "/logo.png";
+						}}
+					/>
+				</div>
+				<span 
+					class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-bg-elevated {friendsState.connected ? 'bg-success' : friendsState.error || friendsState.busy ? 'bg-warning' : 'bg-fg-subtle'}"
+					title={uiText(`socialPresence.${friendsState.connectionStatus}`)}
+				></span>
 			</div>
-			{#if expanded}<span class="min-w-0 text-left"><span class="block truncate text-xs font-semibold text-fg">{friendsState.ownProfile?.displayName || account.value?.username || uiText("ui.bab0dd5d766ccc9a")}</span><span class="mt-1 block text-[10px] text-fg-muted">{isOwnerRole(friendsState.ownProfile?.role ?? friendsState.me?.role, friendsState.ownProfile ?? friendsState.me ?? account.value) ? uiText("ownerTools.badge") : accountStatus.label}</span></span>{/if}
-
-			<span 
-				class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-bg {friendsState.connected ? 'bg-success' : friendsState.error || friendsState.busy ? 'bg-warning' : 'bg-fg-subtle'} shadow-sm"
-				title={uiText(`socialPresence.${friendsState.connectionStatus}`)}
-			></span>
+			{#if expanded}<span class="min-w-0 text-left"><span class="block truncate text-xs font-semibold text-fg leading-tight">{friendsState.ownProfile?.displayName || account.value?.username || uiText("ui.bab0dd5d766ccc9a")}</span><span class="mt-0.5 block text-[10px] text-fg-muted">{isOwnerRole(friendsState.ownProfile?.role ?? friendsState.me?.role, friendsState.ownProfile ?? friendsState.me ?? account.value) ? uiText("ownerTools.badge") : accountStatus.label}</span></span>{/if}
 
 			<div class="{expanded ? 'hidden' : ''} pointer-events-none absolute left-[70px] top-1/2 -translate-y-1/2 opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-[opacity,transform] duration-100 z-[9999] whitespace-nowrap bg-bg-elevated text-fg text-xs font-bold px-3 py-1.5 rounded-xl border border-fg/10 shadow-2xl flex items-center gap-2">
 				<span>{friendsState.ownProfile?.displayName || account.value?.username || uiText("ui.bab0dd5d766ccc9a")}</span>
@@ -315,62 +341,44 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 <style>
 .lux-nav-btn {
   position: relative;
-  border-radius: 6px;
+  border-radius: 12px;
   border: 1px solid transparent;
   background: transparent;
-  color: rgb(var(--fg) / 0.58);
-  transition: background-color 150ms ease,
-              border-color 150ms ease,
-              color 150ms ease,
-              box-shadow 170ms ease,
+  color: rgb(var(--fg) / 0.62);
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+              color 140ms cubic-bezier(0.2, 0, 0, 1),
               transform 110ms cubic-bezier(0.2, 0, 0, 1);
-}
-
-.lux-nav-btn::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: 3px;
-  height: 0;
-  border-radius: 0 3px 3px 0;
-  background: rgb(var(--brand-400));
-  box-shadow: 0 0 8px rgb(var(--brand-400) / 0.45);
-  transform: translateY(-50%);
-  opacity: 0;
-  transition: height 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease;
 }
 
 .lux-nav-btn:hover {
   color: rgb(var(--fg));
-  background: rgb(var(--brand-500) / 0.1);
-  border-color: rgb(var(--brand-400) / 0.28);
-  box-shadow: 0 0 12px rgb(var(--brand-500) / 0.14);
+  background: rgb(var(--fg) / 0.065);
 }
 
 .lux-nav-btn:active {
-  transform: scale(0.965);
+  transform: scale(0.98);
 }
 
 .lux-nav-btn.is-active {
   color: rgb(var(--fg));
-  background: linear-gradient(90deg, rgb(var(--brand-500) / 0.18) 0%, rgb(var(--brand-500) / 0.08) 100%);
-  border-color: rgb(var(--brand-400) / 0.38);
-  box-shadow: inset 0 1px 0 rgb(var(--brand-300) / 0.18), 0 0 14px rgb(var(--brand-500) / 0.18);
+  background: rgb(var(--brand-500) / 0.16);
+  font-weight: 600;
 }
 
-.lux-nav-btn.is-active::before {
-  height: 18px;
-  opacity: 1;
+.lux-nav-btn.is-active:hover {
+  background: rgb(var(--brand-500) / 0.22);
 }
 
-.lux-nav-btn:hover :global(.lux-nav-icon),
+.lux-nav-btn:hover :global(.lux-nav-icon) {
+  color: rgb(var(--fg));
+}
+
 .lux-nav-btn.is-active :global(.lux-nav-icon) {
   color: rgb(var(--brand-300));
 }
 
 .lux-nav-btn :global(.lux-nav-icon) {
-  transition: transform 190ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms ease;
+  transition: transform 170ms cubic-bezier(0.2, 0, 0, 1), color 140ms ease;
 }
 
 .nav-fx-home:hover :global(.lux-nav-icon) { transform: translateX(1.5px); }
@@ -381,6 +389,60 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 .nav-fx-downloads:hover :global(.lux-nav-icon) { transform: translateY(1.5px); }
 .nav-fx-settings:hover :global(.lux-nav-icon),
 .nav-fx-settings.is-active :global(.lux-nav-icon) { transform: rotate(90deg); }
+
+.lux-new-instance-btn {
+  border: 1px solid rgb(var(--brand-400) / 0.28);
+  background: linear-gradient(135deg, rgb(var(--brand-500) / 0.16) 0%, rgb(var(--brand-400) / 0.08) 100%);
+  color: rgb(var(--fg));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
+  transition:
+    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 140ms ease;
+}
+
+.lux-new-instance-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 22%, rgb(var(--brand-300) / 0.22) 50%, transparent 78%);
+  transform: translate3d(-115%, 0, 0);
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lux-new-instance-btn:hover {
+  border-color: rgb(var(--brand-400) / 0.55);
+  background: linear-gradient(135deg, rgb(var(--brand-500) / 0.26) 0%, rgb(var(--brand-400) / 0.13) 100%);
+  transform: translate3d(0, -1px, 0);
+}
+
+.lux-new-instance-btn:hover::after {
+  transform: translate3d(115%, 0, 0);
+}
+
+.lux-new-instance-btn:active {
+  transform: scale(0.972);
+}
+
+.lux-new-instance-badge {
+  background: rgb(var(--brand-500) / 0.26);
+  border: 1px solid rgb(var(--brand-400) / 0.35);
+  color: rgb(var(--brand-200));
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.lux-new-instance-btn:hover .lux-new-instance-badge {
+  background: rgb(var(--brand-500));
+  border-color: rgb(var(--brand-300) / 0.7);
+  color: rgb(var(--brand-foreground));
+}
+
+:global(html.no-anim) .lux-new-instance-btn::after,
+:global(html.no-ui-motion) .lux-new-instance-btn::after {
+  display: none;
+}
 
 .catalog-subnav {
   display: flex;

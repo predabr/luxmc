@@ -8,7 +8,7 @@ Free, open-source Minecraft launcher for **Windows, Linux, and macOS**, built wi
 
 - **Official website:** https://luxmc-official-3.sldz.shop
 - **Downloads (v4.1.5):** https://github.com/predabr/luxmc/releases/latest
-- **Official Discord:** https://discord.gg/ddXZSgEd
+- **Official Discord:** https://discord.gg/MYd7HspVYv
 - **Security:** [SECURITY.md](SECURITY.md)
 - **License:** [GNU GPLv3](LICENSE)
 

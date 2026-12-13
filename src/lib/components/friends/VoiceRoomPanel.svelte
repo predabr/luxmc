@@ -188,7 +188,7 @@
 
 <ScreenShareModal bind:open={showStreamConfig} />
 
-<section class={embedded ? "space-y-3 border-t border-fg/[0.08] pt-3.5" : "voice-panel overflow-hidden rounded-md border border-fg/12 bg-bg-elevated/95 shadow-card"}>
+<section class={embedded ? "space-y-3 border-t border-fg/[0.08] pt-3.5" : "voice-panel overflow-hidden rounded-2xl border border-fg/[0.1] bg-bg-elevated/95 shadow-card"}>
 	{#if embedded}
 		<div class="flex flex-wrap items-center justify-between gap-2">
 			<div class="flex items-center gap-2">
@@ -802,6 +802,7 @@
 								oninput={(e) => voiceChat.setParticipantVolume(peer.id, Number(e.currentTarget.value))}
 								class="h-1 w-full cursor-pointer accent-[rgb(var(--brand-500))]"
 							/>
+							<span class="w-7 shrink-0 text-right font-mono text-[9px] tabular-nums text-fg-subtle">{peer.volume}%</span>
 						</div>
 					{/if}
 				</div>

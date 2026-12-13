@@ -1,6 +1,6 @@
 import { detectBrowserLocale } from "$lib/i18n/locale";
 
-export type ThemeName = "default-dark" | "default-light";
+export type ThemeName = "default-dark" | "default-light" | "oled" | "system";
 export type AccentTheme = "gold" | "cyan" | "emerald" | "rose" | "violet" | "orange" | "blue";
 
 export interface AppSettings {
@@ -95,7 +95,7 @@ const defaults: AppSettings = {
 	sidebarPosition: "left",
 	language: detectBrowserLocale(),
 	languageMode: "system",
-	accentTheme: "blue",
+	accentTheme: "emerald",
     soundEnabled: true,
     sfxVolume: 0.5,
 	activeProfileId: null,

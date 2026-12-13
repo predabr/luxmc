@@ -5,7 +5,7 @@ import { authResolveTexture, invalidateTextureCache } from "$lib/api/auth";
 import { loadTextureImage, textureCanvas, inferSkinModelType, classifyTexture } from "$lib/utils/textureImage";
 
 const PORTAL_APPEARANCE_BASE = "https://luxmc-official-3.sldz.shop/api/appearance";
-const IDB_RENDER_PREFIX = "luxmc_c3d_v1:";
+const IDB_RENDER_PREFIX = "luxmc_c3d_v2:";
 const IDB_RENDER_TTL_MS = 5 * 60 * 1000;
 
 const renderCache = new Map<string, { at: number; dataUrl: string }>();
@@ -72,6 +72,11 @@ let defaultSteveSignature = "";
 function applyStudioSkinMaterial(objectRoot: SkinViewer["playerObject"]["skin"]) {
 	const texture = objectRoot.map as unknown as Texture | null;
 	if (!texture) return;
+	// NearestFilter (1003) keeps Minecraft pixels razor-sharp at any avatar size.
+	(texture as unknown as { magFilter: number; minFilter: number }).magFilter = 1003;
+	(texture as unknown as { magFilter: number; minFilter: number }).minFilter = 1003;
+	texture.generateMipmaps = false;
+	texture.anisotropy = 1;
 	texture.colorSpace = "srgb";
 	texture.needsUpdate = true;
 	objectRoot.traverse((object) => {
@@ -114,8 +119,9 @@ function hasVisiblePixels(source: HTMLCanvasElement): boolean {
 
 function renderFallbackBody2D(img: HTMLImageElement, slim: boolean): string {
 	const canvas = document.createElement("canvas");
-	canvas.width = 16;
-	canvas.height = 32;
+	const px = 8;
+	canvas.width = 16 * px;
+	canvas.height = 32 * px;
 	const ctx = canvas.getContext("2d");
 	if (!ctx) return "";
 	ctx.imageSmoothingEnabled = false;
@@ -123,7 +129,7 @@ function renderFallbackBody2D(img: HTMLImageElement, slim: boolean): string {
 	const isModern = img.naturalHeight === img.naturalWidth;
 	const scale = img.naturalWidth / 64;
 	const draw = (sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number) =>
-		ctx.drawImage(img, sx * scale, sy * scale, sw * scale, sh * scale, dx, dy, dw, dh);
+		ctx.drawImage(img, sx * scale, sy * scale, sw * scale, sh * scale, dx * px, dy * px, dw * px, dh * px);
 	draw(8, 8, 8, 8, 4, 0, 8, 8);
 	draw(40, 8, 8, 8, 4, 0, 8, 8);
 	draw(20, 20, 8, 12, 4, 8, 8, 12);
@@ -174,18 +180,19 @@ async function ensureSharedViewer(): Promise<SkinViewer> {
 	}
 	const mod = await import("skinview3d");
 	sharedCanvas = document.createElement("canvas");
-	sharedCanvas.width = 180;
-	sharedCanvas.height = 240;
+	sharedCanvas.width = 240;
+	sharedCanvas.height = 320;
 	const viewer = new mod.SkinViewer({
 		canvas: sharedCanvas,
-		width: 180,
-		height: 240,
+		width: 240,
+		height: 320,
 		renderPaused: true,
 		preserveDrawingBuffer: true,
 		pixelRatio: 2,
 		enableControls: false
 	});
 	try { viewer.controls?.dispose(); } catch {}
+	try { viewer.composer?.dispose(); } catch {}
 	viewer.renderer.setClearColor(0, 0);
 	viewer.cameraLight.intensity = 1.25;
 	viewer.globalLight.intensity = 1.5;

@@ -192,6 +192,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	function applyTextureMaterial(objectRoot: SkinViewer["playerObject"]["skin"] | SkinViewer["playerObject"]["cape"]) {
 		const texture = objectRoot.map as unknown as import("three").Texture | null;
 		if (!texture) return;
+		// NearestFilter (1003) keeps Minecraft pixel art razor sharp with zero bilinear blur.
+		(texture as unknown as { magFilter: number; minFilter: number }).magFilter = 1003;
+		(texture as unknown as { magFilter: number; minFilter: number }).minFilter = 1003;
+		texture.generateMipmaps = false;
+		texture.anisotropy = 1;
         texture.colorSpace = "srgb";
         texture.needsUpdate = true;
 		objectRoot.traverse(object => {
@@ -246,14 +251,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				height: containerEl.clientHeight || 400,
 				renderPaused: true,
 				preserveDrawingBuffer: false,
-				pixelRatio: isLinux && settings.value.skinPreviewQuality !== "high"
-					? Math.min(dpr, 1.25)
-					: compact
-						? (appState.performanceMode ? 1 : Math.min(dpr, interactive ? 1.75 : 1.25))
+				pixelRatio: compact
+					? (appState.performanceMode ? 1.5 : Math.min(2.5, Math.max(dpr, interactive ? 2.25 : 2)))
+					: isLinux && settings.value.skinPreviewQuality !== "high"
+						? Math.min(dpr, 1.25)
 						: skinPreviewPixelRatio(settings.value.skinPreviewQuality, dpr),
 				enableControls: false
 			});
 			target.controls.dispose();
+			// We render directly via target.renderer.render() (no FXAA postprocessing), so free the unused FBO immediately.
+			try { target.composer?.dispose(); } catch {}
             canvasEl.style.touchAction = "pan-y";
 			target.renderer.setClearColor(0, 0);
 			target.cameraLight.intensity = 1.15;
@@ -326,10 +333,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         const dpr = window.devicePixelRatio || 1;
         const isLinux = document.documentElement.classList.contains("platform-linux");
         const limited = appState.performanceMode || appState.isLaunching || appState.isGameRunning;
-        const ratio = isLinux && quality !== "high"
-            ? Math.min(dpr, limited ? 1 : 1.25)
-            : compact
-                ? Math.min(dpr, limited ? 1 : interactive ? 2 : 1.75)
+        const ratio = compact
+            ? (limited ? 1.5 : Math.min(2.5, Math.max(dpr, interactive ? 2.25 : 2)))
+            : isLinux && quality !== "high"
+                ? Math.min(dpr, limited ? 1 : 1.25)
                 : Math.min(skinPreviewPixelRatio(quality, dpr), limited ? (interactive ? 1.5 : 1) : 2);
         if (target.pixelRatio !== ratio) {
             target.pixelRatio = ratio;
@@ -486,19 +493,21 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				? 30
 				: 60;
 		const clock = createAnimationClock(performance.now(), 0);
+		let lastRafNow = 0;
 
 		let capePitch = 0.18;
 		let capeRoll = 0.0;
 		let capeYaw = 0.0;
 		let lastWrapperRotY = target.playerWrapper.rotation.y;
 
-		const renderLoop = (now: number) => {
+		const renderLoop = (now: number, directDelta?: number) => {
 			if (isLoadingSkin) {
 				clock.reset(now);
+				lastRafNow = now;
 				if (target) lastWrapperRotY = target.playerWrapper.rotation.y;
 				return;
 			}
-			const delta = clock.take(now);
+			const delta = directDelta !== undefined ? directDelta : clock.take(now);
 			if (delta > 0) {
 				try {
 					if (animation === "fly") {
@@ -570,7 +579,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			let stopped = false;
 			const step = (now: number) => {
 				if (stopped) return;
-				renderLoop(now);
+				const dt = lastRafNow > 0 ? Math.min(Math.max((now - lastRafNow) / 1000, 0.001), 0.05) : 1 / 60;
+				lastRafNow = now;
+				renderLoop(now, dt);
 				if (!stopped && !unavailable) {
 					rafId = requestAnimationFrame(step);
 				}
@@ -651,7 +662,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 <div
 	bind:this={containerEl}
-	class="relative w-full h-full {compact && !interactive ? 'pointer-events-none' : 'cursor-grab active:cursor-grabbing'} select-none overflow-hidden {className}"
+	class="relative w-full h-full {compact && !interactive ? 'pointer-events-none' : 'cursor-grab active:cursor-grabbing'} select-none overflow-hidden [contain:layout_paint_style] {className}"
 	role="region"
 	aria-label={uiText("ui.1c1c2ce7dd2b664c")}
 	onpointerenter={() => { pointerHovered = true; wakeCompact(3000); }}
@@ -659,7 +670,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 >
 	<canvas
 		bind:this={canvasEl}
-		class="w-full h-full block touch-pan-y"
+		class="w-full h-full block touch-pan-y [transform:translateZ(0)] [backface-visibility:hidden]"
 		class:invisible={unavailable || !ready}
 		onpointerdown={handlePointerDown}
 		onpointermove={handlePointerMove}

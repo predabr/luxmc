@@ -50,6 +50,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		Package
 	} from "lucide-svelte";
 	import { resolveProfileBanner } from "$lib/utils/curatedBanners";
+	import { getIconSrc } from "$lib/utils/icons";
 	import GlassSelect from "$lib/components/ui/GlassSelect.svelte";
 	import MicrosoftLogo from "$lib/components/ui/MicrosoftLogo.svelte";
 	import RightSidebar from "$lib/components/layout/RightSidebar.svelte";
@@ -455,7 +456,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					clientId: settings.value.discordClientId || undefined,
 					buttons: [
 						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
-						{ label: "Discord Oficial", url: "https://discord.gg/ddXZSgEd" }
+						{ label: "Discord Oficial", url: "https://discord.gg/MYd7HspVYv" }
 					]
 				}).catch(() => {});
 			}
@@ -792,35 +793,38 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			{#if jumpInInstances.length > 0}
 				{@const heroInst = jumpInInstances[0]}
 				{@const heroBanner = resolveProfileBanner(heroInst)}
+				{@const heroIconSrc = getIconSrc(heroInst.icon)}
+				{@const heroIsPixel = heroIconSrc === "/grass_block.png" || heroIconSrc.includes("bedrock_block") || heroIconSrc.includes("/branding/loaders/fabric") || heroIconSrc.includes("/branding/loaders/neoforge")}
 				{@const heroRunning = appState.isGameRunning && appState.activeGameDetails?.profileId === heroInst.id}
 				{@const heroLaunching = (isLaunching || appState.isLaunching) && (launchingProfileId === heroInst.id || appState.launchingProfileId === heroInst.id)}
 				{@const heroMins = gamingStats.profileMinutes(heroInst.id)}
-				<section class="relative overflow-hidden rounded-md border border-fg/12 bg-bg-elevated/85 shadow-elevated">
+				<section class="relative overflow-hidden rounded-2xl border border-fg/[0.08] bg-bg-elevated/95 shadow-soft transition-[border-color] duration-150 hover:border-fg/[0.15]">
 					<img
 						src={heroBanner}
 						alt=""
 						aria-hidden="true"
 						decoding="async"
-						class="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-45"
+						class="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-40"
 					/>
-					<div class="pointer-events-none absolute inset-0 bg-gradient-to-r from-bg-elevated/96 via-bg-elevated/82 to-bg-elevated/55"></div>
+					<div class="pointer-events-none absolute inset-0 bg-gradient-to-r from-bg-elevated/96 via-bg-elevated/84 to-bg-elevated/60"></div>
 					<div class="relative z-10 flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center">
 						<div class="flex min-w-0 items-center gap-4">
 							<a
 								href={`/instances/${heroInst.id}`}
 								onpointerenter={() => preloadRoute(`/instances/${heroInst.id}`)}
-								class="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-fg/14 bg-bg/70 shadow-soft"
+								class="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-fg/[0.1] bg-bg-subtle/80 shadow-soft transition-transform duration-150 hover:scale-[1.03]"
 							>
 								<img
-									src={heroInst.icon && !heroInst.icon.includes("grass_block") ? heroInst.icon : "/grass_block.png"}
+									src={heroIconSrc}
 									alt={heroInst.name}
 									decoding="async"
-									class={!heroInst.icon || heroInst.icon.includes("grass_block") || heroInst.icon.includes("bedrock_block") || heroInst.icon.includes("/branding/loaders/fabric") || heroInst.icon.includes("/branding/loaders/neoforge") ? "h-12 w-12 object-contain [image-rendering:pixelated]" : "h-full w-full object-cover"}
+									class={heroIsPixel ? "h-12 w-12 object-contain [image-rendering:pixelated]" : "h-full w-full object-cover"}
+									onerror={(e) => { (e.currentTarget as HTMLImageElement).src = "/grass_block.png"; }}
 								/>
 							</a>
 							<div class="min-w-0 space-y-1">
 								<div class="flex flex-wrap items-center gap-2">
-									<span class="rounded-xs border border-brand-400/35 bg-brand-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand-300">
+									<span class="rounded-lg border border-brand-400/30 bg-brand-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand-300">
 										Continuar jogando
 									</span>
 									{#if heroMins > 0}
@@ -926,8 +930,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 				{#if jumpInExpanded}
 					{#if jumpInInstances.length === 0}
-						<div class="p-6 rounded-sm bg-bg-elevated/90 border border-fg/[0.1] text-center space-y-2">
-							<p class="text-xs text-fg/40">{uiText("ui.88282960c9bdaa99")}</p>
+						<div class="p-6 rounded-2xl bg-bg-elevated/95 border border-fg/[0.08] text-center space-y-2.5">
+							<p class="text-xs text-fg-muted">{uiText("ui.88282960c9bdaa99")}</p>
 							<button
 								type="button"
 								onclick={() => showCreateModal = true}
@@ -940,13 +944,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						<div class="space-y-2.5" transition:slide={{ easing: quintOut, duration: 240 }}>
 							{#each jumpInInstances as inst (inst.id)}
 								{@const tileCol = getInstanceTileColor(inst.id || inst.name)}
-								<div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-sm bg-bg-elevated/78 hover:bg-bg-elevated/92 border border-fg/[0.1] hover:border-brand-400/35 transition-[color,background-color,border-color,box-shadow] group shadow-sm">
+								{@const instIconSrc = getIconSrc(inst.icon)}
+								<div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-bg-elevated/95 hover:bg-bg-elevated border border-fg/[0.08] hover:border-brand-400/35 transition-[background-color,border-color,transform] duration-150 hover:-translate-y-0.5 group shadow-sm">
 									<a href={`/instances/${inst.id}`} onpointerenter={() => preloadRoute(`/instances/${inst.id}`)} class="flex flex-1 items-center gap-3.5 min-w-[220px] rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
-										<div class="w-12 h-12 rounded-2xl overflow-hidden shrink-0 flex items-center justify-center shadow-inner {inst.icon && !inst.icon.includes('grass_block') ? 'bg-black/40 border border-fg/10' : tileCol.bg}">
-											{#if inst.icon && inst.icon !== '/grass_block.png' && !inst.icon.includes('grass_block')}
-												{@const listIsPixel = inst.icon.includes("bedrock_block") || inst.icon.includes("/branding/loaders/fabric") || inst.icon.includes("/branding/loaders/neoforge")}
+										<div class="w-12 h-12 rounded-xl overflow-hidden shrink-0 flex items-center justify-center shadow-inner {instIconSrc !== '/grass_block.png' ? 'bg-bg-subtle border border-fg/[0.08]' : tileCol.bg}">
+											{#if instIconSrc !== '/grass_block.png'}
+												{@const listIsPixel = instIconSrc.includes("bedrock_block") || instIconSrc.includes("/branding/loaders/fabric") || instIconSrc.includes("/branding/loaders/neoforge")}
 												<img loading="eager" decoding="async"
-													src={inst.icon}
+													src={instIconSrc}
 													alt={inst.name}
 													class={listIsPixel ? "w-full h-full object-contain p-1.5 [image-rendering:pixelated]" : "w-full h-full object-cover"}
 													onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; (e.currentTarget as HTMLImageElement).className = 'w-10 h-10 object-contain drop-shadow'; }}
@@ -1098,20 +1103,20 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 					<div class="flex flex-wrap items-center gap-2.5">
 						<div class="relative min-w-[180px] flex-1">
-							<Search class="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-fg/30" />
+							<Search class="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-fg-subtle pointer-events-none" />
 							<input
 								bind:this={homeSearchInput}
 								type="text"
 								placeholder={`${t("common.search")} (Ctrl+F)`}
 								bind:value={searchQuery}
-								class="w-full bg-fg/[0.07] border border-fg/[0.08] rounded-sm pl-9 pr-8 py-2.5 text-xs text-fg placeholder:text-fg/30 outline-none focus:border-brand-500/60 transition-[color,background-color,border-color]"
+								class="w-full bg-bg-elevated/95 border border-fg/[0.1] rounded-xl pl-9 pr-8 py-2.5 text-xs text-fg placeholder:text-fg-subtle outline-none focus:border-brand-500/70 focus:bg-bg-elevated transition-[background-color,border-color] duration-150"
 							/>
 							{#if searchQuery}
 								<button
 									type="button"
 									aria-label="Limpar busca"
 									onclick={() => (searchQuery = "")}
-									class="absolute right-2.5 top-1/2 grid h-5 w-5 -translate-y-1/2 cursor-pointer place-items-center rounded-xs text-fg-muted hover:text-fg"
+									class="absolute right-2 top-1/2 grid h-5 w-5 -translate-y-1/2 cursor-pointer place-items-center rounded-lg text-fg-subtle hover:bg-fg/[0.08] hover:text-fg transition-colors"
 								>
 									<X class="h-3 w-3" />
 								</button>
@@ -1181,9 +1186,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				{/if}
 
 				{#if filteredProfiles.length === 0 && !visibleFolders.length}
-					<div class="p-12 rounded-3xl bg-bg-elevated/90 border border-fg/[0.06] text-center space-y-3">
-						<Layers class="w-8 h-8 text-fg/20 mx-auto" />
-						<p class="text-sm text-fg/40">{uiText("ui.7c552b2c03b6eb16")}</p>
+					<div class="p-12 rounded-2xl bg-bg-elevated/95 border border-fg/[0.08] text-center space-y-3">
+						<Layers class="w-8 h-8 text-fg-subtle mx-auto" />
+						<p class="text-sm text-fg-muted">{uiText("ui.7c552b2c03b6eb16")}</p>
 						<button
 							type="button"
 							onclick={() => { searchQuery = ""; selectedGroup = null; }}
@@ -1198,7 +1203,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
                             {#each visibleFolders as folder (folder)}
                                 <div class="relative">
                                 <button type="button" data-library-folder={folder} aria-label={uiText('library.openFolder', {name:folder})}
-                                    class="library-folder-card h-full w-full min-h-[232px] rounded-[12px] border p-5 text-center shadow-soft transition-[background-color,border-color,box-shadow] {groupHover === folder ? 'border-brand-500 bg-brand-500/10' : 'border-fg/10 bg-bg/35 hover:border-brand-500/35 hover:bg-fg/10'}"
+                                    class="library-folder-card h-full w-full min-h-[232px] rounded-2xl border p-5 text-center shadow-soft transition-[background-color,border-color,transform] duration-150 {groupHover === folder ? 'border-brand-500 bg-brand-500/10' : 'border-fg/[0.08] bg-bg-elevated/95 hover:border-brand-400/40 hover:bg-bg-elevated'}"
                                     disabled={!!movingProfile} ondragover={event => { if (event.dataTransfer?.types.includes('application/x-luxmc-instance')) { event.preventDefault(); groupHover=folder; event.dataTransfer.dropEffect='move'; } }}
                                     ondragleave={() => groupHover=null} ondrop={event => dropIntoGroup(event,folder)} onclick={() => selectedGroup=folder}>
                                     <div class="relative mx-auto flex h-28 w-28 items-center justify-center overflow-hidden rounded-2xl bg-brand-500/10">
@@ -1220,6 +1225,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
                         {/if}
 						{#each filteredProfiles as inst (inst.id)}
 							{@const tileCol = getInstanceTileColor(inst.id || inst.name)}
+							{@const cardIconSrc = getIconSrc(inst.icon)}
 							{@const isThisLaunching = (isLaunching || appState.isLaunching) && (launchingProfileId === inst.id || appState.launchingProfileId === inst.id)}
 							<div
 								role="button"
@@ -1227,7 +1233,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								draggable={!movingProfile}
                                 ondragstart={event => { if (event.dataTransfer) { event.dataTransfer.setData('application/x-luxmc-instance',inst.id); event.dataTransfer.effectAllowed='move'; } }}
                                 ondragend={() => groupHover=null}
-                                class="home-instance-card focus-within:z-30 rounded-[12px] bg-bg-elevated/78 hover:bg-bg-elevated/92 border border-fg/[0.1] hover:border-brand-400/40 transition-[background-color,border-color,box-shadow] p-5 flex flex-col justify-between group relative shadow-soft hover:shadow-elevated cursor-pointer min-h-[232px]"
+                                class="home-instance-card focus-within:z-30 rounded-2xl bg-bg-elevated/95 hover:bg-bg-elevated border border-fg/[0.08] hover:border-brand-400/40 transition-[background-color,border-color,transform] duration-150 p-5 flex flex-col justify-between group relative shadow-soft cursor-pointer min-h-[232px]"
 								onpointerenter={() => preloadRoute(`/instances/${inst.id}`)}
 								onpointerdown={event => { if (!(event.target instanceof Element && event.target.closest('button,a,input,select,textarea'))) preloadRoute(`/instances/${inst.id}`, true); }}
 								onclick={event => { if (event.target instanceof Element && event.target.closest("button,select,label,input,a")) return; void goto(`/instances/${inst.id}`); }}
@@ -1242,17 +1248,17 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 										e.stopPropagation();
 										void toggleHomeFavorite(inst);
 									}}
-									class="absolute right-3 top-3 z-10 grid h-7 w-7 cursor-pointer place-items-center rounded-full border border-fg/10 bg-bg/65 text-fg-muted transition-colors hover:border-warning/45 hover:text-warning {inst.favorite ? 'text-warning' : 'opacity-0 group-hover:opacity-100'}"
+									class="absolute right-3 top-3 z-10 grid h-7 w-7 cursor-pointer place-items-center rounded-full border border-fg/[0.1] bg-bg/65 text-fg-muted transition-colors hover:border-warning/45 hover:text-warning {inst.favorite ? 'text-warning' : 'opacity-0 group-hover:opacity-100'}"
 								>
 									<Star class="h-3.5 w-3.5 {inst.favorite ? 'fill-warning text-warning' : ''}" />
 								</button>
 
 								<div class="w-full flex-1 flex items-center justify-center relative my-2">
-									<div class="home-instance-icon w-28 h-28 rounded-[24px] flex items-center justify-center overflow-hidden {inst.icon && !inst.icon.includes('grass_block') ? 'bg-fg/5 border border-fg/12' : tileCol.bg}">
-										{#if inst.icon && inst.icon !== '/grass_block.png' && !inst.icon.includes('grass_block')}
-											{@const tileIsPixel = inst.icon.includes("bedrock_block") || inst.icon.includes("/branding/loaders/fabric") || inst.icon.includes("/branding/loaders/neoforge")}
+									<div class="home-instance-icon w-28 h-28 rounded-2xl flex items-center justify-center overflow-hidden {cardIconSrc !== '/grass_block.png' ? 'bg-bg-subtle border border-fg/[0.08]' : tileCol.bg}">
+										{#if cardIconSrc !== '/grass_block.png'}
+											{@const tileIsPixel = cardIconSrc.includes("bedrock_block") || cardIconSrc.includes("/branding/loaders/fabric") || cardIconSrc.includes("/branding/loaders/neoforge")}
 											<img loading="eager" decoding="async"
-												src={inst.icon}
+												src={cardIconSrc}
 												alt={inst.name}
 												class={tileIsPixel ? "w-full h-full object-contain p-2.5 [image-rendering:pixelated]" : "w-full h-full object-cover"}
 												onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; (e.currentTarget as HTMLImageElement).className = 'w-24 h-24 object-contain drop-shadow-md'; }}
@@ -1274,7 +1280,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 												e.stopPropagation();
 												void handleStopGame();
 											}}
-											class={launcherButton({ variant: "danger", size: "icon", class: "absolute bottom-0 right-0 h-11 w-11 rounded-full" })}
+											class={launcherButton({ variant: "danger", size: "icon", class: "absolute bottom-0 right-0 z-10 h-10 w-10 rounded-full shadow-md" })}
 											aria-label={`Parar ${inst.name}`}
 											title={uiText("ui.d36c5e504eb7c04c")}
 										>
@@ -1292,7 +1298,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 												handleLaunch(inst);
 											}}
 											disabled={isLaunching || appState.isLaunching}
-											class={launcherButton({ variant: "play", size: "icon", class: "absolute bottom-0 right-0 h-11 w-11 rounded-full" })}
+											class={launcherButton({ variant: "play", size: "icon", class: "absolute bottom-0 right-0 z-10 h-10 w-10 rounded-full shadow-md" })}
 											aria-label={`${uiText("instances.play")} ${inst.name}`}
 											title={isThisLaunching ? (appState.launchStatusText || uiText("ui.dc0546b3e22c8f9e")) : uiText("instances.play")}
 										>

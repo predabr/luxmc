@@ -3,6 +3,7 @@
 	import { Search } from "lucide-svelte";
 	import { account } from "$lib/stores/account.svelte";
 	import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
+	import TasksPopover from "$lib/components/layout/TasksPopover.svelte";
 
 	type WindowLike = {
 		minimize: () => Promise<void>;
@@ -87,6 +88,11 @@
 				</span>
 				<kbd class="shrink-0 rounded border border-fg/12 bg-fg/[0.06] px-1.5 py-0.5 font-mono text-[9.5px] leading-none text-fg-subtle">Ctrl+K</kbd>
 			</button>
+		</div>
+	{/if}
+	{#if account.value}
+		<div class="mr-1 flex items-center gap-2" style="pointer-events: auto;">
+			<TasksPopover />
 		</div>
 	{/if}
 	{#if controls}

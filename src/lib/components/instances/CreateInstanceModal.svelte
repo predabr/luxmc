@@ -459,12 +459,12 @@
 						<span>{uiText("ui.c14dce9ce6cc09c2")}{newName}{uiText("ui.f9fbbf8636c544e7")}</span>
 					</div>
 				{:else}
-					<div class="rounded-md border border-fg/12 bg-bg-subtle/55 p-4">
-						<div class="flex flex-col gap-4 sm:flex-row sm:items-center">
+					<div class="space-y-4">
+						<div class="flex items-start gap-4">
 							<button
 								type="button"
 								onclick={() => (showIconPicker = !showIconPicker)}
-								class="instance-icon-pedestal group relative grid h-[84px] w-[84px] shrink-0 cursor-pointer place-items-center overflow-hidden rounded-sm border border-fg/[0.1] p-3 transition-all hover:border-brand-400/55"
+								class="group relative grid h-[108px] w-[108px] shrink-0 cursor-pointer place-items-center overflow-hidden rounded-2xl border border-fg/[0.1] bg-bg-subtle p-3 transition-colors hover:border-brand-500/60"
 								title="Trocar ícone da instância"
 							>
 								<img
@@ -472,69 +472,50 @@
 									decoding="async"
 									src={getIconSrc(newIcon)}
 									alt={uiText("ui.f15f8f19139853cf")}
-									class="h-12 w-12 object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.45)] transition-transform duration-200 group-hover:scale-105"
+									class="h-16 w-16 object-contain transition-transform duration-150 group-hover:scale-105"
 									onerror={(e) => {
 										(e.currentTarget as HTMLImageElement).src = "/grass_block.png";
 									}}
 								/>
-								<span class="absolute inset-x-0 bottom-0 bg-bg-overlay/85 py-0.5 text-center text-[9px] font-bold uppercase tracking-wider text-fg opacity-0 transition-opacity group-hover:opacity-100">
-									Ícone
-								</span>
 							</button>
 
-							<div class="min-w-0 flex-1 space-y-2.5">
-								<div>
-									<label for="instance-name" class="mb-1 block text-[11px] font-bold uppercase tracking-[0.12em] text-fg-muted">
-										{uiText("instances.sortName")}
-									</label>
-									<input
-										id="instance-name"
-										type="text"
-										bind:value={newName}
-										oninput={() => (nameCustomized = true)}
-										class="h-10 w-full rounded-sm border border-fg/14 bg-bg/80 px-3.5 text-sm font-semibold text-fg outline-none placeholder:text-fg-subtle transition-colors focus:border-brand-400/75 focus:bg-bg"
-										placeholder={uiText("ui.9169b7ddb239cac2")}
-									/>
-								</div>
-
-								<div class="flex flex-wrap items-center gap-1.5">
-									<button
-										type="button"
-										onclick={handleCustomIconUpload}
-										class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xs border border-fg/12 bg-bg-elevated/85 px-2.5 text-[11px] font-semibold text-fg-muted transition-colors hover:border-fg/25 hover:text-fg"
-									>
-										<Upload class="h-3 w-3 text-brand-400" />
-										{uiText("ui.e1d12d1a29a77b00")}
-									</button>
-									<button
-										type="button"
-										onclick={handleRandomizeIcon}
-										class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xs border border-fg/12 bg-bg-elevated/85 px-2.5 text-[11px] font-semibold text-fg-muted transition-colors hover:border-fg/25 hover:text-fg"
-									>
-										<Shuffle class="h-3 w-3 text-brand-400" />
-										{uiText("ui.b095078f355b4721")}
-									</button>
-									<button
-										type="button"
-										onclick={() => (showIconPicker = !showIconPicker)}
-										aria-expanded={showIconPicker}
-										class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xs border px-2.5 text-[11px] font-semibold transition-colors {showIconPicker
-											? 'border-brand-400/60 bg-brand-500/15 text-brand-300'
-											: 'border-fg/12 bg-bg-elevated/85 text-fg-muted hover:border-fg/25 hover:text-fg'}"
-									>
-										<Palette class="h-3 w-3" />
-										Galeria
-									</button>
-								</div>
+							<div class="flex flex-col gap-2">
+								<button
+									type="button"
+									onclick={handleCustomIconUpload}
+									class="inline-flex h-8 w-[140px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-fg/[0.11] bg-bg-subtle px-3.5 text-xs font-semibold text-fg transition-colors hover:border-fg/[0.22] hover:bg-fg/[0.1]"
+								>
+									<Upload class="h-3.5 w-3.5 text-fg-muted" />
+									{uiText("ui.e1d12d1a29a77b00")}
+								</button>
+								<button
+									type="button"
+									onclick={handleRandomizeIcon}
+									class="inline-flex h-8 w-[140px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-fg/[0.11] bg-bg-subtle px-3.5 text-xs font-semibold text-fg transition-colors hover:border-fg/[0.22] hover:bg-fg/[0.1]"
+								>
+									<Shuffle class="h-3.5 w-3.5 text-fg-muted" />
+									{uiText("ui.b095078f355b4721")}
+								</button>
+								<button
+									type="button"
+									onclick={() => (showIconPicker = !showIconPicker)}
+									aria-expanded={showIconPicker}
+									class="inline-flex h-8 w-[140px] cursor-pointer items-center justify-center gap-2 rounded-xl border px-3.5 text-xs font-semibold transition-colors {showIconPicker
+										? 'border-brand-500 bg-brand-500/[0.16] text-brand-400'
+										: 'border-fg/[0.11] bg-bg-subtle text-fg hover:border-fg/[0.22] hover:bg-fg/[0.1]'}"
+								>
+									<Palette class="h-3.5 w-3.5 {showIconPicker ? 'text-brand-400' : 'text-fg-muted'}" />
+									Personalizar
+								</button>
 							</div>
 						</div>
 
 						{#if showIconPicker}
 							<div
-								class="mt-3.5 border-t border-fg/10 pt-3"
-								transition:slide={{ easing: quintOut, duration: 200 }}
+								class="rounded-2xl border border-fg/[0.08] bg-bg-subtle/60 p-3"
+								transition:slide={{ easing: quintOut, duration: 180 }}
 							>
-								<span class="mb-2 block text-[10px] font-bold uppercase tracking-[0.12em] text-fg-subtle">
+								<span class="mb-2 block text-xs font-semibold text-fg-muted">
 									{uiText("ui.3b640f8f1bd94d4b")}
 								</span>
 								<div class="flex flex-wrap items-center gap-2">
@@ -546,9 +527,9 @@
 												iconCustomized = true;
 												showIconPicker = false;
 											}}
-											class="grid h-11 w-11 cursor-pointer place-items-center rounded-sm border p-1.5 transition-all {newIcon === ip.id
-												? 'border-brand-400 bg-brand-500/15 shadow-sm'
-												: 'border-fg/12 bg-bg-elevated hover:border-fg/30'}"
+											class="grid h-11 w-11 cursor-pointer place-items-center rounded-xl border p-1.5 transition-all {newIcon === ip.id
+												? 'border-brand-500 bg-brand-500/[0.16]'
+												: 'border-fg/[0.1] bg-bg-elevated hover:border-fg/[0.25]'}"
 											title={ip.label}
 										>
 											<img
@@ -563,17 +544,31 @@
 								</div>
 							</div>
 						{/if}
+
+						<div>
+							<label for="instance-name" class="mb-1.5 block text-[13.5px] font-bold text-fg">
+								{uiText("instances.sortName")}
+							</label>
+							<input
+								id="instance-name"
+								type="text"
+								bind:value={newName}
+								oninput={() => (nameCustomized = true)}
+								class="h-10 w-full rounded-xl border border-fg/[0.1] bg-bg-subtle px-3.5 text-sm font-medium text-fg outline-none placeholder:text-fg-subtle transition-colors focus:border-brand-500/75"
+								placeholder={uiText("ui.9169b7ddb239cac2")}
+							/>
+						</div>
 					</div>
 
 					<div class="space-y-2.5">
 						<div class="flex items-center justify-between gap-2">
-							<span class="text-[11px] font-bold uppercase tracking-[0.12em] text-fg-muted">
+							<span class="text-[13.5px] font-bold text-fg">
 								{uiText("instances.loader")}
 							</span>
 							<button
 								type="button"
 								onclick={() => (showLegacyLoaders = !showLegacyLoaders)}
-								class="inline-flex cursor-pointer items-center gap-1 rounded-xs px-2 py-1 text-[11px] font-semibold text-fg-subtle transition-colors hover:bg-fg/5 hover:text-brand-300"
+								class="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-fg-subtle transition-colors hover:bg-fg/[0.06] hover:text-fg"
 							>
 								<Wrench class="h-3 w-3" />
 								{showLegacyLoaders ? "Ocultar legados" : "Loaders legados"}
@@ -585,53 +580,29 @@
 							</button>
 						</div>
 
-						<div class="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+						<div class="flex flex-wrap items-center gap-2">
 							{#each primaryLoaders as ldr}
 								{@const isSelected = newLoader === ldr.id}
 								<button
 									type="button"
 									onclick={() => selectLoader(ldr.id)}
 									aria-pressed={isSelected}
-									class="loader-card group relative flex cursor-pointer flex-col items-start justify-between rounded-sm border p-3 text-left transition-all {isSelected
-										? 'border-brand-400/80 bg-brand-500/16 shadow-[inset_0_1px_0_rgb(var(--brand-300)/0.25),0_6px_18px_rgb(var(--brand-500)/0.14)]'
-										: 'border-fg/12 bg-bg-subtle/60 hover:border-fg/25 hover:bg-bg-subtle'}"
+									class="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border px-4 text-[13px] font-semibold transition-all active:scale-[0.98] {isSelected
+										? 'border-brand-500 bg-brand-500/[0.16] text-brand-400'
+										: 'border-fg/[0.1] bg-bg-subtle text-fg hover:border-fg/[0.22] hover:bg-fg/[0.1]'}"
 								>
-									<div class="flex w-full items-start justify-between gap-2">
-										<span class="loader-logo-box grid h-10 w-10 place-items-center rounded-xs border {isSelected ? 'border-brand-400/45 bg-bg/90' : 'border-fg/10 bg-bg/70'}">
-											{#if ldr.logoKey === "vanilla"}
-												<img
-													src="/grass_block.png"
-													alt=""
-													width="26"
-													height="26"
-													class="h-[26px] w-[26px] object-contain [image-rendering:pixelated]"
-												/>
-											{:else}
-												<LoaderLogo loader={ldr.logoKey} size={26} />
-											{/if}
-										</span>
-										{#if isSelected}
-											<span class="grid h-5 w-5 place-items-center rounded-xs bg-brand-500 text-brand-foreground shadow-sm">
-												<Check class="h-3 w-3 stroke-[3]" />
-											</span>
-										{/if}
-									</div>
-									<div class="mt-3">
-										<span class="block text-xs font-bold {isSelected ? 'text-fg' : 'text-fg/90 group-hover:text-fg'}">
-											{ldr.name}
-										</span>
-										<span class="mt-0.5 block text-[10px] {isSelected ? 'text-brand-300' : 'text-fg-subtle'}">
-											{ldr.tag}
-										</span>
-									</div>
+									{#if isSelected}
+										<Check class="h-3.5 w-3.5 stroke-[2.75] text-brand-400" />
+									{/if}
+									<span>{ldr.name}</span>
 								</button>
 							{/each}
 						</div>
 
 						{#if showLegacyLoaders || newLoader === "legacyfabric" || newLoader === "babric"}
 							<div
-								class="grid grid-cols-2 gap-2.5 pt-0.5"
-								transition:slide={{ easing: quintOut, duration: 180 }}
+								class="flex flex-wrap items-center gap-2 pt-0.5"
+								transition:slide={{ easing: quintOut, duration: 160 }}
 							>
 								{#each legacyLoaders as ldr}
 									{@const isSelected = newLoader === ldr.id}
@@ -639,32 +610,22 @@
 										type="button"
 										onclick={() => selectLoader(ldr.id)}
 										aria-pressed={isSelected}
-										class="flex cursor-pointer items-center justify-between rounded-sm border px-3 py-2.5 text-left transition-all {isSelected
-											? 'border-brand-400/80 bg-brand-500/16'
-											: 'border-fg/12 bg-bg-subtle/45 hover:border-fg/25 hover:bg-bg-subtle/85'}"
+										class="inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold transition-all {isSelected
+											? 'border-brand-500 bg-brand-500/[0.16] text-brand-400'
+											: 'border-fg/[0.1] bg-bg-subtle text-fg-muted hover:border-fg/[0.22] hover:text-fg'}"
 									>
-										<div class="flex items-center gap-2.5">
-											<span class="grid h-8 w-8 place-items-center rounded-xs border border-fg/10 bg-bg/75 opacity-90">
-												<LoaderLogo loader={ldr.logoKey} size={20} />
-											</span>
-											<div>
-												<span class="block text-xs font-bold text-fg">{ldr.name}</span>
-												<span class="block text-[10px] text-fg-subtle">{ldr.tag}</span>
-											</div>
-										</div>
 										{#if isSelected}
-											<span class="grid h-5 w-5 place-items-center rounded-xs bg-brand-500 text-brand-foreground">
-												<Check class="h-3 w-3 stroke-[3]" />
-											</span>
+											<Check class="h-3.5 w-3.5 stroke-[2.75] text-brand-400" />
 										{/if}
+										<span>{ldr.name}</span>
 									</button>
 								{/each}
 							</div>
 						{/if}
 					</div>
 
-					<div class="space-y-2">
-						<span class="block text-[11px] font-bold uppercase tracking-[0.12em] text-fg-muted">
+					<div class="space-y-1.5">
+						<span class="block text-[13.5px] font-bold text-fg">
 							{uiText("ui.be772845450077f0")}
 						</span>
 						<FilterableVersionSelect

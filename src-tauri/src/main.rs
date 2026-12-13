@@ -122,6 +122,9 @@ fn main() {
         {
             std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
             std::env::set_var("LIBGL_ALWAYS_SOFTWARE", "1");
+        } else if std::env::var("WEBKIT_FORCE_COMPOSITING_MODE").is_err() {
+            // Force hardware GPU compositing in WebKitGTK on Wayland/Hyprland so UI transitions & scrolling stay at full refresh rate
+            std::env::set_var("WEBKIT_FORCE_COMPOSITING_MODE", "1");
         }
         if std::env::var("__NV_DISABLE_EXPLICIT_SYNC").is_err() {
             std::env::set_var("__NV_DISABLE_EXPLICIT_SYNC", "1");

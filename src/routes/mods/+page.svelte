@@ -609,13 +609,13 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			onToggleFavorite={() => selectedItem && favorites.toggle(selectedItem, selectedType)}
 		>
 			{#if loadingDetails}
-				<div class="bg-bg-elevated border border-fg/[0.06] rounded-3xl p-12 flex flex-col items-center justify-center gap-3">
+				<div class="bg-bg-elevated/95 border border-fg/[0.08] rounded-2xl p-12 flex flex-col items-center justify-center gap-3">
 					<Loader2 class="w-8 h-8 text-brand-500 animate-spin" />
-					<p class="text-xs text-fg/35 font-medium">{uiText("ui.271713677d349e0f")}</p>
+					<p class="text-xs text-fg-muted font-medium">{uiText("ui.271713677d349e0f")}</p>
 				</div>
 			{:else if modDetails}
 				{#if activeDetailTab === 'overview'}
-					<div class="bg-bg-elevated border border-fg/[0.06] rounded-3xl p-6 shadow-sm overflow-hidden">
+					<div class="bg-bg-elevated/95 border border-fg/[0.08] rounded-2xl p-6 shadow-sm overflow-hidden">
 						<!-- svelte-ignore a11y_click_events_have_key_events -->
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div
@@ -648,7 +648,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 					</div>
 				{:else if activeDetailTab === 'gallery'}
 					{#if modDetails.gallery.length === 0}
-						<div class="bg-bg-elevated border border-fg/[0.06] rounded-3xl p-12 text-center text-fg/35 text-xs">
+						<div class="bg-bg-elevated/95 border border-fg/[0.08] rounded-2xl p-12 text-center text-fg-muted text-xs">
 							<p>{uiText("ui.eff657a1305cfb79")}</p>
 						</div>
 					{:else}
@@ -656,7 +656,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 							{#each modDetails.gallery as img}
 								<!-- svelte-ignore a11y_click_events_have_key_events -->
 								<!-- svelte-ignore a11y_no_static_element_interactions -->
-								<div class="group relative bg-bg-elevated border border-fg/[0.06] rounded-2xl overflow-hidden cursor-pointer hover:border-brand-500/30 transition-[color,background-color,border-color,box-shadow,transform,opacity] shadow-sm" onclick={() => lightboxImage = img}>
+								<div class="group relative bg-bg-elevated/95 border border-fg/[0.08] rounded-2xl overflow-hidden cursor-pointer hover:border-brand-400/35 hover:-translate-y-0.5 transition-[border-color,transform] duration-150 shadow-sm" onclick={() => lightboxImage = img}>
 									<div class="h-44 w-full bg-bg-subtle overflow-hidden">
 										<img decoding="async"
 											src={img.url}
@@ -707,7 +707,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
         <div class="catalog-main flex flex-col min-w-0" class:catalog-compact={viewMode === "compact" || settings.value.catalogCompactCards === true}>
             <div class="catalog-search-row">
             <div class="catalog-search relative w-full mb-4">
-				<Search class="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-fg/30 pointer-events-none" />
+				<Search class="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-subtle pointer-events-none" />
 				{#if loading}
 					<Loader2 class="catalog-search-spinner absolute right-11 top-1/2 -translate-y-1/2 w-4 h-4 animate-spin text-brand-400" />
 				{/if}
@@ -717,7 +717,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 					</button>
 				{/if}
 				<input bind:this={catalogSearchInput} type="search" aria-label={uiText("ui.659ee868fc163d0e")} bind:value={searchQuery} placeholder={uiText("ui.859c2b032a83e5c7", {arg0: (selectedType.toLowerCase())})}
-					class="w-full h-10 bg-fg/[0.07] border border-fg/[0.08] focus:border-brand-400/60 rounded-sm py-2.5 pl-11 pr-11 text-sm text-fg placeholder-fg/30 focus:outline-none transition-[color,background-color,border-color,box-shadow]" />
+					class="w-full h-10 bg-bg-elevated/95 border border-fg/[0.1] focus:border-brand-500/70 focus:bg-bg-elevated rounded-xl py-2.5 pl-11 pr-11 text-sm text-fg placeholder:text-fg-subtle focus:outline-none transition-[background-color,border-color] duration-150" />
 			</div>
             </div>
                 <button type="button" class="catalog-filter-toggle" aria-expanded={filtersOpen} aria-controls="catalog-filter-panel" onclick={() => (filtersOpen = !filtersOpen)}><SlidersHorizontal class="h-4 w-4" />{uiText('ui.57ac13ce3d5bedff')}{#if activeFilters.length}<span>{activeFilters.length}</span>{/if}</button>
@@ -733,14 +733,14 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			<div class="catalog-toolbar flex flex-wrap items-center justify-between gap-3 mb-5">
 				<div class="flex items-center gap-2">
 					<span class="text-xs font-extrabold text-fg">{favoritesOnly ? 'Favoritos' : selectedType}</span>
-					<span class="text-xs text-fg/35 font-medium">({displayResults.length} {uiText("ui.a30d8d35304a5476")}</span>
+					<span class="rounded-lg border border-fg/[0.08] bg-bg-elevated/95 px-2 py-0.5 text-[11px] text-fg-muted font-medium">({displayResults.length} {uiText("ui.a30d8d35304a5476")}</span>
 					{#if loading}
-						<span class="text-[10px] text-brand-500 font-mono font-medium flex items-center gap-1 ml-2">
-							<Loader2 class="w-3 h-3 animate-spin text-brand-500" /> {uiText("ui.5f0db2a236d0014f")}
+						<span class="text-[10px] text-brand-400 font-mono font-medium flex items-center gap-1 ml-1">
+							<Loader2 class="w-3 h-3 animate-spin text-brand-400" /> {uiText("ui.5f0db2a236d0014f")}
 						</span>
 					{/if}
 				</div>
-				<div class="flex flex-wrap items-center justify-end gap-2.5">
+				<div class="flex flex-wrap items-center justify-end gap-2">
 					<button type="button" class="catalog-favorites-toggle" aria-pressed={favoritesOnly} onclick={() => (favoritesOnly = !favoritesOnly)} title="Favoritos">
 						<Heart class="h-4 w-4 {favoritesOnly ? 'filled-heart' : ''}" />
 						<span>Favoritos</span>
@@ -749,15 +749,15 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 					<div class="relative">
 						<button type="button" class={button({ variant: "secondary", size: "sm" })} onclick={() => sortMenuOpen = !sortMenuOpen}>
 							<span>{currentSortLabel}</span>
-							<ChevronDown class="w-3.5 h-3.5 text-fg/35 transition-transform duration-300 {sortMenuOpen ? 'rotate-180' : ''}" />
+							<ChevronDown class="w-3.5 h-3.5 text-fg-subtle transition-transform duration-150 {sortMenuOpen ? 'rotate-180' : ''}" />
 						</button>
 						{#if sortMenuOpen}
 							<button type="button" aria-label={uiText("ui.7ff31408d36adf67")} class="fixed inset-0 z-20 border-0 bg-transparent outline-none" onclick={() => sortMenuOpen = false}></button>
-							<div class="absolute right-0 mt-1.5 w-52 bg-bg-elevated border border-fg/[0.06] rounded-xl shadow-2xl py-1 z-30 divide-y divide-white/5">
+							<div class="lux-floating-menu absolute right-0 mt-1.5 w-52 bg-bg-elevated/95 border border-fg/[0.1] rounded-2xl shadow-elevated p-1.5 z-30 space-y-0.5">
 								{#each sortOptions as opt}
-									<button type="button" class="w-full text-left px-3 py-2 text-xs transition-colors flex items-center justify-between cursor-pointer {selectedSort === opt.id ? 'bg-brand-500/20 text-brand-500 font-bold' : 'text-fg/70 hover:bg-fg/5 hover:text-fg'}" onclick={() => { selectedSort = opt.id; sortMenuOpen = false; }}>
+									<button type="button" class="w-full text-left px-3 py-2 text-xs rounded-xl transition-colors flex items-center justify-between cursor-pointer {selectedSort === opt.id ? 'bg-brand-500/15 text-brand-300 font-bold' : 'text-fg-muted hover:bg-fg/[0.06] hover:text-fg'}" onclick={() => { selectedSort = opt.id; sortMenuOpen = false; }}>
 										<span>{opt.label}</span>
-										{#if selectedSort === opt.id}<Check class="w-3.5 h-3.5 text-brand-500" />{/if}
+										{#if selectedSort === opt.id}<Check class="w-3.5 h-3.5 text-brand-400" />{/if}
 									</button>
 								{/each}
 							</div>
@@ -778,11 +778,11 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 
 
 			{#if searchError}
-				<div class="flex items-center gap-3 bg-red-500/10 border border-red-500/20 rounded-2xl p-4 mb-4">
-					<AlertTriangle class="w-5 h-5 text-red-400 shrink-0" />
+				<div class="flex items-center gap-3 bg-danger/10 border border-danger/25 rounded-2xl p-4 mb-4">
+					<AlertTriangle class="w-5 h-5 text-danger shrink-0" />
 					<div>
-						<p class="text-xs font-bold text-red-400">{uiText("ui.d134bad3ef637359")}</p>
-						<p class="text-[10px] text-red-300/60 mt-0.5">{searchError}</p>
+						<p class="text-xs font-bold text-danger">{uiText("ui.d134bad3ef637359")}</p>
+						<p class="text-[11px] text-danger/80 mt-0.5">{searchError}</p>
 					</div>
 				</div>
 			{/if}
@@ -863,8 +863,8 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			{/key}
 
 			{#if showPager && !favoritesOnly}
-				<div class="flex items-center justify-between pt-3 pb-8 border-t border-fg/[0.06]">
-					<div class="text-xs text-fg/35 font-medium">
+				<div class="flex items-center justify-between pt-4 pb-8 border-t border-fg/[0.08]">
+					<div class="text-xs text-fg-muted font-medium">
 						{#if results.length > 0}
 							{uiText("ui.7c1679025ff67cf0")} <span class="text-fg font-bold">{(currentPage - 1) * pageSize + 1} - {(currentPage - 1) * pageSize + results.length}</span> {uiText("ui.959a45d44e6fcf58")} <span class="text-fg font-bold">{totalEstimate}</span>
 						{:else}
@@ -876,17 +876,17 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 						{#if pageNumbers[0] > 1}
 							<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "" })} onclick={() => goToPage(1)}>1</button>
 							{#if pageNumbers[0] > 2}
-								<span class="px-1 text-fg/35">...</span>
+								<span class="px-1 text-fg-subtle">...</span>
 							{/if}
 						{/if}
 						{#each pageNumbers as p}
-							<button type="button" class="h-8 w-8 rounded-sm font-semibold transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {currentPage === p ? 'bg-bg-subtle text-fg border border-fg/[0.1] shadow-sm' : 'text-fg/60 hover:text-fg hover:bg-fg/5'}" onclick={() => goToPage(p)}>{p}</button>
+							<button type="button" class="h-8 w-8 rounded-xl font-semibold transition-[color,background-color,border-color] duration-150 cursor-pointer {currentPage === p ? 'bg-brand-500/15 text-brand-300 border border-brand-400/35' : 'text-fg-muted hover:text-fg hover:bg-fg/[0.06]'}" onclick={() => goToPage(p)}>{p}</button>
 						{/each}
 						{#if pageNumbers[pageNumbers.length - 1] < totalPages}
 							{#if pageNumbers[pageNumbers.length - 1] < totalPages - 1}
-								<span class="px-1 text-fg/35">...</span>
+								<span class="px-1 text-fg-subtle">...</span>
 							{/if}
-							<button type="button" class="h-8 w-8 rounded-sm font-semibold transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {currentPage === totalPages ? 'bg-bg-subtle text-fg border border-fg/[0.1] shadow-sm' : 'text-fg/60 hover:text-fg hover:bg-fg/5'}" onclick={() => goToPage(totalPages)}>{totalPages}</button>
+							<button type="button" class="h-8 w-8 rounded-xl font-semibold transition-[color,background-color,border-color] duration-150 cursor-pointer {currentPage === totalPages ? 'bg-brand-500/15 text-brand-300 border border-brand-400/35' : 'text-fg-muted hover:text-fg hover:bg-fg/[0.06]'}" onclick={() => goToPage(totalPages)}>{totalPages}</button>
 						{/if}
 						<button type="button" aria-label={uiText("ui.d537f9b442ea6fa2")} class={button({ variant: "secondary", size: "icon" })} onclick={() => goToPage(currentPage + 1)} disabled={currentPage >= totalPages || loading}><ChevronRight class="w-4 h-4" /></button>
 					</div>
@@ -930,38 +930,38 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
     :global(.catalog-item-dragging) { opacity: .42; }
     .catalog-compact :global(.catalog-card:not(.catalog-list-card) .catalog-cover) { height:156px; }
     .catalog-compact :global(.catalog-card:not(.catalog-list-card) .catalog-logo) { top:128px; height:48px; width:48px; }
-    .catalog-search-clear { position: absolute; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 12px; border: 1px solid rgb(var(--border)); background: rgb(var(--fg) / .04); color: rgb(var(--fg-muted)); right: 12px; top: 50%; translate: 0 -50%; }
-    .catalog-filter-toggle { display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; margin: 2px 0 10px; padding: 8px 13px; border: 1px solid rgb(var(--border)); border-radius: 14px; background: rgb(var(--bg-elevated) / .9); color: rgb(var(--fg-muted)); font-size: 12px; font-weight: 650; transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease; }
-    .catalog-filter-toggle:hover { color: rgb(var(--fg)); border-color: rgb(var(--brand-400) / .4); box-shadow: 0 4px 14px rgb(0 0 0 / .18); }
-    .catalog-filter-toggle[aria-expanded="true"] { color: rgb(var(--brand-action)); border-color: rgb(var(--brand-400) / .45); background: rgb(var(--brand-500) / .1); }
+    .catalog-search-clear { position: absolute; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 10px; border: 1px solid rgb(var(--fg) / .08); background: rgb(var(--fg) / .05); color: rgb(var(--fg-muted)); right: 10px; top: 50%; translate: 0 -50%; transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease; }
+    .catalog-filter-toggle { display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; margin: 2px 0 10px; padding: 8px 13px; border: 1px solid rgb(var(--fg) / .08); border-radius: 12px; background: rgb(var(--bg-elevated) / .95); color: rgb(var(--fg-muted)); font-size: 12px; font-weight: 650; transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease, transform 140ms ease; }
+    .catalog-filter-toggle:hover { color: rgb(var(--fg)); border-color: rgb(var(--brand-400) / .4); transform: translateY(-1px); }
+    .catalog-filter-toggle[aria-expanded="true"] { color: rgb(var(--brand-action)); border-color: rgb(var(--brand-400) / .45); background: rgb(var(--brand-500) / .12); }
     .catalog-filter-toggle:focus-visible { outline: 2px solid rgb(var(--brand-action)); outline-offset: 2px; }
     .catalog-filter-toggle span { padding: 1px 6px; border-radius: 8px; background: rgb(var(--brand-500) / .16); color: rgb(var(--brand-action)); font-size: 10px; font-weight: 700; }
     @media (min-width: 1101px) { .catalog-filter-toggle { display: none; } }
-    .catalog-search-clear:hover { color: rgb(var(--fg)); border-color: rgb(var(--brand-400) / .4); }
+    .catalog-search-clear:hover { color: rgb(var(--fg)); border-color: rgb(var(--brand-400) / .4); background: rgb(var(--fg) / .09); }
     .catalog-search-clear:focus-visible { outline: 2px solid rgb(var(--brand-action)); outline-offset: 2px; }
     .catalog-search-spinner { pointer-events: none; }
-    .catalog-favorites-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 8px 13px; border: 1px solid rgb(var(--border)); border-radius: 14px; background: rgb(var(--bg-elevated) / .9); color: rgb(var(--fg-muted)); font-size: 12px; font-weight: 650; transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease; }
-    .catalog-favorites-toggle:hover { color: rgb(var(--fg)); border-color: rgb(var(--danger) / .4); }
-    .catalog-favorites-toggle[aria-pressed="true"] { color: rgb(var(--danger)); border-color: rgb(var(--danger) / .45); background: rgb(var(--danger) / .08); }
+    .catalog-favorites-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border: 1px solid rgb(var(--fg) / .08); border-radius: 12px; background: rgb(var(--bg-elevated) / .95); color: rgb(var(--fg-muted)); font-size: 12px; font-weight: 650; transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease, transform 140ms ease; }
+    .catalog-favorites-toggle:hover { color: rgb(var(--fg)); border-color: rgb(var(--danger) / .4); transform: translateY(-1px); }
+    .catalog-favorites-toggle[aria-pressed="true"] { color: rgb(var(--danger)); border-color: rgb(var(--danger) / .45); background: rgb(var(--danger) / .1); }
     .catalog-favorites-toggle:focus-visible { outline: 2px solid rgb(var(--brand-action)); outline-offset: 2px; }
-    .catalog-favorites-toggle .fav-count { padding: 1px 6px; border-radius: 8px; background: rgb(var(--fg) / .07); font-size: 10px; font-weight: 700; }
+    .catalog-favorites-toggle .fav-count { padding: 1px 6px; border-radius: 8px; background: rgb(var(--fg) / .08); font-size: 10px; font-weight: 700; }
     .catalog-favorites-toggle[aria-pressed="true"] :global(.filled-heart) { fill: rgb(var(--danger)); color: rgb(var(--danger)); }
-    .catalog-hero { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 22px; padding: 4px 0; }
+    .catalog-hero { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 18px; padding: 4px 0; }
     .catalog-hero :global(.page-title) { font-size: clamp(24px, 2.2vw, 32px); letter-spacing: -.045em; }
-    .catalog-library { display: flex; align-items: center; gap: 9px; padding: 12px 14px; border: 1px solid rgb(var(--border)); border-radius: 14px; color: rgb(var(--fg-muted)); font-size: 11px; background: rgb(var(--bg-elevated) / .9); }
-    .catalog-library:hover { color: rgb(var(--brand-action)); border-color: rgb(var(--brand-400) / .4); }
+    .catalog-library { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border: 1px solid rgb(var(--fg) / .08); border-radius: 12px; color: rgb(var(--fg-muted)); font-size: 12px; font-weight: 600; background: rgb(var(--bg-elevated) / .95); transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease, transform 140ms ease; }
+    .catalog-library:hover { color: rgb(var(--fg)); border-color: rgb(var(--brand-400) / .45); background: rgb(var(--bg-elevated)); transform: translateY(-1px); }
     .catalog-search-row { display: flex; align-items: stretch; gap: 8px; margin-bottom: 12px; }
-    .catalog-search { flex: 1; min-width: 0; margin: 0; border-radius: 14px; }
-    .catalog-search:focus-within { box-shadow: 0 0 0 4px rgb(var(--brand-500) / .07); }
+    .catalog-search { flex: 1; min-width: 0; margin: 0; border-radius: 12px; }
+    .catalog-search:focus-within { box-shadow: 0 0 0 3px rgb(var(--brand-500) / .08); }
     .catalog-library:focus-visible { outline: 2px solid rgb(var(--brand-action)); outline-offset: 3px; }
     
     .catalog-toolbar { padding: 0 2px; }
-    .catalog-view-modes { display: flex; gap: 3px; padding: 3px; border: 1px solid rgb(var(--border)); border-radius: 14px; background: rgb(var(--bg-elevated) / .9); }
-    .catalog-view-shapes { display: flex; gap: 3px; padding: 3px; border: 1px solid rgb(var(--border)); border-radius: 14px; background: rgb(var(--bg-elevated) / .9); }
-    .catalog-view-modes :global(button) { border-radius: 10px; }
-    .catalog-view-shapes :global(button) { border-radius: 10px; }
+    .catalog-view-modes { display: flex; gap: 3px; padding: 3px; border: 1px solid rgb(var(--fg) / .08); border-radius: 12px; background: rgb(var(--bg-elevated) / .95); }
+    .catalog-view-shapes { display: flex; gap: 3px; padding: 3px; border: 1px solid rgb(var(--fg) / .08); border-radius: 12px; background: rgb(var(--bg-elevated) / .95); }
+    .catalog-view-modes :global(button) { border-radius: 9px; }
+    .catalog-view-shapes :global(button) { border-radius: 9px; }
     .catalog-skeleton-grid { display: grid; gap: 16px; }
-    .catalog-skeleton { height: 480px; border: 1px solid rgb(var(--border)); border-radius: 24px; overflow: hidden; background: rgb(var(--bg-elevated)); }
+    .catalog-skeleton { height: 480px; border: 1px solid rgb(var(--fg) / .08); border-radius: 16px; overflow: hidden; background: rgb(var(--bg-elevated) / .95); }
     .catalog-skeleton-art { height: 224px; background: linear-gradient(120deg, rgb(var(--bg-subtle)), rgb(var(--brand-500) / .06), rgb(var(--bg-subtle))); }
     .catalog-skeleton-compact .catalog-skeleton { height: 384px; }
     .catalog-skeleton-compact .catalog-skeleton-art { height: 156px; }

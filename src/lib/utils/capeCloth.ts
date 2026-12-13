@@ -8,7 +8,7 @@ export function createCapeCloth(mesh: CapeMesh): CapeCloth {
     const original = mesh.geometry;
     const originalUV = original.getAttribute("uv");
     const CapeGeometry = original.constructor as new (...args: number[]) => CapeMesh["geometry"];
-    const geometry = new CapeGeometry(10, 16, 1, 6, 16, 1);
+    const geometry = new CapeGeometry(10, 16, 1, 4, 10, 1);
     const uv = geometry.getAttribute("uv");
     const indices = geometry.index!;
     geometry.groups.forEach((group, face) => {
@@ -30,18 +30,32 @@ export function createCapeCloth(mesh: CapeMesh): CapeCloth {
     original.dispose();
     const position = geometry.getAttribute("position");
     const rest = new Float32Array(position.array);
+    let wasFlat = false;
+    let frameTick = 0;
     const cloth: CapeCloth = {
         update(time: number, speed: number, turn: number, wind: number, enabled: boolean) {
+            if (!enabled) {
+                if (wasFlat) return;
+                for (let i=0;i<position.count;i++) {
+                    position.setXYZ(i,rest[i*3],rest[i*3+1],rest[i*3+2]);
+                }
+                position.needsUpdate=true;
+                geometry.computeVertexNormals();
+                wasFlat = true;
+                return;
+            }
+            wasFlat = false;
+            frameTick = (frameTick + 1) & 1;
             for (let i=0;i<position.count;i++) {
                 const x=rest[i*3],y=rest[i*3+1],z=rest[i*3+2];
                 const length=Math.max(0,Math.min(1,(8-y)/16));
-                const bend=enabled ? length*length : 0;
+                const bend=length*length;
                 if (bend === 0) { position.setXYZ(i,x,y,z); continue; }
                 const ripple=Math.sin(time*3.5-length*5+x*.16)*(.2+speed*.28)*wind;
                 position.setXYZ(i,x+bend*Math.sin(time*2-length*3)*.22*wind,y,z+bend*(ripple+speed*.7+turn*x*.12));
             }
             position.needsUpdate=true;
-            geometry.computeVertexNormals();
+            if (frameTick === 0) geometry.computeVertexNormals();
         }
     };
     cloths.set(mesh,cloth);

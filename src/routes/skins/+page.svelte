@@ -1411,6 +1411,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 	.skin-preview-stage {
 		isolation: isolate;
+		contain: layout paint style;
 		background: radial-gradient(ellipse 65% 55% at 50% 45%, rgb(var(--fg) / 0.045), transparent 72%);
 	}
 	.skin-preview-stage::after {

@@ -501,7 +501,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					clientId: settings.value.discordClientId || undefined,
 					buttons: [
 						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
-						{ label: "Discord Oficial", url: "https://discord.gg/ddXZSgEd" }
+						{ label: "Discord Oficial", url: "https://discord.gg/MYd7HspVYv" }
 					]
 				}).catch(() => {});
 			}
@@ -844,24 +844,24 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 <div class="instances-page mx-auto flex w-full max-w-[1140px] flex-col gap-5 pb-10">
 	<div class="instances-shell">
-		<header class="flex flex-wrap items-center justify-between gap-4 border-b border-fg/[0.08] bg-bg/20 px-5 py-4 sm:px-6">
+		<header class="flex flex-wrap items-center justify-between gap-4 border-b border-fg/[0.08] bg-bg-elevated/95 px-5 py-4 sm:px-6">
 			<div class="shrink-0">
 				<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-brand-400">{uiText("ui.d6e609c3c2349aac")}</p>
 				<div class="mt-0.5 flex items-center gap-2.5">
 					<h1 class="text-xl font-bold tracking-tight text-fg sm:text-2xl">{uiText("ui.dd0b0bf4b8398672")}</h1>
-					<span class="rounded-xs border border-fg/12 bg-fg/[0.07] px-2 py-0.5 font-mono text-xs font-semibold text-fg-muted">
+					<span class="rounded-lg border border-fg/[0.08] bg-bg-subtle/80 px-2 py-0.5 font-mono text-xs font-semibold text-fg-muted">
 						{profiles.list.length}
 					</span>
 				</div>
 				<p class="mt-0.5 text-xs text-fg-muted">{uiText("ui.dd78c3a38366515f")}</p>
 			</div>
 
-			<div class="flex flex-wrap items-center gap-1.5">
+			<div class="flex flex-wrap items-center gap-2">
 				{#if selectionMode && selectedIds.size > 0}
 					<button
 						type="button"
 						onclick={() => (showBulkDeleteConfirm = true)}
-						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-sm border border-danger/35 bg-danger/15 px-3 text-xs font-semibold text-danger hover:bg-danger/25"
+						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-danger/35 bg-danger/15 px-3 text-xs font-semibold text-danger transition-colors hover:bg-danger/25"
 					>
 						<Trash2 class="h-3.5 w-3.5" />
 						{t("instances.deleteSelected", { count: selectedIds.size })}
@@ -869,7 +869,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					<button
 						type="button"
 						onclick={bulkDuplicate}
-						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-sm border border-fg/14 bg-bg/55 px-3 text-xs font-semibold text-fg hover:border-fg/25"
+						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-fg/[0.1] bg-bg-subtle/80 px-3 text-xs font-semibold text-fg transition-colors hover:border-fg/[0.2] hover:bg-fg/[0.08]"
 					>
 						<Copy class="h-3.5 w-3.5" />
 						{t("instances.duplicateSelected", { count: selectedIds.size })}
@@ -877,7 +877,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					<button
 						type="button"
 						onclick={toggleSelectionMode}
-						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-sm border border-fg/12 bg-bg/40 px-2.5 text-xs font-medium text-fg-muted hover:text-fg"
+						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-fg/[0.08] bg-bg-subtle/60 px-2.5 text-xs font-medium text-fg-muted transition-colors hover:text-fg"
 					>
 						<X class="h-3.5 w-3.5" />
 						{t("common.cancel")}
@@ -886,11 +886,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					<button
 						type="button"
 						onclick={toggleSelectionMode}
-						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-sm border px-3 text-xs font-semibold transition-colors {selectionMode
+						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors {selectionMode
 							? 'border-brand-400/50 bg-brand-500/15 text-brand-300'
-							: 'border-fg/14 bg-bg/55 text-fg hover:border-fg/25'}"
+							: 'border-fg/[0.1] bg-bg-subtle/80 text-fg-muted hover:border-fg/[0.2] hover:bg-fg/[0.08] hover:text-fg'}"
 					>
-						<SquareCheck class="h-3.5 w-3.5 text-fg-muted" />
+						<SquareCheck class="h-3.5 w-3.5" />
 						{t("instances.select")}
 					</button>
 				{/if}
@@ -900,7 +900,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						type="button"
 						onclick={() => (showImportMenu = !showImportMenu)}
 						aria-expanded={showImportMenu}
-						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-sm border border-fg/14 bg-bg/55 px-3 text-xs font-semibold text-fg transition-colors hover:border-brand-400/45 hover:bg-bg-subtle"
+						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-fg/[0.1] bg-bg-subtle/80 px-3 text-xs font-semibold text-fg transition-[background-color,border-color] duration-150 hover:border-brand-400/45 hover:bg-fg/[0.08]"
 					>
 						<Import class="h-3.5 w-3.5 text-brand-400" />
 						<span>Importar</span>
@@ -914,17 +914,17 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							onclick={() => (showImportMenu = false)}
 							class="fixed inset-0 z-30 cursor-default border-0 bg-transparent"
 						></button>
-						<div class="absolute right-0 top-full z-40 mt-1.5 flex w-64 flex-col gap-1 rounded-md border border-fg/14 bg-bg-elevated p-1.5 shadow-elevated">
+						<div class="lux-floating-menu absolute right-0 top-full z-40 mt-2 flex w-64 flex-col gap-1 rounded-2xl border border-fg/[0.1] bg-bg-elevated/95 p-1.5 shadow-elevated">
 							<button
 								type="button"
 								onclick={() => {
 									showImportMenu = false;
 									void pickMrpackFile();
 								}}
-								class="flex cursor-pointer items-center gap-2.5 rounded-sm px-2.5 py-2 text-left transition-colors hover:bg-fg/[0.08]"
+								class="flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-fg/[0.07]"
 							>
-								<span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-xs border border-emerald-500/35 bg-emerald-500/15">
-									<span class="h-2 w-2 rounded-full bg-emerald-400"></span>
+								<span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-success/30 bg-success/12">
+									<span class="h-2 w-2 rounded-full bg-success"></span>
 								</span>
 								<span class="min-w-0">
 									<span class="block text-xs font-semibold text-fg">{uiText("ui.ed8aff80815983e4")}</span>
@@ -938,9 +938,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 									showImportMenu = false;
 									void pickModpackFile();
 								}}
-								class="flex cursor-pointer items-center gap-2.5 rounded-sm px-2.5 py-2 text-left transition-colors hover:bg-fg/[0.08]"
+								class="flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-fg/[0.07]"
 							>
-								<span class="grid h-6 w-6 shrink-0 place-items-center rounded-xs border border-brand-400/30 bg-brand-500/12 text-brand-400">
+								<span class="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-brand-400/30 bg-brand-500/12 text-brand-400">
 									<Import class="h-3.5 w-3.5" />
 								</span>
 								<span class="min-w-0">
@@ -955,9 +955,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 									showImportMenu = false;
 									showImportCode = true;
 								}}
-								class="flex cursor-pointer items-center gap-2.5 rounded-sm px-2.5 py-2 text-left transition-colors hover:bg-fg/[0.08]"
+								class="flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-fg/[0.07]"
 							>
-								<span class="grid h-6 w-6 shrink-0 place-items-center rounded-xs border border-amber-400/30 bg-amber-500/12 text-amber-400">
+								<span class="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-warning/30 bg-warning/12 text-warning">
 									<Sparkles class="h-3.5 w-3.5" />
 								</span>
 								<span class="min-w-0">
@@ -972,9 +972,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 									showImportMenu = false;
 									showUniversalImport = true;
 								}}
-								class="flex cursor-pointer items-center gap-2.5 rounded-sm px-2.5 py-2 text-left transition-colors hover:bg-fg/[0.08]"
+								class="flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-fg/[0.07]"
 							>
-								<span class="grid h-6 w-6 shrink-0 place-items-center rounded-xs border border-fg/14 bg-fg/[0.06] text-fg-muted">
+								<span class="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-fg/[0.1] bg-fg/[0.06] text-fg-muted">
 									<FolderTree class="h-3.5 w-3.5" />
 								</span>
 								<span class="min-w-0">
@@ -993,7 +993,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						lastError = null;
 						if (showCreate) ensureModalData();
 					}}
-					class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-sm bg-brand-500 px-3.5 text-xs font-bold text-brand-foreground transition-colors hover:bg-brand-400"
+					class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl bg-brand-500 px-3.5 text-xs font-bold text-brand-foreground transition-[background-color,transform] duration-150 hover:bg-brand-400 active:scale-[0.98]"
 				>
 					<Plus class="h-3.5 w-3.5 stroke-[2.5]" />
 					{uiText("instances.newInstance")}
@@ -1012,7 +1012,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 		<div class="space-y-4 p-5 sm:p-6">
 			{#if showImport}
-				<div class="rounded-md border border-fg/12 bg-bg/55 p-4">
+				<div class="rounded-2xl border border-fg/[0.08] bg-bg-subtle/60 p-4">
 					<div class="flex flex-col gap-3">
 						<p class="text-xs font-semibold text-fg">{t("instances.importModpackDesc")}</p>
 						<p class="truncate font-mono text-[11px] text-fg-subtle">{importFile}</p>
@@ -1040,7 +1040,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								</div>
 								<div class="w-36">
 									<label for="import-loader" class="mb-1 block text-xs text-fg-subtle">{t("instances.loader")}</label>
-									<select id="import-loader" class="h-9 w-full rounded-sm border border-fg/14 bg-bg px-2 text-xs text-fg" bind:value={importLoader}>
+									<select id="import-loader" class="h-9 w-full rounded-xl border border-fg/[0.1] bg-bg-elevated px-2.5 text-xs text-fg outline-none focus:border-brand-500/70" bind:value={importLoader}>
 										<option value="fabric">Fabric</option>
 										<option value="forge">Forge</option>
 										<option value="neoforge">NeoForge</option>
@@ -1062,7 +1062,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			{/if}
 
 			{#if showImportMrpack}
-				<div class="rounded-md border border-fg/12 bg-bg/55 p-4">
+				<div class="rounded-2xl border border-fg/[0.08] bg-bg-subtle/60 p-4">
 					<div class="flex flex-col gap-3">
 						<p class="text-xs font-semibold text-fg">{t("instances.importMrpackDesc")}</p>
 						<p class="truncate font-mono text-[11px] text-fg-subtle">{importMrpackFile}</p>
@@ -1133,15 +1133,15 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			/>
 		</div>
 
-		<footer class="flex flex-col items-start justify-between gap-3 border-t border-fg/[0.08] bg-bg/20 px-5 py-3.5 sm:flex-row sm:items-center sm:px-6">
+		<footer class="flex flex-col items-start justify-between gap-3 border-t border-fg/[0.08] bg-bg-subtle/40 px-5 py-3.5 sm:flex-row sm:items-center sm:px-6">
 			<div class="flex items-center gap-3.5">
-				<div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-brand-400/25 bg-brand-500/12 text-brand-400">
+				<div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-brand-400/25 bg-brand-500/12 text-brand-400">
 					<Boxes class="h-4 w-4" />
 				</div>
 				<div>
 					<div class="flex flex-wrap items-center gap-2 text-xs font-bold text-fg">
 						<span>{uiText("ui.a8e9a7046fb6f751")}</span>
-						<span class="rounded-xs border border-fg/12 bg-fg/[0.06] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-fg-muted">
+						<span class="rounded-lg border border-fg/[0.08] bg-bg-elevated/95 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-fg-muted">
 							{filteredInstances.length} {filteredInstances.length === 1 ? uiText("ui.a48ea8949d3ec2ab") : uiText("ui.3e9ebd1203add9dc")}
 						</span>
 					</div>
@@ -1151,7 +1151,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			<div class="flex w-full items-center justify-end sm:w-auto">
 				<button
 					type="button"
-					class="inline-flex h-8 cursor-pointer items-center gap-2 rounded-sm border border-fg/14 bg-bg/60 px-3.5 text-xs font-semibold text-fg transition-colors hover:border-brand-400/45"
+					class="inline-flex h-8 cursor-pointer items-center gap-2 rounded-xl border border-fg/[0.1] bg-bg-elevated/95 px-3.5 text-xs font-semibold text-fg transition-[background-color,border-color] duration-150 hover:border-brand-400/45 hover:bg-bg-subtle"
 					onclick={() => {
 						const targetId = profiles.active?.id || profiles.list[0]?.id;
 						if (targetId) void openFolder(targetId);
@@ -1531,7 +1531,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	<Modal isOpen={showBulkDeleteConfirm} onClose={() => { if (!deleting) showBulkDeleteConfirm = false; }} title={uiText("instances.deleteConfirmTitle")} showClose={!deleting}>
 		<div class="space-y-4">
 			<div class="flex items-center gap-3">
-				<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border border-danger/30 bg-danger/15 text-danger">
+				<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-danger/30 bg-danger/15 text-danger">
 					<Trash2 class="h-5 w-5" />
 				</div>
 				<div>

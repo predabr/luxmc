@@ -29,19 +29,35 @@ export interface BackgroundOption {
 export const THEMES: Record<string, ThemeOption> = {
 	dark: {
 		id: "dark",
-		name: "Tema Escuro (Obsidiana)",
-		bg: "10 10 12",
-		bgElevated: "17 18 22",
-		border: "32 32 38",
-		previewColor: "#0a0a0c"
+		name: "Escuro",
+		bg: "22 24 28",
+		bgElevated: "32 34 38",
+		border: "48 52 60",
+		previewColor: "#16181c"
 	},
 	light: {
 		id: "light",
-		name: "Tema Claro (Branco Neve)",
-		bg: "245 247 250",
+		name: "Claro",
+		bg: "242 244 247",
 		bgElevated: "255 255 255",
-		border: "218 225 238",
+		border: "214 220 230",
 		previewColor: "#ffffff"
+	},
+	oled: {
+		id: "oled",
+		name: "OLED",
+		bg: "0 0 0",
+		bgElevated: "11 12 14",
+		border: "34 36 42",
+		previewColor: "#000000"
+	},
+	system: {
+		id: "system",
+		name: "Sistema",
+		bg: "22 24 28",
+		bgElevated: "32 34 38",
+		border: "48 52 60",
+		previewColor: "#202226"
 	}
 };
 
@@ -68,11 +84,11 @@ export const ACCENTS: Record<string, AccentOption> = {
 	},
 	emerald: {
 		id: "emerald",
-		name: "Esmeralda",
-		hex: "#10b981",
-		rgb: "16 185 129",
-		rgbLight: "52 211 153",
-		rgbDark: "5 150 105"
+		name: "Modrinth Green",
+		hex: "#1bd96a",
+		rgb: "27 217 106",
+		rgbLight: "74 232 140",
+		rgbDark: "22 163 74"
 	},
 	purple: {
 		id: "purple",
@@ -118,7 +134,7 @@ export const BACKGROUNDS: Record<string, BackgroundOption> = {
 };
 
 let activeTheme = $state("dark");
-let activeAccent = $state("blue");
+let activeAccent = $state("emerald");
 let activeBackground = $state("obsidian");
 let customWallpaperUrl = $state("");
 let customWallpaperType = $state<"image" | "video">("image");
@@ -135,40 +151,81 @@ function persistWallpaperLibrary(persist = true) {
 	if (persist) settings.patch({ wallpaperLibrary: wallpaperLibrary.map(entry => ({ ...entry })) });
 }
 
+function resolveEffectiveTheme(tId: string): "dark" | "light" | "oled" {
+	if (tId === "light") return "light";
+	if (tId === "oled") return "oled";
+	if (tId === "system") {
+		if (typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: light)").matches) {
+			return "light";
+		}
+		return "dark";
+	}
+	return "dark";
+}
+
+let systemThemeMediaBound = false;
+
+function bindSystemThemeListener() {
+	if (systemThemeMediaBound || typeof window === "undefined" || !window.matchMedia) return;
+	systemThemeMediaBound = true;
+	const mq = window.matchMedia("(prefers-color-scheme: light)");
+	const onChange = () => {
+		if (activeTheme === "system") {
+			applyThemeVariables(activeTheme, activeAccent, activeBackground);
+		}
+	};
+	if (typeof mq.addEventListener === "function") {
+		mq.addEventListener("change", onChange);
+	}
+}
+
 function applyThemeVariables(tId: string, aId: string, bgId: string) {
 	if (typeof document === "undefined") return;
+	bindSystemThemeListener();
 	const root = document.documentElement;
 
-	const t = THEMES[tId] || THEMES.dark;
-	const a = ACCENTS[aId] || ACCENTS.blue;
+	const effective = resolveEffectiveTheme(tId);
+	const t = THEMES[effective] || THEMES.dark;
+	const a = ACCENTS[aId] || ACCENTS.emerald;
 
 	root.style.setProperty("--bg", t.bg);
 	root.style.setProperty("--bg-elevated", t.bgElevated);
 	root.style.setProperty("--border", t.border);
 
-	if (tId === "light") {
-		root.style.setProperty("--bg-subtle", "255 255 255");
+	if (effective === "light") {
+		root.style.setProperty("--bg-subtle", "232 236 242");
 		root.style.setProperty("--bg-overlay", "15 23 42");
-		root.style.setProperty("--fg", "15 23 42");
-		root.style.setProperty("--fg-muted", "71 85 105");
-		root.style.setProperty("--fg-subtle", "100 116 139");
+		root.style.setProperty("--fg", "24 28 34");
+		root.style.setProperty("--fg-muted", "75 85 99");
+		root.style.setProperty("--fg-subtle", "107 114 128");
 		root.classList.add("light");
-		root.classList.remove("dark");
+		root.classList.remove("dark", "oled");
 		root.style.colorScheme = "light";
-	} else {
-		root.style.setProperty("--bg-subtle", "22 25 33");
-		root.style.setProperty("--bg-overlay", "8 9 14");
-		root.style.setProperty("--fg", "230 235 245");
-		root.style.setProperty("--fg-muted", "145 155 180");
-		root.style.setProperty("--fg-subtle", "95 105 130");
-		root.classList.add("dark");
+	} else if (effective === "oled") {
+		root.style.setProperty("--bg-subtle", "20 22 26");
+		root.style.setProperty("--bg-overlay", "0 0 0");
+		root.style.setProperty("--fg", "240 243 248");
+		root.style.setProperty("--fg-muted", "156 164 178");
+		root.style.setProperty("--fg-subtle", "108 116 130");
+		root.classList.add("dark", "oled");
 		root.classList.remove("light");
+		root.style.colorScheme = "dark";
+	} else {
+		root.style.setProperty("--bg-subtle", "38 41 47");
+		root.style.setProperty("--bg-overlay", "12 13 16");
+		root.style.setProperty("--fg", "236 240 245");
+		root.style.setProperty("--fg-muted", "158 166 180");
+		root.style.setProperty("--fg-subtle", "112 120 134");
+		root.classList.add("dark");
+		root.classList.remove("light", "oled");
 		root.style.colorScheme = "dark";
 	}
 
     const base = a.rgb.split(" ").map(Number);
     let action = a.rgbDark.split(" ").map(Number);
     const luminance = (channels: number[]) => channels.map(channel => channel / 255).map(channel => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+    const brandFg = luminance(base) > 0.34 ? "10 20 14" : "255 255 255";
+    root.style.setProperty("--brand-foreground", brandFg);
     while (luminance(action) > 0.18) action = action.map(channel => Math.floor(channel * 0.92));
     root.style.setProperty("--brand-action", action.join(" "));
     for (const [shade, amount] of [[50, 0.95], [100, 0.88], [200, 0.72], [300, 0.48]] as const) {
@@ -178,7 +235,7 @@ function applyThemeVariables(tId: string, aId: string, bgId: string) {
         root.style.setProperty(`--brand-${shade}`, base.map(channel => Math.round(channel * amount)).join(" "));
     }
 	root.style.setProperty("--brand-500", a.rgb);
-	root.style.setProperty("--brand-400", tId === "light" ? a.rgbDark : a.rgbLight);
+	root.style.setProperty("--brand-400", effective === "light" ? a.rgbDark : a.rgbLight);
 	root.style.setProperty("--brand-600", a.rgbDark);
 	root.style.setProperty("--accent-color", a.hex);
 
@@ -211,19 +268,25 @@ export const themeStore = {
 	},
 
 	get currentBackgroundStyle() {
-		if (activeTheme === "light") {
-			return "background-color: #fafcff;";
+		const effective = resolveEffectiveTheme(activeTheme);
+		if (effective === "light") {
+			return "background-color: #f2f4f7;";
+		}
+		if (effective === "oled") {
+			return "background-color: #000000;";
 		}
 		if (activeBackground === "custom") {
-			return "background-color: #07090e;";
+			return "background-color: #16181c;";
 		}
-		return BACKGROUNDS[activeBackground]?.style || BACKGROUNDS.obsidian.style;
+		return BACKGROUNDS[activeBackground]?.style || "background-color: #16181c;";
 	},
 
 	setTheme(tId: string, persist = true) {
 		let resolved: string | null = null;
 		if (tId === "dark" || tId === "default-dark") resolved = "dark";
 		else if (tId === "light" || tId === "default-light") resolved = "light";
+		else if (tId === "oled") resolved = "oled";
+		else if (tId === "system") resolved = "system";
 
 		if (resolved) {
 			activeTheme = resolved;
@@ -234,7 +297,15 @@ export const themeStore = {
 			applyThemeVariables(activeTheme, activeAccent, activeBackground);
 			if (persist) {
 				import("./settings.svelte").then(({ settings }) => {
-					settings.patch({ theme: resolved === "light" ? "default-light" : "default-dark" });
+					const mapped =
+						resolved === "light"
+							? "default-light"
+							: resolved === "oled"
+								? "oled"
+								: resolved === "system"
+									? "system"
+									: "default-dark";
+					settings.patch({ theme: mapped });
 				}).catch(() => {});
 			}
 		}

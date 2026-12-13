@@ -18,26 +18,26 @@ html.launcher-hidden * { animation-play-state: paused !important; }
   --shadow-button-hover: inset 0 1px 0 rgb(var(--surface-shine) / 0.24), 0 8px 24px rgb(var(--brand-500) / 0.3);
   --space-page: 1.5rem;
 
-  --bg: 10 11 15;
-  --bg-elevated: 17 18 22;
-  --bg-subtle: 22 25 33;
-  --bg-overlay: 8 9 14;
-  --fg: 230 235 245;
-  --fg-muted: 145 155 180;
-  --fg-subtle: 95 105 130;
-  --border: 30 33 45;
-  --border-strong: 48 52 68;
-  --brand-50: 239 246 255;
-  --brand-100: 219 234 254;
-  --brand-200: 191 219 254;
-  --brand-300: 147 197 253;
-  --brand-400: 96 165 250;
-  --brand-500: 59 130 246;
-  --brand-600: 37 99 235;
-  --brand-700: 29 78 216;
-  --brand-foreground: 255 255 255;
-  --brand-action: 37 99 235;
-  --success: 34 197 94;
+  --bg: 22 24 28;
+  --bg-elevated: 32 34 38;
+  --bg-subtle: 38 41 47;
+  --bg-overlay: 12 13 16;
+  --fg: 236 240 245;
+  --fg-muted: 158 166 180;
+  --fg-subtle: 112 120 134;
+  --border: 48 52 60;
+  --border-strong: 66 71 82;
+  --brand-50: 236 253 245;
+  --brand-100: 209 250 229;
+  --brand-200: 167 243 208;
+  --brand-300: 110 231 183;
+  --brand-400: 74 232 140;
+  --brand-500: 27 217 106;
+  --brand-600: 22 163 74;
+  --brand-700: 21 128 61;
+  --brand-foreground: 10 20 14;
+  --brand-action: 22 163 74;
+  --success: 27 217 106;
   --warning: 234 179 8;
   --danger: 239 68 68;
   --teal-300: 94 234 212;
@@ -246,37 +246,38 @@ html.density-spacious { font-size: 15px; }
 }
 
 .luxmc-card {
-  border: 1px solid rgb(var(--border));
-  background: linear-gradient(145deg, rgb(var(--bg-elevated) / 0.96), rgb(var(--bg-subtle) / 0.88));
-  border-radius: var(--radius-xl);
-  box-shadow: inset 0 1px 0 rgb(var(--surface-shine) / 0.06);
+  border: 1px solid rgb(var(--fg) / 0.08);
+  background: rgb(var(--bg-elevated));
+  border-radius: 1rem;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.16);
   contain: layout style;
-  transition: border-color 140ms ease-out, transform 140ms ease-out;
+  transition: border-color 140ms ease-out, background-color 140ms ease-out, transform 140ms ease-out;
 }
 
 .luxmc-card:hover {
-  border-color: rgb(var(--brand-400) / 0.4);
+  border-color: rgb(var(--fg) / 0.16);
 }
 
 .luxmc-glass {
-  background: rgb(var(--bg-elevated) / 0.95);
-  border: 1px solid rgb(var(--surface-shine) / 0.08);
-  box-shadow: inset 0 1px 0 rgb(var(--surface-shine) / 0.06), var(--shadow-soft);
+  background: rgb(var(--bg-elevated) / 0.96);
+  border: 1px solid rgb(var(--fg) / 0.09);
+  box-shadow: var(--shadow-soft);
 }
 
 .luxmc-gradient-text {
-  background: linear-gradient(135deg, rgb(var(--info)) 0%, rgb(var(--info)) 50%, rgb(var(--info)) 100%);
+  background: linear-gradient(135deg, rgb(var(--brand-400)) 0%, rgb(var(--brand-500)) 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
 }
 
 .play-btn-glow {
-  box-shadow: 0 4px 16px -4px rgb(var(--brand-500) / 0.28);
+  box-shadow: none;
 }
 
 .play-btn-glow:hover {
-  box-shadow: 0 6px 20px -4px rgb(var(--brand-500) / 0.36);
+  box-shadow: none;
+  filter: brightness(1.06);
 }
 
 
@@ -290,10 +291,10 @@ html.density-spacious { font-size: 15px; }
 
 
 .nav-pill-active {
-  background: rgba(27, 217, 106, 0.15);
-  color: #1bd96a;
-  border: 1px solid rgba(27, 217, 106, 0.35);
-  box-shadow: 0 0 16px rgba(27, 217, 106, 0.15);
+  background: rgb(var(--brand-500) / 0.16);
+  color: rgb(var(--brand-400));
+  border: 1px solid rgb(var(--brand-500) / 0.32);
+  box-shadow: none;
 }
 
 .nav-pill-inactive {
@@ -329,7 +330,7 @@ html.density-spacious { font-size: 15px; }
 }
 
 .glow-aura-gold {
-  box-shadow: 0 0 25px -5px rgb(var(--brand-500) / 0.35);
+  box-shadow: none;
 }
 
 
@@ -392,13 +393,13 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible { outline: 
 }
 
 @layer components {
-  .surface-glass { @apply rounded-2xl border border-fg/[0.08] bg-bg-elevated/90 shadow-soft; }
-  .page-eyebrow { @apply text-[10px] font-bold uppercase tracking-[0.2em] text-brand-400; }
-  .page-title { @apply text-3xl font-bold tracking-tight text-fg; }
-  .page-description { @apply mt-2 text-sm leading-relaxed text-fg-muted; }
-  .section-tabs { @apply flex flex-wrap items-center gap-1 rounded-md border border-fg/[0.08] bg-bg-elevated/80 p-1.5; }
-  .section-tab { @apply inline-flex items-center justify-center gap-2 rounded-sm px-4 py-2 text-xs font-semibold text-fg-muted hover:bg-fg/5 hover:text-fg focus-visible:ring-2 focus-visible:ring-brand-500; }
-  .section-tab[aria-selected="true"] { @apply bg-brand-500/15 text-brand-300 shadow-soft; }
+  .surface-glass { @apply rounded-2xl border border-fg/[0.08] bg-bg-elevated shadow-sm; }
+  .page-eyebrow { @apply text-[10px] font-bold uppercase tracking-[0.16em] text-brand-400; }
+  .page-title { @apply text-2xl font-bold tracking-tight text-fg; }
+  .page-description { @apply mt-1.5 text-sm leading-relaxed text-fg-muted; }
+  .section-tabs { @apply flex flex-wrap items-center gap-1 rounded-xl border border-fg/[0.08] bg-bg-elevated p-1; }
+  .section-tab { @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-fg focus-visible:ring-2 focus-visible:ring-brand-500; }
+  .section-tab[aria-selected="true"] { @apply bg-brand-500/[0.18] text-brand-400; }
   .machined-chamfer { clip-path: polygon(15px 0, 100% 0, 100% calc(100% - 15px), calc(100% - 15px) 100%, 0 100%, 0 15px); }
   .machined-chamfer-sm { clip-path: polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px); }
 }
@@ -1054,9 +1055,9 @@ html.no-ui-motion :is(.creator,.creator-choice,.creator-result),html.no-anim :is
 }
 .settings-shell {
   border: 1px solid rgb(var(--fg) / .09);
-  border-radius: 18px;
-  background: linear-gradient(180deg, rgb(var(--bg-elevated) / .84), rgb(var(--bg-elevated) / .76));
-  box-shadow: inset 0 1px 0 rgb(var(--fg) / .055), 0 16px 40px rgb(0 0 0 / .24);
+  border-radius: 16px;
+  background: rgb(var(--bg-elevated));
+  box-shadow: 0 20px 56px rgb(0 0 0 / .36);
   overflow: hidden;
   contain: layout style;
 }
@@ -1099,21 +1100,21 @@ html.no-ui-motion :is(.creator,.creator-choice,.creator-result),html.no-anim :is
 .settings-page .settings-navigation::-webkit-scrollbar-thumb { background: rgb(var(--fg) / .14); border-radius: 999px; }
 .settings-page .settings-nav-group {
   display: block;
-  margin: 14px 0 4px;
+  margin: 16px 0 6px;
   padding: 0 12px;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: rgb(var(--fg-subtle));
 }
-.settings-page .settings-nav-group:first-child { margin-top: 2px; }
+.settings-page .settings-nav-group:first-child { margin-top: 4px; }
 .settings-page .settings-navigation [role="tab"] {
   display: flex;
   align-items: center;
   justify-content: flex-start;
   width: 100%;
-  min-height: 38px;
+  min-height: 36px;
   padding: 0 12px;
   gap: 10px;
   border-radius: 10px;
@@ -1124,36 +1125,40 @@ html.no-ui-motion :is(.creator,.creator-choice,.creator-result),html.no-anim :is
   background: transparent;
   cursor: pointer;
   text-align: left;
-  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+  transition: color 130ms ease, background-color 130ms ease;
 }
 .settings-page .settings-navigation [role="tab"]::before,
 .settings-page .settings-navigation [role="tab"]::after { display: none; }
-.settings-page .settings-navigation [role="tab"] svg { width: 16px; height: 16px; flex: none; opacity: 0.78; }
-.settings-page .settings-navigation [role="tab"]:hover { color: rgb(var(--fg)); background: rgb(var(--fg) / .055); }
+.settings-page .settings-navigation [role="tab"] svg { width: 15px; height: 15px; flex: none; opacity: 0.78; }
+.settings-page .settings-navigation [role="tab"]:hover { color: rgb(var(--fg)); background: rgb(var(--fg) / .06); }
 .settings-page .settings-navigation [role="tab"][aria-selected="true"] {
-  color: rgb(var(--fg));
-  background: linear-gradient(90deg, rgb(var(--brand-500) / .2), rgb(var(--brand-500) / .05));
-  border-color: rgb(var(--brand-400) / .3);
+  color: rgb(var(--brand-300));
+  background: rgb(var(--brand-500) / .2);
+  border-color: rgb(var(--brand-500) / .24);
   font-weight: 600;
-  box-shadow: inset 3px 0 0 rgb(var(--brand-400));
+  box-shadow: none;
 }
-.settings-page .settings-navigation [role="tab"][aria-selected="true"] svg { opacity: 1; color: rgb(var(--brand-300)); }
+html.light .settings-page .settings-navigation [role="tab"][aria-selected="true"] {
+  color: rgb(var(--brand-700));
+  background: rgb(var(--brand-500) / .16);
+}
+.settings-page .settings-navigation [role="tab"][aria-selected="true"] svg { opacity: 1; color: rgb(var(--brand-400)); }
 .settings-page [id="settings-panel"] {
   min-height: 0;
   height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 24px 28px 36px;
+  padding: 22px 26px 32px;
   scrollbar-width: thin;
-  scrollbar-color: rgb(var(--fg) / .2) transparent;
+  scrollbar-color: rgb(var(--fg) / .18) transparent;
   contain: layout style;
 }
-.settings-page [id="settings-panel"]::-webkit-scrollbar { width: 7px; }
-.settings-page [id="settings-panel"]::-webkit-scrollbar-thumb { background: rgb(var(--fg) / .2); border-radius: 999px; }
+.settings-page [id="settings-panel"]::-webkit-scrollbar { width: 6px; }
+.settings-page [id="settings-panel"]::-webkit-scrollbar-thumb { background: rgb(var(--fg) / .18); border-radius: 999px; }
 .settings-page .settings-row-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .settings-page .settings-row {
   display: flex;
@@ -1161,15 +1166,15 @@ html.no-ui-motion :is(.creator,.creator-choice,.creator-result),html.no-anim :is
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 14px 16px;
-  border: 1px solid rgb(var(--fg) / .09);
+  padding: 13px 16px;
+  border: 1px solid rgb(var(--fg) / .08);
   border-radius: 12px;
-  background: rgb(var(--bg-subtle) / .48);
-  transition: border-color 140ms ease, background-color 140ms ease;
+  background: rgb(var(--bg-subtle) / .52);
+  transition: border-color 130ms ease, background-color 130ms ease;
 }
 .settings-page .settings-row:hover {
-  border-color: rgb(var(--fg) / .18);
-  background: rgb(var(--bg-subtle) / .64);
+  border-color: rgb(var(--fg) / .15);
+  background: rgb(var(--bg-subtle) / .72);
 }
 .settings-page :is(input:not([type="checkbox"]):not([type="range"]), select, textarea) {
   border-radius: 10px;
@@ -1219,7 +1224,7 @@ html.has-custom-wallpaper .settings-page .settings-row {
   white-space: nowrap;
 }
 .dl-track { box-shadow: inset 0 1px 2px rgb(0 0 0 / .4); }
-.dl-fill { box-shadow: 0 0 12px rgb(var(--brand-400) / .5); }
+.dl-fill { box-shadow: none; }
 .dl-shine {
   border-radius: inherit;
   background: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / .35) 50%, transparent 80%);
@@ -1252,17 +1257,18 @@ html.has-custom-wallpaper .settings-page .settings-row {
 @media (prefers-reduced-motion: reduce) { .history-btn { transition: none; } }
 
 .instances-shell {
-  border: 1px solid rgb(var(--fg) / .13);
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgb(var(--bg-elevated) / .56), rgb(var(--bg-elevated) / .46));
-  box-shadow: inset 0 1px 0 rgb(var(--fg) / .06), 0 18px 48px rgb(0 0 0 / .28);
+  border: 1px solid rgb(var(--fg) / .09);
+  border-radius: 16px;
+  background: rgb(var(--bg-elevated));
+  box-shadow: 0 8px 28px rgb(0 0 0 / .2);
   overflow: hidden;
   contain: layout style;
 }
 
 .instances-card-glass {
-  background: linear-gradient(180deg, rgb(var(--bg-elevated) / .68), rgb(var(--bg-elevated) / .58));
-  box-shadow: inset 0 1px 0 rgb(var(--fg) / .05), 0 8px 24px rgb(0 0 0 / .2);
+  background: rgb(var(--bg-elevated));
+  border-color: rgb(var(--fg) / .08);
+  box-shadow: 0 2px 10px rgb(0 0 0 / .16);
   contain: layout style;
 }
 
@@ -1522,41 +1528,44 @@ html.is-resizing *::after {
   .lux-titlebar-button { transition: none; }
 }
 
-/* ---- Botoes com leve transparencia para casar com o wallpaper ---- */
+/* ---- Modrinth-style clean tactile buttons ---- */
 .launcher-button--secondary,
 .launcher-button--microsoft {
-  background-color: rgb(var(--fg) / 0.11);
-  border-color: rgb(var(--fg) / 0.16);
+  background-color: rgb(var(--bg-subtle) / 0.92);
+  border-color: rgb(var(--fg) / 0.11);
 }
 
 .launcher-button--secondary:hover,
 .launcher-button--microsoft:hover {
-  background-color: rgb(var(--fg) / 0.17);
+  background-color: rgb(var(--fg) / 0.11);
+  border-color: rgb(var(--fg) / 0.2);
 }
 
 .launcher-button--secondary:active,
 .launcher-button--microsoft:active {
-  background-color: rgb(var(--fg) / 0.22);
+  background-color: rgb(var(--fg) / 0.16);
 }
 
 html:not(.light) .launcher-button--secondary,
 html:not(.light) .launcher-button--microsoft {
-  box-shadow: inset 0 1px 0 rgb(var(--fg) / 0.05);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
 }
 
 .launcher-button--play,
 .launcher-button--primary {
-  background-color: rgb(var(--brand-500) / 0.94);
+  background-color: rgb(var(--brand-500));
+  color: rgb(var(--brand-foreground));
+  border-color: transparent;
 }
 
 .launcher-button--play:hover,
 .launcher-button--primary:hover {
-  background-color: rgb(var(--brand-400) / 0.96);
+  filter: brightness(1.06);
 }
 
 .launcher-button--brand-outline {
-  background-color: rgb(var(--brand-500) / 0.12);
-  border-color: rgb(var(--brand-500) / 0.42);
+  background-color: rgb(var(--brand-500) / 0.15);
+  border-color: rgb(var(--brand-500) / 0.7);
 }
 
 .luxmc-control,
@@ -1670,15 +1679,13 @@ html.platform-linux .lux-wp-orb {
 
 /* ---- Linux (WebKitGTK) UI & WebGL compositor optimizations ---- */
 html.platform-linux [data-scroll-root] {
-  will-change: scroll-position;
-  transform: translateZ(0);
-  contain: layout style;
+  contain: style;
 }
 
 html.platform-linux .settings-shell,
 html.platform-linux .settings-shell section,
 html.platform-linux .studio-panel {
-  contain: layout style;
+  contain: style;
 }
 
 html.platform-linux .auth-surface,
@@ -1706,44 +1713,62 @@ html.platform-linux .lux-titlebar-logo {
 }
 
 html.platform-linux :is(.launcher-button, .luxmc-control, .luxmc-card, .home-instance-card, .instance-library-card, .library-folder-card, .workshop-card, .friend-row, [data-bedrock-instance], .nav-pill-inactive, .instance-tabbar button) {
-  transition-duration: 140ms !important;
+  transition-duration: 155ms !important;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
-  transition-property: background-color, border-color, color, opacity, transform !important;
+  transition-property: background-color, border-color, color, opacity, transform, translate !important;
 }
 
 html.platform-linux :is(.animate-pulse-glow, .animate-pulse-green, .animate-shimmer, .dl-shine) {
   animation: none !important;
 }
 
-/* ---- Adaptive wallpaper-colored square buttons with subtle low-key glow ---- */
+/* ---- Modrinth-style crisp tactile buttons & lightweight GPU sheen ---- */
 .launcher-button {
-  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 170ms ease, transform 110ms cubic-bezier(0.2, 0, 0, 1);
+  overflow: hidden;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease, transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.launcher-button:not(.absolute):not(.fixed) {
+  position: relative;
 }
 .launcher-button--primary,
 .launcher-button--play {
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 0 12px rgb(var(--brand-500) / 0.16);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 1px 2px rgb(0 0 0 / 0.22);
 }
-.launcher-button--primary:hover,
-.launcher-button--play:hover {
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24), 0 0 16px rgb(var(--brand-500) / 0.24);
+html:not(.no-anim):not(.no-ui-motion) :is(.launcher-button--primary, .launcher-button--play)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 26%, rgb(255 255 255 / 0.22) 50%, transparent 74%);
+  transform: translate3d(-120%, 0, 0);
+  transition: transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.launcher-button--secondary:hover,
-.launcher-button--outline:hover,
-.launcher-button--brand-outline:hover,
-.launcher-button--microsoft:hover {
-  box-shadow: 0 0 12px rgb(var(--brand-500) / 0.14);
+html:not(.no-anim):not(.no-ui-motion) :is(.launcher-button--primary, .launcher-button--play):hover:not(:disabled)::after {
+  transform: translate3d(120%, 0, 0);
 }
-.launcher-button--primary:active,
-.launcher-button--play:active,
-.launcher-button--secondary:active,
-.launcher-button--outline:active,
-.launcher-button--ghost:active,
-.launcher-button--danger:active,
-.launcher-button--brand-outline:active {
-  transform: scale(0.975);
+.launcher-button--primary:hover:not(:disabled),
+.launcher-button--play:hover:not(:disabled) {
+  transform: translate3d(0, -1px, 0);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 3px 10px rgb(var(--brand-500) / 0.24);
+}
+.launcher-button--secondary:hover:not(:disabled),
+.launcher-button--outline:hover:not(:disabled),
+.launcher-button--brand-outline:hover:not(:disabled),
+.launcher-button--microsoft:hover:not(:disabled) {
+  transform: translate3d(0, -1px, 0);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.18);
+}
+.launcher-button--primary:active:not(:disabled),
+.launcher-button--play:active:not(:disabled),
+.launcher-button--secondary:active:not(:disabled),
+.launcher-button--outline:active:not(:disabled),
+.launcher-button--ghost:active:not(:disabled),
+.launcher-button--danger:active:not(:disabled),
+.launcher-button--brand-outline:active:not(:disabled) {
+  transform: scale(0.972);
 }
 
-/* ---- Smooth route view transition ---- */
+/* ---- Smooth GPU-only route, card & modal micro-animations ---- */
 @keyframes luxRouteEnter {
   from {
     opacity: 0;
@@ -1754,10 +1779,62 @@ html.platform-linux :is(.animate-pulse-glow, .animate-pulse-green, .animate-shim
     transform: translate3d(0, 0, 0);
   }
 }
-.lux-route-stage {
-  animation: luxRouteEnter 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+@keyframes luxCardEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
 }
+@keyframes luxPopoverEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -5px, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.lux-route-stage {
+  animation: luxRouteEnter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+html:not(.no-anim):not(.no-ui-motion) .home-instance-card,
+html:not(.no-anim):not(.no-ui-motion) .instance-library-card {
+  animation: luxCardEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+html:not(.no-anim):not(.no-ui-motion) .home-instance-card:nth-child(2),
+html:not(.no-anim):not(.no-ui-motion) .instance-library-card:nth-child(2) { animation-delay: 28ms; }
+html:not(.no-anim):not(.no-ui-motion) .home-instance-card:nth-child(3),
+html:not(.no-anim):not(.no-ui-motion) .instance-library-card:nth-child(3) { animation-delay: 56ms; }
+html:not(.no-anim):not(.no-ui-motion) .home-instance-card:nth-child(4),
+html:not(.no-anim):not(.no-ui-motion) .instance-library-card:nth-child(4) { animation-delay: 84ms; }
+html:not(.no-anim):not(.no-ui-motion) .home-instance-card:nth-child(n+5),
+html:not(.no-anim):not(.no-ui-motion) .instance-library-card:nth-child(n+5) { animation-delay: 110ms; }
+
+html:not(.no-anim):not(.no-ui-motion) .lux-floating-menu,
+html:not(.no-anim):not(.no-ui-motion) [role="menu"] {
+  animation: luxPopoverEnter 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+html:not(.no-anim):not(.no-ui-motion) .friend-row {
+  transition: background-color 140ms ease, border-color 140ms ease, transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+html:not(.no-anim):not(.no-ui-motion) .friend-row:hover {
+  transform: translate3d(2px, 0, 0);
+}
+html:not(.no-anim):not(.no-ui-motion) .friend-row:active {
+  transform: scale(0.985);
+}
+
 html.no-anim .lux-route-stage,
-html.perf-mode .lux-route-stage {
-  animation: none;
+html.perf-mode .lux-route-stage,
+html.no-anim .home-instance-card,
+html.no-anim .instance-library-card,
+html.no-anim .lux-floating-menu,
+html.no-anim [role="menu"] {
+  animation: none !important;
 }

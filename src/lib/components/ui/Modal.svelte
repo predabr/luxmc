@@ -1,5 +1,4 @@
 <script lang="ts">
-    import { button as launcherButton } from "$lib/components/ui/button";
 	import { focusTrap } from '$lib/utils/focusTrap';
     import { Portal } from 'bits-ui';
 	import { X } from 'lucide-svelte';
@@ -43,19 +42,19 @@
 		onkeydown={handleBackdropKeydown}
 	>
 		<div
-			class={`bg-bg-elevated/95 border border-fg/10 rounded-2xl shadow-elevated backdrop-blur-2xl ${maxWidth} w-full mx-4 max-h-[90vh] overflow-y-auto`}
-			style="animation: modalIn 200ms ease-out;"
+			class={`bg-bg-elevated border border-fg/[0.11] rounded-2xl shadow-[0_24px_70px_rgb(0_0_0/0.65)] ${maxWidth} w-full mx-4 max-h-[90vh] overflow-y-auto`}
+			style="animation: modalIn 170ms ease-out;"
 		>
-			<div class="flex items-center justify-between border-b border-border p-6">
-				<h2 id={titleId} class="text-xl font-bold">{title}</h2>
+			<div class="flex items-center justify-between border-b border-fg/[0.08] px-6 py-4">
+				<h2 id={titleId} class="text-[17px] font-bold tracking-tight text-fg">{title}</h2>
 				{#if showClose}
 					<button
 						type="button"
 						aria-label={t("common.close")}
 						onclick={onClose}
-						class={launcherButton({ variant: "ghostBrand", size: "icon", class: "" })}
+						class="grid h-8 w-8 cursor-pointer place-items-center rounded-full border border-fg/[0.1] bg-bg-subtle/90 text-fg-muted transition-colors hover:border-fg/[0.2] hover:bg-fg/[0.14] hover:text-fg"
 					>
-						<X size={20} />
+						<X size={16} />
 					</button>
 				{/if}
 			</div>

@@ -2,7 +2,7 @@
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { button as launcherButton } from "$lib/components/ui/button";
     import { onMount } from "svelte";
-	import { Check, Sparkles, Image, Palette, Eye, Upload, Trash2 } from "lucide-svelte";
+	import { Check, Sparkles, Image, Palette, Eye, Upload, Trash2, Moon, Sun } from "lucide-svelte";
 	import WallpaperThumbnail from "./WallpaperThumbnail.svelte";
     import { importWallpaper } from "$lib/api/wallpaper";
 	import { themeStore, THEMES, ACCENTS, BACKGROUNDS } from "$lib/stores/theme.svelte";
@@ -23,8 +23,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	const { t } = useTranslation();
 
 	function getThemeName(id: string): string {
-		if (id === "dark") return t("settings.appearanceOptions.themeDark");
-		if (id === "light") return t("settings.appearanceOptions.themeLight");
+		if (id === "dark") return "Escuro";
+		if (id === "light") return "Claro";
+		if (id === "oled") return "OLED";
+		if (id === "system") return "Sistema";
 		return THEMES[id]?.name ?? id;
 	}
 
@@ -102,8 +104,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	function selectTheme(tId: string) {
 		themeStore.setTheme(tId);
+		const mapped =
+			tId === "light"
+				? "default-light"
+				: tId === "oled"
+					? "oled"
+					: tId === "system"
+						? "system"
+						: "default-dark";
 		settings.patch({
-			theme: tId === "light" ? "default-light" : "default-dark"
+			theme: mapped
 		});
 		schedulePersist();
 		onSave?.();
@@ -188,31 +198,66 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         </div>
     {/if}
     {#if section !== "wallpaper"}
-	<!-- Tema Base: Claro / Escuro -->
 	<div>
-		<div class="flex items-center gap-2 mb-2.5">
-			<Palette class="w-4 h-4 text-brand-500" />
-			<span class="text-xs font-bold text-fg uppercase tracking-wider">{t("settings.appearanceOptions.displayMode")}</span>
-		</div>
-		<div class="grid grid-cols-2 gap-3">
-			{#each Object.values(THEMES) as th}
+		<h3 class="text-[15px] font-bold tracking-tight text-fg">Tema de cores</h3>
+		<p class="mt-0.5 text-xs text-fg-muted">Escolha o tema visual preferido para todo o Luxmc.</p>
+		<div class="mt-3.5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+			{#each Object.values(THEMES) as th (th.id)}
+				{@const selected = currentTheme === th.id}
+				{@const isLightCard = th.id === "light"}
+				{@const isOledCard = th.id === "oled"}
 				<button
 					type="button"
-					class="p-4 rounded-2xl border flex items-center justify-between transition-[color,background-color,border-color,box-shadow,transform,opacity] active:scale-[0.98] cursor-pointer {currentTheme === th.id ? 'border-brand-500 bg-bg-subtle shadow-lg ring-2 ring-brand-500/30' : 'border-fg/5 bg-bg-subtle hover:border-fg/20'}"
 					onclick={() => selectTheme(th.id)}
+					class="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border text-left transition-all active:scale-[0.985] {selected
+						? 'border-brand-500 ring-1 ring-brand-500/40'
+						: 'border-fg/[0.1] hover:border-fg/[0.24]'}"
 				>
-					<div class="flex items-center gap-3">
-						<div class="w-5 h-5 rounded-full border border-fg/20 shrink-0 shadow-inner" style="background-color: {th.previewColor};"></div>
-						<span class="text-xs font-bold text-fg truncate">{getThemeName(th.id)}</span>
+					<div
+						class="flex h-[82px] w-full items-center justify-center p-3"
+						style="background-color: {isLightCard ? '#f4f6f9' : isOledCard ? '#000000' : '#16181c'};"
+					>
+						<div
+							class="flex w-full items-center gap-2.5 rounded-xl border p-2.5"
+							style="background-color: {isLightCard ? '#ffffff' : isOledCard ? '#0d0e11' : '#23262c'}; border-color: {isLightCard ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.07)'};"
+						>
+							<div
+								class="h-6 w-6 shrink-0 rounded-md"
+								style="background-color: {isLightCard ? '#e5e9f0' : isOledCard ? '#1b1d22' : '#32363f'};"
+							></div>
+							<div class="flex flex-1 flex-col gap-1.5">
+								<div
+									class="h-1.5 w-4/5 rounded-full"
+									style="background-color: {isLightCard ? '#334155' : '#cbd5e1'};"
+								></div>
+								<div
+									class="h-1.5 w-3/5 rounded-full"
+									style="background-color: {isLightCard ? '#64748b' : '#64748b'};"
+								></div>
+							</div>
+						</div>
 					</div>
-					{#if currentTheme === th.id}
-						<Check class="w-4 h-4 text-brand-500 stroke-[3]" />
-					{/if}
+					<div class="flex items-center gap-2 border-t border-fg/[0.08] bg-bg-subtle/90 px-3 py-2.5">
+						<span
+							class="grid h-3.5 w-3.5 shrink-0 place-items-center rounded-full border {selected
+								? 'border-brand-500 bg-brand-500/20'
+								: 'border-fg/30 bg-transparent'}"
+						>
+							{#if selected}
+								<span class="h-1.5 w-1.5 rounded-full bg-brand-500"></span>
+							{/if}
+						</span>
+						<span class="truncate text-xs font-semibold text-fg">{getThemeName(th.id)}</span>
+						{#if th.id === "dark"}
+							<Moon class="h-3 w-3 shrink-0 text-fg-muted" />
+						{:else if th.id === "light"}
+							<Sun class="h-3 w-3 shrink-0 text-fg-muted" />
+						{/if}
+					</div>
 				</button>
 			{/each}
 		</div>
 	</div>
-
     {/if}
     {#if section !== "appearance"}
 	<!-- Personalização de Fundo / Wallpaper -->

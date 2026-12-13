@@ -8,9 +8,9 @@ use crate::error::{AppError, AppResult};
 fn schedule_clean_exit(app: tauri::AppHandle) {
     crate::set_close_to_tray(false);
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(150));
+        std::thread::sleep(std::time::Duration::from_millis(100));
         app.exit(0);
-        std::thread::sleep(std::time::Duration::from_millis(900));
+        std::thread::sleep(std::time::Duration::from_millis(600));
         std::process::exit(0);
     });
 }
@@ -595,10 +595,45 @@ pub async fn app_perform_update(
             .to_ascii_lowercase()
             .ends_with(".exe")
         {
-            let mut cmd = crate::core::process::tokio_command(&temp_file_path);
-            cmd.args(["/P", "/UPDATE", "/R"]);
-            let mut child = cmd.spawn().map_err(windows_installer_error)?;
-            confirm_windows_installer(&mut child).await?;
+            use std::process::Stdio;
+            const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+            // Launch the GUI NSIS installer without CREATE_NO_WINDOW and detached from our
+            // process group so its progress window renders and closing Luxmc cannot kill it.
+            let mut cmd = tokio::process::Command::new(&temp_file_path);
+            cmd.args(["/P", "/UPDATE", "/R"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NEW_PROCESS_GROUP);
+            let spawn_res = cmd.spawn();
+            match spawn_res {
+                Ok(mut child) => {
+                    confirm_windows_installer(&mut child).await?;
+                }
+                Err(err) if err.raw_os_error() == Some(740) => {
+                    // ERROR_ELEVATION_REQUIRED: trigger UAC cleanly via ShellExecute/Start-Process
+                    let mut elev = crate::core::process::tokio_command("powershell.exe");
+                    elev.env("LUXMC_INSTALLER_EXE", &temp_file_path)
+                        .args([
+                            "-NoProfile",
+                            "-NonInteractive",
+                            "-WindowStyle",
+                            "Hidden",
+                            "-Command",
+                            "Start-Process -FilePath $env:LUXMC_INSTALLER_EXE -ArgumentList '/P','/UPDATE','/R' -Verb RunAs",
+                        ])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null());
+                    let status = elev.status().await.map_err(windows_installer_error)?;
+                    if !status.success() {
+                        return Err(AppError::InvalidState(
+                            "A autorização do administrador foi cancelada ou bloqueada. O Luxmc continua aberto.".into(),
+                        ));
+                    }
+                }
+                Err(err) => return Err(windows_installer_error(err)),
+            }
             let _ = app.emit(
                 "update-progress",
                 UpdateProgress {
@@ -619,10 +654,15 @@ pub async fn app_perform_update(
             .to_ascii_lowercase()
             .ends_with(".msi")
         {
-            let mut child = crate::core::process::tokio_command("msiexec.exe")
-                .args(["/i", &temp_file_path.to_string_lossy()])
-                .spawn()
-                .map_err(windows_installer_error)?;
+            use std::process::Stdio;
+            const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+            let mut cmd = tokio::process::Command::new("msiexec.exe");
+            cmd.args(["/i", &temp_file_path.to_string_lossy()])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NEW_PROCESS_GROUP);
+            let mut child = cmd.spawn().map_err(windows_installer_error)?;
             confirm_windows_installer(&mut child).await?;
             let _ = app.emit(
                 "update-progress",
@@ -674,7 +714,9 @@ fn windows_installer_error(error: std::io::Error) -> AppError {
 
 #[cfg(any(target_os = "windows", test))]
 async fn confirm_windows_installer(child: &mut tokio::process::Child) -> AppResult<()> {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    // 500ms catches immediate launch/AV/SmartScreen exits while allowing Luxmc to exit
+    // cleanly well before the NSIS passive updater begins replacing the main executable.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
     loop {
         if let Some(status) = child.try_wait().map_err(windows_installer_error)? {
             return Err(AppError::InvalidState(format!(
@@ -682,7 +724,7 @@ async fn confirm_windows_installer(child: &mut tokio::process::Child) -> AppResu
             )));
         }
         if std::time::Instant::now() >= deadline { return Ok(()); }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
 }
 

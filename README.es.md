@@ -8,7 +8,7 @@ Launcher gratuito y de código abierto de Minecraft para **Windows, Linux y macO
 
 - **Sitio oficial:** https://luxmc-official-3.sldz.shop
 - **Descargas (v4.1.5):** https://github.com/predabr/luxmc/releases/latest
-- **Discord oficial:** https://discord.gg/ddXZSgEd
+- **Discord oficial:** https://discord.gg/MYd7HspVYv
 - **Seguridad:** [SECURITY.md](SECURITY.md)
 - **Licencia:** [GNU GPLv3](LICENSE)
 
