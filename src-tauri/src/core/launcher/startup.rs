@@ -76,6 +76,7 @@ mod tests {
         drop(sender);
     }
 }
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(super) fn append_counter_fallback(args: &mut Vec<String>, unavailable: bool) {
     if !unavailable { return; }
     for name in ["oshi.os.windows.hkeyperfdata"] {

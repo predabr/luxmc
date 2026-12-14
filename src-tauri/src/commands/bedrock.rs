@@ -159,6 +159,7 @@ fn catalog(provider: &BedrockProvider) -> AppResult<Vec<BedrockInstallation>> {
     parse_installations(root, &read_json(&root.join("user_profile.json"))?)
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 fn native_installations(value: serde_json::Value) -> Vec<BedrockInstallation> {
     let items = match value { serde_json::Value::Array(items) => items, serde_json::Value::Object(_) => vec![value], _ => Vec::new() };
     items.into_iter().filter_map(|item| {

@@ -498,9 +498,21 @@ async function pollUpdates() {
     } finally { updatesRunning = false; scheduleUpdates(delay); }
 }
 async function start() {
-    const ticket = new URLSearchParams(location.hash.slice(1)).get('ticket');
+    const hashParams = new URLSearchParams(location.hash.slice(1));
+    const ticket = hashParams.get('ticket');
+    const nextPath = hashParams.get('next');
     if (location.hash) history.replaceState(null, '', location.pathname);
-    try { if (ticket) {await request('exchange', { ticket });window.dispatchEvent(new Event('luxmc-session-changed'));} await refresh(); } catch (error) { if (!ownerPage && !ticket && accountResolved && !snapshot) message(); else message((error as Error).message, true); }
+    try {
+        if (ticket) {
+            await request('exchange', { ticket });
+            window.dispatchEvent(new Event('luxmc-session-changed'));
+            if (!ownerPage && nextPath === '/painel-luxmc') {
+                location.replace('/painel-luxmc');
+                return;
+            }
+        }
+        await refresh();
+    } catch (error) { if (!ownerPage && !ticket && accountResolved && !snapshot) message(); else message((error as Error).message, true); }
     if (ownerPage) {
         element('refresh').onclick = () => void perform(refresh);
         const refreshTunnelsBtn = document.getElementById('refresh-tunnels');

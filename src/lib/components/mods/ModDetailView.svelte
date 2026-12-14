@@ -68,6 +68,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	const effectiveLoaders = $derived(compatibility.loaders);
 	const effectiveVersions = $derived(compatibility.gameVersions);
 	const effectiveCategories = $derived(details?.categories && details.categories.length > 0 ? details.categories : item.categories.filter(c => !['fabric', 'forge', 'neoforge', 'quilt'].includes(c.toLowerCase())));
+	const effectiveDownloads = $derived(details?.downloads || item.downloads || 0);
 </script>
 
 <div class="flex-1 flex flex-col min-w-0 h-full overflow-y-auto custom-scrollbar pr-2 space-y-6">
@@ -92,13 +93,13 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	<div class="product-header bg-bg-elevated border border-fg/10 rounded-3xl p-6 shadow-xl relative overflow-hidden shrink-0">
 		<div class="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 relative z-10 w-full">
 			<div class="flex items-start sm:items-center gap-5 min-w-0 flex-1">
-				<div class="w-20 h-20 shrink-0 rounded-2xl bg-bg-subtle border border-fg/15 p-1 overflow-hidden shadow-2xl flex items-center justify-center">
+				<div class="w-20 h-20 shrink-0 rounded-[14px] bg-bg-subtle border border-fg/15 overflow-hidden shadow-2xl flex items-center justify-center">
 					{#if details?.iconUrl || item.iconUrl || item.bannerUrl}
 						<img loading="lazy" decoding="async"
 							src={details?.iconUrl || item.iconUrl || item.bannerUrl || ""}
 							alt={item.title}
-							class="w-full h-full object-contain p-0.5 rounded-xl"
-							onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; }}
+							class="h-full w-full object-cover"
+							onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; (e.currentTarget as HTMLImageElement).className = 'h-full w-full p-2 object-contain'; }}
 						/>
 					{:else}
 						<Layers class="w-8 h-8 text-brand-400" />
@@ -281,10 +282,12 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 							<span class="text-fg/40">{uiText("ui.1bdb4add5da2415f")}</span>
 							<span class="font-bold text-fg">{contentSourceLabel(item.source)}</span>
 						</div>
-						<div class="p-3 flex items-center justify-between">
-							<span class="text-fg/40">{uiText("mods.downloads")}</span>
-							<span class="font-bold text-fg font-mono">{formatDownloads(item.downloads)}</span>
-						</div>
+						{#if effectiveDownloads > 0}
+							<div class="p-3 flex items-center justify-between">
+								<span class="text-fg/40">{uiText("mods.downloads")}</span>
+								<span class="font-bold text-fg font-mono">{formatDownloads(effectiveDownloads)}</span>
+							</div>
+						{/if}
 						{#if details.createdAt}
 							<div class="p-3 flex items-center justify-between">
 								<span class="text-fg/40">{uiText("ui.f6d7d1b50677930a")}</span>

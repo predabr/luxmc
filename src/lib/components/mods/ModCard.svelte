@@ -244,8 +244,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	</div>
 		{#if showCatalogLogo}
-			<div data-catalog-logo class="catalog-logo absolute left-5 z-10 flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl border border-border-strong bg-bg-elevated p-1 shadow-elevated">
-				<LazyImage src={item.iconUrl ?? ""} alt={item.title} loading="eager" class="h-full w-full rounded-xl object-contain p-0.5" fallback="/grass_block.png" />
+			<div data-catalog-logo class="catalog-logo absolute left-5 z-10 flex h-16 w-16 items-center justify-center overflow-hidden rounded-[12px] border border-border-strong bg-bg-elevated shadow-elevated">
+				<LazyImage src={item.iconUrl ?? ""} alt={item.title} loading="eager" class="h-full w-full object-cover" fallback="/grass_block.png" />
 			</div>
 		{/if}
 	<div class="flex flex-1 flex-col min-h-0 catalog-card-body gap-2 p-5" class:pt-9={Boolean(item.iconUrl)}>
@@ -255,7 +255,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		<p class="line-clamp-2 min-h-8 shrink-0 text-xs leading-relaxed text-fg-muted">{item.description}</p>
 		<div class="flex items-center gap-3 text-[11px] text-fg-muted">
 			<span class="flex min-w-0 items-center gap-1.5"><Users class="h-3 w-3 shrink-0" /><span class="truncate">{item.author || item.slug}</span></span>
-			<span class="flex shrink-0 items-center gap-1"><Download class="h-3 w-3" />{downloads}</span>
+			{#if item.downloads > 0}
+				<span class="flex shrink-0 items-center gap-1"><Download class="h-3 w-3" />{downloads}</span>
+			{/if}
 		</div>
 
 		<div class="mt-auto flex shrink-0 items-center justify-between gap-2 border-t border-border pt-3">

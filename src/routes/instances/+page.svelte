@@ -23,7 +23,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		Trash2,
         LoaderCircle,
 		Check,
-		Boxes,
 		Copy,
 		FolderOpen,
 		Image,
@@ -231,7 +230,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		if (!timestamp) return uiText("ui.307a3b6fb9276530");
 		const diff = Date.now() - timestamp;
 		const minutes = Math.floor(diff / 60000);
-		if (minutes < 1) return "Agora";
+		if (minutes < 1) return t("instances.justNow");
 		if (minutes < 60) return uiText("ui.203ff49e070cca53", {arg0: (minutes)});
 		const hours = Math.floor(minutes / 60);
 		if (hours < 24) return uiText("ui.aea1c7314c6793d9", {arg0: (hours)});
@@ -843,326 +842,319 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 </script>
 
 <div class="instances-page mx-auto flex w-full max-w-[1140px] flex-col gap-5 pb-10">
-	<div class="instances-shell">
-		<header class="flex flex-wrap items-center justify-between gap-4 border-b border-fg/[0.08] bg-bg-elevated/95 px-5 py-4 sm:px-6">
-			<div class="shrink-0">
-				<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-brand-400">{uiText("ui.d6e609c3c2349aac")}</p>
-				<div class="mt-0.5 flex items-center gap-2.5">
-					<h1 class="text-xl font-bold tracking-tight text-fg sm:text-2xl">{uiText("ui.dd0b0bf4b8398672")}</h1>
-					<span class="rounded-lg border border-fg/[0.08] bg-bg-subtle/80 px-2 py-0.5 font-mono text-xs font-semibold text-fg-muted">
-						{profiles.list.length}
-					</span>
-				</div>
-				<p class="mt-0.5 text-xs text-fg-muted">{uiText("ui.dd78c3a38366515f")}</p>
-			</div>
-
-			<div class="flex flex-wrap items-center gap-2">
-				{#if selectionMode && selectedIds.size > 0}
-					<button
-						type="button"
-						onclick={() => (showBulkDeleteConfirm = true)}
-						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-danger/35 bg-danger/15 px-3 text-xs font-semibold text-danger transition-colors hover:bg-danger/25"
-					>
-						<Trash2 class="h-3.5 w-3.5" />
-						{t("instances.deleteSelected", { count: selectedIds.size })}
-					</button>
-					<button
-						type="button"
-						onclick={bulkDuplicate}
-						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-fg/[0.1] bg-bg-subtle/80 px-3 text-xs font-semibold text-fg transition-colors hover:border-fg/[0.2] hover:bg-fg/[0.08]"
-					>
-						<Copy class="h-3.5 w-3.5" />
-						{t("instances.duplicateSelected", { count: selectedIds.size })}
-					</button>
-					<button
-						type="button"
-						onclick={toggleSelectionMode}
-						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-fg/[0.08] bg-bg-subtle/60 px-2.5 text-xs font-medium text-fg-muted transition-colors hover:text-fg"
-					>
-						<X class="h-3.5 w-3.5" />
-						{t("common.cancel")}
-					</button>
-				{:else}
-					<button
-						type="button"
-						onclick={toggleSelectionMode}
-						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors {selectionMode
-							? 'border-brand-400/50 bg-brand-500/15 text-brand-300'
-							: 'border-fg/[0.1] bg-bg-subtle/80 text-fg-muted hover:border-fg/[0.2] hover:bg-fg/[0.08] hover:text-fg'}"
-					>
-						<SquareCheck class="h-3.5 w-3.5" />
-						{t("instances.select")}
-					</button>
-				{/if}
-
-				<div class="relative">
-					<button
-						type="button"
-						onclick={() => (showImportMenu = !showImportMenu)}
-						aria-expanded={showImportMenu}
-						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-fg/[0.1] bg-bg-subtle/80 px-3 text-xs font-semibold text-fg transition-[background-color,border-color] duration-150 hover:border-brand-400/45 hover:bg-fg/[0.08]"
-					>
-						<Import class="h-3.5 w-3.5 text-brand-400" />
-						<span>Importar</span>
-						<ChevronDown class="h-3.5 w-3.5 text-fg-muted transition-transform duration-150 {showImportMenu ? 'rotate-180' : ''}" />
-					</button>
-
-					{#if showImportMenu}
-						<button
-							type="button"
-							aria-label="Fechar menu de importação"
-							onclick={() => (showImportMenu = false)}
-							class="fixed inset-0 z-30 cursor-default border-0 bg-transparent"
-						></button>
-						<div class="lux-floating-menu absolute right-0 top-full z-40 mt-2 flex w-64 flex-col gap-1 rounded-2xl border border-fg/[0.1] bg-bg-elevated/95 p-1.5 shadow-elevated">
-							<button
-								type="button"
-								onclick={() => {
-									showImportMenu = false;
-									void pickMrpackFile();
-								}}
-								class="flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-fg/[0.07]"
-							>
-								<span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-success/30 bg-success/12">
-									<span class="h-2 w-2 rounded-full bg-success"></span>
-								</span>
-								<span class="min-w-0">
-									<span class="block text-xs font-semibold text-fg">{uiText("ui.ed8aff80815983e4")}</span>
-									<span class="block truncate text-[10px] text-fg-muted">Pacote oficial Modrinth (.mrpack)</span>
-								</span>
-							</button>
-
-							<button
-								type="button"
-								onclick={() => {
-									showImportMenu = false;
-									void pickModpackFile();
-								}}
-								class="flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-fg/[0.07]"
-							>
-								<span class="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-brand-400/30 bg-brand-500/12 text-brand-400">
-									<Import class="h-3.5 w-3.5" />
-								</span>
-								<span class="min-w-0">
-									<span class="block text-xs font-semibold text-fg">{uiText("ui.679e0f3cda397a79")}</span>
-									<span class="block truncate text-[10px] text-fg-muted">CurseForge ou arquivo .zip</span>
-								</span>
-							</button>
-
-							<button
-								type="button"
-								onclick={() => {
-									showImportMenu = false;
-									showImportCode = true;
-								}}
-								class="flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-fg/[0.07]"
-							>
-								<span class="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-warning/30 bg-warning/12 text-warning">
-									<Sparkles class="h-3.5 w-3.5" />
-								</span>
-								<span class="min-w-0">
-									<span class="block text-xs font-semibold text-fg">{uiText("ui.f58b85570398c0cc")}</span>
-									<span class="block truncate text-[10px] text-fg-muted">Código de compartilhamento Luxmc</span>
-								</span>
-							</button>
-
-							<button
-								type="button"
-								onclick={() => {
-									showImportMenu = false;
-									showUniversalImport = true;
-								}}
-								class="flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-fg/[0.07]"
-							>
-								<span class="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-fg/[0.1] bg-fg/[0.06] text-fg-muted">
-									<FolderTree class="h-3.5 w-3.5" />
-								</span>
-								<span class="min-w-0">
-									<span class="block text-xs font-semibold text-fg">{uiText("ui.4bd2faff3cc4d942")}</span>
-									<span class="block truncate text-[10px] text-fg-muted">Prism, CurseForge, MultiMC, Modrinth</span>
-								</span>
-							</button>
-						</div>
-					{/if}
-				</div>
-
-				<button
-					type="button"
-					onclick={() => {
-						showCreate = !showCreate;
-						lastError = null;
-						if (showCreate) ensureModalData();
-					}}
-					class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl bg-brand-500 px-3.5 text-xs font-bold text-brand-foreground transition-[background-color,transform] duration-150 hover:bg-brand-400 active:scale-[0.98]"
+	<header class="flex flex-wrap items-center justify-between gap-4 pt-1">
+		<div class="min-w-0">
+			<div class="flex items-center gap-2.5">
+				<h1 class="text-2xl font-bold tracking-[-0.025em] text-fg">{uiText("ui.dd0b0bf4b8398672")}</h1>
+				<span
+					data-solid-surface
+					class="rounded-[8px] border border-fg/[0.08] bg-bg-elevated px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-fg-muted"
 				>
-					<Plus class="h-3.5 w-3.5 stroke-[2.5]" />
-					{uiText("instances.newInstance")}
-				</button>
+					{profiles.list.length}
+				</span>
 			</div>
-		</header>
-
-		<InstanceFilters
-			bind:searchQuery
-			bind:sortBy
-			bind:groupFilter
-			bind:viewMode
-			{groups}
-			bind:searchInput
-		/>
-
-		<div class="space-y-4 p-5 sm:p-6">
-			{#if showImport}
-				<div class="rounded-2xl border border-fg/[0.08] bg-bg-subtle/60 p-4">
-					<div class="flex flex-col gap-3">
-						<p class="text-xs font-semibold text-fg">{t("instances.importModpackDesc")}</p>
-						<p class="truncate font-mono text-[11px] text-fg-subtle">{importFile}</p>
-						{#if importing && importProgress}
-							<div class="flex flex-col gap-2">
-								<div class="flex items-center justify-between text-xs text-fg-muted">
-									<span>{importProgress.status}</span>
-									{#if importProgress.total}<span>{importProgress.current ?? 0}/{importProgress.total}</span>{/if}
-								</div>
-								<div class="h-2 w-full overflow-hidden rounded-full bg-bg-elevated">
-									<div
-										class="h-full rounded-full bg-brand-500 transition-all duration-300"
-										style="width: {importProgress.percent ?? 0}%;"
-									></div>
-								</div>
-								<Button variant="danger" size="sm" onclick={cancelImport}>
-									<X class="h-4 w-4" /> {uiText("ui.7cdc678d82b8a405")}
-								</Button>
-							</div>
-						{:else}
-							<div class="flex gap-3">
-								<div class="flex-1">
-									<label for="import-name" class="mb-1 block text-xs text-fg-subtle">{t("instances.name")}</label>
-									<Input id="import-name" bind:value={importName} placeholder={t("instances.modpackName")} />
-								</div>
-								<div class="w-36">
-									<label for="import-loader" class="mb-1 block text-xs text-fg-subtle">{t("instances.loader")}</label>
-									<select id="import-loader" class="h-9 w-full rounded-xl border border-fg/[0.1] bg-bg-elevated px-2.5 text-xs text-fg outline-none focus:border-brand-500/70" bind:value={importLoader}>
-										<option value="fabric">Fabric</option>
-										<option value="forge">Forge</option>
-										<option value="neoforge">NeoForge</option>
-										<option value="quilt">Quilt</option>
-									</select>
-								</div>
-							</div>
-							<div class="flex gap-2">
-								<Button variant="solid" onclick={importModpack} loading={importing}>
-									<Import class="h-4 w-4" /> {t("instances.importModpack")}
-								</Button>
-								<Button variant="secondary" onclick={() => { showImport = false; importFile = null; }}>
-									<X class="h-4 w-4" /> {t("common.cancel")}
-								</Button>
-							</div>
-						{/if}
-					</div>
-				</div>
-			{/if}
-
-			{#if showImportMrpack}
-				<div class="rounded-2xl border border-fg/[0.08] bg-bg-subtle/60 p-4">
-					<div class="flex flex-col gap-3">
-						<p class="text-xs font-semibold text-fg">{t("instances.importMrpackDesc")}</p>
-						<p class="truncate font-mono text-[11px] text-fg-subtle">{importMrpackFile}</p>
-						{#if importingMrpack && importProgress}
-							<div class="flex flex-col gap-2">
-								<div class="flex items-center justify-between text-xs text-fg-muted">
-									<span>{importProgress.status ?? uiText("ui.31e6fe00c185a198")}</span>
-									<span>{importProgress.percent ?? 0}%</span>
-								</div>
-								<div class="h-2 w-full overflow-hidden rounded-full bg-bg-elevated">
-									<div
-										class="h-full rounded-full bg-brand-500 transition-all duration-300"
-										style="width: {importProgress.percent ?? 0}%;"
-									></div>
-								</div>
-								<Button variant="danger" size="sm" onclick={cancelImport}>
-									<X class="h-4 w-4" /> {uiText("ui.7cdc678d82b8a405")}
-								</Button>
-							</div>
-						{:else}
-							<div class="flex gap-3">
-								<div class="flex-1">
-									<label for="import-mrpack-name" class="mb-1 block text-xs text-fg-subtle">{t("instances.name")}</label>
-									<Input id="import-mrpack-name" bind:value={importMrpackName} placeholder={t("instances.modpackName")} />
-								</div>
-							</div>
-							<div class="flex gap-2">
-								<Button variant="solid" onclick={importMrpack} loading={importingMrpack}>
-									<Import class="h-4 w-4" /> {t("instances.importMrpack")}
-								</Button>
-								<Button variant="secondary" onclick={() => { showImportMrpack = false; importMrpackFile = null; }}>
-									<X class="h-4 w-4" /> {t("common.cancel")}
-								</Button>
-							</div>
-						{/if}
-					</div>
-				</div>
-			{/if}
-
-			<BedrockLibrary />
-
-			<InstanceGrid
-				instances={filteredInstances}
-				{viewMode}
-				searchQuery={activeSearch}
-				{selectionMode}
-				{selectedIds}
-				{instanceColors}
-				{launchingInstanceId}
-				navigatingInstanceId={navigatingId}
-				{colorOptions}
-				{getIconSrc}
-				{formatTimeAgo}
-				{formatBytes}
-				activeId={profiles.activeId}
-				onSelect={selectInstance}
-				onToggleSelect={toggleSelect}
-				onQuickPlay={quickPlay}
-				onEdit={openEditInstance}
-				onOpenFolder={openFolder}
-				onDelete={(p) => {
-					confirmDeleteInstance = { id: p.id, name: p.name, gameDir: p.gameDir };
-				}}
-				onDuplicate={duplicateInstance}
-				onScreenshots={openScreenshots}
-				onNotes={openNotes}
-				onHealthCheck={checkHealth}
-			/>
+			<p class="mt-1 text-xs text-fg-muted">{uiText("ui.dd78c3a38366515f")}</p>
 		</div>
 
-		<footer class="flex flex-col items-start justify-between gap-3 border-t border-fg/[0.08] bg-bg-subtle/40 px-5 py-3.5 sm:flex-row sm:items-center sm:px-6">
-			<div class="flex items-center gap-3.5">
-				<div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-brand-400/25 bg-brand-500/12 text-brand-400">
-					<Boxes class="h-4 w-4" />
-				</div>
-				<div>
-					<div class="flex flex-wrap items-center gap-2 text-xs font-bold text-fg">
-						<span>{uiText("ui.a8e9a7046fb6f751")}</span>
-						<span class="rounded-lg border border-fg/[0.08] bg-bg-elevated/95 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-fg-muted">
-							{filteredInstances.length} {filteredInstances.length === 1 ? uiText("ui.a48ea8949d3ec2ab") : uiText("ui.3e9ebd1203add9dc")}
-						</span>
-					</div>
-					<p class="mt-0.5 text-[11px] text-fg-muted">{uiText("ui.2f63f5e1db3d4813")}</p>
-				</div>
-			</div>
-			<div class="flex w-full items-center justify-end sm:w-auto">
+		<div class="flex flex-wrap items-center gap-2">
+			{#if selectionMode && selectedIds.size > 0}
 				<button
 					type="button"
-					class="inline-flex h-8 cursor-pointer items-center gap-2 rounded-xl border border-fg/[0.1] bg-bg-elevated/95 px-3.5 text-xs font-semibold text-fg transition-[background-color,border-color] duration-150 hover:border-brand-400/45 hover:bg-bg-subtle"
+					onclick={() => (showBulkDeleteConfirm = true)}
+					class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border border-danger/30 bg-danger/15 px-3 text-xs font-semibold text-danger transition-colors duration-150 hover:bg-danger/25"
+				>
+					<Trash2 class="h-3.5 w-3.5" />
+					{t("instances.deleteSelected", { count: selectedIds.size })}
+				</button>
+				<button
+					type="button"
+					data-solid-surface
+					onclick={bulkDuplicate}
+					class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border border-fg/[0.08] bg-bg-elevated px-3 text-xs font-semibold text-fg transition-colors duration-150 hover:border-fg/20 hover:bg-bg-subtle"
+				>
+					<Copy class="h-3.5 w-3.5" />
+					{t("instances.duplicateSelected", { count: selectedIds.size })}
+				</button>
+				<button
+					type="button"
+					data-solid-surface
+					onclick={toggleSelectionMode}
+					class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border border-fg/[0.08] bg-bg-elevated px-2.5 text-xs font-medium text-fg-muted transition-colors duration-150 hover:border-fg/20 hover:text-fg"
+				>
+					<X class="h-3.5 w-3.5" />
+					{t("common.cancel")}
+				</button>
+			{:else}
+				<button
+					type="button"
+					data-solid-surface
+					title={uiText("ui.421131d86551a38d")}
+					aria-label={uiText("ui.421131d86551a38d")}
 					onclick={() => {
 						const targetId = profiles.active?.id || profiles.list[0]?.id;
 						if (targetId) void openFolder(targetId);
 						else toast(uiText("ui.5c273c589e2cff6c"), "info");
 					}}
+					class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border border-fg/[0.08] bg-bg-elevated px-3 text-xs font-semibold text-fg-muted transition-colors duration-150 hover:border-fg/20 hover:text-fg"
 				>
-					<FolderOpen class="h-3.5 w-3.5 text-fg-muted" />
-					{uiText("ui.421131d86551a38d")}
+					<FolderOpen class="h-3.5 w-3.5" />
+					<span>{t("instances.openFolderShort")}</span>
 				</button>
+
+				<button
+					type="button"
+					data-solid-surface
+					onclick={toggleSelectionMode}
+					class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border px-3 text-xs font-semibold transition-colors duration-150 {selectionMode
+						? 'border-brand-400/50 bg-brand-500/15 text-brand-300'
+						: 'border-fg/[0.08] bg-bg-elevated text-fg-muted hover:border-fg/20 hover:text-fg'}"
+				>
+					<SquareCheck class="h-3.5 w-3.5" />
+					<span>{t("instances.select")}</span>
+				</button>
+			{/if}
+
+			<div class="relative">
+				<button
+					type="button"
+					data-solid-surface
+					onclick={() => (showImportMenu = !showImportMenu)}
+					aria-expanded={showImportMenu}
+					class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border border-fg/[0.08] bg-bg-elevated px-3 text-xs font-semibold text-fg transition-[background-color,border-color] duration-150 hover:border-fg/20"
+				>
+					<Import class="h-3.5 w-3.5 text-brand-400" />
+					<span>{t("instances.importBtn")}</span>
+					<ChevronDown class="h-3.5 w-3.5 text-fg-muted transition-transform duration-150 {showImportMenu ? 'rotate-180' : ''}" />
+				</button>
+
+				{#if showImportMenu}
+					<button
+						type="button"
+						aria-label={t("common.close")}
+						onclick={() => (showImportMenu = false)}
+						class="fixed inset-0 z-30 cursor-default border-0 bg-transparent"
+					></button>
+					<div
+						data-solid-surface
+						class="lux-floating-menu absolute right-0 top-full z-40 mt-2 flex w-64 flex-col gap-1 rounded-[12px] border border-fg/10 bg-bg-elevated p-1.5 shadow-2xl"
+					>
+						<button
+							type="button"
+							onclick={() => {
+								showImportMenu = false;
+								void pickMrpackFile();
+							}}
+							class="flex cursor-pointer items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left transition-colors duration-150 hover:bg-fg/[0.07]"
+						>
+							<span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border border-success/30 bg-success/15">
+								<span class="h-2 w-2 rounded-full bg-success"></span>
+							</span>
+							<span class="min-w-0">
+								<span class="block text-xs font-semibold text-fg">{uiText("ui.ed8aff80815983e4")}</span>
+								<span class="block truncate text-[10px] text-fg-muted">{t("instances.importMrpackSub")}</span>
+							</span>
+						</button>
+
+						<button
+							type="button"
+							onclick={() => {
+								showImportMenu = false;
+								void pickModpackFile();
+							}}
+							class="flex cursor-pointer items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left transition-colors duration-150 hover:bg-fg/[0.07]"
+						>
+							<span class="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] border border-brand-400/30 bg-brand-500/15 text-brand-400">
+								<Import class="h-3.5 w-3.5" />
+							</span>
+							<span class="min-w-0">
+								<span class="block text-xs font-semibold text-fg">{uiText("ui.679e0f3cda397a79")}</span>
+								<span class="block truncate text-[10px] text-fg-muted">{t("instances.importZipSub")}</span>
+							</span>
+						</button>
+
+						<button
+							type="button"
+							onclick={() => {
+								showImportMenu = false;
+								showImportCode = true;
+							}}
+							class="flex cursor-pointer items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left transition-colors duration-150 hover:bg-fg/[0.07]"
+						>
+							<span class="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] border border-warning/30 bg-warning/15 text-warning">
+								<Sparkles class="h-3.5 w-3.5" />
+							</span>
+							<span class="min-w-0">
+								<span class="block text-xs font-semibold text-fg">{uiText("ui.f58b85570398c0cc")}</span>
+								<span class="block truncate text-[10px] text-fg-muted">{t("instances.importCodeSub")}</span>
+							</span>
+						</button>
+
+						<button
+							type="button"
+							onclick={() => {
+								showImportMenu = false;
+								showUniversalImport = true;
+							}}
+							class="flex cursor-pointer items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left transition-colors duration-150 hover:bg-fg/[0.07]"
+						>
+							<span class="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] border border-fg/10 bg-fg/[0.06] text-fg-muted">
+								<FolderTree class="h-3.5 w-3.5" />
+							</span>
+							<span class="min-w-0">
+								<span class="block text-xs font-semibold text-fg">{uiText("ui.4bd2faff3cc4d942")}</span>
+								<span class="block truncate text-[10px] text-fg-muted">{t("instances.importUniversalSub")}</span>
+							</span>
+						</button>
+					</div>
+				{/if}
 			</div>
-		</footer>
+
+			<button
+				type="button"
+				data-solid-cta
+				onclick={() => {
+					showCreate = !showCreate;
+					lastError = null;
+					if (showCreate) ensureModalData();
+				}}
+				class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] bg-brand-500 px-3.5 text-xs font-bold text-brand-foreground shadow-[0_6px_20px_rgb(var(--brand-500)/0.28)] transition-[background-color,transform] duration-150 hover:-translate-y-0.5 hover:bg-brand-400 active:scale-[0.98]"
+			>
+				<Plus class="h-4 w-4 stroke-[2.5]" />
+				<span>{uiText("instances.newInstance")}</span>
+			</button>
+		</div>
+	</header>
+
+	<InstanceFilters
+		bind:searchQuery
+		bind:sortBy
+		bind:groupFilter
+		bind:viewMode
+		{groups}
+		bind:searchInput
+	/>
+
+	<div class="space-y-5">
+		{#if showImport}
+			<div data-solid-surface class="rounded-[14px] border border-fg/[0.08] bg-bg-elevated p-4 shadow-[0_8px_24px_rgb(0_0_0/0.28)]">
+				<div class="flex flex-col gap-3">
+					<p class="text-xs font-semibold text-fg">{t("instances.importModpackDesc")}</p>
+					<p class="truncate font-mono text-[11px] text-fg-subtle">{importFile}</p>
+					{#if importing && importProgress}
+						<div class="flex flex-col gap-2">
+							<div class="flex items-center justify-between text-xs text-fg-muted">
+								<span>{importProgress.status}</span>
+								{#if importProgress.total}<span>{importProgress.current ?? 0}/{importProgress.total}</span>{/if}
+							</div>
+							<div class="h-2 w-full overflow-hidden rounded-full bg-bg">
+								<div
+									class="h-full rounded-full bg-brand-500 transition-all duration-300"
+									style="width: {importProgress.percent ?? 0}%;"
+								></div>
+							</div>
+							<Button variant="danger" size="sm" onclick={cancelImport}>
+								<X class="h-4 w-4" /> {uiText("ui.7cdc678d82b8a405")}
+							</Button>
+						</div>
+					{:else}
+						<div class="flex gap-3">
+							<div class="flex-1">
+								<label for="import-name" class="mb-1 block text-xs text-fg-subtle">{t("instances.name")}</label>
+								<Input id="import-name" bind:value={importName} placeholder={t("instances.modpackName")} />
+							</div>
+							<div class="w-36">
+								<label for="import-loader" class="mb-1 block text-xs text-fg-subtle">{t("instances.loader")}</label>
+								<select id="import-loader" class="h-9 w-full rounded-[10px] border border-fg/10 bg-bg px-2.5 text-xs text-fg outline-none focus:border-brand-500/70" bind:value={importLoader}>
+									<option value="fabric">Fabric</option>
+									<option value="forge">Forge</option>
+									<option value="neoforge">NeoForge</option>
+									<option value="quilt">Quilt</option>
+								</select>
+							</div>
+						</div>
+						<div class="flex gap-2">
+							<Button variant="solid" onclick={importModpack} loading={importing}>
+								<Import class="h-4 w-4" /> {t("instances.importModpack")}
+							</Button>
+							<Button variant="secondary" onclick={() => { showImport = false; importFile = null; }}>
+								<X class="h-4 w-4" /> {t("common.cancel")}
+							</Button>
+						</div>
+					{/if}
+				</div>
+			</div>
+		{/if}
+
+		{#if showImportMrpack}
+			<div data-solid-surface class="rounded-[14px] border border-fg/[0.08] bg-bg-elevated p-4 shadow-[0_8px_24px_rgb(0_0_0/0.28)]">
+				<div class="flex flex-col gap-3">
+					<p class="text-xs font-semibold text-fg">{t("instances.importMrpackDesc")}</p>
+					<p class="truncate font-mono text-[11px] text-fg-subtle">{importMrpackFile}</p>
+					{#if importingMrpack && importProgress}
+						<div class="flex flex-col gap-2">
+							<div class="flex items-center justify-between text-xs text-fg-muted">
+								<span>{importProgress.status ?? uiText("ui.31e6fe00c185a198")}</span>
+								<span>{importProgress.percent ?? 0}%</span>
+							</div>
+							<div class="h-2 w-full overflow-hidden rounded-full bg-bg">
+								<div
+									class="h-full rounded-full bg-brand-500 transition-all duration-300"
+									style="width: {importProgress.percent ?? 0}%;"
+								></div>
+							</div>
+							<Button variant="danger" size="sm" onclick={cancelImport}>
+								<X class="h-4 w-4" /> {uiText("ui.7cdc678d82b8a405")}
+							</Button>
+						</div>
+					{:else}
+						<div class="flex gap-3">
+							<div class="flex-1">
+								<label for="import-mrpack-name" class="mb-1 block text-xs text-fg-subtle">{t("instances.name")}</label>
+								<Input id="import-mrpack-name" bind:value={importMrpackName} placeholder={t("instances.modpackName")} />
+							</div>
+						</div>
+						<div class="flex gap-2">
+							<Button variant="solid" onclick={importMrpack} loading={importingMrpack}>
+								<Import class="h-4 w-4" /> {t("instances.importMrpack")}
+							</Button>
+							<Button variant="secondary" onclick={() => { showImportMrpack = false; importMrpackFile = null; }}>
+								<X class="h-4 w-4" /> {t("common.cancel")}
+							</Button>
+						</div>
+					{/if}
+				</div>
+			</div>
+		{/if}
+
+		<BedrockLibrary />
+
+		<InstanceGrid
+			instances={filteredInstances}
+			{viewMode}
+			searchQuery={activeSearch}
+			{selectionMode}
+			{selectedIds}
+			{instanceColors}
+			{launchingInstanceId}
+			navigatingInstanceId={navigatingId}
+			{colorOptions}
+			{getIconSrc}
+			{formatTimeAgo}
+			{formatBytes}
+			activeId={profiles.activeId}
+			onSelect={selectInstance}
+			onToggleSelect={toggleSelect}
+			onQuickPlay={quickPlay}
+			onEdit={openEditInstance}
+			onOpenFolder={openFolder}
+			onDelete={(p) => {
+				confirmDeleteInstance = { id: p.id, name: p.name, gameDir: p.gameDir };
+			}}
+			onDuplicate={duplicateInstance}
+			onScreenshots={openScreenshots}
+			onNotes={openNotes}
+			onHealthCheck={checkHealth}
+		/>
 	</div>
 
 	<CreateInstanceModal
@@ -1425,8 +1417,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				<div class="space-y-1.5">
 					<label for="edit-instance-name" class="block text-xs font-bold text-fg/70 uppercase tracking-widest">{t("instances.name")}</label>
 					<div class="flex items-center gap-3">
-						<div class="h-11 w-11 rounded-2xl bg-bg-elevated border border-fg/[0.12] flex items-center justify-center shrink-0 p-1">
-							<img loading="eager" decoding="async" src={getIconSrc(editIcon)} alt={uiText("ui.665ba1908fbc76bf")} class="w-8 h-8 object-contain" />
+						<div class="h-11 w-11 overflow-hidden rounded-[12px] bg-bg-elevated border border-fg/[0.12] flex items-center justify-center shrink-0">
+							<img loading="eager" decoding="async" src={getIconSrc(editIcon)} alt={uiText("ui.665ba1908fbc76bf")} class={editIcon === "grass_block" || editIcon === "logo" ? "h-full w-full p-1.5 object-contain" : "h-full w-full object-cover"} />
 						</div>
 						<Input id="edit-instance-name" bind:value={editName} placeholder={t("instances.namePlaceholder")} />
 					</div>
@@ -1436,10 +1428,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					<span class="block text-xs font-bold text-fg/70 uppercase tracking-widest">{uiText("ui.f15f8f19139853cf")}</span>
 					<div class="flex items-center gap-1.5 bg-bg-elevated p-1.5 rounded-2xl border border-fg/[0.12]">
 						{#each [{ id: "grass_block", label: uiText("ui.40d7347a8c8fa495"), src: "/grass_block.png" }, { id: "modpack_fo", label: uiText("ui.e6e64f0d1eeaced1"), src: "/modpack_fo_icon.png" }, { id: "modpack_better_mc", label: uiText("ui.aaa7a30b891a76cc"), src: "/modpack_bmc_icon.webp" }, { id: "modpack_cobblemon", label: uiText("ui.7f1c6e0fb0701436"), src: "/modpack_cobblemon_icon.png" }, { id: "logo", label: uiText("ui.d707dc2f1936efd8"), src: "/logo.png" }, { id: "grass_head", label: "Steve", src: "/grass_head.png" }] as ip}
-							<button type="button" class="w-8 h-8 rounded-xl p-1 transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer flex items-center justify-center {editIcon === ip.id ? 'bg-brand-500/20 border border-brand-500 scale-105' : 'hover:bg-fg/5 opacity-60 hover:opacity-100'}"
+							<button type="button" class="h-8 w-8 overflow-hidden rounded-[10px] transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer flex items-center justify-center {editIcon === ip.id ? 'bg-brand-500/20 border border-brand-500 scale-105' : 'hover:bg-fg/5 opacity-60 hover:opacity-100'}"
 								onclick={() => editIcon = ip.id} title={ip.label}
 							>
-								<img loading="eager" decoding="async" src={ip.src} alt={ip.label} class="w-6 h-6 object-contain" />
+								<img loading="eager" decoding="async" src={ip.src} alt={ip.label} class={ip.id === "grass_block" || ip.id === "logo" || ip.id === "grass_head" ? "h-6 w-6 object-contain" : "h-full w-full object-cover"} />
 							</button>
 						{/each}
 					</div>

@@ -61,3 +61,5 @@ pub mod studio;
 pub mod bedrock_catalog;
 pub mod bedrock_content;
 pub mod screen_capture;
+#[cfg(target_os = "linux")]
+pub mod wayland_capture;

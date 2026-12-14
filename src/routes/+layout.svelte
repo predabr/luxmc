@@ -648,7 +648,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							const detail = event.errorMessage ? `\nMotivo: ${event.errorMessage}` : uiText("ui.06066dbe8f939774");
 							toast(uiText("ui.bea5464ab84bc224", {arg0: (event.code), arg1: (detail)}), "error");
 
-							if (settings.value.showLogsOnLaunch === "on_crash") {
+							if (settings.value.openLogsOnCrash !== false && settings.value.showLogsOnLaunch !== "never") {
 								import("$app/navigation").then(({ goto }) => goto("/logs")).catch(() => {});
 							}
 						}
@@ -656,7 +656,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						const detail = event.errorMessage ? `\nMotivo: ${event.errorMessage}` : uiText("ui.06066dbe8f939774");
 						toast(uiText("ui.bea5464ab84bc224", {arg0: (event.code), arg1: (detail)}), "error");
 
-						if (settings.value.showLogsOnLaunch === "on_crash") {
+						if (settings.value.openLogsOnCrash !== false && settings.value.showLogsOnLaunch !== "never") {
 							import("$app/navigation").then(({ goto }) => goto("/logs")).catch(() => {});
 						}
 					});
@@ -664,7 +664,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					const detail = event.errorMessage ? `\nMotivo: ${event.errorMessage}` : uiText("ui.06066dbe8f939774");
 					toast(uiText("ui.bea5464ab84bc224", {arg0: (event.code), arg1: (detail)}), "error");
 
-					if (settings.value.showLogsOnLaunch === "on_crash") {
+					if (settings.value.openLogsOnCrash !== false && settings.value.showLogsOnLaunch !== "never") {
 						import("$app/navigation").then(({ goto }) => goto("/logs")).catch(() => {});
 					}
 				}
@@ -1056,7 +1056,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         root.classList.toggle("platform-linux", isLinuxPlatform);
         const disableBlur = settings.value.blur === false || appState.performanceMode || appState.isLaunching || appState.isGameRunning;
         root.classList.toggle("resource-busy", appState.isLaunching || appState.isGameRunning);
-        const disableAnim = settings.value.animations === false || appState.performanceMode;
+        const disableAnim = settings.value.animations === false || appState.performanceMode || appState.isGameRunning;
         document.documentElement.classList.toggle("no-blur", disableBlur);
         document.documentElement.classList.toggle("no-anim", disableAnim);
         root.classList.toggle("no-ui-motion", settings.value.animations === false);
@@ -1090,30 +1090,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	});
 </script>
 
-<div class="fixed inset-0 z-0 transition-colors duration-300 pointer-events-none overflow-hidden" style={themeStore.currentBackgroundStyle}>
-	{#if themeStore.background === "custom" && themeStore.customWallpaperUrl}
-		{#if themeStore.customWallpaperType === "video"}
-			<VideoWallpaper src={themeStore.customWallpaperUrl} />
-		{:else}
-			<img loading="lazy" decoding="async"
-				src={resolveWallpaperImageUrl(themeStore.customWallpaperUrl)}
-				alt={uiText("ui.1eed2949652b3b0e")}
-				class="absolute inset-0 w-full h-full object-cover pointer-events-none"
-			/>
-		{/if}
-		<div class="absolute inset-0 pointer-events-none" style={themeStore.theme === "light" ? "background: rgb(var(--bg) / max(.5, var(--wallpaper-dim, .35)));" : "background: rgb(var(--shadow-color) / var(--wallpaper-dim, .35));"}></div>
-	{/if}
-	{#if !isLinuxPlatform && themeStore.theme !== "light" && settings.value.animations !== false && !appState.performanceMode && !appState.isLaunching && !appState.isGameRunning && (themeStore.background !== "custom" || !themeStore.customWallpaperUrl)}
-		<div class="lux-wallpaper-motion lux-wp-{themeStore.background}" aria-hidden="true">
-			<span class="lux-wp-orb lux-wp-orb-a"></span>
-			<span class="lux-wp-orb lux-wp-orb-b"></span>
-			<span class="lux-wp-orb lux-wp-orb-c"></span>
-		</div>
-		{#if settings.value.liveWallpaper === true}
-			<LiveWallpaper />
-		{/if}
-	{/if}
-</div>
 <TitleBar />
 <Toasts bind:this={toastsInstance} />
 <StatusBanner />
@@ -1139,10 +1115,34 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		{@render children?.()}
 	</div>
 {:else}
-	<div class="lux-window-frame flex min-h-0 w-full overflow-hidden">
+	<div class="lux-window-frame flex min-h-0 w-full overflow-hidden bg-[rgb(var(--bg-frame))]">
 		<Sidebar notificationCount={0} />
-		<div class="flex h-full min-h-0 min-w-0 flex-1 flex-col relative z-10">
-			<main use:scrollActivity data-scroll-root data-refined-ui={page.url.pathname !== '/skins'} class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto {page.url.pathname === "/" ? "p-0" : "px-6 py-6"} custom-scrollbar custom-scrollbar-root relative">
+		<div class="lux-recessed-viewport relative z-10 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-tl-2xl border-t border-l border-fg/[0.08] bg-[rgb(var(--bg-canvas))]">
+			<div class="pointer-events-none absolute inset-0 z-0 overflow-hidden transition-colors duration-300" style={themeStore.currentBackgroundStyle}>
+				{#if themeStore.background === "custom" && themeStore.customWallpaperUrl}
+					{#if themeStore.customWallpaperType === "video"}
+						<VideoWallpaper src={themeStore.customWallpaperUrl} />
+					{:else}
+						<img loading="lazy" decoding="async"
+							src={resolveWallpaperImageUrl(themeStore.customWallpaperUrl)}
+							alt={uiText("ui.1eed2949652b3b0e")}
+							class="pointer-events-none absolute inset-0 h-full w-full object-cover"
+						/>
+					{/if}
+					<div class="pointer-events-none absolute inset-0" style={themeStore.theme === "light" ? "background: rgb(var(--bg) / max(.5, var(--wallpaper-dim, .35)));" : "background: rgb(var(--shadow-color) / var(--wallpaper-dim, .35));"}></div>
+				{/if}
+				{#if themeStore.theme !== "light" && settings.value.animations !== false && settings.value.animatedNativeWallpaper !== false && !appState.performanceMode && !appState.isLaunching && !appState.isGameRunning && (themeStore.background !== "custom" || !themeStore.customWallpaperUrl)}
+					<div class="lux-wallpaper-motion lux-wp-{themeStore.background}" aria-hidden="true">
+						<span class="lux-wp-orb lux-wp-orb-a"></span>
+						<span class="lux-wp-orb lux-wp-orb-b"></span>
+						<span class="lux-wp-orb lux-wp-orb-c"></span>
+					</div>
+					{#if settings.value.liveWallpaper === true}
+						<LiveWallpaper />
+					{/if}
+				{/if}
+			</div>
+			<main use:scrollActivity data-scroll-root data-refined-ui={page.url.pathname !== '/skins'} class="relative z-10 min-h-0 flex-1 overflow-x-hidden overflow-y-auto {page.url.pathname === "/" ? "p-0" : "px-6 py-6"} custom-scrollbar custom-scrollbar-root">
 				{#key page.url.pathname}
 					<div use:pageMotion={page.url.pathname} data-page-route={page.url.pathname} class="lux-route-stage mx-auto {page.url.pathname === "/" ? "" : "max-w-[1600px]"} min-h-full flex flex-col w-full">
 						{@render children?.()}

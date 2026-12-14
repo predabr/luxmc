@@ -1,7 +1,7 @@
 let importId = "";
 import { instanceBeginImport, instanceEndImport, profilesDelete } from "$lib/api/instances";
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
-import { modsVersions, modsDownloadToTemp, instanceImportMrpack, instanceImportModpack, instanceImportFtb, instanceCancelImport, type ModSearchResultItem } from "$lib/api";
+import { modsVersions, modsDownloadToTemp, instanceImportMrpack, instanceImportModpack, instanceImportFtb, instanceImportAtlauncher, instanceImportTechnic, instanceCancelImport, type ModSearchResultItem } from "$lib/api";
 import { listen } from "$lib/api/client";
 import { profiles } from "$lib/stores/profiles.svelte";
 import { toast } from "$lib/stores/toasts.svelte";
@@ -161,18 +161,25 @@ async function run(item: ModSearchResultItem, name: string, ramMb: number, selec
         let installedVersion = { id: "", name: "", versionNumber: "" };
         let tempPath = "";
 
-        if (item.source === "ftb") {
+        if (item.source === "ftb" || item.source === "atlauncher" || item.source === "technic") {
+            const providerLabel = item.source === "atlauncher" ? "ATLauncher" : item.source === "technic" ? "Technic" : "Feed The Beast";
             const ver = selectedVersion === "Qualquer Versão" || modpackVersionId ? "" : selectedVersion;
-            let versions = await modsVersions(item.sourceId, ver, "ftb");
+            let versions = await modsVersions(item.sourceId, ver, item.source);
             if (modpackVersionId) versions = versions.filter(version => version.id === modpackVersionId);
             if (selectedLoader) versions = versions.filter(version => matchesContentLoader(version.loaders || [], selectedLoader));
             versions = versions.filter(version => version.releaseType !== "archived");
-            const chosen = versions[0] ?? (await modsVersions(item.sourceId, "", "ftb"))[0];
-            if (!chosen) throw new Error(uiText("ui.c38446c7df13fc52", { arg0: item.title, arg1: "Feed The Beast" }));
+            const chosen = versions[0] ?? (await modsVersions(item.sourceId, "", item.source))[0];
+            if (!chosen) throw new Error(uiText("ui.c38446c7df13fc52", { arg0: item.title, arg1: providerLabel }));
             if (current && !current.modpackVersionId) { current.modpackVersionId = chosen.id; persist(); }
             operation.text = uiText("ui.18333ba6ce43048e", { arg0: item.title });
             if (operation.cancelling) throw new Error(uiText("ui.bb9811b14ec4fb48"));
-            cp = await instanceImportFtb(item.sourceId, chosen.id, name, iconUrl, ramMb, importId);
+            if (item.source === "atlauncher") {
+                cp = await instanceImportAtlauncher(item.sourceId, chosen.id, name, iconUrl, ramMb, importId);
+            } else if (item.source === "technic") {
+                cp = await instanceImportTechnic(item.sourceId, chosen.id, name, iconUrl, ramMb, importId);
+            } else {
+                cp = await instanceImportFtb(item.sourceId, chosen.id, name, iconUrl, ramMb, importId);
+            }
             installedVersion = { id: chosen.id, name: chosen.name, versionNumber: chosen.versionNumber || chosen.name };
         } else {
             const ver = selectedVersion === "Qualquer Versão" || modpackVersionId ? "" : selectedVersion;

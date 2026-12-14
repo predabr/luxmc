@@ -76,6 +76,7 @@ fn invitation(value: &str) -> AppResult<Invitation> {
     }
     Ok(invite)
 }
+#[cfg_attr(not(windows), allow(dead_code))]
 fn subnet(secret: &str) -> String {
     let bytes = Sha256::digest(secret.as_bytes());
     format!("10.{}.{}.1/24", 64 + bytes[0] % 64, 1 + bytes[1] % 253)

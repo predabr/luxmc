@@ -47,7 +47,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		Square,
 		Star,
 		Server,
-		Package
+		Package,
+		Terminal
 	} from "lucide-svelte";
 	import { resolveProfileBanner } from "$lib/utils/curatedBanners";
 	import { getIconSrc } from "$lib/utils/icons";
@@ -760,32 +761,51 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 				<div class="flex items-center gap-2">
 					{#if isLaunching || appState.isGameRunning}
-						<div class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-bg-elevated/90 border border-fg/[0.08] text-[11px] text-fg/70 shadow-sm">
+						{@const playingLabel = t("home.playingNow") !== "home.playingNow" ? t("home.playingNow") : uiText("ui.476e526adee711e8")}
+						<div
+							role="status"
+							class="inline-flex items-center gap-2.5 rounded-xl border border-fg/[0.1] bg-bg-elevated/95 px-3 py-1.5 text-xs shadow-sm"
+						>
 							{#if isLaunching}
-								<span class="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.8)]"></span>
-								<span class="text-amber-300 font-bold">{launchStatusText || "Iniciando..."}</span>
+								<span class="h-2 w-2 shrink-0 rounded-full bg-warning animate-pulse" aria-hidden="true"></span>
+								<span class="max-w-[220px] truncate font-medium text-fg-muted">
+									{launchStatusText || uiText("instanceSettingsNav.startingGame")}
+								</span>
 							{:else}
-								<span class="w-2 h-2 rounded-full bg-brand-500 shadow-[0_0_6px_rgba(59,130,246,0.8)]"></span>
-								<span class="text-brand-500 font-bold">{uiText("ui.476e526adee711e8")} {appState.activeGameDetails?.name || "Minecraft"}</span>
+								<span class="h-2 w-2 shrink-0 rounded-full bg-success animate-pulse" aria-hidden="true"></span>
+								<span class="inline-flex min-w-0 items-center gap-1.5">
+									<span class="font-medium text-fg-muted">{playingLabel}</span>
+									<span class="max-w-[180px] truncate font-semibold text-fg">
+										{appState.activeGameDetails?.name || "Minecraft"}
+									</span>
+								</span>
+								<span class="h-3.5 w-px bg-fg/[0.1]" aria-hidden="true"></span>
+								<a
+									href="/logs"
+									onpointerenter={() => preloadRoute("/logs")}
+									class="inline-flex h-6 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-fg-muted transition-colors hover:bg-fg/[0.07] hover:text-fg"
+									title={uiText("ui.87ec6e29dbf3075c")}
+								>
+									<Terminal class="h-3 w-3" />
+									<span>{uiText("nav.logs")}</span>
+								</a>
+								<button
+									type="button"
+									disabled={appState.isStopping}
+									onclick={handleStopGame}
+									class="inline-flex h-6 cursor-pointer items-center gap-1 rounded-lg border border-danger/25 bg-danger/10 px-2 text-[11px] font-semibold text-danger transition-colors hover:bg-danger/18 disabled:opacity-50"
+									title={uiText("ui.6e69939266949462")}
+								>
+									{#if appState.isStopping}
+										<Loader2 class="h-3 w-3 animate-spin" />
+										<span>{uiText("ui.ea90df15a5385905")}</span>
+									{:else}
+										<Square class="h-2.5 w-2.5 fill-current" />
+										<span>{uiText("ui.d36c5e504eb7c04c")}</span>
+									{/if}
+								</button>
 							{/if}
 						</div>
-					{/if}
-					{#if appState.isGameRunning}
-						<button
-							type="button"
-							disabled={appState.isStopping}
-							onclick={handleStopGame}
-							class={launcherButton({ variant: "danger", size: "sm", class: "flex items-center gap-1.5 disabled:opacity-50" })}
-							title={uiText("ui.6e69939266949462")}
-						>
-							{#if appState.isStopping}
-								<Loader2 class="w-3.5 h-3.5 animate-spin" />
-								<span>{uiText("ui.ea90df15a5385905")}</span>
-							{:else}
-								<Square class="w-3.5 h-3.5 fill-current" />
-								<span>{uiText("ui.e4027f055ce88dd0")}</span>
-							{/if}
-						</button>
 					{/if}
 				</div>
 			</header>
@@ -812,14 +832,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							<a
 								href={`/instances/${heroInst.id}`}
 								onpointerenter={() => preloadRoute(`/instances/${heroInst.id}`)}
-								class="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-fg/[0.1] bg-bg-subtle/80 shadow-soft transition-transform duration-150 hover:scale-[1.03]"
+								class="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[14px] border border-fg/[0.1] bg-bg-subtle/80 shadow-soft transition-transform duration-150 hover:scale-[1.03]"
 							>
 								<img
 									src={heroIconSrc}
 									alt={heroInst.name}
 									decoding="async"
-									class={heroIsPixel ? "h-12 w-12 object-contain [image-rendering:pixelated]" : "h-full w-full object-cover"}
-									onerror={(e) => { (e.currentTarget as HTMLImageElement).src = "/grass_block.png"; }}
+									class={heroIsPixel ? "h-full w-full p-1.5 object-contain [image-rendering:pixelated]" : "h-full w-full object-cover"}
+									onerror={(e) => { (e.currentTarget as HTMLImageElement).src = "/grass_block.png"; (e.currentTarget as HTMLImageElement).className = "h-full w-full p-1.5 object-contain [image-rendering:pixelated]"; }}
 								/>
 							</a>
 							<div class="min-w-0 space-y-1">
@@ -935,9 +955,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							<button
 								type="button"
 								onclick={() => showCreateModal = true}
-								class={launcherButton({ variant: "primary", size: "sm", class: "" })}
+								class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border border-brand-400/40 bg-brand-500 px-3.5 text-xs font-bold text-brand-foreground shadow-sm transition-[background-color,border-color,transform] duration-150 hover:-translate-y-0.5 hover:border-brand-300/65 hover:bg-brand-400 active:scale-[0.98]"
 							>
-								{uiText("ui.8f652a01b5f78123")}
+								<Plus class="h-4 w-4 stroke-[2.5]" />
+								<span>{uiText("ui.8f652a01b5f78123")}</span>
 							</button>
 						</div>
 					{:else}
@@ -947,20 +968,20 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								{@const instIconSrc = getIconSrc(inst.icon)}
 								<div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-bg-elevated/95 hover:bg-bg-elevated border border-fg/[0.08] hover:border-brand-400/35 transition-[background-color,border-color,transform] duration-150 hover:-translate-y-0.5 group shadow-sm">
 									<a href={`/instances/${inst.id}`} onpointerenter={() => preloadRoute(`/instances/${inst.id}`)} class="flex flex-1 items-center gap-3.5 min-w-[220px] rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
-										<div class="w-12 h-12 rounded-xl overflow-hidden shrink-0 flex items-center justify-center shadow-inner {instIconSrc !== '/grass_block.png' ? 'bg-bg-subtle border border-fg/[0.08]' : tileCol.bg}">
+										<div class="w-12 h-12 rounded-[12px] overflow-hidden shrink-0 flex items-center justify-center shadow-inner {instIconSrc !== '/grass_block.png' ? 'bg-bg-subtle border border-fg/[0.08]' : tileCol.bg}">
 											{#if instIconSrc !== '/grass_block.png'}
 												{@const listIsPixel = instIconSrc.includes("bedrock_block") || instIconSrc.includes("/branding/loaders/fabric") || instIconSrc.includes("/branding/loaders/neoforge")}
 												<img loading="eager" decoding="async"
 													src={instIconSrc}
 													alt={inst.name}
-													class={listIsPixel ? "w-full h-full object-contain p-1.5 [image-rendering:pixelated]" : "w-full h-full object-cover"}
-													onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; (e.currentTarget as HTMLImageElement).className = 'w-10 h-10 object-contain drop-shadow'; }}
+													class={listIsPixel ? "h-full w-full object-contain p-1.5 [image-rendering:pixelated]" : "h-full w-full object-cover"}
+													onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; (e.currentTarget as HTMLImageElement).className = 'h-full w-full p-1.5 object-contain [image-rendering:pixelated]'; }}
 												/>
 											{:else}
 												<img loading="eager" decoding="async"
 													src="/grass_block.png"
 													alt={inst.name}
-													class="w-10 h-10 object-contain drop-shadow"
+													class="h-full w-full p-1.5 object-contain [image-rendering:pixelated]"
 												/>
 											{/if}
 										</div>
@@ -1135,10 +1156,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						<button
 							type="button"
 							onclick={() => showCreateModal = true}
-							class={launcherButton({ variant: "primary", size: "sm", class: "flex items-center gap-1.5 shrink-0" })}
+							class="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-[10px] border border-brand-400/40 bg-brand-500 px-3.5 text-xs font-bold text-brand-foreground shadow-sm transition-[background-color,border-color,transform] duration-150 hover:-translate-y-0.5 hover:border-brand-300/65 hover:bg-brand-400 active:scale-[0.98]"
 						>
-							<Plus class="w-4 h-4 stroke-[3]" />
-							<span class="font-bold">{t("library.newInstance")}</span>
+							<Plus class="h-4 w-4 stroke-[2.5]" />
+							<span>{t("library.newInstance")}</span>
 						</button>
 					</div>
 
@@ -1206,9 +1227,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
                                     class="library-folder-card h-full w-full min-h-[232px] rounded-2xl border p-5 text-center shadow-soft transition-[background-color,border-color,transform] duration-150 {groupHover === folder ? 'border-brand-500 bg-brand-500/10' : 'border-fg/[0.08] bg-bg-elevated/95 hover:border-brand-400/40 hover:bg-bg-elevated'}"
                                     disabled={!!movingProfile} ondragover={event => { if (event.dataTransfer?.types.includes('application/x-luxmc-instance')) { event.preventDefault(); groupHover=folder; event.dataTransfer.dropEffect='move'; } }}
                                     ondragleave={() => groupHover=null} ondrop={event => dropIntoGroup(event,folder)} onclick={() => selectedGroup=folder}>
-                                    <div class="relative mx-auto flex h-28 w-28 items-center justify-center overflow-hidden rounded-2xl bg-brand-500/10">
+                                    <div class="relative mx-auto flex h-28 w-28 items-center justify-center overflow-hidden rounded-[14px] bg-brand-500/10">
                                         <FolderOpen class="h-16 w-16 text-brand-400" />
-                                        {#if folderImage(folder)}<img data-folder-image src={folderImage(folder)} alt="" loading="eager" decoding="async" class="absolute inset-0 h-full w-full rounded-2xl bg-bg-elevated object-contain" onload={event => { (event.currentTarget as HTMLImageElement).style.visibility='visible'; }} onerror={event => { (event.currentTarget as HTMLImageElement).style.visibility='hidden'; }} />{/if}
+                                        {#if folderImage(folder)}<img data-folder-image src={folderImage(folder)} alt="" loading="eager" decoding="async" class="absolute inset-0 h-full w-full bg-bg-elevated object-cover" onload={event => { (event.currentTarget as HTMLImageElement).style.visibility='visible'; }} onerror={event => { (event.currentTarget as HTMLImageElement).style.visibility='hidden'; }} />{/if}
                                     </div>
                                     <span class="mt-5 block line-clamp-2 text-base font-bold text-fg">{folder}</span>
                                     <span class="mt-2 block text-xs text-fg-muted">{groupMembers(folder).length} · {uiText('library.folderItems')}</span>
@@ -1254,13 +1275,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								</button>
 
 								<div class="w-full flex-1 flex items-center justify-center relative my-2">
-									<div class="home-instance-icon w-28 h-28 rounded-2xl flex items-center justify-center overflow-hidden {cardIconSrc !== '/grass_block.png' ? 'bg-bg-subtle border border-fg/[0.08]' : tileCol.bg}">
+									<div class="home-instance-icon w-28 h-28 rounded-[14px] flex items-center justify-center overflow-hidden {cardIconSrc !== '/grass_block.png' ? 'bg-bg-subtle border border-fg/[0.08]' : tileCol.bg}">
 										{#if cardIconSrc !== '/grass_block.png'}
 											{@const tileIsPixel = cardIconSrc.includes("bedrock_block") || cardIconSrc.includes("/branding/loaders/fabric") || cardIconSrc.includes("/branding/loaders/neoforge")}
 											<img loading="eager" decoding="async"
 												src={cardIconSrc}
 												alt={inst.name}
-												class={tileIsPixel ? "w-full h-full object-contain p-2.5 [image-rendering:pixelated]" : "w-full h-full object-cover"}
+												class={tileIsPixel ? "h-full w-full object-contain p-2.5 [image-rendering:pixelated]" : "h-full w-full object-cover"}
 												onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; (e.currentTarget as HTMLImageElement).className = 'w-24 h-24 object-contain drop-shadow-md'; }}
 											/>
 										{:else}

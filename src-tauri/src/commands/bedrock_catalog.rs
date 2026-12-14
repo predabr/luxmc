@@ -205,6 +205,7 @@ pub(super) async fn deploy(path: PathBuf, version: String, channel: String) -> A
     #[cfg(not(windows))] { let _=(path,version,channel); Err(AppError::InvalidState("A edição Bedrock para PC requer Windows".into())) }
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 fn deployment_path(path: &std::path::Path) -> String {
     let value=path.to_string_lossy();
     if let Some(network)=value.strip_prefix(r"\\?\UNC\") {format!(r"\\{network}")}
@@ -281,6 +282,7 @@ fn validate_appx(path: &std::path::Path, version: &str, channel: &str) -> AppRes
     }
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(super) fn backup_worlds() -> AppResult<()> {
     use sha2::{Digest, Sha256};
     let Some(local) = std::env::var_os("LOCALAPPDATA") else { return Ok(()) };

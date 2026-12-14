@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::core::mods::{
-    curseforge, ftb, ModProjectDetails, ModSearchResult, ModUpdate, ModVersion, ModrinthClient,
+    atlauncher, curseforge, ftb, technic, ModProjectDetails, ModSearchResult, ModUpdate,
+    ModVersion, ModrinthClient,
 };
 use crate::db::schema::mods::ModRow;
 use crate::error::{AppError, AppResult};
@@ -150,8 +151,12 @@ pub async fn mods_search_core(
     let modrinth_client = ModrinthClient::new(state.http.clone());
     let modpack_only = matches!(content_type.to_lowercase().as_str(), "modpack" | "modpacks" | "mod pack");
 
-    let ftb_results = if modpack_only && matches!(src.as_str(), "ftb" | "all") {
-        tokio::time::timeout(Duration::from_millis(6000), async {
+    if !modpack_only && matches!(src.as_str(), "ftb" | "atlauncher" | "technic") {
+        return Ok(Vec::new());
+    }
+
+    if modpack_only && src == "ftb" {
+        let ftb_results = tokio::time::timeout(Duration::from_millis(6000), async {
             ftb::search(&state.http, &query, &mc_version, loader.as_deref(), category.as_deref(), limit, offset, Some(sort)).await
         })
         .await
@@ -162,18 +167,55 @@ pub async fn mods_search_core(
         .unwrap_or_else(|e| {
             tracing::warn!(error = %e, "Feed The Beast search failed");
             Vec::new()
-        })
-    } else {
-        Vec::new()
-    };
-
-    if modpack_only && src == "ftb" {
+        });
         let sorted = rank_results(ftb_results, sort, limit);
-        cache.insert(cache_key, (Instant::now(), sorted.clone()));
+        if !sorted.is_empty() {
+            cache.insert(cache_key, (Instant::now(), sorted.clone()));
+        }
         return Ok(sorted);
     }
 
-    let (modrinth_results, curseforge_results) = match src.as_str() {
+    if modpack_only && src == "atlauncher" {
+        let mut atl_results = tokio::time::timeout(Duration::from_millis(6000), async {
+            atlauncher::search(&state.http, &query, &mc_version, limit, offset, Some(sort)).await
+        })
+        .await
+        .unwrap_or_else(|_| {
+            tracing::warn!("ATLauncher search timed out");
+            Ok(Vec::new())
+        })
+        .unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "ATLauncher search failed");
+            Vec::new()
+        });
+        atl_results.truncate(limit as usize);
+        if !atl_results.is_empty() {
+            cache.insert(cache_key, (Instant::now(), atl_results.clone()));
+        }
+        return Ok(atl_results);
+    }
+
+    if modpack_only && src == "technic" {
+        let mut technic_results = tokio::time::timeout(Duration::from_millis(6000), async {
+            technic::search(&state.http, &query, limit, offset).await
+        })
+        .await
+        .unwrap_or_else(|_| {
+            tracing::warn!("Technic search timed out");
+            Ok(Vec::new())
+        })
+        .unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "Technic search failed");
+            Vec::new()
+        });
+        technic_results.truncate(limit as usize);
+        if !technic_results.is_empty() {
+            cache.insert(cache_key, (Instant::now(), technic_results.clone()));
+        }
+        return Ok(technic_results);
+    }
+
+    let (modrinth_results, curseforge_results, ftb_results, atl_results, technic_results) = match src.as_str() {
         "modrinth" => {
             let m = tokio::time::timeout(Duration::from_millis(7000), async {
                 modrinth_client
@@ -189,7 +231,7 @@ pub async fn mods_search_core(
                 tracing::warn!(error = %e, "Modrinth search failed");
                 Vec::new()
             });
-            (m, Vec::new())
+            (m, Vec::new(), Vec::new(), Vec::new(), Vec::new())
         }
         "curseforge" => {
             let c = tokio::time::timeout(Duration::from_millis(7000), async {
@@ -205,7 +247,7 @@ pub async fn mods_search_core(
                 tracing::warn!(error = %e, "CurseForge search failed");
                 Vec::new()
             });
-            (Vec::new(), c)
+            (Vec::new(), c, Vec::new(), Vec::new(), Vec::new())
         }
         _ => {
             tokio::join!(
@@ -239,6 +281,51 @@ pub async fn mods_search_core(
                         tracing::warn!(error = %e, "CurseForge search failed");
                         Vec::new()
                     })
+                },
+                async {
+                    if !modpack_only { return Vec::new(); }
+                    tokio::time::timeout(Duration::from_millis(6000), async {
+                        ftb::search(&state.http, &query, &mc_version, loader.as_deref(), category.as_deref(), limit, offset, Some(sort)).await
+                    })
+                    .await
+                    .unwrap_or_else(|_| {
+                        tracing::warn!("Feed The Beast search timed out");
+                        Ok(Vec::new())
+                    })
+                    .unwrap_or_else(|e| {
+                        tracing::warn!(error = %e, "Feed The Beast search failed");
+                        Vec::new()
+                    })
+                },
+                async {
+                    if !modpack_only { return Vec::new(); }
+                    tokio::time::timeout(Duration::from_millis(6000), async {
+                        atlauncher::search(&state.http, &query, &mc_version, limit, offset, Some(sort)).await
+                    })
+                    .await
+                    .unwrap_or_else(|_| {
+                        tracing::warn!("ATLauncher search timed out");
+                        Ok(Vec::new())
+                    })
+                    .unwrap_or_else(|e| {
+                        tracing::warn!(error = %e, "ATLauncher search failed");
+                        Vec::new()
+                    })
+                },
+                async {
+                    if !modpack_only { return Vec::new(); }
+                    tokio::time::timeout(Duration::from_millis(6000), async {
+                        technic::search(&state.http, &query, limit, offset).await
+                    })
+                    .await
+                    .unwrap_or_else(|_| {
+                        tracing::warn!("Technic search timed out");
+                        Ok(Vec::new())
+                    })
+                    .unwrap_or_else(|e| {
+                        tracing::warn!(error = %e, "Technic search failed");
+                        Vec::new()
+                    })
                 }
             )
         }
@@ -247,6 +334,9 @@ pub async fn mods_search_core(
     tracing::info!(
         modrinth_count = modrinth_results.len(),
         curseforge_count = curseforge_results.len(),
+        ftb_count = ftb_results.len(),
+        atlauncher_count = atl_results.len(),
+        technic_count = technic_results.len(),
         query = %query,
         offset = %offset,
         content_type = %content_type,
@@ -258,6 +348,8 @@ pub async fn mods_search_core(
     let mut combined = modrinth_results;
     combined.extend(curseforge_results);
     combined.extend(ftb_results);
+    combined.extend(atl_results);
+    combined.extend(technic_results);
     let combined = rank_results(dedup_results(combined), sort, limit);
 
     if !combined.is_empty() {
@@ -318,6 +410,8 @@ pub async fn mods_versions_core(
             curseforge::get_mod_versions(&state.http, &project_id, &mc_version).await
         }
         "ftb" => ftb::versions(&state.http, &project_id, &mc_version).await,
+        "atlauncher" => atlauncher::versions(&state.http, &project_id, &mc_version).await,
+        "technic" => technic::versions(&state.http, &project_id, &mc_version).await,
         _ => {
             let modrinth_client = ModrinthClient::new(state.http.clone());
             modrinth_client.get_mod_versions(&project_id, &mc_version).await
@@ -346,7 +440,7 @@ pub struct ModVersionHistoryPage {
 }
 
 pub async fn mods_version_history_core(state: &AppState, project_id: String, source: String, offset: u32) -> AppResult<ModVersionHistoryPage> {
-    if project_id.is_empty() || !project_id.chars().all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_') {
+    if project_id.is_empty() || project_id.contains("..") || !project_id.chars().all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_' || character == '.') {
         return Err(AppError::InvalidInput("Projeto inválido".into()));
     }
     let (versions, next_offset) = match source.as_str() {
@@ -361,6 +455,20 @@ pub async fn mods_version_history_core(state: &AppState, project_id: String, sou
         "ftb" => {
             if offset > 1000 { return Err(AppError::InvalidInput("Página inválida".into())); }
             let versions = ftb::versions(&state.http, &project_id, "").await?;
+            let next = offset as usize + 50;
+            let more = next < versions.len();
+            (versions.into_iter().skip(offset as usize).take(50).collect(), more.then_some(next as u32))
+        },
+        "atlauncher" => {
+            if offset > 1000 { return Err(AppError::InvalidInput("Página inválida".into())); }
+            let versions = atlauncher::versions(&state.http, &project_id, "").await?;
+            let next = offset as usize + 50;
+            let more = next < versions.len();
+            (versions.into_iter().skip(offset as usize).take(50).collect(), more.then_some(next as u32))
+        },
+        "technic" => {
+            if offset > 1000 { return Err(AppError::InvalidInput("Página inválida".into())); }
+            let versions = technic::versions(&state.http, &project_id, "").await?;
             let next = offset as usize + 50;
             let more = next < versions.len();
             (versions.into_iter().skip(offset as usize).take(50).collect(), more.then_some(next as u32))
@@ -382,13 +490,15 @@ pub async fn mods_project_details_core(
     source: Option<String>,
 ) -> AppResult<ModProjectDetails> {
     let src = source.as_deref().unwrap_or("modrinth");
-    if src == "curseforge" {
-        curseforge::get_mod_details(&state.http, &project_id).await
-    } else if src == "ftb" {
-        ftb::details(&state.http, &project_id).await
-    } else {
-        let client = ModrinthClient::new(state.http.clone());
-        client.get_project_details(&project_id).await
+    match src {
+        "curseforge" => curseforge::get_mod_details(&state.http, &project_id).await,
+        "ftb" => ftb::details(&state.http, &project_id).await,
+        "atlauncher" => atlauncher::details(&state.http, &project_id).await,
+        "technic" => technic::details(&state.http, &project_id).await,
+        _ => {
+            let client = ModrinthClient::new(state.http.clone());
+            client.get_project_details(&project_id).await
+        }
     }
 }
 
@@ -403,6 +513,9 @@ pub async fn mods_project_details(
 }
 
 pub async fn mods_changelog_core(state: &AppState, project_id: String, version_id: String, source: String) -> AppResult<String> {
+    if source == "atlauncher" || source == "technic" {
+        return Ok(String::new());
+    }
     if [&project_id, &version_id].iter().any(|value| value.is_empty() || value.len() > 80 || !value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')) {
         return Err(crate::error::AppError::InvalidInput("Identificador de versão inválido".into()));
     }

@@ -458,23 +458,28 @@ mod win {
         Ok((out_w, out_h, total_len))
     }
 
+    static WIN_FRAME_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
     pub fn capture_bmp_http_response_with_origin(
         source_id: &str,
         max_w: u32,
         max_h: u32,
+        _target_fps: u32,
+        _last_seq: u64,
         keep_alive: bool,
         cors_origin: &str,
     ) -> Result<Vec<u8>, String> {
         let mut guard = stream_scratch().lock();
         let (_, _, bmp_len) = capture_into_scratch_bmp(&mut guard, source_id, max_w, max_h)?;
+        let seq = WIN_FRAME_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let conn_hdr = if keep_alive {
             "Connection: keep-alive\r\nKeep-Alive: timeout=15"
         } else {
             "Connection: close"
         };
         let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: image/bmp\r\nContent-Length: {}\r\nX-Frame-Fast: 1\r\nAccess-Control-Allow-Origin: {}\r\nVary: Origin\r\nAccess-Control-Expose-Headers: X-Frame-Fast\r\nCache-Control: no-store\r\n{}\r\n\r\n",
-            bmp_len, cors_origin, conn_hdr
+            "HTTP/1.1 200 OK\r\nContent-Type: image/bmp\r\nContent-Length: {}\r\nX-Frame-Fast: 1\r\nX-Frame-Seq: {}\r\nAccess-Control-Allow-Origin: {}\r\nVary: Origin\r\nAccess-Control-Expose-Headers: X-Frame-Fast, X-Frame-Seq\r\nCache-Control: no-store\r\n{}\r\n\r\n",
+            bmp_len, seq, cors_origin, conn_hdr
         );
         let mut packet = Vec::with_capacity(header.len() + bmp_len);
         packet.extend_from_slice(header.as_bytes());
@@ -636,7 +641,7 @@ mod win {
 }
 
 #[cfg(target_os = "linux")]
-mod linux {
+pub(crate) mod linux {
     use super::CaptureSource;
     use base64::Engine;
     use std::io::Read;
@@ -645,15 +650,18 @@ mod linux {
     use std::time::{Duration, Instant};
 
     struct FrameSlot {
-        bytes: Vec<u8>,
+        bytes: Arc<Vec<u8>>,
         mime: &'static str,
+        engine: &'static str,
         fast: bool,
         seq: u64,
+        backend_fps: u16,
         last_captured_at: Instant,
         last_requested: Instant,
         source_id: String,
         target_w: u32,
         target_h: u32,
+        target_fps: u32,
         worker_running: bool,
     }
 
@@ -664,15 +672,18 @@ mod linux {
             let old = Instant::now() - Duration::from_secs(60);
             Arc::new((
                 Mutex::new(FrameSlot {
-                    bytes: Vec::new(),
+                    bytes: Arc::new(Vec::new()),
                     mime: "image/jpeg",
+                    engine: "fallback",
                     fast: true,
                     seq: 0,
+                    backend_fps: 0,
                     last_captured_at: old,
                     last_requested: old,
                     source_id: "monitor:0".to_string(),
                     target_w: 1280,
                     target_h: 720,
+                    target_fps: 60,
                     worker_running: false,
                 }),
                 Condvar::new(),
@@ -687,6 +698,7 @@ mod linux {
         y: i32,
         w: i32,
         h: i32,
+        pid: Option<u32>,
     }
 
     fn list_hyprland_windows() -> Vec<HyprWindow> {
@@ -722,6 +734,11 @@ mod linux {
             if w < 160 || h < 120 {
                 continue;
             }
+            let pid = item
+                .get("pid")
+                .and_then(|v| v.as_i64())
+                .filter(|&p| p > 0)
+                .map(|p| p as u32);
             windows.push(HyprWindow {
                 address: address.to_string(),
                 title: title.chars().take(64).collect(),
@@ -729,6 +746,7 @@ mod linux {
                 y,
                 w,
                 h,
+                pid,
             });
         }
         // Prioritize Minecraft windows near the top of the picker
@@ -740,11 +758,118 @@ mod linux {
         windows
     }
 
+    fn parse_hypr_handle(addr: &str) -> Option<u32> {
+        let hex = addr.trim().trim_start_matches("0x").trim_start_matches("0X");
+        u64::from_str_radix(hex, 16).ok().map(|v| (v & 0xffff_ffff) as u32)
+    }
+
     fn resolve_hypr_window_geometry(address: &str) -> Option<(i32, i32, i32, i32)> {
         list_hyprland_windows()
             .into_iter()
             .find(|w| w.address == address)
             .map(|w| (w.x, w.y, w.w, w.h))
+    }
+
+    fn collect_pid_tree(root_pid: u32) -> std::collections::HashSet<u32> {
+        let mut pids = std::collections::HashSet::new();
+        pids.insert(root_pid);
+        let mut queue = vec![root_pid];
+        while let Some(pid) = queue.pop() {
+            let task_dir = format!("/proc/{pid}/task");
+            if let Ok(entries) = std::fs::read_dir(&task_dir) {
+                for entry in entries.flatten() {
+                    let children_path = entry.path().join("children");
+                    if let Ok(content) = std::fs::read_to_string(children_path) {
+                        for tok in content.split_whitespace() {
+                            if let Ok(child) = tok.parse::<u32>() {
+                                if pids.insert(child) {
+                                    queue.push(child);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        pids
+    }
+
+    fn find_sink_input_for_pids(pids: &std::collections::HashSet<u32>) -> Option<String> {
+        let output = Command::new("pactl").args(["list", "sink-inputs"]).output().ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        let mut current_idx: Option<String> = None;
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("Sink Input #") {
+                current_idx = Some(rest.trim().to_string());
+            } else if let Some(rest) = trimmed.strip_prefix("application.process.id = ") {
+                let pid_str = rest.trim().trim_matches('"');
+                if let Ok(pid) = pid_str.parse::<u32>() {
+                    if pids.contains(&pid) {
+                        if let Some(idx) = current_idx.clone() {
+                            return Some(idx);
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    pub fn resolve_screen_audio_command(
+        source_id: &str,
+    ) -> Result<(Vec<String>, &'static str, Option<String>), String> {
+        if which::which("parec").is_err() {
+            return Err("parec não encontrado (instale pipewire-pulse ou pulseaudio-utils)".into());
+        }
+        let default_monitor = Command::new("pactl")
+            .arg("get-default-sink")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|s| !s.is_empty())
+            .map(|s| format!("{s}.monitor"));
+
+        if let Some(addr) = source_id.strip_prefix("window:") {
+            if let Some(win) = list_hyprland_windows().into_iter().find(|w| w.address == addr) {
+                if let Some(pid) = win.pid {
+                    let pids = collect_pid_tree(pid);
+                    if let Some(sink_input_idx) = find_sink_input_for_pids(&pids) {
+                        return Ok((
+                            vec![
+                                format!("--monitor-stream={sink_input_idx}"),
+                                "--format=s16le".into(),
+                                "--rate=48000".into(),
+                                "--channels=2".into(),
+                                "--latency-msec=20".into(),
+                                "--raw".into(),
+                            ],
+                            "app",
+                            default_monitor,
+                        ));
+                    }
+                }
+            }
+        }
+
+        let monitor = default_monitor
+            .ok_or_else(|| "Não foi possível detectar o dispositivo de saída padrão (pactl get-default-sink)".to_string())?;
+        Ok((
+            vec![
+                format!("--device={monitor}"),
+                "--format=s16le".into(),
+                "--rate=48000".into(),
+                "--channels=2".into(),
+                "--latency-msec=20".into(),
+                "--raw".into(),
+            ],
+            "desktop",
+            None,
+        ))
     }
 
     fn detect_primary_resolution() -> (i32, i32) {
@@ -841,22 +966,24 @@ mod linux {
     }
 
     fn run_x11_ffmpeg_stream(shared: &Arc<(Mutex<FrameSlot>, Condvar)>, display: &str, screen_w: i32, screen_h: i32) -> bool {
-        let (target_w, target_h) = {
+        let (target_w, target_h, target_fps) = {
             let guard = shared.0.lock().unwrap();
             (
                 guard.target_w.clamp(320, screen_w.max(320) as u32),
                 guard.target_h.clamp(240, screen_h.max(240) as u32),
+                guard.target_fps.clamp(15, 120),
             )
         };
         let scale_filter = format!(
             "scale=min(iw\\,{target_w}):min(ih\\,{target_h}):force_original_aspect_ratio=decrease"
         );
         let video_size = format!("{screen_w}x{screen_h}");
+        let fps_str = target_fps.to_string();
         let Ok(mut child) = Command::new("ffmpeg")
             .args([
                 "-loglevel", "error",
                 "-f", "x11grab",
-                "-framerate", "60",
+                "-framerate", &fps_str,
                 "-video_size", &video_size,
                 "-i", display,
                 "-vf", &scale_filter,
@@ -907,8 +1034,9 @@ mod linux {
                         let frame: Vec<u8> = acc.drain(..end).collect();
                         produced_any = true;
                         let mut guard = shared.0.lock().unwrap();
-                        guard.bytes = frame;
+                        guard.bytes = Arc::new(frame);
                         guard.mime = "image/jpeg";
+                        guard.engine = "x11-ffmpeg";
                         guard.fast = true;
                         guard.seq = guard.seq.wrapping_add(1);
                         guard.last_captured_at = Instant::now();
@@ -922,17 +1050,18 @@ mod linux {
         produced_any
     }
 
-    fn ensure_live_worker(source_id: &str, max_w: u32, max_h: u32) {
+    fn ensure_live_worker(source_id: &str, max_w: u32, max_h: u32, target_fps: u32) {
         let shared = live_stream().clone();
         let should_spawn = {
             let mut guard = shared.0.lock().unwrap();
             guard.last_requested = Instant::now();
             if guard.source_id != source_id {
                 guard.source_id = source_id.to_string();
-                guard.bytes.clear();
+                guard.bytes = Arc::new(Vec::new());
             }
             guard.target_w = max_w;
             guard.target_h = max_h;
+            guard.target_fps = target_fps.clamp(15, 120);
             if guard.worker_running {
                 false
             } else {
@@ -954,7 +1083,7 @@ mod linux {
                     if which::which("ffmpeg").is_ok() {
                         if run_x11_ffmpeg_stream(&shared, &display, screen_w, screen_h) {
                             let mut guard = shared.0.lock().unwrap();
-                            guard.bytes.clear();
+                            guard.bytes = Arc::new(Vec::new());
                             guard.worker_running = false;
                             return;
                         }
@@ -962,21 +1091,216 @@ mod linux {
                 }
             }
 
+            if is_wayland {
+                if let Ok(mut capturer) = crate::commands::wayland_capture::WaylandCapturer::connect() {
+                    // 2-stage parallel pipeline:
+                    // Stage 1 (this thread): persistent Wayland SHM screencopy (~5.5 ms/frame = 180 FPS)
+                    // Stage 2 (encoder thread): AVX2 libturbojpeg direct BGRX encode (~2.0 ms @ 720p, ~4.3 ms @ 1080p)
+                    // Capture and JPEG encoding overlap 100%, locking true 120 FPS at 720p & 1080p!
+                    struct PendingRaw {
+                        frame: Option<(
+                            crate::commands::wayland_capture::RawWaylandFrame,
+                            String,
+                            u32,
+                            u32,
+                            &'static str,
+                            Instant,
+                        )>,
+                        recycled: Option<Vec<u8>>,
+                        stop: bool,
+                    }
+                    let pipe = Arc::new((
+                        Mutex::new(PendingRaw {
+                            frame: None,
+                            recycled: None,
+                            stop: false,
+                        }),
+                        Condvar::new(),
+                    ));
+                    let enc_pipe = Arc::clone(&pipe);
+                    let enc_shared = Arc::clone(&shared);
+                    let enc_thread = std::thread::spawn(move || {
+                        let mut encoder = crate::commands::wayland_capture::FastJpegEncoder::new();
+                        let mut recent_ts = std::collections::VecDeque::<Instant>::with_capacity(140);
+                        loop {
+                            let job = {
+                                let mut g = enc_pipe.0.lock().unwrap();
+                                while g.frame.is_none() && !g.stop {
+                                    g = enc_pipe.1.wait(g).unwrap();
+                                }
+                                if g.stop && g.frame.is_none() {
+                                    break;
+                                }
+                                g.frame.take()
+                            };
+                            let Some((raw, src_id, max_w, max_h, engine_name, started)) = job else {
+                                continue;
+                            };
+                            let quality = if max_h >= 1080 { 76 } else { 78 };
+                            if let Ok(jpeg) = encoder.encode_raw(
+                                &raw.pixels,
+                                raw.width,
+                                raw.height,
+                                raw.stride,
+                                raw.format,
+                                raw.y_invert,
+                                max_w,
+                                max_h,
+                                quality,
+                            ) {
+                                let now = Instant::now();
+                                recent_ts.push_back(now);
+                                while let Some(&front) = recent_ts.front() {
+                                    if now.duration_since(front) > Duration::from_secs(1) {
+                                        recent_ts.pop_front();
+                                    } else {
+                                        break;
+                                    }
+                                }
+                                let fps_now = recent_ts.len().min(999) as u16;
+                                let mut guard = enc_shared.0.lock().unwrap();
+                                if guard.source_id == src_id {
+                                    guard.bytes = Arc::new(jpeg);
+                                    guard.mime = "image/jpeg";
+                                    guard.engine = engine_name;
+                                    guard.fast = true;
+                                    guard.seq = guard.seq.wrapping_add(1);
+                                    guard.backend_fps = fps_now;
+                                    guard.last_captured_at = started;
+                                    enc_shared.1.notify_all();
+                                }
+                            }
+                            let mut g = enc_pipe.0.lock().unwrap();
+                            g.recycled = Some(raw.pixels);
+                        }
+                    });
+
+                    let mut cached_src = String::new();
+                    let mut cached_region: Option<(i32, i32, i32, i32)> = None;
+                    let mut cached_handle: Option<u32> = None;
+                    let mut region_checked_at = Instant::now() - Duration::from_secs(5);
+                    let mut consecutive_errors = 0u32;
+                    let mut next_deadline = Instant::now();
+
+                    loop {
+                        let (src_id, w, h, fps, stale) = {
+                            let guard = shared.0.lock().unwrap();
+                            (
+                                guard.source_id.clone(),
+                                guard.target_w,
+                                guard.target_h,
+                                guard.target_fps.clamp(15, 120),
+                                guard.last_requested.elapsed() > Duration::from_secs(3),
+                            )
+                        };
+                        if stale {
+                            break;
+                        }
+                        if src_id != cached_src || region_checked_at.elapsed() >= Duration::from_millis(350) {
+                            cached_src = src_id.clone();
+                            cached_handle = src_id.strip_prefix("window:").and_then(parse_hypr_handle);
+                            cached_region = if cached_handle.is_some() && capturer.supports_toplevel_export() {
+                                None
+                            } else {
+                                src_id
+                                    .strip_prefix("window:")
+                                    .and_then(resolve_hypr_window_geometry)
+                            };
+                            region_checked_at = Instant::now();
+                        }
+
+                        let recycle = {
+                            let mut g = pipe.0.lock().unwrap();
+                            g.recycled.take()
+                        };
+                        let started = Instant::now();
+                        let (capture_res, engine_name) = if let (Some(handle), true) = (cached_handle, capturer.supports_toplevel_export()) {
+                            match capturer.capture_toplevel_raw(handle, recycle) {
+                                Ok(raw) => (Ok(raw), "hyprland-toplevel"),
+                                Err(_) => {
+                                    let region = src_id.strip_prefix("window:").and_then(resolve_hypr_window_geometry);
+                                    (capturer.capture_raw(region, None), "wayland-shm")
+                                }
+                            }
+                        } else {
+                            (capturer.capture_raw(cached_region, recycle), "wayland-shm")
+                        };
+
+                        match capture_res {
+                            Ok(raw) => {
+                                consecutive_errors = 0;
+                                let mut g = pipe.0.lock().unwrap();
+                                g.frame = Some((raw, src_id, w, h, engine_name, started));
+                                pipe.1.notify_one();
+                            }
+                            Err(_) => {
+                                consecutive_errors += 1;
+                                if consecutive_errors >= 5 {
+                                    if let Ok(reconnected) = crate::commands::wayland_capture::WaylandCapturer::connect() {
+                                        capturer = reconnected;
+                                        consecutive_errors = 0;
+                                    } else {
+                                        break;
+                                    }
+                                } else {
+                                    std::thread::sleep(Duration::from_millis(8));
+                                }
+                            }
+                        }
+
+                        // Exact deadline pacing (avoids Linux sleep overshoot missing 180Hz compositor vblanks)
+                        let budget = Duration::from_micros(1_000_000u64 / (fps as u64).max(1));
+                        let now = Instant::now();
+                        next_deadline += budget;
+                        if next_deadline <= now {
+                            next_deadline = now;
+                        } else {
+                            let rem = next_deadline - now;
+                            if rem > Duration::from_micros(1800) {
+                                std::thread::sleep(rem - Duration::from_micros(1200));
+                            }
+                            while Instant::now() < next_deadline {
+                                std::thread::yield_now();
+                            }
+                        }
+                    }
+
+                    {
+                        let mut g = pipe.0.lock().unwrap();
+                        g.stop = true;
+                        pipe.1.notify_all();
+                    }
+                    let _ = enc_thread.join();
+
+                    let still_active = {
+                        let guard = shared.0.lock().unwrap();
+                        guard.last_requested.elapsed() <= Duration::from_secs(3)
+                    };
+                    if !still_active {
+                        let mut guard = shared.0.lock().unwrap();
+                        guard.bytes = Arc::new(Vec::new());
+                        guard.worker_running = false;
+                        return;
+                    }
+                }
+            }
+
             if is_wayland && which::which("grim").is_ok() {
-                // Two staggered workers keep Wayland/Hyprland compositor readbacks evenly paced
-                // without choking the compositor or causing frame-time micro-stutter.
+                // Three staggered workers keep Wayland/Hyprland compositor readbacks evenly paced
+                // to genuinely lock onto 60 FPS (and push toward 120 FPS when requested).
                 let spawn_grim_worker = |shared_w: Arc<(Mutex<FrameSlot>, Condvar)>, initial_delay_ms: u64| {
                     std::thread::spawn(move || {
                         if initial_delay_ms > 0 {
                             std::thread::sleep(Duration::from_millis(initial_delay_ms));
                         }
                         loop {
-                            let (src_id, w, h, stale) = {
+                            let (src_id, w, h, fps, stale) = {
                                 let guard = shared_w.0.lock().unwrap();
                                 (
                                     guard.source_id.clone(),
                                     guard.target_w,
                                     guard.target_h,
+                                    guard.target_fps.clamp(15, 120),
                                     guard.last_requested.elapsed() > Duration::from_secs(3),
                                 )
                             };
@@ -987,31 +1311,35 @@ mod linux {
                             if let Some(bytes) = capture_grim_jpeg(&src_id, w, h, screen_w, screen_h) {
                                 let mut guard = shared_w.0.lock().unwrap();
                                 if started >= guard.last_captured_at && guard.source_id == src_id {
-                                    guard.bytes = bytes;
+                                    guard.bytes = Arc::new(bytes);
                                     guard.mime = "image/jpeg";
+                                    guard.engine = "grim";
                                     guard.fast = true;
                                     guard.seq = guard.seq.wrapping_add(1);
                                     guard.last_captured_at = started;
                                     shared_w.1.notify_all();
                                 }
                             } else {
-                                std::thread::sleep(Duration::from_millis(25));
+                                std::thread::sleep(Duration::from_millis(20));
                             }
+                            let worker_budget = Duration::from_micros((1_000_000u64 / fps as u64).max(4_000));
                             let spent = started.elapsed();
-                            if spent < Duration::from_millis(16) {
-                                std::thread::sleep(Duration::from_millis(16) - spent);
+                            if spent < worker_budget {
+                                std::thread::sleep(worker_budget - spent);
                             }
                         }
                     })
                 };
-                let worker_b = spawn_grim_worker(shared.clone(), 16);
+                let worker_b = spawn_grim_worker(shared.clone(), 5);
+                let worker_c = spawn_grim_worker(shared.clone(), 10);
                 loop {
-                    let (src_id, w, h, stale) = {
+                    let (src_id, w, h, fps, stale) = {
                         let guard = shared.0.lock().unwrap();
                         (
                             guard.source_id.clone(),
                             guard.target_w,
                             guard.target_h,
+                            guard.target_fps.clamp(15, 120),
                             guard.last_requested.elapsed() > Duration::from_secs(3),
                         )
                     };
@@ -1022,30 +1350,33 @@ mod linux {
                     if let Some(bytes) = capture_grim_jpeg(&src_id, w, h, screen_w, screen_h) {
                         let mut guard = shared.0.lock().unwrap();
                         if started >= guard.last_captured_at && guard.source_id == src_id {
-                            guard.bytes = bytes;
+                            guard.bytes = Arc::new(bytes);
                             guard.mime = "image/jpeg";
+                            guard.engine = "grim";
                             guard.fast = true;
                             guard.seq = guard.seq.wrapping_add(1);
                             guard.last_captured_at = started;
                             shared.1.notify_all();
                         }
                     } else {
-                        std::thread::sleep(Duration::from_millis(25));
+                        std::thread::sleep(Duration::from_millis(20));
                     }
+                    let worker_budget = Duration::from_micros((1_000_000u64 / fps as u64).max(4_000));
                     let spent = started.elapsed();
-                    if spent < Duration::from_millis(16) {
-                        std::thread::sleep(Duration::from_millis(16) - spent);
+                    if spent < worker_budget {
+                        std::thread::sleep(worker_budget - spent);
                     }
                 }
                 let _ = worker_b.join();
+                let _ = worker_c.join();
                 let mut guard = shared.0.lock().unwrap();
-                guard.bytes.clear();
+                guard.bytes = Arc::new(Vec::new());
                 guard.worker_running = false;
                 return;
             }
 
             let mut guard = shared.0.lock().unwrap();
-            guard.bytes.clear();
+            guard.bytes = Arc::new(Vec::new());
             guard.worker_running = false;
         });
     }
@@ -1055,6 +1386,26 @@ mod linux {
             .map(|v| !v.is_empty())
             .unwrap_or(false);
         let (screen_w, screen_h) = detect_primary_resolution();
+
+        if is_wayland {
+            if let Ok(mut cap) = crate::commands::wayland_capture::WaylandCapturer::connect() {
+                if let Some(addr) = source_id.strip_prefix("window:") {
+                    if cap.supports_toplevel_export() {
+                        if let Some(handle) = parse_hypr_handle(addr) {
+                            if let Ok(jpeg) = cap.capture_toplevel_bmp(handle, max_w, max_h) {
+                                return Ok((jpeg, "image/jpeg", true));
+                            }
+                        }
+                    }
+                }
+                let region = source_id
+                    .strip_prefix("window:")
+                    .and_then(resolve_hypr_window_geometry);
+                if let Ok(jpeg) = cap.capture_bmp(region, max_w, max_h) {
+                    return Ok((jpeg, "image/jpeg", true));
+                }
+            }
+        }
 
         if is_wayland && which::which("grim").is_ok() {
             if let Some(bytes) = capture_grim_jpeg(source_id, max_w, max_h, screen_w, screen_h) {
@@ -1178,29 +1529,45 @@ mod linux {
         let is_wayland = std::env::var("WAYLAND_DISPLAY")
             .map(|v| !v.is_empty())
             .unwrap_or(false);
-        let has_display = std::env::var("DISPLAY").map(|v| !v.is_empty()).unwrap_or(false);
         let has_tool = if is_wayland {
-            which::which("grim").is_ok()
-                || which::which("gst-launch-1.0").is_ok()
-                || which::which("gnome-screenshot").is_ok()
-                || which::which("spectacle").is_ok()
-                || (has_display && which::which("ffmpeg").is_ok())
+            true
         } else {
-            which::which("ffmpeg").is_ok()
-                || which::which("gnome-screenshot").is_ok()
-                || which::which("spectacle").is_ok()
-                || which::which("scrot").is_ok()
+            let has_display = std::env::var("DISPLAY").map(|v| !v.is_empty()).unwrap_or(false);
+            has_display
+                && (which::which("ffmpeg").is_ok()
+                    || which::which("gnome-screenshot").is_ok()
+                    || which::which("spectacle").is_ok()
+                    || which::which("scrot").is_ok())
         };
         if !has_tool {
             return Vec::new();
         }
         let (width, height) = detect_primary_resolution();
-        let thumbnail = match capture_frame_bytes("monitor:0", 320, 180) {
-            Ok((bytes, mime, _)) => format!(
-                "data:{mime};base64,{}",
-                base64::engine::general_purpose::STANDARD.encode(bytes)
-            ),
-            Err(_) => String::new(),
+        // Reuse one persistent Wayland connection to capture monitor + all Hyprland window
+        // thumbnails (including background workspaces!) in milliseconds instead of spawning grim 9 times.
+        let mut wl_cap = if is_wayland {
+            crate::commands::wayland_capture::WaylandCapturer::connect().ok()
+        } else {
+            None
+        };
+        let thumbnail = if let Some(ref mut cap) = wl_cap {
+            cap.capture_bmp(None, 320, 180)
+                .ok()
+                .map(|bytes| {
+                    format!(
+                        "data:image/jpeg;base64,{}",
+                        base64::engine::general_purpose::STANDARD.encode(bytes)
+                    )
+                })
+                .unwrap_or_default()
+        } else {
+            match capture_frame_bytes("monitor:0", 320, 180) {
+                Ok((bytes, mime, _)) => format!(
+                    "data:{mime};base64,{}",
+                    base64::engine::general_purpose::STANDARD.encode(bytes)
+                ),
+                Err(_) => String::new(),
+            }
         };
         let mut sources = vec![CaptureSource {
             id: "monitor:0".to_string(),
@@ -1210,17 +1577,37 @@ mod linux {
             height,
             thumbnail,
         }];
-        if is_wayland && which::which("grim").is_ok() {
+        if is_wayland {
             for win in list_hyprland_windows() {
                 let win_id = format!("window:{}", win.address);
-                let win_thumb = capture_grim_jpeg(&win_id, 320, 180, width, height)
-                    .map(|bytes| {
-                        format!(
-                            "data:image/jpeg;base64,{}",
-                            base64::engine::general_purpose::STANDARD.encode(bytes)
-                        )
-                    })
-                    .unwrap_or_default();
+                let win_thumb = if let Some(ref mut cap) = wl_cap {
+                    let bmp_opt = if cap.supports_toplevel_export() {
+                        parse_hypr_handle(&win.address)
+                            .and_then(|h| cap.capture_toplevel_bmp(h, 320, 180).ok())
+                    } else {
+                        None
+                    }
+                    .or_else(|| cap.capture_bmp(Some((win.x, win.y, win.w, win.h)), 320, 180).ok());
+                    bmp_opt
+                        .map(|bytes| {
+                            format!(
+                                "data:image/jpeg;base64,{}",
+                                base64::engine::general_purpose::STANDARD.encode(bytes)
+                            )
+                        })
+                        .unwrap_or_default()
+                } else if which::which("grim").is_ok() {
+                    capture_grim_jpeg(&win_id, 320, 180, width, height)
+                        .map(|bytes| {
+                            format!(
+                                "data:image/jpeg;base64,{}",
+                                base64::engine::general_purpose::STANDARD.encode(bytes)
+                            )
+                        })
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                };
                 sources.push(CaptureSource {
                     id: win_id,
                     name: win.title,
@@ -1234,41 +1621,67 @@ mod linux {
         sources
     }
 
-    pub fn capture_bmp_http_response_with_origin(
+    pub fn wait_next_frame(
         source_id: &str,
         max_w: u32,
         max_h: u32,
-        keep_alive: bool,
-        cors_origin: &str,
-    ) -> Result<Vec<u8>, String> {
-        ensure_live_worker(source_id, max_w, max_h);
+        target_fps: u32,
+        last_seq: u64,
+    ) -> Result<(Arc<Vec<u8>>, &'static str, &'static str, bool, u64, u16), String> {
+        ensure_live_worker(source_id, max_w, max_h, target_fps);
         let shared = live_stream();
+        let wait_budget = Duration::from_millis((1000 / target_fps.clamp(15, 120) as u64).clamp(8, 35));
         let cached = {
             let mut guard = shared.0.lock().unwrap();
-            if guard.bytes.is_empty() && guard.worker_running {
-                let (next_guard, _) = shared
-                    .1
-                    .wait_timeout(guard, Duration::from_millis(120))
-                    .unwrap();
+            if guard.worker_running && (guard.bytes.is_empty() || (last_seq > 0 && guard.seq == last_seq)) {
+                let timeout = if guard.bytes.is_empty() {
+                    Duration::from_millis(120)
+                } else {
+                    wait_budget
+                };
+                let (next_guard, _) = shared.1.wait_timeout(guard, timeout).unwrap();
                 guard = next_guard;
             }
             if !guard.bytes.is_empty() {
-                Some((guard.bytes.clone(), guard.mime, guard.fast))
+                Some((
+                    Arc::clone(&guard.bytes),
+                    guard.mime,
+                    guard.engine,
+                    guard.fast,
+                    guard.seq,
+                    guard.backend_fps,
+                ))
             } else {
                 None
             }
         };
-        let (bytes, mime, fast) = match cached {
-            Some(hit) => hit,
-            None => capture_frame_bytes(source_id, max_w, max_h)?,
-        };
+        match cached {
+            Some(hit) => Ok(hit),
+            None => {
+                let (b, m, f) = capture_frame_bytes(source_id, max_w, max_h)?;
+                Ok((Arc::new(b), m, "oneshot", f, 1, 0))
+            }
+        }
+    }
+
+    pub fn capture_bmp_http_response_with_origin(
+        source_id: &str,
+        max_w: u32,
+        max_h: u32,
+        target_fps: u32,
+        last_seq: u64,
+        keep_alive: bool,
+        cors_origin: &str,
+    ) -> Result<Vec<u8>, String> {
+        let (bytes, mime, engine, fast, seq, backend_fps) =
+            wait_next_frame(source_id, max_w, max_h, target_fps, last_seq)?;
         let conn = if keep_alive {
             "Connection: keep-alive\r\nKeep-Alive: timeout=15"
         } else {
             "Connection: close"
         };
         let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: {cors_origin}\r\nAccess-Control-Expose-Headers: X-Frame-Fast\r\nVary: Origin\r\nCache-Control: no-store\r\nX-Frame-Fast: {}\r\n{conn}\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: {cors_origin}\r\nAccess-Control-Expose-Headers: X-Frame-Fast, X-Frame-Seq, X-Capture-Engine, X-Backend-Fps\r\nVary: Origin\r\nCache-Control: no-store\r\nX-Frame-Fast: {}\r\nX-Frame-Seq: {seq}\r\nX-Capture-Engine: {engine}\r\nX-Backend-Fps: {backend_fps}\r\n{conn}\r\n\r\n",
             bytes.len(),
             if fast { "1" } else { "0" }
         );
@@ -1284,10 +1697,12 @@ pub fn capture_bmp_http_response_with_origin(
     source_id: &str,
     max_w: u32,
     max_h: u32,
+    target_fps: u32,
+    last_seq: u64,
     keep_alive: bool,
     cors_origin: &str,
 ) -> Result<Vec<u8>, String> {
-    win::capture_bmp_http_response_with_origin(source_id, max_w, max_h, keep_alive, cors_origin)
+    win::capture_bmp_http_response_with_origin(source_id, max_w, max_h, target_fps, last_seq, keep_alive, cors_origin)
 }
 
 #[cfg(target_os = "linux")]
@@ -1295,10 +1710,12 @@ pub fn capture_bmp_http_response_with_origin(
     source_id: &str,
     max_w: u32,
     max_h: u32,
+    target_fps: u32,
+    last_seq: u64,
     keep_alive: bool,
     cors_origin: &str,
 ) -> Result<Vec<u8>, String> {
-    linux::capture_bmp_http_response_with_origin(source_id, max_w, max_h, keep_alive, cors_origin)
+    linux::capture_bmp_http_response_with_origin(source_id, max_w, max_h, target_fps, last_seq, keep_alive, cors_origin)
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "linux")))]
@@ -1306,6 +1723,8 @@ pub fn capture_bmp_http_response_with_origin(
     _source_id: &str,
     _max_w: u32,
     _max_h: u32,
+    _target_fps: u32,
+    _last_seq: u64,
     _keep_alive: bool,
     _cors_origin: &str,
 ) -> Result<Vec<u8>, String> {

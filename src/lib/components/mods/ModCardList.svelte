@@ -82,9 +82,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		>
 			<Heart class="h-4 w-4 {isFavorite ? 'fill-danger text-danger' : ''}" />
 		</button>
-		<div class="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-sm border border-fg/12 bg-bg-subtle p-1">
+		<div class="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[12px] border border-fg/12 bg-bg-subtle">
 			{#if item.iconUrl}
-				<LazyImage src={item.iconUrl} alt={item.title} loading="eager" class="h-full w-full object-contain" fallback="/grass_block.png" />
+				<LazyImage src={item.iconUrl} alt={item.title} loading="eager" class="h-full w-full object-cover" fallback="/grass_block.png" />
 			{:else}
 				<PackagePlus class="h-6 w-6 text-brand-400" />
 			{/if}
@@ -103,11 +103,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	<div class="relative z-10 flex shrink-0 items-center gap-2.5">
 		<div class="hidden flex-col items-end text-right text-xs md:flex">
-			<span class="inline-flex items-center gap-1 rounded-xs border border-brand-400/25 bg-brand-500/10 px-2 py-0.5 font-mono text-xs font-bold text-brand-300">
-				<Download class="h-3 w-3 text-brand-400" />
-				{formatDownloads(item.downloads)}
-			</span>
-			<span class="mt-1 max-w-44 truncate text-[10px] text-fg-subtle">
+			{#if item.downloads > 0}
+				<span class="inline-flex items-center gap-1 rounded-xs border border-brand-400/25 bg-brand-500/10 px-2 py-0.5 font-mono text-xs font-bold text-brand-300">
+					<Download class="h-3 w-3 text-brand-400" />
+					{formatDownloads(item.downloads)}
+				</span>
+			{/if}
+			<span class="{item.downloads > 0 ? 'mt-1' : ''} max-w-44 truncate text-[10px] text-fg-subtle">
 				{item.author || item.slug}{#if latest} · MC {latest}{/if}
 			</span>
 		</div>

@@ -116,6 +116,7 @@ pub fn has_visible_window(pid: u32) -> bool {
     { true }
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 fn is_game_window_class(class: &str) -> bool {
     matches!(class, "GLFW30" | "LWJGL" | "SDL_app")
 }

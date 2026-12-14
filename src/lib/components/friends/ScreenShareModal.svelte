@@ -12,7 +12,10 @@
 		Check,
 		SlidersHorizontal,
 		ChevronDown,
-		Gamepad2
+		Gamepad2,
+		Volume2,
+		VolumeX,
+		Radio
 	} from "lucide-svelte";
 	import {
 		voiceChat,
@@ -56,60 +59,73 @@
 	const supportsBrowserDisplayMedia =
 		typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getDisplayMedia);
 
-	const presets: Array<{
+	const presets = $derived<Array<{
 		id: Exclude<ScreenQualityPreset, "custom">;
 		title: string;
-		badge: string;
+		spec: string;
 		desc: string;
 		icon: typeof Zap;
-	}> = [
+	}>>([
+		{
+			id: "ultra_120",
+			title: uiText("socialUi.screenPresetCompetitive"),
+			spec: "720p · 120 FPS",
+			desc: uiText("socialUi.screenPresetCompetitiveDesc"),
+			icon: Zap
+		},
 		{
 			id: "ultra_fluid",
-			title: "Ultra Fluido",
-			badge: "720p · 60 FPS",
-			desc: "Zero travamentos no Minecraft",
+			title: uiText("socialUi.screenPresetUltraFluid"),
+			spec: "720p · 60 FPS",
+			desc: uiText("socialUi.screenPresetUltraFluidDesc"),
 			icon: Zap
 		},
 		{
 			id: "hd_balanced",
-			title: "Full HD",
-			badge: "1080p · 60 FPS",
-			desc: "Equilíbrio entre imagem e fluidez",
+			title: uiText("socialUi.screenPresetFullHd"),
+			spec: "1080p · 60 FPS",
+			desc: uiText("socialUi.screenPresetFullHdDesc"),
 			icon: Sparkles
 		},
 		{
 			id: "sharp_text",
-			title: "Nitidez",
-			badge: "1080p · 30 FPS",
-			desc: "Ideal para leitura e janelas",
+			title: uiText("socialUi.screenPresetSharp"),
+			spec: "1080p · 30 FPS",
+			desc: uiText("socialUi.screenPresetSharpDesc"),
 			icon: FileText
 		}
-	];
+	]);
 
-	const resolutionPills: Array<{ value: ScreenResolution; label: string }> = [
+	const resolutionPills = $derived<Array<{ value: ScreenResolution; label: string }>>([
 		{ value: "720p", label: "720p" },
 		{ value: "1080p", label: "1080p" },
 		{ value: "1440p", label: "1440p" },
-		{ value: "source", label: "Nativa" }
-	];
+		{ value: "source", label: uiText("socialUi.screenNative") }
+	]);
 
 	const fpsPills: Array<{ value: ScreenFps; label: string }> = [
+		{ value: 120, label: "120 FPS" },
 		{ value: 60, label: "60 FPS" },
 		{ value: 30, label: "30 FPS" },
 		{ value: 15, label: "15 FPS" }
 	];
 
-	const bitratePills: Array<{ value: ScreenBitratePreset; label: string }> = [
-		{ value: "auto", label: "Automático" },
+	const bitratePills = $derived<Array<{ value: ScreenBitratePreset; label: string }>>([
+		{ value: "auto", label: uiText("socialUi.screenAuto") },
 		{ value: "1500", label: "1.5 Mbps" },
 		{ value: "3500", label: "3.5 Mbps" },
 		{ value: "6000", label: "6 Mbps" },
 		{ value: "10000", label: "10 Mbps" }
-	];
+	]);
 
 	function isGameWindow(name: string): boolean {
 		const lower = name.toLowerCase();
-		return lower.includes("minecraft") || lower.includes("forge") || lower.includes("fabric") || lower.includes("neoforge");
+		return (
+			lower.includes("minecraft") ||
+			lower.includes("forge") ||
+			lower.includes("fabric") ||
+			lower.includes("neoforge")
+		);
 	}
 
 	async function startOrApply(explicitId?: string) {
@@ -128,7 +144,7 @@
 {#if open}
 	<div
 		use:portal
-		class="fixed inset-0 z-[300] grid place-items-center bg-bg-overlay/75 p-3 sm:p-5"
+		class="fixed inset-0 z-[300] grid place-items-center bg-black/80 p-3 sm:p-5"
 		role="presentation"
 		onclick={(e) => {
 			if (e.target === e.currentTarget) open = false;
@@ -146,186 +162,237 @@
 			aria-modal="true"
 			aria-labelledby="screenshare-modal-title"
 			tabindex="-1"
-			class="flex max-h-[calc(100dvh-2rem)] w-full max-w-3xl flex-col overflow-hidden rounded-md border border-fg/14 bg-bg-elevated/96 text-fg shadow-elevated"
+			class="flex max-h-[calc(100dvh-2rem)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-fg/15 bg-bg-elevated text-fg shadow-2xl"
+			style="background-color: rgb(var(--bg-elevated));"
 		>
-			<header class="flex shrink-0 items-center justify-between gap-3 border-b border-fg/[0.08] bg-bg/25 px-5 py-3.5">
-				<div class="flex items-center gap-3">
-					<span class="grid h-9 w-9 shrink-0 place-items-center rounded-sm border border-brand-400/30 bg-brand-500/14 text-brand-300">
-						<MonitorUp class="h-4 w-4" />
+			<!-- Console Header -->
+			<header class="flex shrink-0 items-center justify-between gap-3 border-b border-fg/[0.08] bg-bg-frame/60 px-6 py-4">
+				<div class="flex items-center gap-3.5">
+					<span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-brand-400/35 bg-brand-500/15 text-brand-300">
+						<MonitorUp class="h-5 w-5" />
 					</span>
 					<div>
-						<h3 id="screenshare-modal-title" class="text-sm font-bold tracking-tight text-fg">
-							{uiText("socialUi.screenModalTitle")}
-						</h3>
-						<p class="text-[11px] text-fg-muted">
+						<div class="flex items-center gap-2">
+							<h3 id="screenshare-modal-title" class="text-[15px] font-bold tracking-tight text-fg">
+								{uiText("socialUi.screenModalTitle")}
+							</h3>
+							{#if voiceChat.screenSharing}
+								<span class="inline-flex items-center gap-1.5 rounded-full border border-danger/35 bg-danger/15 px-2 py-0.5 text-[10px] font-semibold text-danger">
+									<Radio class="h-2.5 w-2.5" />
+									{uiText("socialUi.liveBadge")}
+								</span>
+							{/if}
+						</div>
+						<p class="mt-0.5 text-xs text-fg-muted">
 							{uiText("socialUi.screenModalSubtitle")}
 						</p>
 					</div>
 				</div>
 
-				<button
-					type="button"
-					onclick={() => (open = false)}
-					class="grid h-8 w-8 cursor-pointer place-items-center rounded-full border border-fg/12 bg-bg/30 text-fg-muted transition-colors hover:border-fg/25 hover:text-fg"
-					aria-label="Fechar"
-				>
-					<X class="h-4 w-4" />
-				</button>
+				<div class="flex items-center gap-2">
+					<button
+						type="button"
+						onclick={() => void voiceChat.refreshCaptureSources()}
+						disabled={voiceChat.loadingSources}
+						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-fg/12 bg-bg-subtle/80 px-3 text-xs font-semibold text-fg-muted transition-colors hover:border-brand-400/45 hover:text-fg disabled:opacity-50"
+					>
+						<RefreshCw class="h-3.5 w-3.5 {voiceChat.loadingSources ? 'animate-spin' : ''}" />
+						{uiText("socialUi.screenRefresh")}
+					</button>
+					<button
+						type="button"
+						onclick={() => (open = false)}
+						class="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-fg/10 bg-bg-subtle/60 text-fg-muted transition-colors hover:border-fg/25 hover:text-fg"
+						aria-label={uiText("socialUi.screenClose")}
+					>
+						<X class="h-4 w-4" />
+					</button>
+				</div>
 			</header>
 
-			<div class="custom-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
-				<div class="space-y-2.5">
-					<div class="flex flex-wrap items-center justify-between gap-2">
-						<div class="inline-flex rounded-sm border border-fg/12 bg-bg-subtle/60 p-0.5">
+			<!-- Two-Column Broadcast Studio Body -->
+			<div class="grid min-h-0 flex-1 grid-cols-1 divide-y divide-fg/[0.08] overflow-hidden lg:grid-cols-[1.3fr_1fr] lg:divide-x lg:divide-y-0">
+				<!-- Left Column: Source Stage -->
+				<div class="flex min-h-0 flex-col bg-bg-canvas/45">
+					<div class="flex shrink-0 items-center justify-between gap-2 border-b border-fg/[0.06] px-5 py-3">
+						<div class="inline-flex rounded-lg border border-fg/10 bg-bg-subtle/80 p-0.5">
 							<button
 								type="button"
 								onclick={() => (sourceTab = "all")}
-								class="cursor-pointer rounded-xs px-3 py-1 text-xs font-semibold transition-colors {sourceTab === 'all'
-									? 'bg-brand-500 text-brand-foreground'
+								class="cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors {sourceTab === 'all'
+									? 'bg-brand-500 text-brand-foreground shadow-xs'
 									: 'text-fg-muted hover:text-fg'}"
 							>
-								Tudo ({voiceChat.captureSources.length})
+								{uiText("socialUi.screenTabAll")}
+								<span class="ml-1 tabular-nums opacity-75">{voiceChat.captureSources.length}</span>
 							</button>
 							<button
 								type="button"
 								onclick={() => (sourceTab = "window")}
-								class="cursor-pointer rounded-xs px-3 py-1 text-xs font-semibold transition-colors {sourceTab === 'window'
-									? 'bg-brand-500 text-brand-foreground'
+								class="cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors {sourceTab === 'window'
+									? 'bg-brand-500 text-brand-foreground shadow-xs'
 									: 'text-fg-muted hover:text-fg'}"
 							>
-								Jogos e Janelas ({windowCount})
+								{uiText("socialUi.screenTabWindows")}
+								<span class="ml-1 tabular-nums opacity-75">{windowCount}</span>
 							</button>
 							<button
 								type="button"
 								onclick={() => (sourceTab = "monitor")}
-								class="cursor-pointer rounded-xs px-3 py-1 text-xs font-semibold transition-colors {sourceTab === 'monitor'
-									? 'bg-brand-500 text-brand-foreground'
+								class="cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors {sourceTab === 'monitor'
+									? 'bg-brand-500 text-brand-foreground shadow-xs'
 									: 'text-fg-muted hover:text-fg'}"
 							>
-								Telas ({monitorCount})
+								{uiText("socialUi.screenTabMonitors")}
+								<span class="ml-1 tabular-nums opacity-75">{monitorCount}</span>
 							</button>
 						</div>
 
-						<button
-							type="button"
-							onclick={() => void voiceChat.refreshCaptureSources()}
-							disabled={voiceChat.loadingSources}
-							class="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-xs border border-fg/12 bg-bg-subtle/70 px-2.5 text-[11px] font-semibold text-fg-muted transition-colors hover:border-brand-400/45 hover:text-fg disabled:opacity-50"
-						>
-							<RefreshCw class="h-3 w-3 {voiceChat.loadingSources ? 'animate-spin' : ''}" />
-							Atualizar
-						</button>
+						<span class="hidden text-[11px] text-fg-subtle sm:inline">
+							Clique duplo para iniciar
+						</span>
 					</div>
 
-					{#if filteredSources.length > 0}
-						<div class="custom-scrollbar grid max-h-[268px] grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3">
-							{#each filteredSources as src (src.id)}
-								{@const selected = voiceChat.selectedSourceId === src.id}
-								{@const game = src.kind === "window" && isGameWindow(src.name)}
+					<div class="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-5">
+						{#if filteredSources.length > 0}
+							<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+								{#each filteredSources as src (src.id)}
+									{@const selected = voiceChat.selectedSourceId === src.id}
+									{@const game = src.kind === "window" && isGameWindow(src.name)}
+									<button
+										type="button"
+										onclick={() => voiceChat.switchCaptureSource(src.id)}
+										ondblclick={() => void startOrApply(src.id)}
+										class="group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border text-left transition-all {selected
+											? 'border-brand-400 bg-brand-500/[0.12] ring-1 ring-brand-400/40'
+											: 'border-fg/10 bg-bg-subtle/75 hover:border-fg/25 hover:bg-bg-subtle'}"
+									>
+										<div class="relative aspect-video w-full overflow-hidden bg-bg-overlay">
+											{#if src.thumbnail}
+												<img
+													src={src.thumbnail}
+													alt=""
+													class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+												/>
+											{:else}
+												<div class="grid h-full w-full place-items-center text-fg-subtle">
+													{#if src.kind === "monitor"}
+														<Monitor class="h-8 w-8 opacity-40" />
+													{:else}
+														<AppWindow class="h-8 w-8 opacity-40" />
+													{/if}
+												</div>
+											{/if}
+
+											<div class="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/80 via-black/35 to-transparent"></div>
+
+											<span class="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md border border-white/10 bg-black/75 px-2 py-0.5 text-[10px] font-semibold text-white">
+												{#if src.kind === "monitor"}
+													<Monitor class="h-3 w-3 text-brand-300" />
+													{uiText("socialUi.screenKindMonitor")}
+												{:else if game}
+													<Gamepad2 class="h-3 w-3 text-success" />
+													{uiText("socialUi.screenKindGame")}
+												{:else}
+													<AppWindow class="h-3 w-3 text-info" />
+													{uiText("socialUi.screenKindWindow")}
+												{/if}
+											</span>
+
+											{#if src.width > 0 && src.height > 0}
+												<span class="absolute bottom-2 right-2 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-white/85">
+													{src.width}×{src.height}
+												</span>
+											{/if}
+
+											{#if selected}
+												<span class="absolute right-2 top-2 grid h-6 w-6 place-items-center rounded-full bg-brand-500 text-brand-foreground shadow-md">
+													<Check class="h-3.5 w-3.5 stroke-[2.5]" />
+												</span>
+											{/if}
+										</div>
+
+										<div class="flex items-center justify-between gap-2 px-3 py-2.5">
+											<p class="truncate text-xs font-semibold {selected ? 'text-brand-200' : 'text-fg'}">
+												{src.name}
+											</p>
+										</div>
+									</button>
+								{/each}
+							</div>
+						{:else if voiceChat.loadingSources}
+							<div class="grid h-56 place-items-center rounded-xl border border-fg/10 bg-bg-subtle/40 text-xs text-fg-muted">
+								<div class="flex flex-col items-center gap-2.5">
+									<RefreshCw class="h-5 w-5 animate-spin text-brand-400" />
+									<span>{uiText("socialUi.screenLoadingSources")}</span>
+								</div>
+							</div>
+						{:else if supportsBrowserDisplayMedia}
+							<div class="grid h-56 place-items-center rounded-xl border border-brand-400/25 bg-brand-500/[0.06] px-6 text-center text-xs text-fg-muted">
+								<div class="space-y-1.5">
+									<MonitorUp class="mx-auto h-7 w-7 text-brand-300" />
+									<p class="text-sm font-semibold text-fg">{uiText("socialUi.screenSystemPicker")}</p>
+									<p class="text-xs text-fg-subtle">{uiText("socialUi.screenSystemHint")}</p>
+								</div>
+							</div>
+						{:else}
+							<div class="grid h-56 place-items-center rounded-xl border border-fg/10 bg-bg-subtle/40 px-4 text-center text-xs text-fg-muted">
+								{uiText("socialUi.screenNoSources")}
+							</div>
+						{/if}
+					</div>
+				</div>
+
+				<!-- Right Column: Broadcast Deck -->
+				<div class="custom-scrollbar flex min-h-0 flex-col gap-4 overflow-y-auto p-5">
+					<!-- Quality Presets (clean 2x2 grid — zero cramped text wrapping) -->
+					<div class="space-y-2.5">
+						<div class="flex items-center justify-between">
+							<span class="text-xs font-semibold text-fg">{uiText("socialUi.screenPresetsTitle")}</span>
+							{#if activePreset === "custom"}
+								<span class="rounded-md border border-brand-400/30 bg-brand-500/15 px-2 py-0.5 text-[10px] font-semibold text-brand-300">
+									{uiText("socialUi.screenPresetCustom")}
+								</span>
+							{/if}
+						</div>
+
+						<div class="grid grid-cols-2 gap-2">
+							{#each presets as preset (preset.id)}
+								{@const Icon = preset.icon}
+								{@const isActive = activePreset === preset.id}
 								<button
 									type="button"
-									onclick={() => voiceChat.switchCaptureSource(src.id)}
-									ondblclick={() => void startOrApply(src.id)}
-									class="group relative flex cursor-pointer flex-col gap-1.5 rounded-sm border p-2 text-left transition-all {selected
-										? 'border-brand-400 bg-brand-500/14 shadow-soft'
-										: 'border-fg/10 bg-bg-subtle/50 hover:border-fg/25 hover:bg-bg-subtle/80'}"
+									onclick={() => void voiceChat.applyScreenPreset(preset.id)}
+									class="flex cursor-pointer flex-col gap-2 rounded-xl border p-3 text-left transition-all {isActive
+										? 'border-brand-400 bg-brand-500/15 shadow-xs'
+										: 'border-fg/10 bg-bg-subtle/70 hover:border-fg/25 hover:bg-bg-subtle'}"
 								>
-									<div class="relative aspect-video w-full overflow-hidden rounded-xs bg-bg-overlay">
-										{#if src.thumbnail}
-											<img src={src.thumbnail} alt="" class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]" />
-										{/if}
-										<span class="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-xs bg-bg/88 px-1.5 py-0.5 text-[9px] font-bold text-fg backdrop-blur-sm">
-											{#if src.kind === "monitor"}
-												<Monitor class="h-2.5 w-2.5 text-brand-300" />
-												Tela
-											{:else if game}
-												<Gamepad2 class="h-2.5 w-2.5 text-success" />
-												Jogo
-											{:else}
-												<AppWindow class="h-2.5 w-2.5 text-info" />
-												Janela
-											{/if}
+									<div class="flex items-center gap-2">
+										<span class="grid h-7 w-7 shrink-0 place-items-center rounded-lg {isActive ? 'bg-brand-500 text-brand-foreground' : 'bg-bg/70 text-brand-300'}">
+											<Icon class="h-3.5 w-3.5" />
 										</span>
-										{#if src.width > 0 && src.height > 0}
-											<span class="absolute bottom-1.5 right-1.5 rounded-xs bg-bg/85 px-1.5 py-0.5 font-mono text-[9px] text-fg-muted">
-												{src.width}×{src.height}
-											</span>
-										{/if}
-										{#if selected}
-											<span class="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-brand-500 text-brand-foreground shadow-soft">
-												<Check class="h-3 w-3" />
-											</span>
-										{/if}
+										<div class="min-w-0">
+											<p class="truncate text-xs font-bold text-fg">{preset.title}</p>
+											<p class="font-mono text-[10px] font-semibold tabular-nums text-brand-300">{preset.spec}</p>
+										</div>
 									</div>
-									<p class="truncate text-xs font-semibold text-fg">{src.name}</p>
+									<p class="text-[11px] leading-snug text-fg-muted">{preset.desc}</p>
 								</button>
 							{/each}
 						</div>
-					{:else if voiceChat.loadingSources}
-						<div class="grid h-36 place-items-center rounded-sm border border-fg/10 bg-bg-subtle/35 text-xs text-fg-muted">
-							Carregando telas e janelas abertas...
-						</div>
-					{:else if supportsBrowserDisplayMedia}
-						<div class="grid h-28 place-items-center rounded-sm border border-brand-400/25 bg-brand-500/[0.06] px-4 text-center text-xs text-fg-muted">
-							<div class="space-y-1">
-								<p class="font-semibold text-fg">{uiText("socialUi.screenSystemPicker")}</p>
-								<p class="text-[11px] text-fg-subtle">{uiText("socialUi.screenSystemHint")}</p>
-							</div>
-						</div>
-					{:else}
-						<div class="grid h-28 place-items-center rounded-sm border border-fg/10 bg-bg-subtle/35 text-xs text-fg-muted">
-							Nenhuma fonte encontrada nesta categoria.
-						</div>
-					{/if}
-				</div>
-
-				<div class="space-y-2.5 border-t border-fg/[0.08] pt-3.5">
-					<div class="flex items-center justify-between">
-						<span class="text-[11px] font-bold uppercase tracking-wider text-fg-muted">Perfis Rápidos de Desempenho</span>
-						{#if activePreset === "custom"}
-							<span class="rounded-xs border border-brand-400/30 bg-brand-500/12 px-2 py-0.5 text-[10px] font-semibold text-brand-300">
-								Personalizado
-							</span>
-						{/if}
 					</div>
 
-					<div class="grid gap-2 sm:grid-cols-3">
-						{#each presets as preset (preset.id)}
-							{@const Icon = preset.icon}
-							{@const isActive = activePreset === preset.id}
-							<button
-								type="button"
-								onclick={() => void voiceChat.applyScreenPreset(preset.id)}
-								class="flex cursor-pointer items-start gap-2.5 rounded-sm border p-3 text-left transition-all {isActive
-									? 'border-brand-400 bg-brand-500/16'
-									: 'border-fg/10 bg-bg-subtle/50 hover:border-fg/25'}"
-							>
-								<span class="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-xs {isActive ? 'bg-brand-500 text-brand-foreground' : 'bg-bg/70 text-brand-300'}">
-									<Icon class="h-3.5 w-3.5" />
-								</span>
-								<div class="min-w-0 flex-1">
-									<div class="flex items-center justify-between gap-1">
-										<span class="text-xs font-bold text-fg">{preset.title}</span>
-										<span class="font-mono text-[10px] font-semibold text-brand-300">{preset.badge}</span>
-									</div>
-									<p class="mt-0.5 text-[11px] leading-snug text-fg-muted">{preset.desc}</p>
-								</div>
-							</button>
-						{/each}
-					</div>
-				</div>
-
-				<div class="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-fg/10 bg-bg-subtle/40 px-3.5 py-2.5">
-					<div class="flex flex-wrap items-center gap-4">
-						<div class="flex items-center gap-2">
-							<span class="text-[11px] font-semibold text-fg-muted">Resolução</span>
-							<div class="inline-flex rounded-xs border border-fg/12 bg-bg/60 p-0.5">
+					<!-- Resolution & FPS Segmented Rails -->
+					<div class="space-y-3 rounded-xl border border-fg/10 bg-bg-subtle/55 p-3.5">
+						<div class="space-y-1.5">
+							<span class="block text-xs font-semibold text-fg-muted">{uiText("socialUi.screenResolution")}</span>
+							<div class="grid grid-cols-4 gap-1 rounded-lg border border-fg/10 bg-bg/65 p-1">
 								{#each resolutionPills as opt (opt.value)}
 									<button
 										type="button"
 										onclick={() => void voiceChat.updateScreenSettings({ resolution: opt.value })}
-										class="cursor-pointer rounded-xs px-2.5 py-1 text-[11px] font-semibold transition-colors {voiceChat.screenSettings.resolution === opt.value
-											? 'bg-brand-500 text-brand-foreground'
+										class="cursor-pointer rounded-md py-1.5 text-center text-xs font-semibold transition-colors {voiceChat.screenSettings.resolution === opt.value
+											? 'bg-brand-500 text-brand-foreground shadow-xs'
 											: 'text-fg-muted hover:text-fg'}"
 									>
 										{opt.label}
@@ -334,15 +401,15 @@
 							</div>
 						</div>
 
-						<div class="flex items-center gap-2">
-							<span class="text-[11px] font-semibold text-fg-muted">Quadros</span>
-							<div class="inline-flex rounded-xs border border-fg/12 bg-bg/60 p-0.5">
+						<div class="space-y-1.5">
+							<span class="block text-xs font-semibold text-fg-muted">{uiText("socialUi.screenFrames")}</span>
+							<div class="grid grid-cols-4 gap-1 rounded-lg border border-fg/10 bg-bg/65 p-1">
 								{#each fpsPills as opt (opt.value)}
 									<button
 										type="button"
 										onclick={() => void voiceChat.updateScreenSettings({ fps: opt.value })}
-										class="cursor-pointer rounded-xs px-2.5 py-1 text-[11px] font-semibold transition-colors {voiceChat.screenSettings.fps === opt.value
-											? 'bg-brand-500 text-brand-foreground'
+										class="cursor-pointer rounded-md py-1.5 text-center text-xs font-semibold tabular-nums transition-colors {voiceChat.screenSettings.fps === opt.value
+											? 'bg-brand-500 text-brand-foreground shadow-xs'
 											: 'text-fg-muted hover:text-fg'}"
 									>
 										{opt.label}
@@ -352,95 +419,128 @@
 						</div>
 					</div>
 
-					<div class="flex items-center gap-3">
+					<!-- Dedicated Audio Capture Row (clean standalone role="switch" pill) -->
+					<div class="flex items-center justify-between gap-3 rounded-xl border p-3.5 transition-colors {voiceChat.screenSettings.includeAudio
+						? 'border-success/35 bg-success/[0.08]'
+						: 'border-fg/10 bg-bg-subtle/55'}">
+						<div class="flex min-w-0 items-center gap-3">
+							<span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg {voiceChat.screenSettings.includeAudio
+								? 'bg-success/20 text-success'
+								: 'bg-bg/70 text-fg-muted'}">
+								{#if voiceChat.screenSettings.includeAudio}
+									<Volume2 class="h-4 w-4" />
+								{:else}
+									<VolumeX class="h-4 w-4" />
+								{/if}
+							</span>
+							<div class="min-w-0">
+								<p class="text-xs font-bold text-fg">{uiText("socialUi.systemAudio")}</p>
+								<p class="truncate text-[11px] text-fg-muted">
+									{selectedSource?.kind === "window"
+										? "Captura isolada do app (sem eco da call)"
+										: "Transmite o som do jogo e do sistema em estéreo"}
+								</p>
+							</div>
+						</div>
+
 						<button
 							type="button"
 							role="switch"
 							aria-checked={voiceChat.screenSettings.includeAudio}
+							aria-label={uiText("socialUi.systemAudio")}
 							onclick={() => void voiceChat.updateScreenSettings({ includeAudio: !voiceChat.screenSettings.includeAudio })}
-							class="inline-flex cursor-pointer items-center gap-1.5 rounded-xs border px-2.5 py-1 text-[11px] font-semibold transition-colors {voiceChat.screenSettings.includeAudio
-								? 'border-success/45 bg-success/15 text-success'
-								: 'border-fg/12 bg-bg/60 text-fg-muted hover:text-fg'}"
+							class="relative shrink-0 cursor-pointer"
 						>
-							<span class="h-1.5 w-1.5 rounded-full {voiceChat.screenSettings.includeAudio ? 'bg-success' : 'bg-fg-subtle'}"></span>
-							{uiText("socialUi.systemAudio")}
+							<span></span>
 						</button>
+					</div>
+
+					<!-- Collapsible Advanced Encoder Controls -->
+					<div class="rounded-xl border border-fg/10 bg-bg-subtle/45">
 						<button
 							type="button"
 							onclick={() => (showAdvanced = !showAdvanced)}
-							class="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-fg-muted transition-colors hover:text-fg"
+							class="flex w-full cursor-pointer items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-fg-muted transition-colors hover:text-fg"
 						>
-							<SlidersHorizontal class="h-3 w-3" />
-							{uiText("socialUi.advanced")}
-							<ChevronDown class="h-3.5 w-3.5 transition-transform {showAdvanced ? 'rotate-180' : ''}" />
+							<span class="inline-flex items-center gap-2">
+								<SlidersHorizontal class="h-3.5 w-3.5 text-brand-300" />
+								{uiText("socialUi.advanced")}
+							</span>
+							<ChevronDown class="h-4 w-4 transition-transform {showAdvanced ? 'rotate-180' : ''}" />
 						</button>
+
+						{#if showAdvanced}
+							<div class="space-y-3 border-t border-fg/[0.08] p-3.5">
+								<div class="space-y-1.5">
+									<span class="block text-[11px] font-semibold text-fg-muted">{uiText("socialUi.screenBitrate")}</span>
+									<div class="grid grid-cols-3 gap-1.5">
+										{#each bitratePills as opt (opt.value)}
+											<button
+												type="button"
+												onclick={() => void voiceChat.updateScreenSettings({ bitrate: opt.value })}
+												class="cursor-pointer rounded-lg border px-2 py-1.5 text-center text-[11px] font-semibold transition-colors {voiceChat.screenSettings.bitrate === opt.value
+													? 'border-brand-400 bg-brand-500/20 text-brand-200'
+													: 'border-fg/10 bg-bg/60 text-fg-muted hover:text-fg'}"
+											>
+												{opt.label}
+											</button>
+										{/each}
+									</div>
+								</div>
+
+								<div class="space-y-1.5">
+									<span class="block text-[11px] font-semibold text-fg-muted">{uiText("socialUi.screenEncoderPriority")}</span>
+									<div class="grid grid-cols-2 gap-1.5">
+										<button
+											type="button"
+											onclick={() => void voiceChat.updateScreenSettings({ contentHint: "motion" })}
+											class="cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors {voiceChat.screenSettings.contentHint === 'motion'
+												? 'border-brand-400 bg-brand-500/20 text-brand-200'
+												: 'border-fg/10 bg-bg/60 text-fg-muted hover:text-fg'}"
+										>
+											{uiText("socialUi.screenPrioritizeFps")}
+										</button>
+										<button
+											type="button"
+											onclick={() => void voiceChat.updateScreenSettings({ contentHint: "detail" })}
+											class="cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors {voiceChat.screenSettings.contentHint === 'detail'
+												? 'border-brand-400 bg-brand-500/20 text-brand-200'
+												: 'border-fg/10 bg-bg/60 text-fg-muted hover:text-fg'}"
+										>
+											{uiText("socialUi.screenPrioritizeSharp")}
+										</button>
+									</div>
+								</div>
+							</div>
+						{/if}
 					</div>
 				</div>
-
-				{#if showAdvanced}
-					<div class="grid gap-3 rounded-sm border border-fg/10 bg-bg-subtle/35 p-3.5 sm:grid-cols-2">
-						<div class="space-y-1.5">
-							<span class="block text-[10px] font-bold uppercase tracking-wider text-fg-muted">Taxa de Bits (Bitrate)</span>
-							<div class="flex flex-wrap gap-1.5">
-								{#each bitratePills as opt (opt.value)}
-									<button
-										type="button"
-										onclick={() => void voiceChat.updateScreenSettings({ bitrate: opt.value })}
-										class="cursor-pointer rounded-xs border px-2.5 py-1 text-[11px] font-semibold transition-colors {voiceChat.screenSettings.bitrate === opt.value
-											? 'border-brand-400 bg-brand-500/20 text-brand-300'
-											: 'border-fg/12 bg-bg/50 text-fg-muted hover:text-fg'}"
-									>
-										{opt.label}
-									</button>
-								{/each}
-							</div>
-						</div>
-
-						<div class="space-y-1.5">
-							<span class="block text-[10px] font-bold uppercase tracking-wider text-fg-muted">Prioridade do Codificador</span>
-							<div class="grid grid-cols-2 gap-1.5">
-								<button
-									type="button"
-									onclick={() => void voiceChat.updateScreenSettings({ contentHint: "motion" })}
-									class="cursor-pointer rounded-xs border px-2.5 py-1.5 text-[11px] font-semibold transition-colors {voiceChat.screenSettings.contentHint === 'motion'
-										? 'border-brand-400 bg-brand-500/20 text-brand-300'
-										: 'border-fg/12 bg-bg/50 text-fg-muted hover:text-fg'}"
-								>
-									Priorizar Fluidez (FPS)
-								</button>
-								<button
-									type="button"
-									onclick={() => void voiceChat.updateScreenSettings({ contentHint: "detail" })}
-									class="cursor-pointer rounded-xs border px-2.5 py-1.5 text-[11px] font-semibold transition-colors {voiceChat.screenSettings.contentHint === 'detail'
-										? 'border-brand-400 bg-brand-500/20 text-brand-300'
-										: 'border-fg/12 bg-bg/50 text-fg-muted hover:text-fg'}"
-								>
-									Priorizar Nitidez
-								</button>
-							</div>
-						</div>
-					</div>
-				{/if}
 			</div>
 
-			<footer class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-fg/[0.08] bg-bg/30 px-5 py-3.5">
-				<div class="min-w-0 text-xs text-fg-muted">
+			<!-- Broadcast Footer -->
+			<footer class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-fg/[0.08] bg-bg-frame/70 px-6 py-3.5">
+				<div class="flex min-w-0 items-center gap-2.5 text-xs text-fg-muted">
 					{#if selectedSource}
-						<p class="truncate font-semibold text-fg">
-							{selectedSource.name}
-							<span class="ml-1.5 font-mono text-[11px] font-normal text-brand-300">
-								· {voiceChat.screenSettings.resolution === "source" ? "Nativa" : voiceChat.screenSettings.resolution} · {voiceChat.screenSettings.fps} FPS
+						<span class="h-2 w-2 shrink-0 rounded-full {voiceChat.screenSharing ? 'bg-danger' : 'bg-brand-400'}"></span>
+						<span class="truncate font-semibold text-fg">{selectedSource.name}</span>
+						<span class="shrink-0 rounded-md border border-fg/10 bg-bg-subtle/80 px-2 py-0.5 font-mono text-[11px] tabular-nums text-brand-300">
+							{voiceChat.screenSettings.resolution === "source" ? uiText("socialUi.screenNative") : voiceChat.screenSettings.resolution} · {voiceChat.screenSettings.fps} FPS
+						</span>
+						{#if voiceChat.screenSettings.includeAudio}
+							<span class="hidden shrink-0 items-center gap-1 rounded-md border border-success/30 bg-success/10 px-2 py-0.5 text-[11px] font-semibold text-success sm:inline-flex">
+								<Volume2 class="h-3 w-3" />
+								Áudio
 							</span>
-						</p>
+						{/if}
+						{#if voiceChat.screenSharing && voiceChat.activeStreamStats?.fps}
+							<span class="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-success">
+								({uiText("socialUi.screenRealFps", { fps: voiceChat.activeStreamStats.fps })})
+							</span>
+						{/if}
 					{:else if supportsBrowserDisplayMedia}
-						<p class="truncate font-semibold text-fg">
-							Seletor do sistema
-							<span class="ml-1.5 font-mono text-[11px] font-normal text-brand-300">
-								· {voiceChat.screenSettings.resolution === "source" ? "Nativa" : voiceChat.screenSettings.resolution} · {voiceChat.screenSettings.fps} FPS
-							</span>
-						</p>
+						<span class="truncate font-semibold text-fg">{uiText("socialUi.screenSystemPickerShort")}</span>
 					{:else}
-						<p>Selecione uma tela ou janela acima</p>
+						<span>{uiText("socialUi.screenSelectAbove")}</span>
 					{/if}
 				</div>
 
@@ -452,7 +552,7 @@
 								voiceChat.stopScreenShare();
 								open = false;
 							}}
-							class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm border border-danger/35 bg-danger/15 px-3.5 text-xs font-semibold text-danger transition-colors hover:bg-danger/25"
+							class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-danger/35 bg-danger/15 px-3.5 text-xs font-semibold text-danger transition-colors hover:bg-danger/25"
 						>
 							<MonitorOff class="h-3.5 w-3.5" />
 							{uiText("socialUi.screenStop")}
@@ -461,7 +561,7 @@
 					<button
 						type="button"
 						onclick={() => (open = false)}
-						class="inline-flex h-9 cursor-pointer items-center rounded-sm border border-fg/12 bg-bg-subtle/70 px-3.5 text-xs font-semibold text-fg-muted transition-colors hover:text-fg"
+						class="inline-flex h-9 cursor-pointer items-center rounded-lg border border-fg/12 bg-bg-subtle/80 px-4 text-xs font-semibold text-fg-muted transition-colors hover:text-fg"
 					>
 						{voiceChat.screenSharing ? uiText("socialUi.screenClose") : uiText("socialUi.screenCancel")}
 					</button>
@@ -469,9 +569,10 @@
 						type="button"
 						disabled={starting || (!selectedSource && !supportsBrowserDisplayMedia)}
 						onclick={() => void startOrApply()}
-						class="inline-flex h-9 cursor-pointer items-center gap-2 rounded-sm bg-brand-500 px-4 text-xs font-bold text-brand-foreground shadow-soft transition-colors hover:bg-brand-400 disabled:opacity-45"
+						data-solid-cta
+						class="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-brand-500 px-5 text-xs font-bold text-brand-foreground shadow-soft transition-colors hover:bg-brand-400 disabled:opacity-45"
 					>
-						<MonitorUp class="h-3.5 w-3.5" />
+						<MonitorUp class="h-4 w-4" />
 						{voiceChat.screenSharing ? uiText("socialUi.screenApply") : uiText("socialUi.screenStart")}
 					</button>
 				</div>

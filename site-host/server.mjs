@@ -599,10 +599,14 @@ async function handleHttpVoiceRelay(incoming, outgoing) {
         if (now - seen > 15_000) room.peers.delete(pid);
     }
     const audio = typeof payload.audio === "string" && payload.audio.length > 0 && payload.audio.length <= 96_000 ? payload.audio : null;
-    const screen = typeof payload.screen === "string" && payload.screen.length > 0 && payload.screen.length <= 340_000 ? payload.screen : null;
+    const screenAudio = typeof payload.screenAudio === "string" && payload.screenAudio.length > 0 && payload.screenAudio.length <= 131_072 ? payload.screenAudio : null;
+    const screen = typeof payload.screen === "string" && payload.screen.length > 0 && payload.screen.length <= 524_288 ? payload.screen : null;
     const screenStop = payload.screenStop === true;
     if (audio) {
         room.events.push({ seq: ++room.seq, from: userId, kind: "audio", data: audio, at: now });
+    }
+    if (screenAudio) {
+        room.events.push({ seq: ++room.seq, from: userId, kind: "screen_audio", data: screenAudio, at: now });
     }
     if (screen) {
         // Replace any older unconsumed screen frame from the same sender so viewers always get the latest frame
@@ -833,7 +837,7 @@ server.on("upgrade", async (incoming, socket) => {
                     } else if (length === 127) {
                         if (relayBuf.length < 10) return;
                         const big = relayBuf.readBigUInt64BE(2);
-                        if (big > 262144n) { closeStream(socket, 1009, "Frame too large"); cleanupRelay(); return; }
+                        if (big > 524288n) { closeStream(socket, 1009, "Frame too large"); cleanupRelay(); return; }
                         length = Number(big);
                         offset = 10;
                     }
@@ -850,12 +854,16 @@ server.on("upgrade", async (incoming, socket) => {
                     if (opcode === 0x8) { closeStream(socket, 1000, "Closed"); cleanupRelay(); return; }
                     if (opcode === 0x9) { sendFrame(socket, 0xA, payload); continue; }
                     if (opcode === 0xA) continue;
-                    if (opcode === 0x2 && payload.length >= 2 && payload.length <= 262144) {
+                    if (opcode === 0x2 && payload.length >= 2 && payload.length <= 524288) {
+                        const kind = payload[0];
                         const kindByte = payload.subarray(0, 1);
                         const body = payload.subarray(1);
                         const outFrame = Buffer.concat([kindByte, senderIdBuf, body]);
+                        // Prioritize voice & screen audio (kind 1 & 3) over video frames (kind 2)
+                        // so slow peers drop stale video frames early without ever stuttering audio.
+                        const maxQueued = kind === 2 ? 262144 : 786432;
                         for (const other of room) {
-                            if (other !== member && !other.closed && !other.socket.destroyed && other.socket.writableLength < 512 * 1024) {
+                            if (other !== member && !other.closed && !other.socket.destroyed && other.socket.writableLength < maxQueued) {
                                 try { sendFrame(other.socket, 0x2, outFrame); } catch { }
                             }
                         }

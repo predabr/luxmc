@@ -76,6 +76,11 @@ export interface AppSettings {
 	startFullscreen?: boolean;
 	activeAccountId?: string | null;
 	signedOut?: boolean;
+	autoGamemode?: boolean;
+	highProcessPriority?: boolean;
+	openLogsOnCrash?: boolean;
+	uiSoundsEnabled?: boolean;
+	animatedNativeWallpaper?: boolean;
 }
 
 const defaults: AppSettings = {
@@ -113,6 +118,11 @@ const defaults: AppSettings = {
 	defaultResWidth: 1920,
 	defaultResHeight: 1080,
 	startFullscreen: true,
+	autoGamemode: true,
+	highProcessPriority: true,
+	openLogsOnCrash: true,
+	uiSoundsEnabled: false,
+	animatedNativeWallpaper: true,
 };
 
 let onSettingsChanged: (() => void) | null = null;

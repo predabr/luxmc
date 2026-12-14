@@ -1,35 +1,26 @@
-import { Howl } from "howler";
+import { playSound } from "$lib/utils/sound";
+import { settings } from "$lib/stores/settings.svelte";
 
-const sounds: Record<string, Howl> = {};
-
-function getSound(name: string): Howl | null {
-	if (typeof window === "undefined") return null;
-	if (!sounds[name]) {
-		try {
-			sounds[name] = new Howl({ src: [`/sounds/${name}.mp3`], volume: 0.3 });
-		} catch {
-			return null;
-		}
-	}
-	return sounds[name];
+function uiAudioAllowed(): boolean {
+	return Boolean(settings.value.uiSoundsEnabled);
 }
 
 export function playClick() {
-	getSound("click")?.play();
+	if (uiAudioAllowed()) playSound("click");
 }
 
 export function playSuccess() {
-	getSound("success")?.play();
+	if (uiAudioAllowed()) playSound("chime");
 }
 
 export function playError() {
-	getSound("error")?.play();
+	if (uiAudioAllowed()) playSound("warning");
 }
 
 export function playHover() {
-	getSound("hover")?.play();
+	// Intentionally silent on hover to keep navigation calm and zero-overhead.
 }
 
 export function playLaunch() {
-	getSound("launch")?.play();
+	if (uiAudioAllowed()) playSound("launch");
 }

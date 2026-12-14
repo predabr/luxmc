@@ -173,14 +173,14 @@
 	async function renderSquareIconDataUrl(screenshot: ScreenshotItem): Promise<string> {
 		const sourceUrl = screenshot.dataUrl || convertFileSrc(screenshot.path);
 		const response = await fetch(sourceUrl);
-		if (!response.ok) throw new Error("Falha ao ler a captura.");
+		if (!response.ok) throw new Error(t("screenshots.readFailed"));
 		const blob = await response.blob();
 		const objectUrl = URL.createObjectURL(blob);
 		try {
 			const img = await new Promise<HTMLImageElement>((resolve, reject) => {
 				const el = new Image();
 				el.onload = () => resolve(el);
-				el.onerror = () => reject(new Error("Imagem inválida."));
+				el.onerror = () => reject(new Error(t("screenshots.invalidImage")));
 				el.src = objectUrl;
 			});
 			const size = 256;
@@ -188,7 +188,7 @@
 			canvas.width = size;
 			canvas.height = size;
 			const ctx = canvas.getContext("2d");
-			if (!ctx) throw new Error("Canvas indisponível.");
+			if (!ctx) throw new Error(t("screenshots.canvasUnavailable"));
 			const width = img.naturalWidth || img.width;
 			const height = img.naturalHeight || img.height;
 			const minDim = Math.min(width, height);
@@ -206,7 +206,7 @@
 
 	async function useAsInstanceIcon(screenshot: ScreenshotItem) {
 		if (!activeProfile) {
-			toast("Selecione uma instância primeiro.", "error");
+			toast(t("screenshots.selectInstanceFirst"), "error");
 			return;
 		}
 		if (settingIconPath) return;
@@ -223,9 +223,9 @@
 				icon: iconValue
 			});
 			profiles.update(activeProfile.id, { icon: iconValue });
-			toast(`Ícone de "${activeProfile.name}" atualizado!`, "success");
+			toast(t("screenshots.iconUpdated", { name: activeProfile.name }), "success");
 		} catch (e) {
-			toast(`Erro ao definir ícone: ${String(e)}`, "error");
+			toast(t("screenshots.iconUpdateFailed", { error: String(e) }), "error");
 		} finally {
 			settingIconPath = null;
 		}
@@ -237,7 +237,7 @@
 			const blob = await res.blob();
 			const pngBlob = blob.type === "image/png" ? blob : new Blob([blob], { type: "image/png" });
 			await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
-			toast("Imagem copiada para a área de transferência! Cole com Ctrl+V.", "success");
+			toast(t("screenshots.copiedPasteHint"), "success");
 		} catch (e) {
 			toast(t("screenshots.copyFailed", { error: String(e) }), "error");
 		}
@@ -280,7 +280,7 @@
 		navigator.clipboard
 			.writeText(path)
 			.then(() => {
-				toast("Caminho do arquivo copiado!", "success");
+				toast(t("screenshots.pathCopied"), "success");
 			})
 			.catch((e) => {
 				toast(uiText("ui.286d85cb232b3956") + String(e), "error");
@@ -292,7 +292,7 @@
 	<!-- Clean Modrinth-inspired Toolbar Header -->
 	<div class="product-header flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-fg/[0.08] bg-bg-elevated p-4">
 		<div class="flex items-center gap-3 min-w-0">
-			<div class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-brand-500/25 bg-brand-500/12 text-brand-400">
+			<div class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-brand-500/25 bg-brand-500/15 text-brand-400">
 				<Camera class="h-5 w-5" />
 			</div>
 			<div class="min-w-0">
@@ -312,7 +312,7 @@
 			{#if profiles.list.length > 0}
 				<select
 					bind:value={selectedInstanceId}
-					aria-label="Filtrar screenshots por instância"
+					aria-label={t("screenshots.filterByInstance")}
 					class="h-9 max-w-[220px] cursor-pointer rounded-xl border border-fg/[0.1] bg-bg-subtle px-3 text-xs font-semibold text-fg outline-none transition-colors focus:border-brand-400/60"
 				>
 					{#each profiles.list as p (p.id)}
@@ -326,14 +326,14 @@
 				<input
 					type="search"
 					bind:value={searchQuery}
-					placeholder="Buscar captura..."
-					aria-label="Buscar captura"
+					placeholder={t("screenshots.searchPlaceholder")}
+					aria-label={t("screenshots.searchLabel")}
 					class="h-9 w-48 rounded-xl border border-fg/[0.1] bg-bg-subtle pl-8 pr-7 text-xs text-fg outline-none placeholder:text-fg-subtle transition-colors focus:border-brand-400/60"
 				/>
 				{#if searchQuery}
 					<button
 						type="button"
-						aria-label="Limpar busca"
+						aria-label={t("screenshots.clearSearch")}
 						onclick={() => (searchQuery = "")}
 						class="absolute right-2 top-1/2 -translate-y-1/2 grid h-5 w-5 cursor-pointer place-items-center rounded-md text-fg-subtle transition-colors hover:bg-fg/[0.08] hover:text-fg"
 					>
@@ -373,11 +373,11 @@
 				<Camera class="h-7 w-7" />
 			</div>
 			{#if searchQuery.trim()}
-				<h3 class="mb-1.5 text-base font-bold text-fg">Nenhuma captura encontrada para "{searchQuery.trim()}"</h3>
+				<h3 class="mb-1.5 text-base font-bold text-fg">{t("screenshots.noSearchResults", { query: searchQuery.trim() })}</h3>
 				<p class="mb-4 max-w-md text-xs leading-relaxed text-fg-muted">
-					Tente outro termo ou limpe o filtro para ver todas as {screenshots.length} capturas de {activeProfile.name}.
+					{t("screenshots.noSearchResultsHint", { count: screenshots.length, instance: activeProfile.name })}
 				</p>
-				<Button variant="secondary" onclick={() => (searchQuery = "")}>Limpar busca</Button>
+				<Button variant="secondary" onclick={() => (searchQuery = "")}>{t("screenshots.clearSearch")}</Button>
 			{:else}
 				<h3 class="mb-1.5 text-base font-bold text-fg">{t("screenshots.noScreenshotsFound")}</h3>
 				<p class="mb-4 max-w-md text-xs leading-relaxed text-fg-muted">{t("screenshots.takeSomeHint")}</p>
@@ -422,8 +422,8 @@
 					<div class="absolute right-2 top-2 flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
 						<button
 							type="button"
-							title={`Usar como ícone de ${activeProfile.name}`}
-							aria-label={`Usar ${s.name} como ícone`}
+							title={t("screenshots.useAsIconOf", { name: activeProfile.name })}
+							aria-label={t("screenshots.useFileAsIcon", { file: s.name })}
 							disabled={Boolean(settingIconPath)}
 							class={launcherButton({ variant: "primary", size: "iconSm", class: "disabled:opacity-60" })}
 							onclick={(e) => {
@@ -439,8 +439,8 @@
 						</button>
 						<button
 							type="button"
-							title="Copiar imagem para a área de transferência"
-							aria-label={`Copiar imagem ${s.name}`}
+							title={t("screenshots.copyToClipboard")}
+							aria-label={t("screenshots.copyFile", { file: s.name })}
 							class={launcherButton({ variant: "secondary", size: "iconSm" })}
 							onclick={(e) => {
 								e.stopPropagation();
@@ -451,8 +451,8 @@
 						</button>
 						<button
 							type="button"
-							title="Salvar / Exportar captura"
-							aria-label={`Exportar ${s.name}`}
+							title={t("screenshots.saveExport")}
+							aria-label={t("screenshots.exportFile", { file: s.name })}
 							class={launcherButton({ variant: "secondary", size: "iconSm" })}
 							onclick={(e) => {
 								e.stopPropagation();
@@ -464,7 +464,7 @@
 						<button
 							type="button"
 							title={t("screenshots.deleteBtn")}
-							aria-label={`Excluir ${s.name}`}
+							aria-label={t("screenshots.deleteFile", { file: s.name })}
 							class={launcherButton({ variant: "danger", size: "iconSm" })}
 							onclick={(e) => {
 								e.stopPropagation();
@@ -557,10 +557,10 @@
 			>
 				{#if isSettingLightboxIcon}
 					<Loader2 class="h-3.5 w-3.5 animate-spin" />
-					<span>Aplicando...</span>
+					<span>{t("screenshots.applying")}</span>
 				{:else}
 					<ImagePlus class="h-3.5 w-3.5" />
-					<span>Usar como ícone</span>
+					<span>{t("screenshots.useAsIcon")}</span>
 				{/if}
 			</button>
 			<button
@@ -577,7 +577,7 @@
 				onclick={() => exportImage(selectedImage!)}
 			>
 				<Share2 class="h-3.5 w-3.5" />
-				<span>Exportar PNG</span>
+				<span>{t("screenshots.exportPng")}</span>
 			</button>
 			<button
 				type="button"

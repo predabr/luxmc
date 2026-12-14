@@ -5,7 +5,7 @@ import { authResolveTexture, invalidateTextureCache } from "$lib/api/auth";
 import { loadTextureImage, textureCanvas, inferSkinModelType, classifyTexture } from "$lib/utils/textureImage";
 
 const PORTAL_APPEARANCE_BASE = "https://luxmc-official-3.sldz.shop/api/appearance";
-const IDB_RENDER_PREFIX = "luxmc_c3d_v2:";
+const IDB_RENDER_PREFIX = "luxmc_c3d_v8:";
 const IDB_RENDER_TTL_MS = 5 * 60 * 1000;
 
 const renderCache = new Map<string, { at: number; dataUrl: string }>();
@@ -51,14 +51,15 @@ export function invalidatePlayerSkinCache(username?: string): void {
 
 function extractSkinHeadDataUrl(skinCanvas: HTMLCanvasElement): string | undefined {
 	try {
+		const scale = skinCanvas.width / 64;
 		const head = document.createElement("canvas");
 		head.width = 64;
 		head.height = 64;
 		const ctx = head.getContext("2d");
 		if (!ctx) return undefined;
 		ctx.imageSmoothingEnabled = false;
-		ctx.drawImage(skinCanvas, 8, 8, 8, 8, 0, 0, 64, 64);
-		ctx.drawImage(skinCanvas, 40, 8, 8, 8, 0, 0, 64, 64);
+		ctx.drawImage(skinCanvas, 8 * scale, 8 * scale, 8 * scale, 8 * scale, 0, 0, 64, 64);
+		ctx.drawImage(skinCanvas, 40 * scale, 8 * scale, 8 * scale, 8 * scale, 0, 0, 64, 64);
 		return head.toDataURL("image/png");
 	} catch {
 		return undefined;
@@ -85,15 +86,21 @@ function applyStudioSkinMaterial(objectRoot: SkinViewer["playerObject"]["skin"])
 		for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
 			const skinMaterial = material as MeshStandardMaterial;
 			if (skinMaterial.type !== "MeshStandardMaterial" || skinMaterial.map !== texture) continue;
-			skinMaterial.color.setRGB(0.26, 0.28, 0.34);
+			// Linux WebKitGTK renders MeshStandardMaterial black without emissiveMap;
+			// balanced emissiveMap + muted diffuse keeps colors true on both Linux and Windows.
+			skinMaterial.color.setRGB(0.22, 0.24, 0.28);
 			skinMaterial.emissive.setRGB(1, 1, 1);
 			skinMaterial.emissiveMap = texture;
-			skinMaterial.emissiveIntensity = 0.96;
-			skinMaterial.roughness = 0.82;
-			skinMaterial.metalness = 0.08;
+			skinMaterial.emissiveIntensity = 0.88;
+			skinMaterial.roughness = 0.92;
+			skinMaterial.metalness = 0.0;
 			skinMaterial.toneMapped = false;
-			skinMaterial.depthWrite = !skinMaterial.transparent;
-			if (skinMaterial.transparent) skinMaterial.alphaTest = 0.01;
+			if (skinMaterial.transparent) {
+				skinMaterial.alphaTest = 0.5;
+				skinMaterial.depthWrite = true;
+			} else {
+				skinMaterial.depthWrite = true;
+			}
 			skinMaterial.needsUpdate = true;
 		}
 	});
@@ -194,8 +201,9 @@ async function ensureSharedViewer(): Promise<SkinViewer> {
 	try { viewer.controls?.dispose(); } catch {}
 	try { viewer.composer?.dispose(); } catch {}
 	viewer.renderer.setClearColor(0, 0);
-	viewer.cameraLight.intensity = 1.25;
-	viewer.globalLight.intensity = 1.5;
+	viewer.renderer.shadowMap.enabled = false;
+	viewer.cameraLight.intensity = 0.45;
+	viewer.globalLight.intensity = 0.75;
 	viewer.fov = 40;
 	viewer.zoom = 1;
 	viewer.camera.position.set(0, 0.5, 47);
@@ -507,7 +515,7 @@ export function renderCharacter3D(
 ): Promise<string> {
 	const avatarKey = shortKey(avatarUrl);
 	const skinKey = shortKey(explicitSkinUrl);
-	const key = `v9|${username.toLowerCase()}|${skinKey}|${slim === undefined ? "auto" : slim ? "slim" : "classic"}|${avatarKey}`;
+	const key = `v15|${username.toLowerCase()}|${skinKey}|${slim === undefined ? "auto" : slim ? "slim" : "classic"}|${avatarKey}`;
 	const cached = renderCache.get(key);
 	if (cached && Date.now() - cached.at < 30000) return Promise.resolve(cached.dataUrl);
 	const existing = inFlight.get(key);
@@ -531,6 +539,7 @@ export function renderCharacter3D(
 			.then(async (): Promise<string> => {
 				const attemptRender = async (): Promise<string> => {
 					const viewer = await ensureSharedViewer();
+					viewer.resetCape();
 					await viewer.loadSkin(img, { model: useSlim ? "slim" : "default" });
 					viewer.playerObject.visible = true;
 					viewer.playerObject.skin.visible = true;

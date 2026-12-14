@@ -91,7 +91,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 
 	let curseforgeActive = $state(true);
 	let searchQuery = $state("");
-	let selectedSource = $state<"all" | "modrinth" | "curseforge" | "ftb">("all");
+	let selectedSource = $state<"all" | "modrinth" | "curseforge" | "ftb" | "atlauncher" | "technic">("all");
 	let selectedType = $state("Modpack");
 	$effect(() => {
 		const next = catalogTypeState.value;
@@ -101,7 +101,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		const current = selectedType;
 		if (current !== untrack(() => catalogTypeState.value)) untrack(() => { setCatalogType(current); });
 	});
-    $effect(() => { if (selectedType !== "Modpack" && selectedSource === "ftb") untrack(() => { selectedSource = "all"; }); });
+    $effect(() => { if (selectedType !== "Modpack" && (selectedSource === "ftb" || selectedSource === "atlauncher" || selectedSource === "technic")) untrack(() => { selectedSource = "all"; }); });
 	let selectedLoader = $state<string | null>(null);
 	let selectedCategory = $state<string | null>(null);
 	let selectedVersion = $state("Qualquer Versão");
@@ -712,7 +712,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 					<Loader2 class="catalog-search-spinner absolute right-11 top-1/2 -translate-y-1/2 w-4 h-4 animate-spin text-brand-400" />
 				{/if}
 				{#if searchQuery}
-					<button type="button" class="catalog-search-clear" aria-label="Limpar pesquisa" onclick={() => (searchQuery = '')}>
+					<button type="button" class="catalog-search-clear" aria-label={uiText("mods.clearSearch")} onclick={() => (searchQuery = '')}>
 						<X class="h-3.5 w-3.5" />
 					</button>
 				{/if}
@@ -732,8 +732,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 
 			<div class="catalog-toolbar flex flex-wrap items-center justify-between gap-3 mb-5">
 				<div class="flex items-center gap-2">
-					<span class="text-xs font-extrabold text-fg">{favoritesOnly ? 'Favoritos' : selectedType}</span>
-					<span class="rounded-lg border border-fg/[0.08] bg-bg-elevated/95 px-2 py-0.5 text-[11px] text-fg-muted font-medium">({displayResults.length} {uiText("ui.a30d8d35304a5476")}</span>
+					<span class="text-xs font-extrabold text-fg">{favoritesOnly ? uiText("mods.favorites") : selectedType}</span>
 					{#if loading}
 						<span class="text-[10px] text-brand-400 font-mono font-medium flex items-center gap-1 ml-1">
 							<Loader2 class="w-3 h-3 animate-spin text-brand-400" /> {uiText("ui.5f0db2a236d0014f")}
@@ -741,9 +740,9 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 					{/if}
 				</div>
 				<div class="flex flex-wrap items-center justify-end gap-2">
-					<button type="button" class="catalog-favorites-toggle" aria-pressed={favoritesOnly} onclick={() => (favoritesOnly = !favoritesOnly)} title="Favoritos">
+					<button type="button" class="catalog-favorites-toggle" aria-pressed={favoritesOnly} onclick={() => (favoritesOnly = !favoritesOnly)} title={uiText("mods.favorites")}>
 						<Heart class="h-4 w-4 {favoritesOnly ? 'filled-heart' : ''}" />
-						<span>Favoritos</span>
+						<span>{uiText("mods.favorites")}</span>
 						{#if favorites.items.length}<span class="fav-count">{favorites.forType(selectedType).length}</span>{/if}
 					</button>
 					<div class="relative">
@@ -793,9 +792,9 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 				<div class="flex-1 flex items-center justify-center py-20">
 					<div class="flex flex-col items-center gap-3">
 						<Heart class="w-8 h-8 text-fg/20" />
-						<p class="text-xs text-fg/35 font-medium">Nenhum favorito em {selectedType.toLowerCase()} ainda.</p>
-						<p class="text-[10px] text-fg/30">Toque no coração dos cartões para guardar aqui.</p>
-						<button type="button" class={button({ variant: "secondary", size: "sm" })} onclick={() => (favoritesOnly = false)}>Explorar {selectedType.toLowerCase()}</button>
+						<p class="text-xs text-fg/35 font-medium">{uiText("mods.noFavoritesInType", { type: selectedType.toLowerCase() })}</p>
+						<p class="text-[10px] text-fg/30">{uiText("mods.favoritesHint")}</p>
+						<button type="button" class={button({ variant: "secondary", size: "sm" })} onclick={() => (favoritesOnly = false)}>{uiText("mods.exploreType", { type: selectedType.toLowerCase() })}</button>
 					</div>
 				</div>
 			{:else if loading && results.length === 0}

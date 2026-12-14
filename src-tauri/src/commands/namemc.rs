@@ -6,6 +6,7 @@ use crate::error::{AppError, AppResult};
 
 const PICKER_LABEL: &str = "namemc-picker";
 
+#[cfg_attr(not(windows), allow(dead_code))]
 fn advertising_url(value: &str) -> bool {
     let Ok(url) = url::Url::parse(value) else { return false; };
     let Some(host) = url.host_str() else { return false; };

@@ -16,7 +16,11 @@ export async function membershipSync(accountId: string, preferences: AppearanceP
 }
 export async function openMembershipPortal(accountId: string, owner = false) {
     const ticket = z.object({path:z.enum(['/planos','/painel-luxmc']),ticket:z.string().regex(/^[a-f0-9]{64}$/)}).parse(await api.invoke('membership_request', {accountId,request:{action:'portal_ticket',owner}}));
-    const url = `https://luxmc-official-3.sldz.shop${ticket.path}#ticket=${ticket.ticket}`;
+    // Always land on /planos first when exchanging an owner ticket so the server does not 404
+    // /painel-luxmc before the one-time #ticket fragment is exchanged for the HttpOnly session cookie.
+    const url = ticket.path === '/painel-luxmc'
+        ? `https://luxmc-official-3.sldz.shop/planos#ticket=${ticket.ticket}&next=/painel-luxmc`
+        : `https://luxmc-official-3.sldz.shop${ticket.path}#ticket=${ticket.ticket}`;
     if (typeof window !== 'undefined' && window.electronAPI) await api.invoke('open_url', {url});
     else { const { openUrl } = await import('@tauri-apps/plugin-opener'); await openUrl(url); }
 }

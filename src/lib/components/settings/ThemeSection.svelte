@@ -63,6 +63,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	const smoothAnimations = $derived(settings.value.animations !== false);
 	const performanceMode = $derived(settings.value.performanceMode ?? false);
 	const liveWallpaper = $derived(settings.value.liveWallpaper !== false);
+	const animatedNativeWallpaper = $derived(settings.value.animatedNativeWallpaper !== false);
 	const soundscapesEnabled = $derived(settings.value.soundscapesEnabled !== false);
 	const soundscapeVolume = $derived(settings.value.soundscapeVolume ?? 0.2);
     let systemReducedMotion = $state(false);
@@ -148,6 +149,12 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		schedulePersist();
 	}
 
+	function toggleAnimatedNativeWallpaper() {
+		settings.patch({ animatedNativeWallpaper: !animatedNativeWallpaper });
+		schedulePersist();
+		onSave?.();
+	}
+
 	function toggleSoundscapes() {
 		const next = !soundscapesEnabled;
 		settings.patch({ soundscapesEnabled: next });
@@ -199,59 +206,76 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     {/if}
     {#if section !== "wallpaper"}
 	<div>
-		<h3 class="text-[15px] font-bold tracking-tight text-fg">Tema de cores</h3>
-		<p class="mt-0.5 text-xs text-fg-muted">Escolha o tema visual preferido para todo o Luxmc.</p>
-		<div class="mt-3.5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+		<div class="flex items-baseline justify-between gap-3">
+			<div>
+				<h3 class="text-[13.5px] font-semibold tracking-[-0.01em] text-fg">Tema de cores</h3>
+				<p class="mt-0.5 text-xs text-fg-muted">Escolha o tema visual preferido para todo o Luxmc.</p>
+			</div>
+		</div>
+		<div class="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
 			{#each Object.values(THEMES) as th (th.id)}
 				{@const selected = currentTheme === th.id}
 				{@const isLightCard = th.id === "light"}
 				{@const isOledCard = th.id === "oled"}
+				{@const isSystemCard = th.id === "system"}
 				<button
 					type="button"
 					onclick={() => selectTheme(th.id)}
-					class="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border text-left transition-all active:scale-[0.985] {selected
-						? 'border-brand-500 ring-1 ring-brand-500/40'
-						: 'border-fg/[0.1] hover:border-fg/[0.24]'}"
+					class="group flex cursor-pointer flex-col overflow-hidden rounded-[13px] border text-left transition-[border-color,background-color,transform] duration-150 active:scale-[0.985] {selected
+						? 'border-brand-400/75 bg-brand-500/[0.07] ring-1 ring-brand-400/35'
+						: 'border-fg/[0.09] bg-bg-subtle/40 hover:border-fg/[0.22]'}"
 				>
+					<!-- Authentic mini Luxmc shell preview -->
 					<div
-						class="flex h-[82px] w-full items-center justify-center p-3"
-						style="background-color: {isLightCard ? '#f4f6f9' : isOledCard ? '#000000' : '#16181c'};"
+						class="relative flex h-[76px] w-full overflow-hidden p-2"
+						style="background-color: {isLightCard ? '#eef1f6' : isOledCard ? '#000000' : isSystemCard ? '#14171d' : '#13151a'};"
 					>
-						<div
-							class="flex w-full items-center gap-2.5 rounded-xl border p-2.5"
-							style="background-color: {isLightCard ? '#ffffff' : isOledCard ? '#0d0e11' : '#23262c'}; border-color: {isLightCard ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.07)'};"
-						>
+						{#if isSystemCard}
+							<div class="pointer-events-none absolute inset-y-0 right-0 w-1/2 bg-[#eef1f6]/90"></div>
+						{/if}
+						<div class="relative z-10 flex h-full w-full gap-1.5">
+							<!-- Mini Sidebar -->
 							<div
-								class="h-6 w-6 shrink-0 rounded-md"
-								style="background-color: {isLightCard ? '#e5e9f0' : isOledCard ? '#1b1d22' : '#32363f'};"
-							></div>
-							<div class="flex flex-1 flex-col gap-1.5">
-								<div
-									class="h-1.5 w-4/5 rounded-full"
-									style="background-color: {isLightCard ? '#334155' : '#cbd5e1'};"
-								></div>
-								<div
-									class="h-1.5 w-3/5 rounded-full"
-									style="background-color: {isLightCard ? '#64748b' : '#64748b'};"
-								></div>
+								class="flex w-5 shrink-0 flex-col items-center gap-1 rounded-[5px] py-1.5"
+								style="background-color: {isLightCard ? '#dfe4ed' : isOledCard ? '#0a0b0d' : '#1b1e25'};"
+							>
+								<span class="h-1.5 w-2.5 rounded-full bg-brand-400"></span>
+								<span class="h-1 w-2.5 rounded-full" style="background-color: {isLightCard ? '#94a3b8' : 'rgba(255,255,255,0.22)'};"></span>
+								<span class="h-1 w-2.5 rounded-full" style="background-color: {isLightCard ? '#cbd5e1' : 'rgba(255,255,255,0.14)'};"></span>
+							</div>
+							<!-- Mini Recessed Stage -->
+							<div
+								class="flex flex-1 flex-col justify-between rounded-[6px] border p-2"
+								style="background-color: {isLightCard ? '#ffffff' : isOledCard ? '#0d0e11' : '#1f232b'}; border-color: {isLightCard ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.07)'};"
+							>
+								<div class="flex items-center justify-between gap-1.5">
+									<div class="h-1.5 w-1/2 rounded-full" style="background-color: {isLightCard ? '#334155' : 'rgba(255,255,255,0.72)'};"></div>
+									<div class="h-2.5 w-6 rounded-[4px] bg-brand-400/90"></div>
+								</div>
+								<div class="space-y-1">
+									<div class="h-1.5 w-4/5 rounded-full" style="background-color: {isLightCard ? '#cbd5e1' : 'rgba(255,255,255,0.18)'};"></div>
+									<div class="h-1.5 w-3/5 rounded-full" style="background-color: {isLightCard ? '#e2e8f0' : 'rgba(255,255,255,0.1)'};"></div>
+								</div>
 							</div>
 						</div>
 					</div>
-					<div class="flex items-center gap-2 border-t border-fg/[0.08] bg-bg-subtle/90 px-3 py-2.5">
-						<span
-							class="grid h-3.5 w-3.5 shrink-0 place-items-center rounded-full border {selected
-								? 'border-brand-500 bg-brand-500/20'
-								: 'border-fg/30 bg-transparent'}"
-						>
-							{#if selected}
-								<span class="h-1.5 w-1.5 rounded-full bg-brand-500"></span>
-							{/if}
-						</span>
-						<span class="truncate text-xs font-semibold text-fg">{getThemeName(th.id)}</span>
+					<div class="flex items-center justify-between gap-2 border-t border-fg/[0.07] bg-bg-subtle/75 px-3 py-2">
+						<div class="flex min-w-0 items-center gap-2">
+							<span
+								class="grid h-3.5 w-3.5 shrink-0 place-items-center rounded-full border transition-colors {selected
+									? 'border-brand-400 bg-brand-500/20'
+									: 'border-fg/25 bg-transparent'}"
+							>
+								{#if selected}
+									<span class="h-1.5 w-1.5 rounded-full bg-brand-400"></span>
+								{/if}
+							</span>
+							<span class="truncate text-[12px] font-semibold text-fg">{getThemeName(th.id)}</span>
+						</div>
 						{#if th.id === "dark"}
-							<Moon class="h-3 w-3 shrink-0 text-fg-muted" />
+							<Moon class="h-3 w-3 shrink-0 text-fg-subtle" />
 						{:else if th.id === "light"}
-							<Sun class="h-3 w-3 shrink-0 text-fg-muted" />
+							<Sun class="h-3 w-3 shrink-0 text-fg-subtle" />
 						{/if}
 					</div>
 				</button>
@@ -323,27 +347,51 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				</button>
 			{/each}
 		</div>
+
+		{#if section === "wallpaper"}
+			<div class="mt-4 flex items-center justify-between gap-4 rounded-xl border border-fg/[0.08] bg-bg-subtle/55 px-4 py-3.5 transition-colors hover:border-fg/[0.15]">
+				<div class="min-w-0 flex-1 space-y-0.5">
+					<div class="text-[13px] font-semibold text-fg">Animar wallpapers nativos do launcher</div>
+					<div class="text-xs leading-relaxed text-fg-muted">Ativa o movimento suave acelerado por GPU nos fundos integrados do Luxmc.</div>
+				</div>
+				<button
+					type="button"
+					role="switch"
+					aria-label="Animar wallpapers nativos do launcher"
+					aria-checked={animatedNativeWallpaper}
+					class="relative h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors duration-150 {animatedNativeWallpaper ? 'bg-brand-500' : 'bg-fg/15'}"
+					onclick={toggleAnimatedNativeWallpaper}
+				>
+					<span class="h-5 w-5 rounded-full transition-transform duration-150 {animatedNativeWallpaper ? 'translate-x-5 bg-bg-overlay' : 'translate-x-0 bg-fg'}"></span>
+				</button>
+			</div>
+		{/if}
 	</div>
 
     {/if}
     {#if section !== "wallpaper"}
-	<!-- Destaque Azul & Acentos -->
+	<!-- Destaque & Acentos -->
 	<div>
-		<div class="flex items-center gap-2 mb-2.5">
-			<Sparkles class="w-4 h-4 text-brand-500" />
-			<span class="text-xs font-bold text-fg uppercase tracking-wider">{t("settings.appearanceOptions.accentColor")}</span>
+		<div class="mb-2.5 flex items-center justify-between gap-2">
+			<h3 class="text-[13.5px] font-semibold tracking-[-0.01em] text-fg">{t("settings.appearanceOptions.accentColor")}</h3>
 		</div>
-		<div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+		<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
 			{#each Object.values(ACCENTS) as ac}
+				{@const isSelected = currentAccent === ac.id}
 				<button
 					type="button"
-					class="p-3 rounded-2xl border flex items-center gap-2.5 transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {currentAccent === ac.id ? 'border-brand-500 bg-bg-subtle shadow-md ring-2 ring-brand-500/40' : 'border-fg/5 bg-bg-subtle hover:border-fg/20'}"
+					class="flex h-10 cursor-pointer items-center gap-2.5 rounded-[10px] border px-3 transition-[color,background-color,border-color,transform] duration-140 active:scale-[0.985] {isSelected
+						? 'border-brand-400/60 bg-brand-500/[0.12] text-fg'
+						: 'border-fg/[0.08] bg-bg-subtle/45 text-fg-muted hover:border-fg/[0.18] hover:bg-bg-subtle/75 hover:text-fg'}"
 					onclick={() => selectAccent(ac.id)}
 				>
-					<div class="w-4 h-4 rounded-full shadow-md shrink-0 flex items-center justify-center" style="background-color: {ac.hex};"></div>
-					<span class="text-xs font-bold text-fg/90 truncate">{getAccentName(ac.id)}</span>
-					{#if currentAccent === ac.id}
-						<Check class="w-3.5 h-3.5 text-brand-500 stroke-[3] ml-auto" />
+					<span
+						class="h-3.5 w-3.5 shrink-0 rounded-full ring-2 ring-white/15"
+						style="background-color: {ac.hex};"
+					></span>
+					<span class="min-w-0 flex-1 truncate text-left text-[12px] font-semibold">{getAccentName(ac.id)}</span>
+					{#if isSelected}
+						<Check class="h-3.5 w-3.5 shrink-0 text-brand-300" strokeWidth={2.6} />
 					{/if}
 				</button>
 			{/each}
@@ -351,37 +399,38 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	</div>
 
 	<!-- Efeitos & Otimizações Visuais -->
-	<div class="space-y-2 pt-2 border-t border-fg/5">
+	<div class="overflow-hidden rounded-[14px] border border-fg/[0.08] bg-bg-subtle/40 divide-y divide-fg/[0.06]">
 		{#each [
+			{ title: "Animar wallpapers nativos do launcher", desc: "Ativa o movimento suave acelerado por GPU nos fundos integrados do Luxmc.", val: animatedNativeWallpaper, toggle: toggleAnimatedNativeWallpaper },
 			{ title: t("settings.appearanceOptions.liveWallpaper"), desc: t("settings.appearanceOptions.liveWallpaperDesc"), val: liveWallpaper, toggle: toggleLiveWallpaper },
 			{ title: t("settings.appearanceOptions.soundscapes"), desc: t("settings.appearanceOptions.soundscapesDesc"), val: soundscapesEnabled, toggle: toggleSoundscapes },
 			{ title: t("settings.appearanceOptions.blur"), desc: t("settings.appearanceOptions.blurDesc"), val: blurEffects, toggle: toggleBlur },
 			{ title: t("settings.appearanceOptions.animations"), desc: t("settings.appearanceOptions.animationsDesc"), val: smoothAnimations, toggle: toggleAnimations },
 			{ title: t("settings.appearanceOptions.perfMode"), desc: t("settings.appearanceOptions.perfModeDesc"), val: performanceMode, toggle: togglePerformanceMode }
 		] as opt}
-			<div class="bg-bg-subtle border border-fg/5 rounded-2xl p-3.5 flex items-center justify-between hover:border-fg/10 transition-[color,background-color,border-color,box-shadow,transform,opacity]">
-				<div>
-					<div class="text-xs font-bold text-fg">{opt.title}</div>
-					<div class="text-[10px] text-fg/40">{opt.desc}</div>
+			<div class="flex items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-fg/[0.025]">
+				<div class="min-w-0 flex-1">
+					<div class="text-[13px] font-semibold leading-snug text-fg">{opt.title}</div>
+					<div class="mt-0.5 text-[11.5px] leading-relaxed text-fg-muted">{opt.desc}</div>
 				</div>
 				<button
 					type="button"
 					role="switch"
 					aria-label={opt.title}
 					aria-checked={opt.val}
-					class="w-11 h-6 rounded-full transition-colors duration-200 relative flex items-center px-0.5 cursor-pointer shrink-0 {opt.val ? 'bg-brand-500 shadow-md shadow-brand-500/40' : 'bg-bg-subtle'}"
+					class="relative flex h-[22px] w-10 shrink-0 cursor-pointer items-center rounded-full border p-0.5 transition-colors duration-150 {opt.val ? 'border-brand-400/50 bg-brand-500' : 'border-fg/[0.14] bg-fg/[0.14] hover:bg-fg/[0.22]'}"
 					onclick={opt.toggle}
 				>
-					<span class="w-5 h-5 rounded-full transition-transform duration-200 shadow-md {opt.val ? 'translate-x-5 bg-bg-overlay' : 'translate-x-0 bg-fg'}"></span>
+					<span class="h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-150 {opt.val ? 'translate-x-[18px]' : 'translate-x-0'}"></span>
 				</button>
 			</div>
 		{/each}
 
 		{#if soundscapesEnabled}
-			<div class="bg-bg-subtle border border-fg/5 rounded-2xl p-3.5 flex items-center justify-between hover:border-fg/10 transition-[color,background-color,border-color,box-shadow,transform,opacity]">
-				<div>
-					<div class="text-xs font-bold text-fg">{t("settings.appearanceOptions.soundscapeVolume")}</div>
-					<div class="text-[10px] text-fg/40">{t("settings.appearanceOptions.soundscapeVolumeDesc")} ({Math.round(soundscapeVolume * 100)}%)</div>
+			<div class="flex items-center justify-between gap-4 px-4 py-3">
+				<div class="min-w-0 flex-1">
+					<div class="text-[13px] font-semibold text-fg">{t("settings.appearanceOptions.soundscapeVolume")}</div>
+					<div class="mt-0.5 text-[11.5px] text-fg-muted">{t("settings.appearanceOptions.soundscapeVolumeDesc")} ({Math.round(soundscapeVolume * 100)}%)</div>
 				</div>
 				<input
 					type="range"
@@ -390,7 +439,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					step="0.05"
 					value={soundscapeVolume}
 					oninput={handleSoundscapeVolumeChange}
-					class="w-32 accent-brand-500 cursor-pointer"
+					class="w-32 cursor-pointer accent-brand-500"
 				/>
 			</div>
 		{/if}

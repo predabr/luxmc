@@ -352,7 +352,8 @@ async fn launch_game_inner(
     let launcher_defaults = load_launch_defaults(&db).await;
     let mut launcher = GameLauncher::new(downloader, java)
         .with_session(session.clone())
-        .with_defaults(launcher_defaults);
+        .with_defaults(launcher_defaults)
+        .with_fast_verified(fast_launch);
     phases.push(serde_json::json!({"name":"minecraftFiles","seconds":downloads_started.elapsed().as_secs_f64()}));
     let runtime_started=std::time::Instant::now();
     if let Some(ref a) = app {

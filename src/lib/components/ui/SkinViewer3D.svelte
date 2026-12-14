@@ -141,10 +141,17 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		});
 		if (containerEl) intersection.observe(containerEl);
 
+		let lastWidth = 0;
+		let lastHeight = 0;
 		const resize = new ResizeObserver((entries) => {
 			const box = entries[0]?.contentRect;
 			if (box && box.width > 0 && box.height > 0 && viewer) {
-				viewer.setSize(box.width, box.height);
+				const w = Math.round(box.width);
+				const h = Math.round(box.height);
+				if (w === lastWidth && h === lastHeight) return;
+				lastWidth = w;
+				lastHeight = h;
+				viewer.setSize(w, h);
 				if (!unavailable) renderViewer(viewer);
 			}
 		});
@@ -197,23 +204,29 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		(texture as unknown as { magFilter: number; minFilter: number }).minFilter = 1003;
 		texture.generateMipmaps = false;
 		texture.anisotropy = 1;
-        texture.colorSpace = "srgb";
-        texture.needsUpdate = true;
+		texture.colorSpace = "srgb";
+		texture.needsUpdate = true;
 		objectRoot.traverse(object => {
 			const mesh = object as unknown as import("three").Mesh;
 			if (!mesh.isMesh) return;
 			for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
 				const skinMaterial = material as import("three").MeshStandardMaterial;
 				if (skinMaterial.type !== "MeshStandardMaterial" || skinMaterial.map !== texture) continue;
-				skinMaterial.color.setRGB(0.46, 0.48, 0.54);
+				// Linux WebKitGTK renders MeshStandardMaterial black without emissiveMap;
+				// balanced emissiveMap + muted diffuse keeps colors true on both Linux and Windows.
+				skinMaterial.color.setRGB(0.22, 0.24, 0.28);
 				skinMaterial.emissive.setRGB(1, 1, 1);
 				skinMaterial.emissiveMap = texture;
-				skinMaterial.emissiveIntensity = 0.62;
-				skinMaterial.roughness = 0.84;
-				skinMaterial.metalness = 0.06;
-                skinMaterial.toneMapped = false;
-                skinMaterial.depthWrite = !skinMaterial.transparent;
-                if (skinMaterial.transparent) skinMaterial.alphaTest = 0.01;
+				skinMaterial.emissiveIntensity = 0.88;
+				skinMaterial.roughness = 0.92;
+				skinMaterial.metalness = 0.0;
+				skinMaterial.toneMapped = false;
+				if (skinMaterial.transparent) {
+					skinMaterial.alphaTest = 0.5;
+					skinMaterial.depthWrite = true;
+				} else {
+					skinMaterial.depthWrite = true;
+				}
 				skinMaterial.needsUpdate = true;
 			}
 		});
@@ -262,9 +275,12 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			// We render directly via target.renderer.render() (no FXAA postprocessing), so free the unused FBO immediately.
 			try { target.composer?.dispose(); } catch {}
             canvasEl.style.touchAction = "pan-y";
+            canvasEl.style.willChange = "transform";
 			target.renderer.setClearColor(0, 0);
-			target.cameraLight.intensity = 1.15;
-			target.globalLight.intensity = 1.65;
+			target.renderer.shadowMap.enabled = false;
+			target.renderer.info.autoReset = false;
+			target.cameraLight.intensity = 0.45;
+			target.globalLight.intensity = 0.75;
 
 			target.fov = 46;
 			viewer = target;
@@ -486,12 +502,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		}
 
 		const fps =
-			settings.value.skinPreviewFps === 30 ||
-			appState.isLaunching ||
-			appState.isGameRunning ||
-			(!interactive && (appState.performanceMode || compact))
+			!interactive &&
+			(settings.value.skinPreviewFps === 30 ||
+				appState.isLaunching ||
+				appState.isGameRunning ||
+				appState.performanceMode ||
+				compact)
 				? 30
-				: 60;
+				: settings.value.skinPreviewFps === 30 && !interactive
+					? 30
+					: 60;
 		const clock = createAnimationClock(performance.now(), 0);
 		let lastRafNow = 0;
 

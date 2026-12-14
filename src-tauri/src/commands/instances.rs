@@ -1694,6 +1694,1012 @@ pub async fn instance_import_ftb(
     }).await.map_err(|error| crate::error::AppError::Internal(error.to_string()))?
 }
 
+fn count_mods_in_dir(instance_dir: &std::path::Path) -> usize {
+    std::fs::read_dir(instance_dir.join("mods"))
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|entry| {
+                    entry.file_type().is_ok_and(|kind| kind.is_file())
+                        && entry
+                            .path()
+                            .extension()
+                            .and_then(|ext| ext.to_str())
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("jar"))
+                })
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+pub fn instance_import_atlauncher_core<'a>(
+    app: Option<tauri::AppHandle>,
+    state: &'a AppState,
+    project_id: String,
+    version_id: String,
+    profile_name: String,
+    icon: Option<String>,
+    ram_mb: Option<i64>,
+) -> futures_util::future::BoxFuture<'a, AppResult<ProfileRow>> {
+    Box::pin(async move {
+        use crate::core::mods::{atlauncher, pack_download as pack};
+        use tauri::Emitter;
+
+        let import_started = std::time::Instant::now();
+        let _import = state.import_lock.try_lock().map_err(|_| {
+            crate::error::AppError::InvalidState("Já existe uma importação em andamento.".into())
+        })?;
+        if !state.import_job.load(std::sync::atomic::Ordering::SeqCst) {
+            state
+                .import_cancel
+                .store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+        pack::cancelled(Some(&state.import_cancel))?;
+
+        if let Some(app) = &app {
+            let _ = app.emit(
+                "modpack-progress",
+                serde_json::json!({
+                    "phase": "downloading",
+                    "current": 0,
+                    "total": 1,
+                    "percent": 1,
+                    "status": "Consultando modpack no ATLauncher..."
+                }),
+            );
+        }
+
+        let atl_pack = atlauncher::get_pack(&state.http, &project_id).await?;
+        let pack_safe = atlauncher::safe_name(&atl_pack.name);
+        let chosen_version = if version_id.trim().is_empty()
+            || version_id.trim().eq_ignore_ascii_case("latest")
+        {
+            atlauncher::ordered_versions(&atl_pack)
+                .first()
+                .map(|v| v.version.clone())
+                .ok_or_else(|| {
+                    crate::error::AppError::NotFound(
+                        "Nenhuma versão encontrada para este modpack ATLauncher.".into(),
+                    )
+                })?
+        } else {
+            version_id.trim().to_owned()
+        };
+
+        let manifest =
+            atlauncher::fetch_version_manifest(&state.http, &pack_safe, &chosen_version).await?;
+        let mc_version = if !manifest.minecraft.trim().is_empty() {
+            manifest.minecraft.trim().to_owned()
+        } else {
+            atl_pack
+                .versions
+                .iter()
+                .find(|v| v.version == chosen_version)
+                .map(|v| v.minecraft.clone())
+                .filter(|v| !v.trim().is_empty())
+                .ok_or_else(|| {
+                    crate::error::AppError::InvalidInput(
+                        "A versão do ATLauncher não informou a versão do Minecraft.".into(),
+                    )
+                })?
+        };
+        let (loader, loader_version) = atlauncher::resolve_loader(&manifest);
+        let files = atlauncher::collect_required_files(&manifest);
+        tracing::info!(
+            project = %project_id,
+            safe_name = %pack_safe,
+            version = %chosen_version,
+            mc = %mc_version,
+            loader = %loader,
+            files = files.len(),
+            "instance_import_atlauncher started"
+        );
+
+        let profile_id = uuid::Uuid::new_v4().to_string();
+        let data_dir = crate::core::download_root::data_root();
+        let instance_dir = data_dir.join("instances").join(&profile_id).join(".minecraft");
+        tokio::fs::create_dir_all(&instance_dir).await?;
+        tokio::fs::create_dir_all(instance_dir.join("mods")).await?;
+        tokio::fs::create_dir_all(instance_dir.join(".luxmc")).await?;
+
+        let total = files.len() as u32;
+        if let Some(app) = &app {
+            let _ = app.emit(
+                "modpack-progress",
+                serde_json::json!({
+                    "phase": "downloading",
+                    "current": 0,
+                    "total": total,
+                    "percent": 3,
+                    "status": format!("Baixando {} arquivos do ATLauncher...", total)
+                }),
+            );
+        }
+
+        let completed = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let failures = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let owned = std::sync::Arc::new(tokio::sync::Mutex::new(Vec::<String>::new()));
+        let root = instance_dir.clone();
+        let http = state.http.clone();
+        let cancel = state.import_cancel.clone();
+        let app_stream = app.clone();
+        let concurrency = crate::core::downloader::max_concurrent_downloads().clamp(4, 20);
+
+        futures_util::stream::iter(files)
+            .map(|file| {
+                let root = root.clone();
+                let http = http.clone();
+                let cancel = cancel.clone();
+                let completed = completed.clone();
+                let failures = failures.clone();
+                let app = app_stream.clone();
+                let owned = owned.clone();
+                async move {
+                    if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                        return;
+                    }
+                    let destination = match pack::destination(&root, &file.relative_path) {
+                        Ok(path) => path,
+                        Err(err) => {
+                            tracing::warn!(path = %file.relative_path, error = %err, "Unsafe ATLauncher file path");
+                            failures.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            return;
+                        }
+                    };
+                    let mut attempt = 0u32;
+                    let mut last_err: Option<String> = None;
+                    while attempt < 3 {
+                        attempt += 1;
+                        if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                            return;
+                        }
+                        match atlauncher::download_file_to_path(
+                            &http,
+                            &file.url,
+                            &destination,
+                            file.md5.as_deref(),
+                            Some(&cancel),
+                        )
+                        .await
+                        {
+                            Ok(()) => {
+                                last_err = None;
+                                break;
+                            }
+                            Err(err) => {
+                                last_err = Some(err.to_string());
+                                if attempt < 3 {
+                                    tokio::time::sleep(std::time::Duration::from_millis(
+                                        400 * u64::from(attempt),
+                                    ))
+                                    .await;
+                                }
+                            }
+                        }
+                    }
+                    if let Some(err) = last_err {
+                        tracing::warn!(
+                            file = %file.relative_path,
+                            url = %file.url,
+                            error = %err,
+                            "ATLauncher mod download failed"
+                        );
+                        failures.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        return;
+                    }
+                    owned.lock().await.push(file.relative_path.clone());
+                    let current =
+                        completed.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                    if let Some(app) = &app {
+                        let percent = if total == 0 {
+                            82
+                        } else {
+                            3 + ((current as f64 / total as f64) * 79.0) as u32
+                        };
+                        let _ = app.emit(
+                            "modpack-progress",
+                            serde_json::json!({
+                                "phase": "downloading",
+                                "current": current,
+                                "total": total,
+                                "percent": percent,
+                                "status": format!("Baixando mods ({current}/{total})...")
+                            }),
+                        );
+                    }
+                }
+            })
+            .buffer_unordered(concurrency)
+            .for_each(|_| async {})
+            .await;
+
+        pack::cancelled(Some(&state.import_cancel))?;
+        let failed = failures.load(std::sync::atomic::Ordering::SeqCst);
+        if failed > 0 {
+            let _ = tokio::fs::remove_dir_all(data_dir.join("instances").join(&profile_id)).await;
+            return Err(crate::error::AppError::InvalidState(format!(
+                "Importação ATLauncher incompleta: {failed} arquivos não foram baixados."
+            )));
+        }
+
+        let mut owned_paths = owned.lock().await.clone();
+
+        if manifest.no_configs != Some(true) {
+            if let Some(app) = &app {
+                let _ = app.emit(
+                    "modpack-progress",
+                    serde_json::json!({
+                        "phase": "extracting",
+                        "current": total,
+                        "total": total,
+                        "percent": 86,
+                        "status": "Baixando e extraindo configurações do ATLauncher..."
+                    }),
+                );
+            }
+            let configs_url = atlauncher::configs_zip_url(&pack_safe, &chosen_version);
+            let configs_zip = instance_dir.join(".luxmc").join("configs.zip");
+            let resp = state
+                .http
+                .get(&configs_url)
+                .timeout(std::time::Duration::from_secs(120))
+                .send()
+                .await;
+            match resp {
+                Ok(r) if r.status() == reqwest::StatusCode::NOT_FOUND => {
+                    tracing::info!(pack = %pack_safe, version = %chosen_version, "ATLauncher pack has no Configs.zip (404); continuing");
+                }
+                Ok(r) if r.status().is_success() => {
+                    drop(r);
+                    atlauncher::download_file_to_path(
+                        &state.http,
+                        &configs_url,
+                        &configs_zip,
+                        None,
+                        Some(&state.import_cancel),
+                    )
+                    .await?;
+                    let zip_clone = configs_zip.clone();
+                    let target_clone = instance_dir.clone();
+                    let cancel_clone = state.import_cancel.clone();
+                    let extracted = tokio::task::spawn_blocking(move || {
+                        atlauncher::extract_zip_safely(&zip_clone, &target_clone, Some(&cancel_clone))
+                    })
+                    .await
+                    .map_err(|e| crate::error::AppError::Internal(e.to_string()))??;
+                    let _ = tokio::fs::remove_file(&configs_zip).await;
+                    owned_paths.extend(extracted);
+                }
+                Ok(r) => {
+                    tracing::warn!(status = %r.status(), url = %configs_url, "ATLauncher Configs.zip returned non-success; continuing");
+                }
+                Err(err) => {
+                    tracing::warn!(error = %err, url = %configs_url, "ATLauncher Configs.zip request failed; continuing");
+                }
+            }
+        }
+
+        pack::cancelled(Some(&state.import_cancel))?;
+
+        let index = serde_json::json!({
+            "source": "atlauncher",
+            "projectId": atl_pack.id.to_string(),
+            "slug": pack_safe,
+            "packName": atl_pack.name,
+            "sourceVersionId": chosen_version,
+            "versionName": chosen_version,
+            "minecraft": mc_version,
+            "loader": loader,
+            "loaderVersion": loader_version,
+            "files": owned_paths,
+            "installedAt": chrono::Utc::now().to_rfc3339()
+        });
+        pack::atomic_write(
+            &instance_dir.join(".luxmc/atlauncher-pack.json"),
+            &serde_json::to_vec_pretty(&index)?,
+        )
+        .await?;
+
+        let mod_count = count_mods_in_dir(&instance_dir);
+        if let Some(app) = &app {
+            let _ = app.emit(
+                "modpack-progress",
+                serde_json::json!({
+                    "phase": "indexing",
+                    "current": total,
+                    "total": total,
+                    "percent": 94,
+                    "status": "Registrando a instância..."
+                }),
+            );
+        }
+
+        let resolved_name = if profile_name.trim().is_empty() {
+            atl_pack.name.clone()
+        } else {
+            profile_name
+        };
+        let resolved_icon = icon
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| atlauncher::icon_url(&atl_pack.name));
+
+        let now = chrono::Utc::now();
+        let profile_row = ProfileRow {
+            id: profile_id,
+            name: resolved_name,
+            icon: resolved_icon,
+            mc_version: mc_version.clone(),
+            loader: loader.clone(),
+            loader_version,
+            java_path: None,
+            jvm_args: None,
+            resolution_w: None,
+            resolution_h: None,
+            fullscreen: false,
+            game_dir: instance_dir.to_string_lossy().to_string(),
+            created_at: now,
+            updated_at: now,
+            favorite: false,
+            notes: None,
+            last_played: None,
+            launch_count: 0,
+            mod_count: mod_count as i64,
+            disk_usage: 0,
+            ram_mb: Some(smart_pvp_ram(ram_mb, &mc_version, mod_count)),
+            instance_group: None,
+            auto_optimize: true,
+            use_vulkan: false,
+            use_gamemode: cfg!(target_os = "linux"),
+            use_mangohud: false,
+            force_dedicated_gpu: false,
+            use_gamescope: false,
+            gamescope_width: None,
+            gamescope_height: None,
+            gamescope_fsr: false,
+            force_full_verification: false,
+            pre_launch_hook: None,
+            post_exit_hook: None,
+        };
+
+        let registration_started = std::time::Instant::now();
+        if let Some(handle) = &app {
+            let _ = handle.emit(
+                "modpack-progress",
+                serde_json::json!({
+                    "phase": "validation",
+                    "percent": 96,
+                    "current": 0,
+                    "total": 0,
+                    "status": "Conferindo arquivos da instância…"
+                }),
+            );
+        }
+        commit_import(state, &profile_row, app.as_ref()).await?;
+        if let Some(handle) = &app {
+            let _ = handle.emit(
+                "modpack-progress",
+                serde_json::json!({
+                    "phase": "complete",
+                    "percent": 100,
+                    "current": 1,
+                    "total": 1,
+                    "status": "Instância instalada e conferida."
+                }),
+            );
+        }
+        let _ = crate::commands::experience::record_performance(
+            &profile_row.id,
+            serde_json::json!({
+                "kind": "installation",
+                "seconds": import_started.elapsed().as_secs_f64(),
+                "pid": 0,
+                "phases": [
+                    {"name": "files", "seconds": registration_started.duration_since(import_started).as_secs_f64()},
+                    {"name": "registration_and_validation", "seconds": registration_started.elapsed().as_secs_f64()}
+                ]
+            }),
+        )
+        .await;
+        Ok(profile_row)
+    })
+}
+
+#[tauri::command]
+#[allow(non_snake_case)]
+pub async fn instance_import_atlauncher(
+    app: tauri::AppHandle,
+    projectId: String,
+    versionId: String,
+    profileName: String,
+    icon: Option<String>,
+    ramMb: Option<i64>,
+    operationId: Option<String>,
+) -> AppResult<ImportedProfileResult> {
+    tokio::spawn(async move {
+        let state = app.state::<AppState>();
+        instance_check_import_job(&state, operationId.as_deref()).await?;
+        let started = chrono::Utc::now();
+        let profile = instance_import_atlauncher_core(
+            Some(app.clone()),
+            &state,
+            projectId,
+            versionId,
+            profileName,
+            icon,
+            ramMb,
+        )
+        .await?;
+        Ok(ImportedProfileResult {
+            imported_new: profile.created_at >= started,
+            profile,
+        })
+    })
+    .await
+    .map_err(|error| crate::error::AppError::Internal(error.to_string()))?
+}
+
+pub fn instance_import_technic_core<'a>(
+    app: Option<tauri::AppHandle>,
+    state: &'a AppState,
+    project_id: String,
+    version_id: String,
+    profile_name: String,
+    icon: Option<String>,
+    ram_mb: Option<i64>,
+) -> futures_util::future::BoxFuture<'a, AppResult<ProfileRow>> {
+    Box::pin(async move {
+        use crate::core::mods::{atlauncher, pack_download as pack, technic};
+        use tauri::Emitter;
+
+        let import_started = std::time::Instant::now();
+        let _import = state.import_lock.try_lock().map_err(|_| {
+            crate::error::AppError::InvalidState("Já existe uma importação em andamento.".into())
+        })?;
+        if !state.import_job.load(std::sync::atomic::Ordering::SeqCst) {
+            state
+                .import_cancel
+                .store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+        pack::cancelled(Some(&state.import_cancel))?;
+
+        if let Some(app) = &app {
+            let _ = app.emit(
+                "modpack-progress",
+                serde_json::json!({
+                    "phase": "downloading",
+                    "current": 0,
+                    "total": 1,
+                    "percent": 1,
+                    "status": "Consultando modpack no Technic Platform..."
+                }),
+            );
+        }
+
+        let detail = technic::fetch_pack_detail(&state.http, &project_id).await?;
+        let slug = detail.name.clone();
+        let display_name = detail
+            .display_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&slug)
+            .to_owned();
+
+        let profile_id = uuid::Uuid::new_v4().to_string();
+        let data_dir = crate::core::download_root::data_root();
+        let instance_dir = data_dir.join("instances").join(&profile_id).join(".minecraft");
+        tokio::fs::create_dir_all(&instance_dir).await?;
+        tokio::fs::create_dir_all(instance_dir.join("mods")).await?;
+        tokio::fs::create_dir_all(instance_dir.join(".luxmc")).await?;
+
+        let mut owned_paths: Vec<String> = Vec::new();
+        let chosen_version: String;
+        let mc_version: String;
+        let loader: String;
+        let loader_version: Option<String>;
+
+        if let Some(solder_url) = detail
+            .solder
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            // Case A: Technic Solder pack
+            chosen_version = if !version_id.trim().is_empty()
+                && !version_id.trim().eq_ignore_ascii_case("latest")
+            {
+                version_id.trim().to_owned()
+            } else if let Ok(solder_pack) =
+                technic::fetch_solder_pack(&state.http, solder_url, &slug).await
+            {
+                solder_pack
+                    .recommended
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| solder_pack.latest.filter(|s| !s.trim().is_empty()))
+                    .or_else(|| solder_pack.builds.last().cloned())
+                    .or_else(|| detail.version.clone())
+                    .unwrap_or_else(|| "latest".into())
+            } else {
+                detail
+                    .version
+                    .clone()
+                    .unwrap_or_else(|| "latest".into())
+            };
+
+            let build =
+                technic::fetch_solder_build(&state.http, solder_url, &slug, &chosen_version)
+                    .await?;
+            let mods: Vec<_> = build
+                .mods
+                .into_iter()
+                .filter(|m| m.url.as_deref().is_some_and(|u| !u.trim().is_empty()))
+                .collect();
+            if mods.is_empty() {
+                let _ = tokio::fs::remove_dir_all(data_dir.join("instances").join(&profile_id)).await;
+                return Err(crate::error::AppError::InvalidState(
+                    "Esta versão Solder do Technic não listou pacotes para baixar.".into(),
+                ));
+            }
+
+            tracing::info!(
+                slug = %slug,
+                version = %chosen_version,
+                mods = mods.len(),
+                "instance_import_technic (Solder) started"
+            );
+
+            let total = mods.len() as u32;
+            let zip_stage_dir = instance_dir.join(".luxmc").join("technic-zips");
+            tokio::fs::create_dir_all(&zip_stage_dir).await?;
+
+            if let Some(app) = &app {
+                let _ = app.emit(
+                    "modpack-progress",
+                    serde_json::json!({
+                        "phase": "downloading",
+                        "current": 0,
+                        "total": total,
+                        "percent": 3,
+                        "status": format!("Baixando {} pacotes Solder do Technic...", total)
+                    }),
+                );
+            }
+
+            let completed = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+            let failures = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+            let downloaded_zips =
+                std::sync::Arc::new(tokio::sync::Mutex::new(Vec::<(usize, std::path::PathBuf)>::new()));
+            let http = state.http.clone();
+            let cancel = state.import_cancel.clone();
+            let app_stream = app.clone();
+            let stage_clone = zip_stage_dir.clone();
+            let concurrency = crate::core::downloader::max_concurrent_downloads().clamp(4, 20);
+
+            futures_util::stream::iter(mods.into_iter().enumerate())
+                .map(|(idx, entry)| {
+                    let http = http.clone();
+                    let cancel = cancel.clone();
+                    let completed = completed.clone();
+                    let failures = failures.clone();
+                    let app = app_stream.clone();
+                    let downloaded_zips = downloaded_zips.clone();
+                    let stage = stage_clone.clone();
+                    async move {
+                        if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                            return;
+                        }
+                        let url = entry.url.unwrap_or_default();
+                        let target_zip = stage.join(format!("{idx:05}.zip"));
+                        let mut attempt = 0u32;
+                        let mut last_err: Option<String> = None;
+                        while attempt < 3 {
+                            attempt += 1;
+                            if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                                return;
+                            }
+                            match atlauncher::download_file_to_path(
+                                &http,
+                                &url,
+                                &target_zip,
+                                entry.md5.as_deref().filter(|m| !m.trim().is_empty()),
+                                Some(&cancel),
+                            )
+                            .await
+                            {
+                                Ok(()) => {
+                                    last_err = None;
+                                    break;
+                                }
+                                Err(err) => {
+                                    last_err = Some(err.to_string());
+                                    if attempt < 3 {
+                                        tokio::time::sleep(std::time::Duration::from_millis(
+                                            400 * u64::from(attempt),
+                                        ))
+                                        .await;
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(err) = last_err {
+                            tracing::warn!(
+                                mod_name = %entry.name,
+                                url = %url,
+                                error = %err,
+                                "Technic Solder mod download failed"
+                            );
+                            failures.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            return;
+                        }
+                        downloaded_zips.lock().await.push((idx, target_zip));
+                        let current =
+                            completed.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                        if let Some(app) = &app {
+                            let percent = 3 + ((current as f64 / total as f64) * 70.0) as u32;
+                            let _ = app.emit(
+                                "modpack-progress",
+                                serde_json::json!({
+                                    "phase": "downloading",
+                                    "current": current,
+                                    "total": total,
+                                    "percent": percent,
+                                    "status": format!("Baixando pacotes Solder ({current}/{total})...")
+                                }),
+                            );
+                        }
+                    }
+                })
+                .buffer_unordered(concurrency)
+                .for_each(|_| async {})
+                .await;
+
+            pack::cancelled(Some(&state.import_cancel))?;
+            let failed = failures.load(std::sync::atomic::Ordering::SeqCst);
+            if failed > 0 {
+                let _ = tokio::fs::remove_dir_all(data_dir.join("instances").join(&profile_id)).await;
+                return Err(crate::error::AppError::InvalidState(format!(
+                    "Importação Technic incompleta: {failed} pacotes não foram baixados."
+                )));
+            }
+
+            let mut zips = downloaded_zips.lock().await.clone();
+            zips.sort_by_key(|(idx, _)| *idx);
+            let extract_total = zips.len();
+            for (pos, (_, zip_path)) in zips.into_iter().enumerate() {
+                pack::cancelled(Some(&state.import_cancel))?;
+                let target_clone = instance_dir.clone();
+                let cancel_clone = state.import_cancel.clone();
+                let zip_clone = zip_path.clone();
+                let extracted = tokio::task::spawn_blocking(move || {
+                    technic::extract_pack_zip_safely(&zip_clone, &target_clone, Some(&cancel_clone))
+                })
+                .await
+                .map_err(|e| crate::error::AppError::Internal(e.to_string()))??;
+                let _ = tokio::fs::remove_file(&zip_path).await;
+                owned_paths.extend(extracted);
+                if let Some(app) = &app {
+                    let done = pos + 1;
+                    let percent = 74 + ((done as f64 / extract_total.max(1) as f64) * 18.0) as u32;
+                    let _ = app.emit(
+                        "modpack-progress",
+                        serde_json::json!({
+                            "phase": "extracting",
+                            "current": done,
+                            "total": extract_total,
+                            "percent": percent,
+                            "status": format!("Extraindo pacotes ({done}/{extract_total})...")
+                        }),
+                    );
+                }
+            }
+            let _ = tokio::fs::remove_dir_all(&zip_stage_dir).await;
+
+            let mc_hint = build
+                .minecraft
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| detail.minecraft.as_deref().filter(|s| !s.trim().is_empty()));
+            let (detected_mc, detected_loader, detected_loader_ver) =
+                technic::detect_loader_from_game_dir(&instance_dir, mc_hint);
+
+            mc_version = detected_mc;
+            if let Some(forge_ver) = build
+                .forge
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let cleaned = forge_ver
+                    .strip_prefix(&format!("{mc_version}-"))
+                    .unwrap_or(forge_ver)
+                    .to_owned();
+                loader = "forge".into();
+                loader_version = Some(cleaned);
+            } else {
+                loader = detected_loader;
+                loader_version = detected_loader_ver;
+            }
+        } else if let Some(zip_url) = detail
+            .url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            // Case B: Direct Zip pack
+            chosen_version = if !version_id.trim().is_empty()
+                && !version_id.trim().eq_ignore_ascii_case("latest")
+            {
+                version_id.trim().to_owned()
+            } else {
+                detail
+                    .version
+                    .clone()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "latest".into())
+            };
+
+            tracing::info!(
+                slug = %slug,
+                version = %chosen_version,
+                url = %zip_url,
+                "instance_import_technic (Direct Zip) started"
+            );
+
+            if let Some(app) = &app {
+                let _ = app.emit(
+                    "modpack-progress",
+                    serde_json::json!({
+                        "phase": "downloading",
+                        "current": 0,
+                        "total": 1,
+                        "percent": 15,
+                        "status": format!("Baixando arquivo do modpack {}...", display_name)
+                    }),
+                );
+            }
+
+            let temp_zip = instance_dir.join(".luxmc").join("technic-pack.zip");
+            let mut attempt = 0u32;
+            let mut last_err: Option<crate::error::AppError> = None;
+            while attempt < 3 {
+                attempt += 1;
+                pack::cancelled(Some(&state.import_cancel))?;
+                match atlauncher::download_file_to_path(
+                    &state.http,
+                    zip_url,
+                    &temp_zip,
+                    None,
+                    Some(&state.import_cancel),
+                )
+                .await
+                {
+                    Ok(()) => {
+                        last_err = None;
+                        break;
+                    }
+                    Err(err) => {
+                        last_err = Some(err);
+                        if attempt < 3 {
+                            tokio::time::sleep(std::time::Duration::from_millis(
+                                500 * u64::from(attempt),
+                            ))
+                            .await;
+                        }
+                    }
+                }
+            }
+            if let Some(err) = last_err {
+                let _ = tokio::fs::remove_dir_all(data_dir.join("instances").join(&profile_id)).await;
+                return Err(err);
+            }
+
+            if let Some(app) = &app {
+                let _ = app.emit(
+                    "modpack-progress",
+                    serde_json::json!({
+                        "phase": "extracting",
+                        "current": 1,
+                        "total": 1,
+                        "percent": 70,
+                        "status": "Extraindo arquivos do modpack Technic..."
+                    }),
+                );
+            }
+
+            let zip_clone = temp_zip.clone();
+            let target_clone = instance_dir.clone();
+            let cancel_clone = state.import_cancel.clone();
+            let extracted = tokio::task::spawn_blocking(move || {
+                technic::extract_pack_zip_safely(&zip_clone, &target_clone, Some(&cancel_clone))
+            })
+            .await
+            .map_err(|e| crate::error::AppError::Internal(e.to_string()))??;
+            let _ = tokio::fs::remove_file(&temp_zip).await;
+            owned_paths.extend(extracted);
+
+            let (detected_mc, detected_loader, detected_loader_ver) =
+                technic::detect_loader_from_game_dir(
+                    &instance_dir,
+                    detail.minecraft.as_deref(),
+                );
+            mc_version = detected_mc;
+            loader = detected_loader;
+            loader_version = detected_loader_ver;
+        } else {
+            let _ = tokio::fs::remove_dir_all(data_dir.join("instances").join(&profile_id)).await;
+            return Err(crate::error::AppError::InvalidState(
+                "Este modpack do Technic não disponibiliza download direto nem servidor Solder."
+                    .into(),
+            ));
+        }
+
+        pack::cancelled(Some(&state.import_cancel))?;
+
+        let index = serde_json::json!({
+            "source": "technic",
+            "projectId": slug,
+            "slug": slug,
+            "packName": display_name,
+            "sourceVersionId": chosen_version,
+            "versionName": chosen_version,
+            "minecraft": mc_version,
+            "loader": loader,
+            "loaderVersion": loader_version,
+            "solder": detail.solder,
+            "files": owned_paths,
+            "installedAt": chrono::Utc::now().to_rfc3339()
+        });
+        pack::atomic_write(
+            &instance_dir.join(".luxmc/technic-pack.json"),
+            &serde_json::to_vec_pretty(&index)?,
+        )
+        .await?;
+
+        let mod_count = count_mods_in_dir(&instance_dir);
+        if let Some(app) = &app {
+            let _ = app.emit(
+                "modpack-progress",
+                serde_json::json!({
+                    "phase": "indexing",
+                    "current": 1,
+                    "total": 1,
+                    "percent": 94,
+                    "status": "Registrando a instância..."
+                }),
+            );
+        }
+
+        let resolved_name = if profile_name.trim().is_empty() {
+            display_name
+        } else {
+            profile_name
+        };
+        let resolved_icon = icon
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                detail
+                    .icon
+                    .as_ref()
+                    .and_then(|m| m.url.clone())
+                    .filter(|u| !u.trim().is_empty())
+            })
+            .unwrap_or_else(|| "default".into());
+
+        let now = chrono::Utc::now();
+        let profile_row = ProfileRow {
+            id: profile_id,
+            name: resolved_name,
+            icon: resolved_icon,
+            mc_version: mc_version.clone(),
+            loader: loader.clone(),
+            loader_version,
+            java_path: None,
+            jvm_args: None,
+            resolution_w: None,
+            resolution_h: None,
+            fullscreen: false,
+            game_dir: instance_dir.to_string_lossy().to_string(),
+            created_at: now,
+            updated_at: now,
+            favorite: false,
+            notes: None,
+            last_played: None,
+            launch_count: 0,
+            mod_count: mod_count as i64,
+            disk_usage: 0,
+            ram_mb: Some(smart_pvp_ram(ram_mb, &mc_version, mod_count)),
+            instance_group: None,
+            auto_optimize: true,
+            use_vulkan: false,
+            use_gamemode: cfg!(target_os = "linux"),
+            use_mangohud: false,
+            force_dedicated_gpu: false,
+            use_gamescope: false,
+            gamescope_width: None,
+            gamescope_height: None,
+            gamescope_fsr: false,
+            force_full_verification: false,
+            pre_launch_hook: None,
+            post_exit_hook: None,
+        };
+
+        let registration_started = std::time::Instant::now();
+        if let Some(handle) = &app {
+            let _ = handle.emit(
+                "modpack-progress",
+                serde_json::json!({
+                    "phase": "validation",
+                    "percent": 96,
+                    "current": 0,
+                    "total": 0,
+                    "status": "Conferindo arquivos da instância…"
+                }),
+            );
+        }
+        commit_import(state, &profile_row, app.as_ref()).await?;
+        if let Some(handle) = &app {
+            let _ = handle.emit(
+                "modpack-progress",
+                serde_json::json!({
+                    "phase": "complete",
+                    "percent": 100,
+                    "current": 1,
+                    "total": 1,
+                    "status": "Instância instalada e conferida."
+                }),
+            );
+        }
+        let _ = crate::commands::experience::record_performance(
+            &profile_row.id,
+            serde_json::json!({
+                "kind": "installation",
+                "seconds": import_started.elapsed().as_secs_f64(),
+                "pid": 0,
+                "phases": [
+                    {"name": "files", "seconds": registration_started.duration_since(import_started).as_secs_f64()},
+                    {"name": "registration_and_validation", "seconds": registration_started.elapsed().as_secs_f64()}
+                ]
+            }),
+        )
+        .await;
+        Ok(profile_row)
+    })
+}
+
+#[tauri::command]
+#[allow(non_snake_case)]
+pub async fn instance_import_technic(
+    app: tauri::AppHandle,
+    projectId: String,
+    versionId: String,
+    profileName: String,
+    icon: Option<String>,
+    ramMb: Option<i64>,
+    operationId: Option<String>,
+) -> AppResult<ImportedProfileResult> {
+    tokio::spawn(async move {
+        let state = app.state::<AppState>();
+        instance_check_import_job(&state, operationId.as_deref()).await?;
+        let started = chrono::Utc::now();
+        let profile = instance_import_technic_core(
+            Some(app.clone()),
+            &state,
+            projectId,
+            versionId,
+            profileName,
+            icon,
+            ramMb,
+        )
+        .await?;
+        Ok(ImportedProfileResult {
+            imported_new: profile.created_at >= started,
+            profile,
+        })
+    })
+    .await
+    .map_err(|error| crate::error::AppError::Internal(error.to_string()))?
+}
+
 #[tauri::command]
 #[allow(non_snake_case)]
 pub async fn instance_import_modpack(

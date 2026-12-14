@@ -314,6 +314,8 @@ async fn serve_single_screen_frame(socket: &mut tokio::net::TcpStream, msg: &str
     let mut token_str = String::new();
     let mut w: u32 = 1920;
     let mut h: u32 = 1080;
+    let mut fps: u32 = 60;
+    let mut last_seq: u64 = 0;
     for param in query_line.split('&') {
         if let Some(val) = param.strip_prefix("id=") {
             if let Ok(decoded) = urlencoding::decode(val) {
@@ -325,6 +327,10 @@ async fn serve_single_screen_frame(socket: &mut tokio::net::TcpStream, msg: &str
             if let Ok(parsed) = val.parse::<u32>() { w = parsed; }
         } else if let Some(val) = param.strip_prefix("h=") {
             if let Ok(parsed) = val.parse::<u32>() { h = parsed; }
+        } else if let Some(val) = param.strip_prefix("fps=") {
+            if let Ok(parsed) = val.parse::<u32>() { fps = parsed.clamp(15, 120); }
+        } else if let Some(val) = param.strip_prefix("seq=") {
+            if let Ok(parsed) = val.parse::<u64>() { last_seq = parsed; }
         }
     }
     if token_str != MEDIA_SERVER_TOKEN.as_str() {
@@ -337,7 +343,7 @@ async fn serve_single_screen_frame(socket: &mut tokio::net::TcpStream, msg: &str
     }
 
     let origin_for_capture = cors_origin.clone();
-    match tokio::task::spawn_blocking(move || commands::screen_capture::capture_bmp_http_response_with_origin(&source_id, w, h, keep_alive, &origin_for_capture)).await {
+    match tokio::task::spawn_blocking(move || commands::screen_capture::capture_bmp_http_response_with_origin(&source_id, w, h, fps, last_seq, keep_alive, &origin_for_capture)).await {
         Ok(Ok(packet)) => {
             if socket.write_all(&packet).await.is_err() {
                 return false;
@@ -399,6 +405,329 @@ async fn handle_screen_frame_request(mut socket: tokio::net::TcpStream, first_ms
             break;
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+async fn handle_screen_mjpeg_request(mut socket: tokio::net::TcpStream, msg: &str) {
+    use tokio::io::AsyncWriteExt;
+
+    let cors_origin = validate_local_webview_origin(msg).unwrap_or_else(|_| "*".to_string());
+    let query_start = match msg.find("/screen-mjpeg?") {
+        Some(pos) => pos + 14,
+        None => {
+            let _ = socket
+                .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await;
+            return;
+        }
+    };
+    let query_line = msg[query_start..].split_whitespace().next().unwrap_or("");
+    let mut source_id = String::new();
+    let mut token_str = String::new();
+    let mut w: u32 = 1280;
+    let mut h: u32 = 720;
+    let mut fps: u32 = 60;
+    for param in query_line.split('&') {
+        if let Some(val) = param.strip_prefix("id=") {
+            if let Ok(decoded) = urlencoding::decode(val) {
+                source_id = decoded.into_owned();
+            }
+        } else if let Some(val) = param.strip_prefix("token=") {
+            token_str = val.to_string();
+        } else if let Some(val) = param.strip_prefix("w=") {
+            if let Ok(parsed) = val.parse::<u32>() { w = parsed; }
+        } else if let Some(val) = param.strip_prefix("h=") {
+            if let Ok(parsed) = val.parse::<u32>() { h = parsed; }
+        } else if let Some(val) = param.strip_prefix("fps=") {
+            if let Ok(parsed) = val.parse::<u32>() { fps = parsed.clamp(15, 120); }
+        }
+    }
+    if token_str != MEDIA_SERVER_TOKEN.as_str() || source_id.is_empty() {
+        let _ = socket
+            .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .await;
+        return;
+    }
+
+    let header = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=luxmcframe\r\nAccess-Control-Allow-Origin: {cors_origin}\r\nCache-Control: no-store, no-cache\r\nConnection: close\r\n\r\n"
+    );
+    if socket.write_all(header.as_bytes()).await.is_err() {
+        return;
+    }
+
+    let mut last_seq = 0u64;
+    let preview_min_gap = std::time::Duration::from_micros(1_000_000 / fps.clamp(15, 60) as u64);
+    let mut last_sent = std::time::Instant::now() - preview_min_gap;
+    loop {
+        let src_clone = source_id.clone();
+        let next = tokio::task::spawn_blocking(move || {
+            commands::screen_capture::linux::wait_next_frame(&src_clone, w, h, fps, last_seq)
+        })
+        .await;
+        let Ok(Ok((bytes, mime, _engine, _fast, seq, _bfps))) = next else {
+            break;
+        };
+        if seq == last_seq {
+            continue;
+        }
+        last_seq = seq;
+        // Keep local <img> preview smooth at up to 60 FPS so WebKitGTK paint never fights 120 FPS capture
+        if last_sent.elapsed() < preview_min_gap {
+            continue;
+        }
+        last_sent = std::time::Instant::now();
+        let part_hdr = format!(
+            "--luxmcframe\r\nContent-Type: {mime}\r\nContent-Length: {}\r\n\r\n",
+            bytes.len()
+        );
+        if socket.write_all(part_hdr.as_bytes()).await.is_err()
+            || socket.write_all(&bytes).await.is_err()
+            || socket.write_all(b"\r\n").await.is_err()
+        {
+            break;
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn handle_screen_stream_request(mut socket: tokio::net::TcpStream, msg: &str) {
+    use tokio::io::AsyncWriteExt;
+
+    let cors_origin = match validate_local_webview_origin(msg) {
+        Ok(origin) => origin,
+        Err(()) => {
+            let _ = socket
+                .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await;
+            return;
+        }
+    };
+    let query_start = match msg.find("/screen-stream?") {
+        Some(pos) => pos + 15,
+        None => {
+            let _ = socket
+                .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await;
+            return;
+        }
+    };
+    let query_line = msg[query_start..].split_whitespace().next().unwrap_or("");
+    let mut source_id = String::new();
+    let mut token_str = String::new();
+    let mut w: u32 = 1280;
+    let mut h: u32 = 720;
+    let mut fps: u32 = 60;
+    for param in query_line.split('&') {
+        if let Some(val) = param.strip_prefix("id=") {
+            if let Ok(decoded) = urlencoding::decode(val) {
+                source_id = decoded.into_owned();
+            }
+        } else if let Some(val) = param.strip_prefix("token=") {
+            token_str = val.to_string();
+        } else if let Some(val) = param.strip_prefix("w=") {
+            if let Ok(parsed) = val.parse::<u32>() { w = parsed; }
+        } else if let Some(val) = param.strip_prefix("h=") {
+            if let Ok(parsed) = val.parse::<u32>() { h = parsed; }
+        } else if let Some(val) = param.strip_prefix("fps=") {
+            if let Ok(parsed) = val.parse::<u32>() { fps = parsed.clamp(15, 120); }
+        }
+    }
+    if token_str != MEDIA_SERVER_TOKEN.as_str() || source_id.is_empty() {
+        let _ = socket
+            .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .await;
+        return;
+    }
+
+    let header = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nAccess-Control-Allow-Origin: {cors_origin}\r\nVary: Origin\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+    );
+    if socket.write_all(header.as_bytes()).await.is_err() {
+        return;
+    }
+
+    // Persistent binary push stream (zero per-frame HTTP request/header/libsoup overhead!):
+    // Frame packet = [u32 payload_len_le, u32 seq_le, u16 backend_fps_le, u16 engine_code_le] + payload
+    let mut last_seq = 0u64;
+    loop {
+        let src_clone = source_id.clone();
+        let next = tokio::task::spawn_blocking(move || {
+            commands::screen_capture::linux::wait_next_frame(&src_clone, w, h, fps, last_seq)
+        })
+        .await;
+        let Ok(Ok((bytes, _mime, engine, _fast, seq, backend_fps))) = next else {
+            break;
+        };
+        if seq == last_seq {
+            continue;
+        }
+        last_seq = seq;
+        let engine_code: u16 = match engine {
+            "hyprland-toplevel" => 1,
+            "wayland-shm" => 2,
+            "x11-ffmpeg" => 3,
+            "grim" => 4,
+            _ => 0,
+        };
+        let mut frame_hdr = [0u8; 12];
+        frame_hdr[0..4].copy_from_slice(&(bytes.len() as u32).to_le_bytes());
+        frame_hdr[4..8].copy_from_slice(&(seq as u32).to_le_bytes());
+        frame_hdr[8..10].copy_from_slice(&backend_fps.to_le_bytes());
+        frame_hdr[10..12].copy_from_slice(&engine_code.to_le_bytes());
+        let chunk_len = 12 + bytes.len();
+        let prefix = format!("{chunk_len:x}\r\n");
+        if socket.write_all(prefix.as_bytes()).await.is_err()
+            || socket.write_all(&frame_hdr).await.is_err()
+            || socket.write_all(&bytes).await.is_err()
+            || socket.write_all(b"\r\n").await.is_err()
+        {
+            break;
+        }
+    }
+    let _ = socket.write_all(b"0\r\n\r\n").await;
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn handle_screen_stream_request(mut socket: tokio::net::TcpStream, _msg: &str) {
+    use tokio::io::AsyncWriteExt;
+    let _ = socket
+        .write_all(b"HTTP/1.1 501 Not Implemented\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        .await;
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn handle_screen_mjpeg_request(mut socket: tokio::net::TcpStream, _msg: &str) {
+    use tokio::io::AsyncWriteExt;
+    let _ = socket
+        .write_all(b"HTTP/1.1 501 Not Implemented\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        .await;
+}
+
+#[cfg(target_os = "linux")]
+async fn handle_screen_audio_request(mut socket: tokio::net::TcpStream, msg: &str) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let cors_origin = match validate_local_webview_origin(msg) {
+        Ok(origin) => origin,
+        Err(()) => {
+            let _ = socket
+                .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await;
+            return;
+        }
+    };
+
+    let query_start = match msg.find("/screen-audio?") {
+        Some(pos) => pos + 14,
+        None => {
+            let _ = socket
+                .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await;
+            return;
+        }
+    };
+    let query_line = msg[query_start..].split_whitespace().next().unwrap_or("");
+    let mut source_id = String::new();
+    let mut token_str = String::new();
+    for param in query_line.split('&') {
+        if let Some(val) = param.strip_prefix("id=") {
+            if let Ok(decoded) = urlencoding::decode(val) {
+                source_id = decoded.into_owned();
+            }
+        } else if let Some(val) = param.strip_prefix("token=") {
+            token_str = val.to_string();
+        }
+    }
+    if token_str != MEDIA_SERVER_TOKEN.as_str() {
+        let _ = socket
+            .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .await;
+        return;
+    }
+
+    let resolved = tokio::task::spawn_blocking(move || {
+        commands::screen_capture::linux::resolve_screen_audio_command(&source_id)
+    })
+    .await;
+
+    let Ok(Ok((mut args, mode, fallback_monitor))) = resolved else {
+        let resp = format!(
+            "HTTP/1.1 503 Service Unavailable\r\nAccess-Control-Allow-Origin: {cors_origin}\r\nVary: Origin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        let _ = socket.write_all(resp.as_bytes()).await;
+        return;
+    };
+
+    let headers = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nAccess-Control-Allow-Origin: {cors_origin}\r\nAccess-Control-Expose-Headers: X-Audio-Rate, X-Audio-Channels, X-Audio-Mode\r\nVary: Origin\r\nCache-Control: no-store\r\nX-Audio-Rate: 48000\r\nX-Audio-Channels: 2\r\nX-Audio-Mode: {mode}\r\nConnection: close\r\n\r\n"
+    );
+    if socket.write_all(headers.as_bytes()).await.is_err() {
+        return;
+    }
+
+    let mut used_fallback = false;
+    loop {
+        let Ok(mut child) = tokio::process::Command::new("parec")
+            .args(&args)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+        else {
+            break;
+        };
+        let Some(mut stdout) = child.stdout.take() else {
+            break;
+        };
+        // 3840 bytes = exact 20ms of 48kHz stereo 16-bit PCM (48000 * 2ch * 2bytes / 50)
+        let mut buf = [0u8; 3840];
+        let mut socket_broken = false;
+        loop {
+            match stdout.read(&mut buf).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    let prefix = format!("{n:x}\r\n");
+                    if socket.write_all(prefix.as_bytes()).await.is_err()
+                        || socket.write_all(&buf[..n]).await.is_err()
+                        || socket.write_all(b"\r\n").await.is_err()
+                    {
+                        socket_broken = true;
+                        break;
+                    }
+                }
+            }
+        }
+        let _ = child.kill().await;
+        let _ = child.wait().await;
+        if socket_broken || used_fallback || mode != "app" {
+            break;
+        }
+        if let Some(ref monitor) = fallback_monitor {
+            used_fallback = true;
+            args = vec![
+                format!("--device={monitor}"),
+                "--format=s16le".into(),
+                "--rate=48000".into(),
+                "--channels=2".into(),
+                "--latency-msec=20".into(),
+                "--raw".into(),
+            ];
+        } else {
+            break;
+        }
+    }
+    let _ = socket.write_all(b"0\r\n\r\n").await;
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn handle_screen_audio_request(mut socket: tokio::net::TcpStream, msg: &str) {
+    use tokio::io::AsyncWriteExt;
+    let cors_origin = validate_local_webview_origin(msg).unwrap_or_else(|_| "http://127.0.0.1".into());
+    let resp = format!(
+        "HTTP/1.1 501 Not Implemented\r\nAccess-Control-Allow-Origin: {cors_origin}\r\nVary: Origin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    );
+    let _ = socket.write_all(resp.as_bytes()).await;
 }
 
 async fn handle_cape_request(mut socket: tokio::net::TcpStream) {
@@ -848,7 +1177,7 @@ pub async fn run() {
                                 return;
                             }
                         };
-                        let connections = std::sync::Arc::new(tokio::sync::Semaphore::new(24));
+                        let connections = std::sync::Arc::new(tokio::sync::Semaphore::new(32));
                         while let Ok((mut socket, _)) = listener.accept().await {
                             let _ = socket.set_nodelay(true);
                             let Ok(permit) = connections.clone().try_acquire_owned() else { continue; };
@@ -863,6 +1192,12 @@ pub async fn run() {
                                         let _ = tokio::time::timeout(std::time::Duration::from_secs(120), handle_media_request(socket, &msg)).await;
                                     } else if msg.starts_with("GET /screen-frame") {
                                         handle_screen_frame_request(socket, &msg).await;
+                                    } else if msg.starts_with("GET /screen-mjpeg") {
+                                        handle_screen_mjpeg_request(socket, &msg).await;
+                                    } else if msg.starts_with("GET /screen-stream") {
+                                        handle_screen_stream_request(socket, &msg).await;
+                                    } else if msg.starts_with("GET /screen-audio") {
+                                        handle_screen_audio_request(socket, &msg).await;
                                     } else if msg.starts_with("GET ")
                                         && (msg.contains("/cape") || msg.contains("/optifine") || msg.contains("luxmc_cape") || msg.contains("/capes/"))
                                     {
@@ -1040,6 +1375,8 @@ pub async fn run() {
             commands::mods::mods_resolve_icons,
             commands::instances::instance_import_modpack,
             commands::instances::instance_import_ftb,
+            commands::instances::instance_import_atlauncher,
+            commands::instances::instance_import_technic,
             commands::instances::instance_repair_modpack,
             commands::instances::instance_cancel_import,
             commands::instances::instance_begin_import,

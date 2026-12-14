@@ -77,16 +77,20 @@
 	const isLinux = $derived(detectedPlatform === "linux");
 	const isWindows = $derived(detectedPlatform === "windows");
 
-	const detectedGpuVendor = $derived.by<"AMD" | "NVIDIA" | "Intel" | "Genérica">(() => {
+	const detectedGpuVendor = $derived.by<"AMD" | "NVIDIA" | "Intel" | "Generic">(() => {
 		const raw = `${gpuInfo?.vendor ?? ""} ${specs?.gpuVendor ?? ""} ${gpuInfo?.renderer ?? ""} ${specs?.gpuRenderer ?? ""}`.toLowerCase();
 		if (raw.includes("amd") || raw.includes("radeon") || raw.includes("radv")) return "AMD";
 		if (raw.includes("nvidia") || raw.includes("geforce") || raw.includes("rtx") || raw.includes("gtx")) return "NVIDIA";
 		if (raw.includes("intel") || raw.includes("iris") || raw.includes("arc") || raw.includes("uhd")) return "Intel";
-		return "Genérica";
+		return "Generic";
 	});
 
+	const detectedGpuVendorLabel = $derived(
+		detectedGpuVendor === "Generic" ? uiText("boostUi.genericGpu") : detectedGpuVendor
+	);
+
 	const detectedGpuName = $derived(
-		gpuInfo?.renderer || specs?.gpuRenderer || `${detectedGpuVendor} GPU`
+		gpuInfo?.renderer || specs?.gpuRenderer || `${detectedGpuVendorLabel} GPU`
 	);
 
 	const supportsZinkVulkan = $derived(
@@ -121,9 +125,9 @@
 			return "Linux · GameMode";
 		}
 		if (isWindows) {
-			return `Windows · Flags Cliente + ${detectedGpuVendor}`;
+			return uiText("boostUi.windowsClientFlags", { vendor: detectedGpuVendorLabel });
 		}
-		return `${specs?.osDistro || "Desktop"} · Otimizado`;
+		return `${specs?.osDistro || "Desktop"} · ${uiText("boostUi.optimized")}`;
 	});
 
 	const recommendedModStack = $derived.by(() => {
@@ -237,7 +241,11 @@
 			if (enableGamemode) extras.push("GameMode");
 			if (enableVulkan) extras.push("RADV/Vulkan");
 			toast(
-				`Perfil recomendado aplicado em "${target.name}": ${recommendedRamGb} GB RAM + flags otimizadas${extras.length ? ` + ${extras.join(" + ")}` : ""}!`,
+				uiText("boostUi.profileAppliedToast", {
+					name: target.name,
+					ram: recommendedRamGb,
+					extras: extras.length ? ` + ${extras.join(" + ")}` : ""
+				}),
 				"success"
 			);
 		} catch (e) {
@@ -254,7 +262,7 @@
 			const freed = await optimizerTrimMemory();
 			if (freed) {
 				playSound("chime");
-				toast("Memória ociosa do launcher liberada com sucesso!", "success");
+				toast(uiText("boostUi.memoryFreedToast"), "success");
 			} else {
 				toast(uiText("ui.8306b22090417500"), "info");
 			}
@@ -275,7 +283,7 @@
 		try {
 			const installed = await optimizerInstallPerfPack(activeProfile.id);
 			playSound("achievement");
-			toast(`Pacote de Performance instalado: ${installed.join(", ")}`, "success");
+			toast(uiText("boostUi.perfPackInstalledToast", { mods: installed.join(", ") }), "success");
 		} catch (e) {
 			toast(uiText("ui.13955fe0e626bc38", { arg0: String(e) }), "error");
 		} finally {
@@ -300,7 +308,7 @@
 				autoOptimize: true
 			});
 			playSound("chime");
-			toast(`Flags e ${Math.round((selectedRamPreset / 1024) * 10) / 10} GB de RAM aplicados em "${activeProfile.name}"!`, "success");
+			toast(uiText("boostUi.flagsAppliedToast", { ram: Math.round((selectedRamPreset / 1024) * 10) / 10, name: activeProfile.name }), "success");
 		} catch (e) {
 			toast(uiText("ui.7a916bb8e0104909", { arg0: String(e) }), "error");
 		}
@@ -343,7 +351,7 @@
 					onchange={() => {
 						if (selectedInstanceId) profiles.activeId = selectedInstanceId;
 					}}
-					aria-label="Selecionar instância alvo"
+					aria-label={uiText("boostUi.selectTargetInstance")}
 					class="h-9 max-w-[210px] cursor-pointer rounded-xl border border-fg/[0.1] bg-bg-subtle px-3 text-xs font-semibold text-fg outline-none transition-colors focus:border-brand-400/60"
 				>
 					{#each profiles.list as p (p.id)}
@@ -367,7 +375,7 @@
 				disabled={trimming}
 			>
 				<Flame class="h-3.5 w-3.5" />
-				<span>{trimming ? "Purgando..." : "Purgar RAM do Launcher"}</span>
+				<span>{trimming ? uiText("boostUi.trimming") : uiText("boostUi.trimRam")}</span>
 			</button>
 		</div>
 	</div>
@@ -381,7 +389,7 @@
 				</div>
 				<div class="min-w-0 space-y-1">
 					<div class="flex flex-wrap items-center gap-2">
-						<h2 class="text-base font-bold tracking-tight text-fg">Perfil Automático para seu Hardware</h2>
+						<h2 class="text-base font-bold tracking-tight text-fg">{uiText("boostUi.autoProfileTitle")}</h2>
 						{#if activeProfile}
 							<span class="rounded-md border border-fg/[0.08] bg-bg-subtle px-2 py-0.5 text-[11px] font-semibold text-fg-muted">
 								{activeProfile.name}
@@ -389,7 +397,7 @@
 						{/if}
 					</div>
 					<p class="text-xs leading-relaxed text-fg-muted max-w-2xl">
-						Ajuste automático calibrado para sua GPU, memória disponível, núcleos da CPU e sistema operacional — sem over-allocation de RAM nem gargalos de GC.
+						{uiText("boostUi.autoProfileDesc")}
 					</p>
 				</div>
 			</div>
@@ -406,13 +414,13 @@
 			>
 				{#if applyingAutoProfile}
 					<Loader2 class="h-4 w-4 animate-spin" />
-					<span>Aplicando...</span>
+					<span>{uiText("boostUi.applying")}</span>
 				{:else if autoProfileApplied}
 					<Check class="h-4 w-4" />
-					<span>Perfil Aplicado!</span>
+					<span>{uiText("boostUi.profileApplied")}</span>
 				{:else}
 					<Zap class="h-4 w-4" />
-					<span>Aplicar Perfil Recomendado</span>
+					<span>{uiText("boostUi.applyRecommended")}</span>
 				{/if}
 			</button>
 		</div>
@@ -425,12 +433,12 @@
 			>
 				<Monitor class="h-3.5 w-3.5 text-brand-400 shrink-0" />
 				<span class="text-fg-muted">GPU:</span>
-				<span class="max-w-[220px] truncate">{loadingSpecs ? "Detectando..." : `${detectedGpuVendor} · ${detectedGpuName}`}</span>
+				<span class="max-w-[220px] truncate">{loadingSpecs ? uiText("boostUi.detecting") : `${detectedGpuVendorLabel} · ${detectedGpuName}`}</span>
 			</span>
 
 			<span class="inline-flex items-center gap-1.5 rounded-lg border border-success/25 bg-success/10 px-2.5 py-1.5 text-xs font-semibold text-success">
 				<Gauge class="h-3.5 w-3.5 shrink-0" />
-				<span>RAM recomendada: {recommendedRamGb} GB</span>
+				<span>{uiText("boostUi.recommendedRam", { ram: recommendedRamGb })}</span>
 				{#if totalSystemRamGb > 0}
 					<span class="font-mono text-[10.5px] opacity-75">/ {totalSystemRamGb} GB</span>
 				{/if}
@@ -438,7 +446,7 @@
 
 			<span class="inline-flex items-center gap-1.5 rounded-lg border border-fg/[0.08] bg-bg-subtle px-2.5 py-1.5 text-xs font-semibold text-fg">
 				<Cpu class="h-3.5 w-3.5 text-brand-400 shrink-0" />
-				<span>{detectedCpuCores} núcleos</span>
+				<span>{uiText("boostUi.cpuCores", { count: detectedCpuCores })}</span>
 				{#if cpuProfile?.avx2}
 					<span class="rounded bg-fg/[0.08] px-1 py-0.5 font-mono text-[10px] text-fg-muted">AVX2</span>
 				{/if}
@@ -456,7 +464,7 @@
 				<div class="flex items-center gap-2">
 					<Layers class="h-3.5 w-3.5 text-brand-400" />
 					<span class="text-xs font-bold text-fg">
-						Stack recomendada ({recommendedModStack.loaderLabel})
+						{uiText("boostUi.recommendedStack", { loader: recommendedModStack.loaderLabel })}
 					</span>
 				</div>
 				<div class="flex flex-wrap items-center gap-1.5">
@@ -468,24 +476,24 @@
 				</div>
 				{#if recommendedModStack.isVanilla}
 					<p class="text-[11px] text-fg-subtle">
-						Instância Vanilla detectada — troque para Fabric ou NeoForge para instalar mods de FPS; RAM e flags JVM serão aplicadas normalmente.
+						{uiText("boostUi.vanillaHint")}
 					</p>
 				{/if}
 			</div>
 
 			<div class="space-y-1.5 md:border-l md:border-fg/[0.07] md:pl-4">
-				<span class="text-xs font-bold text-fg block">O que será aplicado</span>
+				<span class="text-xs font-bold text-fg block">{uiText("boostUi.whatWillBeApplied")}</span>
 				<ul class="space-y-1 text-[11.5px] text-fg-muted">
 					<li class="flex items-center gap-1.5">
 						<Check class="h-3 w-3 text-success shrink-0" />
-						<span>Alocação de <strong class="text-fg">{recommendedRamGb} GB ({recommendedRamMb} MB)</strong> + flags JVM de baixa latência</span>
+						<span>{uiText("boostUi.allocationBullet", { gb: recommendedRamGb, mb: recommendedRamMb })}</span>
 					</li>
 					<li class="flex items-center gap-1.5">
 						<Check class="h-3 w-3 text-success shrink-0" />
 						{#if isLinux}
-							<span>GameMode ativo{detectedGpuVendor === "AMD" || supportsZinkVulkan ? " + aceleração RADV/Vulkan" : ""} para Linux</span>
+							<span>{uiText(detectedGpuVendor === "AMD" || supportsZinkVulkan ? "boostUi.linuxGamemodeVulkan" : "boostUi.linuxGamemode")}</span>
 						{:else}
-							<span>Flags de cliente otimizadas para Windows ({detectedGpuVendor})</span>
+							<span>{uiText("boostUi.windowsClientBullet", { vendor: detectedGpuVendorLabel })}</span>
 						{/if}
 					</li>
 				</ul>
@@ -502,7 +510,7 @@
 			<div class="min-w-0">
 				<span class="block text-[10px] font-bold uppercase tracking-wider text-fg-subtle">{uiText("ui.73da38361010f47b")}</span>
 				<span class="block truncate text-xs font-bold text-fg" title={specs?.arch || "x86_64"}>
-					{specs?.arch ? `${specs.arch} · ${detectedCpuCores}c (${specs.osDistro})` : loadingSpecs ? "Analisando..." : "x86_64"}
+					{specs?.arch ? `${specs.arch} · ${detectedCpuCores}c (${specs.osDistro})` : loadingSpecs ? uiText("boostUi.analyzing") : "x86_64"}
 				</span>
 			</div>
 		</div>
@@ -525,8 +533,8 @@
 			</div>
 			<div class="min-w-0">
 				<span class="block text-[10px] font-bold uppercase tracking-wider text-fg-subtle">{uiText("ui.a7d1cd383f8baa2b")}</span>
-				<span class="block truncate text-xs font-bold text-fg" title={`${detectedGpuVendor} - ${detectedGpuName}`}>
-					{detectedGpuVendor} · {detectedGpuName}
+				<span class="block truncate text-xs font-bold text-fg" title={`${detectedGpuVendorLabel} - ${detectedGpuName}`}>
+					{detectedGpuVendorLabel} · {detectedGpuName}
 				</span>
 			</div>
 		</div>
@@ -537,8 +545,8 @@
 			</div>
 			<div class="min-w-0">
 				<span class="block text-[10px] font-bold uppercase tracking-wider text-fg-subtle">{uiText("ui.34d2c5f186d6bcf1")}</span>
-				<span class="block truncate text-xs font-bold text-fg" title={specs ? `${specs.kernelVersion}` : "Sistema Nativo"}>
-					{specs ? `${specs.kernelVersion} · v${specs.launcherVersion}` : "Sistema Nativo"}
+				<span class="block truncate text-xs font-bold text-fg" title={specs ? `${specs.kernelVersion}` : uiText("boostUi.nativeSystem")}>
+					{specs ? `${specs.kernelVersion} · v${specs.launcherVersion}` : uiText("boostUi.nativeSystem")}
 				</span>
 			</div>
 		</div>
@@ -548,7 +556,7 @@
 	<div class="rounded-2xl border border-fg/[0.08] bg-bg-elevated p-5">
 		<div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
 			<div class="flex items-start gap-3.5">
-				<div class="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-success/25 bg-success/12 text-success">
+				<div class="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-success/25 bg-success/15 text-success">
 					<Download class="h-5 w-5" />
 				</div>
 				<div>
@@ -619,13 +627,13 @@
 					{@const isRecommended = preset.mb === recommendedRamMb}
 					<button
 						type="button"
-						class="relative cursor-pointer rounded-xl border p-3 text-left transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.99] {selectedRamPreset === preset.mb ? 'border-brand-500 bg-brand-500/12' : 'border-fg/[0.08] bg-bg-subtle hover:border-fg/[0.16]'}"
+						class="relative cursor-pointer rounded-xl border p-3 text-left transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.99] {selectedRamPreset === preset.mb ? 'border-brand-500 bg-brand-500/15' : 'border-fg/[0.08] bg-bg-subtle hover:border-fg/[0.16]'}"
 						onclick={() => updateFlags(preset.mb)}
 					>
 						<div class="flex items-center justify-between gap-1">
 							<span class="text-xs font-bold text-fg">{preset.label}</span>
 							{#if isRecommended}
-								<span class="rounded bg-success/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-success">Ideal</span>
+								<span class="rounded bg-success/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-success">{uiText("boostUi.ideal")}</span>
 							{/if}
 						</div>
 						<div class="mt-1 truncate text-[10.5px] text-fg-subtle">{preset.desc}</div>

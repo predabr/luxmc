@@ -18,11 +18,11 @@ export type { NoiseSuppressionMode };
 
 export const MAX_VOICE_PARTICIPANTS = 10;
 
-export type ScreenFps = 15 | 30 | 60;
+export type ScreenFps = 15 | 30 | 60 | 120;
 export type ScreenResolution = "720p" | "1080p" | "1440p" | "source";
 export type ScreenBitratePreset = "auto" | "1500" | "3500" | "6000" | "10000";
 export type ScreenContentHint = "motion" | "detail";
-export type ScreenQualityPreset = "ultra_fluid" | "hd_balanced" | "sharp_text" | "custom";
+export type ScreenQualityPreset = "ultra_120" | "ultra_fluid" | "hd_balanced" | "sharp_text" | "custom";
 export type AudioQualityPreset = "voice" | "studio";
 
 export interface ScreenShareSettings {
@@ -110,8 +110,8 @@ const RESOLUTION_MAP: Record<Exclude<ScreenResolution, "source">, { width: numbe
 };
 
 function defaultBitrateFor(res: ScreenResolution, fps: ScreenFps): number {
-	const base = res === "720p" ? 3000000 : res === "1080p" ? 6000000 : 9000000;
-	const factor = fps === 60 ? 1.4 : fps === 30 ? 1.0 : 0.65;
+	const base = res === "720p" ? 3500000 : res === "1080p" ? 6500000 : 9500000;
+	const factor = fps === 120 ? 2.25 : fps === 60 ? 1.5 : fps === 30 ? 1.0 : 0.6;
 	return Math.round(base * factor);
 }
 
@@ -143,7 +143,12 @@ let screenError = $state("");
 let signalingNotice = $state("");
 let remoteSignalingAvailable = $state(true);
 let audioDevices = $state<Array<{ deviceId: string; label: string }>>([]);
-let activeStreamStats = $state<{ width: number; height: number; fps: number; sourceName?: string; turbo?: boolean } | null>(null);
+let activeStreamStats = $state<{ width: number; height: number; fps: number; sourceName?: string; turbo?: boolean; engine?: string } | null>(null);
+let remoteStreamStats = $state<Record<string, { width: number; height: number; fps: number }>>({});
+let localScreenAudioMode = $state<"none" | "app" | "desktop" | "system">("none");
+let remoteScreenHasAudio = $state<Record<string, boolean>>({});
+let screenAudioVolumes = $state<Record<string, number>>({});
+let screenAudioMuted = $state<Record<string, boolean>>({});
 let captureSources = $state<CaptureSource[]>([]);
 let selectedSourceId = $state("");
 let loadingSources = $state(false);
@@ -153,6 +158,9 @@ let nativeCanvas: HTMLCanvasElement | null = null;
 let nativeCaptureTimer: ReturnType<typeof setTimeout> | undefined;
 
 export function detectScreenPreset(settings: ScreenShareSettings): ScreenQualityPreset {
+	if (settings.fps === 120 && settings.resolution === "720p" && settings.bitrate === "auto" && settings.contentHint === "motion") {
+		return "ultra_120";
+	}
 	if (settings.fps === 60 && settings.resolution === "720p" && settings.bitrate === "auto" && settings.contentHint === "motion") {
 		return "ultra_fluid";
 	}
@@ -259,15 +267,26 @@ const peerWatchdogs = new Map<string, ReturnType<typeof setTimeout>>();
 let audioUnlockBound = false;
 
 const RELAY_SAMPLE_RATE = 16000;
+const RELAY_SCREEN_AUDIO_RATE = 24000;
 let relaySocket: WebSocket | null = null;
 let relayReconnectTimer: ReturnType<typeof setTimeout> | undefined;
 let relayProcessor: ScriptProcessorNode | null = null;
 let relayMuteGain: GainNode | null = null;
+let relayScreenAudioProcessor: ScriptProcessorNode | null = null;
+let relayScreenAudioMuteGain: GainNode | null = null;
+let nativeScreenAudioAbort: AbortController | null = null;
+let nativeVideoStreamAbort: AbortController | null = null;
+let screenAudioCaptureCtx: AudioContext | null = null;
+let screenAudioCaptureDest: MediaStreamAudioDestinationNode | null = null;
 let relayScreenTimer: ReturnType<typeof setInterval> | undefined;
 let relayScreenVideo: HTMLVideoElement | null = null;
 let relayScreenCanvas: HTMLCanvasElement | null = null;
 const relayPeers = new Set<string>();
 const relayPlaybackCursor = new Map<string, number>();
+const relayScreenAudioCursor = new Map<string, number>();
+const relayScreenAudioGainNodes = new Map<string, GainNode>();
+const peerReceivingRelayScreenAudio = new Set<string>();
+const remoteScreenAudioElements = new Map<string, HTMLAudioElement>();
 const relaySpeakingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const relayRemoteCanvases = new Map<string, { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; stream: MediaStream }>();
 let httpRelayActive = false;
@@ -275,6 +294,7 @@ let httpRelayTimer: ReturnType<typeof setTimeout> | undefined;
 let httpRelaySeq = 0;
 let httpRelayInFlight = false;
 let httpRelayAudioChunks: Uint8Array[] = [];
+let httpRelayScreenAudioChunks: Int16Array[] = [];
 let httpRelayPendingScreen: string | null = null;
 let httpRelayPendingScreenStop = false;
 let httpRelayFailures = 0;
@@ -284,14 +304,25 @@ function setLocalScreenFrame(blob: Blob) {
 	const nextUrl = URL.createObjectURL(blob);
 	const prev = localScreenFrameUrl;
 	localScreenFrameUrl = nextUrl;
-	if (prev) {
+	if (prev && prev.startsWith("blob:")) {
+		try { URL.revokeObjectURL(prev); } catch {}
+	}
+}
+
+function setLocalScreenDirectUrl(url: string) {
+	const prev = localScreenFrameUrl;
+	if (prev === url) return;
+	localScreenFrameUrl = url;
+	if (prev && prev.startsWith("blob:")) {
 		try { URL.revokeObjectURL(prev); } catch {}
 	}
 }
 
 function clearLocalScreenFrame() {
 	if (localScreenFrameUrl) {
-		try { URL.revokeObjectURL(localScreenFrameUrl); } catch {}
+		if (localScreenFrameUrl.startsWith("blob:")) {
+			try { URL.revokeObjectURL(localScreenFrameUrl); } catch {}
+		}
 		localScreenFrameUrl = null;
 	}
 }
@@ -355,6 +386,13 @@ function hasAnyRelayOnlyPeer(): boolean {
 	return false;
 }
 
+// Always mirror lightweight speech PCM over the relay whenever any peer is in the room so
+// Linux WebKitGTK (whose hidden <audio> WebRTC sink is silent on PipeWire/Wayland) always
+// receives crisp audible voice from Windows peers even after WebRTC ICE connects.
+function hasAnyRelayAudioPeer(): boolean {
+	return relayPeers.size > 0;
+}
+
 function downsampleToInt16(input: Float32Array, fromRate: number, toRate: number): Int16Array {
 	if (fromRate === toRate) {
 		const out = new Int16Array(input.length);
@@ -400,7 +438,7 @@ function startRelayAudioCapture() {
 				muted ||
 				deafened ||
 				(!wsOpen && !httpRelayActive) ||
-				!hasAnyRelayOnlyPeer() ||
+				!hasAnyRelayAudioPeer() ||
 				(wsOpen && relaySocket!.bufferedAmount > 65536)
 			) {
 				return;
@@ -452,8 +490,346 @@ function stopRelayAudioCapture() {
 	}
 }
 
+function sendRelayScreenAudioStereo24k(stereo24k: Int16Array) {
+	if (!active || !screenSharing || !hasAnyRelayAudioPeer()) return;
+	const wsOpen = Boolean(relaySocket && relaySocket.readyState === WebSocket.OPEN);
+	if (wsOpen && relaySocket) {
+		if (relaySocket.bufferedAmount > 131072) return;
+		const frame = new Uint8Array(1 + stereo24k.byteLength);
+		frame[0] = 3;
+		frame.set(new Uint8Array(stereo24k.buffer, stereo24k.byteOffset, stereo24k.byteLength), 1);
+		try {
+			relaySocket.send(frame);
+		} catch {}
+	} else if (httpRelayActive) {
+		// Downmix 24kHz stereo -> 16kHz mono for HTTP relay fallback so screen audio is still audible
+		const frames24 = Math.floor(stereo24k.length / 2);
+		const outLen = Math.max(1, Math.round((frames24 * RELAY_SAMPLE_RATE) / RELAY_SCREEN_AUDIO_RATE));
+		const mono = new Int16Array(outLen);
+		const ratio = frames24 / outLen;
+		for (let i = 0; i < outLen; i++) {
+			const idx = Math.min(frames24 - 1, Math.floor(i * ratio)) * 2;
+			mono[i] = Math.round((stereo24k[idx] + stereo24k[idx + 1]) * 0.5);
+		}
+		httpRelayScreenAudioChunks.push(mono);
+		if (httpRelayScreenAudioChunks.length > 24) httpRelayScreenAudioChunks.shift();
+	}
+}
+
+function startRelayScreenAudioMirror(stream: MediaStream) {
+	stopRelayScreenAudioMirror();
+	const audioTrack = stream.getAudioTracks()[0];
+	if (!audioTrack) return;
+	const ctx = ensureAudioContext();
+	if (!ctx) return;
+	try {
+		const audioOnlyStream = new MediaStream([audioTrack]);
+		const src = ctx.createMediaStreamSource(audioOnlyStream);
+		const processor = ctx.createScriptProcessor(2048, 2, 2);
+		const silentGain = ctx.createGain();
+		silentGain.gain.value = 0;
+		processor.onaudioprocess = (ev) => {
+			if (!active || !screenSharing || !hasAnyRelayAudioPeer()) return;
+			const ch0 = ev.inputBuffer.getChannelData(0);
+			const ch1 = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : ch0;
+			let peak = 0;
+			for (let i = 0; i < ch0.length; i += 8) {
+				const v = Math.max(Math.abs(ch0[i]), Math.abs(ch1[i]));
+				if (v > peak) peak = v;
+			}
+			if (peak < 0.0005) return;
+			const ratio = ctx.sampleRate / RELAY_SCREEN_AUDIO_RATE;
+			const outFrames = Math.max(1, Math.round(ch0.length / ratio));
+			const stereo = new Int16Array(outFrames * 2);
+			for (let i = 0; i < outFrames; i++) {
+				const start = Math.floor(i * ratio);
+				const end = Math.min(ch0.length, Math.max(start + 1, Math.floor((i + 1) * ratio)));
+				let sumL = 0;
+				let sumR = 0;
+				let cnt = 0;
+				for (let j = start; j < end; j++) {
+					sumL += ch0[j];
+					sumR += ch1[j];
+					cnt++;
+				}
+				const l = Math.max(-1, Math.min(1, cnt > 0 ? sumL / cnt : 0));
+				const r = Math.max(-1, Math.min(1, cnt > 0 ? sumR / cnt : 0));
+				stereo[i * 2] = l < 0 ? Math.round(l * 0x8000) : Math.round(l * 0x7fff);
+				stereo[i * 2 + 1] = r < 0 ? Math.round(r * 0x8000) : Math.round(r * 0x7fff);
+			}
+			sendRelayScreenAudioStereo24k(stereo);
+		};
+		src.connect(processor);
+		processor.connect(silentGain);
+		silentGain.connect(ctx.destination);
+		relayScreenAudioProcessor = processor;
+		relayScreenAudioMuteGain = silentGain;
+	} catch {}
+}
+
+function stopRelayScreenAudioMirror() {
+	if (relayScreenAudioProcessor) {
+		try { relayScreenAudioProcessor.disconnect(); } catch {}
+		relayScreenAudioProcessor.onaudioprocess = null;
+		relayScreenAudioProcessor = null;
+	}
+	if (relayScreenAudioMuteGain) {
+		try { relayScreenAudioMuteGain.disconnect(); } catch {}
+		relayScreenAudioMuteGain = null;
+	}
+}
+
+function stopNativeScreenAudioCapture() {
+	if (nativeScreenAudioAbort) {
+		try { nativeScreenAudioAbort.abort(); } catch {}
+		nativeScreenAudioAbort = null;
+	}
+	if (screenAudioCaptureDest) {
+		try {
+			for (const t of screenAudioCaptureDest.stream.getTracks()) t.stop();
+		} catch {}
+		screenAudioCaptureDest = null;
+	}
+	if (screenAudioCaptureCtx) {
+		const c = screenAudioCaptureCtx;
+		screenAudioCaptureCtx = null;
+		void c.close().catch(() => {});
+	}
+	httpRelayScreenAudioChunks = [];
+	localScreenAudioMode = "none";
+}
+
+async function startNativeScreenAudioCapture(
+	mediaPort: number,
+	mediaToken: string,
+	sourceId: string,
+	token: number
+): Promise<MediaStreamTrack | null> {
+	stopNativeScreenAudioCapture();
+	if (!screenSettings.includeAudio) return null;
+	const abort = new AbortController();
+	nativeScreenAudioAbort = abort;
+	const tokenQuery = mediaToken ? `&token=${encodeURIComponent(mediaToken)}` : "";
+	try {
+		const res = await fetch(
+			`http://127.0.0.1:${mediaPort}/screen-audio?id=${encodeURIComponent(sourceId)}${tokenQuery}`,
+			{ cache: "no-store", signal: abort.signal }
+		);
+		if (!res.ok || !res.body || token !== nativeCaptureToken) {
+			abort.abort();
+			return null;
+		}
+		const rate = Number(res.headers.get("x-audio-rate") || "48000") || 48000;
+		const channels = Number(res.headers.get("x-audio-channels") || "2") || 2;
+		const modeHdr = (res.headers.get("x-audio-mode") || "desktop").toLowerCase();
+		localScreenAudioMode = modeHdr === "app" ? "app" : "desktop";
+
+		const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+		if (!Ctx) {
+			abort.abort();
+			return null;
+		}
+		const capCtx = new Ctx({ sampleRate: rate, latencyHint: "interactive" });
+		screenAudioCaptureCtx = capCtx;
+		if (capCtx.state === "suspended") void capCtx.resume().catch(() => {});
+		const dest = capCtx.createMediaStreamDestination();
+		screenAudioCaptureDest = dest;
+		const track = dest.stream.getAudioTracks()[0] ?? null;
+
+		const reader = res.body.getReader();
+		const frameBytes = channels * 2;
+		let leftover = new Uint8Array(0);
+		let playCursor = 0;
+
+		void (async () => {
+			try {
+				while (token === nativeCaptureToken && !abort.signal.aborted) {
+					const { value, done } = await reader.read();
+					if (done || !value || token !== nativeCaptureToken) break;
+					let chunk: Uint8Array;
+					if (leftover.byteLength > 0) {
+						chunk = new Uint8Array(leftover.byteLength + value.byteLength);
+						chunk.set(leftover, 0);
+						chunk.set(value, leftover.byteLength);
+						leftover = new Uint8Array(0);
+					} else {
+						chunk = value;
+					}
+					const usableBytes = Math.floor(chunk.byteLength / frameBytes) * frameBytes;
+					if (usableBytes < frameBytes) {
+						leftover = chunk;
+						continue;
+					}
+					if (usableBytes < chunk.byteLength) {
+						leftover = chunk.slice(usableBytes);
+					}
+					const numFrames = usableBytes / frameBytes;
+					const view = new DataView(chunk.buffer, chunk.byteOffset, usableBytes);
+
+					// 1) Feed low-latency stereo AudioBuffer into WebRTC MediaStreamTrack
+					if (capCtx.state !== "closed") {
+						if (capCtx.state === "suspended") void capCtx.resume().catch(() => {});
+						const audioBuf = capCtx.createBuffer(2, numFrames, rate);
+						const outL = audioBuf.getChannelData(0);
+						const outR = audioBuf.getChannelData(1);
+						let peak = 0;
+						for (let i = 0; i < numFrames; i++) {
+							const off = i * frameBytes;
+							const l = view.getInt16(off, true) / 32768;
+							const r = channels >= 2 ? view.getInt16(off + 2, true) / 32768 : l;
+							outL[i] = l;
+							outR[i] = r;
+							const a = Math.max(Math.abs(l), Math.abs(r));
+							if (a > peak) peak = a;
+						}
+						const src = capCtx.createBufferSource();
+						src.buffer = audioBuf;
+						src.connect(dest);
+						src.onended = () => {
+							try { src.disconnect(); } catch {}
+						};
+						const now = capCtx.currentTime;
+						if (playCursor < now + 0.004 || playCursor > now + 0.16) {
+							playCursor = now + 0.018;
+						}
+						try {
+							src.start(playCursor);
+							playCursor += audioBuf.duration;
+						} catch {}
+
+						// 2) Mirror crisp 24kHz stereo PCM over WS relay (kind=3) so Linux/Windows/CGNAT peers hear it flawlessly
+						if (peak >= 0.0005 && hasAnyRelayAudioPeer()) {
+							const ratio = rate / RELAY_SCREEN_AUDIO_RATE;
+							const out24 = Math.max(1, Math.floor(numFrames / ratio));
+							const stereo24 = new Int16Array(out24 * 2);
+							for (let i = 0; i < out24; i++) {
+								const s0 = Math.min(numFrames - 1, Math.floor(i * ratio));
+								const s1 = Math.min(numFrames - 1, Math.floor((i + 0.5) * ratio));
+								const l = Math.max(-1, Math.min(1, (outL[s0] + outL[s1]) * 0.5));
+								const r = Math.max(-1, Math.min(1, (outR[s0] + outR[s1]) * 0.5));
+								stereo24[i * 2] = l < 0 ? Math.round(l * 0x8000) : Math.round(l * 0x7fff);
+								stereo24[i * 2 + 1] = r < 0 ? Math.round(r * 0x8000) : Math.round(r * 0x7fff);
+							}
+							sendRelayScreenAudioStereo24k(stereo24);
+						}
+					}
+				}
+			} catch {} finally {
+				try { reader.releaseLock(); } catch {}
+			}
+		})();
+
+		return track;
+	} catch {
+		if (nativeScreenAudioAbort === abort) nativeScreenAudioAbort = null;
+		return null;
+	}
+}
+
+function effectiveScreenAudioGain(peerId: string): number {
+	if (deafened || screenAudioMuted[peerId]) return 0;
+	const vol = screenAudioVolumes[peerId] ?? 100;
+	return Math.max(0, Math.min(2, vol / 100));
+}
+
+function playRelayScreenAudio(peerId: string, pcmBytes: Uint8Array) {
+	const linuxWebKit = isLinuxWebKitEnv();
+	peerReceivingRelayScreenAudio.add(peerId);
+	if (!remoteScreenHasAudio[peerId]) {
+		remoteScreenHasAudio = { ...remoteScreenHasAudio, [peerId]: true };
+	}
+	const hasActiveWebRtcScreenAudio = Array.from(remoteScreenAudioElements.keys()).some(
+		(k) => k === peerId || k.startsWith(`${peerId}:`)
+	);
+	if (deafened) return;
+	// On Windows/macOS prefer native WebRTC 192kbps stereo Opus when P2P audio is already active;
+	// on Linux WebKitGTK (where WebRTC <audio> is silent on PipeWire) always play crisp stereo WebAudio!
+	if (!linuxWebKit && isPeerP2PConnected(peerId) && hasActiveWebRtcScreenAudio && peerReceivingP2PAudio.has(peerId)) {
+		return;
+	}
+	if (linuxWebKit) {
+		for (const [key, audio] of remoteScreenAudioElements.entries()) {
+			if (key === peerId || key.startsWith(`${peerId}:`)) {
+				audio.muted = true;
+			}
+		}
+	}
+	const ctx = ensurePlaybackAudioContext();
+	if (!ctx) return;
+	if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+	const frameCount = Math.floor(pcmBytes.byteLength / 4);
+	if (frameCount <= 0) return;
+	const view = new DataView(pcmBytes.buffer, pcmBytes.byteOffset, frameCount * 4);
+	const targetRate = ctx.sampleRate || 48000;
+	const ratio = targetRate / RELAY_SCREEN_AUDIO_RATE;
+	const outCount = Math.max(1, Math.round(frameCount * ratio));
+	const audioBuffer = ctx.createBuffer(2, outCount, targetRate);
+	const chL = audioBuffer.getChannelData(0);
+	const chR = audioBuffer.getChannelData(1);
+	const invRatio = RELAY_SCREEN_AUDIO_RATE / targetRate;
+	for (let i = 0; i < outCount; i++) {
+		const srcPos = i * invRatio;
+		const idx0 = Math.min(frameCount - 1, Math.floor(srcPos));
+		const idx1 = Math.min(frameCount - 1, idx0 + 1);
+		const frac = srcPos - idx0;
+		const l0 = view.getInt16(idx0 * 4, true) / 32768;
+		const r0 = view.getInt16(idx0 * 4 + 2, true) / 32768;
+		const l1 = view.getInt16(idx1 * 4, true) / 32768;
+		const r1 = view.getInt16(idx1 * 4 + 2, true) / 32768;
+		chL[i] = l0 + (l1 - l0) * frac;
+		chR[i] = r0 + (r1 - r0) * frac;
+	}
+	const source = ctx.createBufferSource();
+	source.buffer = audioBuffer;
+	let gain = relayScreenAudioGainNodes.get(peerId);
+	if (!gain || gain.context !== ctx) {
+		gain = ctx.createGain();
+		gain.connect(ctx.destination);
+		relayScreenAudioGainNodes.set(peerId, gain);
+	}
+	gain.gain.value = effectiveScreenAudioGain(peerId);
+	source.connect(gain);
+	source.onended = () => {
+		try { source.disconnect(); } catch {}
+	};
+	const schedulePlay = () => {
+		const now = ctx.currentTime;
+		const prevEnd = relayScreenAudioCursor.get(peerId) ?? 0;
+		const isGap = prevEnd <= now + 0.004 || prevEnd > now + 0.35;
+		const startAt = isGap ? now + 0.035 : prevEnd;
+		if (isGap && outCount > 64) {
+			const fadeLen = Math.min(Math.round(targetRate * 0.003), outCount);
+			for (let i = 0; i < fadeLen; i++) {
+				const w = i / fadeLen;
+				chL[i] *= w;
+				chR[i] *= w;
+			}
+		}
+		relayScreenAudioCursor.set(peerId, startAt + audioBuffer.duration);
+		try {
+			source.start(startAt);
+		} catch {}
+	};
+	if (ctx.state === "running") {
+		schedulePlay();
+	} else {
+		void ctx.resume().then(() => {
+			if (ctx.state === "running" && !deafened) schedulePlay();
+		}).catch(() => {});
+	}
+}
+
 function playRelayAudio(peerId: string, pcmBytes: Uint8Array) {
-	if (deafened || (isPeerP2PConnected(peerId) && peerReceivingP2PAudio.has(peerId))) return;
+	const linuxWebKit = isLinuxWebKitEnv();
+	if (deafened || (!linuxWebKit && isPeerP2PConnected(peerId) && peerReceivingP2PAudio.has(peerId))) return;
+	if (linuxWebKit) {
+		// Mute any WebRTC <audio> tag for this peer on Linux WebKitGTK so WebAudio relay playback never doubles up.
+		for (const [key, audio] of remoteAudioElements.entries()) {
+			if (key === peerId || key.startsWith(`${peerId}:`)) {
+				audio.muted = true;
+			}
+		}
+	}
 	const ctx = ensurePlaybackAudioContext();
 	if (!ctx) return;
 	if (ctx.state === "suspended") void ctx.resume().catch(() => {});
@@ -595,6 +971,7 @@ function startRelayScreenPump() {
 	const canvas = document.createElement("canvas");
 	relayScreenCanvas = canvas;
 	let encoding = false;
+	const pumpIntervalMs = Math.max(16, Math.round(1000 / Math.min(60, screenSettings.fps)));
 	relayScreenTimer = setInterval(() => {
 		const wsOpen = Boolean(relaySocket && relaySocket.readyState === WebSocket.OPEN);
 		if (
@@ -604,14 +981,14 @@ function startRelayScreenPump() {
 			(nativeScreenActive && nativeStreamReturnsJpeg) ||
 			(!wsOpen && !httpRelayActive) ||
 			!hasAnyRelayOnlyPeer() ||
-			(wsOpen && relaySocket!.bufferedAmount > 262144) ||
+			(wsOpen && relaySocket!.bufferedAmount > 393216) ||
 			video.videoWidth === 0
 		) {
 			return;
 		}
 		encoding = true;
-		const maxW = wsOpen ? 1600 : 1280;
-		const maxH = wsOpen ? 900 : 720;
+		const maxW = wsOpen ? 1280 : 1280;
+		const maxH = wsOpen ? 720 : 720;
 		const scale = Math.min(1, maxW / video.videoWidth, maxH / video.videoHeight);
 		const w = Math.max(2, Math.round(video.videoWidth * scale));
 		const h = Math.max(2, Math.round(video.videoHeight * scale));
@@ -625,7 +1002,7 @@ function startRelayScreenPump() {
 			return;
 		}
 		ctx.drawImage(video, 0, 0, w, h);
-		const maxBytes = wsOpen ? 380000 : 250000;
+		const maxBytes = wsOpen ? 245000 : 240000;
 		canvas.toBlob(
 			(blob) => {
 				if (!blob || (!wsOpen && !httpRelayActive)) {
@@ -651,9 +1028,9 @@ function startRelayScreenPump() {
 					});
 			},
 			"image/jpeg",
-			wsOpen ? 0.76 : 0.72
+			wsOpen ? 0.74 : 0.7
 		);
-	}, 33);
+	}, pumpIntervalMs);
 }
 
 function stopRelayScreenPump() {
@@ -687,18 +1064,36 @@ async function httpRelayTick() {
 	httpRelayInFlight = true;
 	try {
 		let audioB64: string | undefined;
-		if (httpRelayAudioChunks.length > 0 && hasAnyRelayOnlyPeer()) {
-			const total = httpRelayAudioChunks.reduce((sum, c) => sum + c.byteLength, 0);
-			const merged = new Uint8Array(total);
-			let offset = 0;
-			for (const chunk of httpRelayAudioChunks) {
-				merged.set(chunk, offset);
-				offset += chunk.byteLength;
+		if ((httpRelayAudioChunks.length > 0 || httpRelayScreenAudioChunks.length > 0) && hasAnyRelayAudioPeer()) {
+			const micTotal = httpRelayAudioChunks.reduce((sum, c) => sum + c.byteLength, 0);
+			const scrTotal = httpRelayScreenAudioChunks.reduce((sum, c) => sum + c.byteLength, 0);
+			const total = Math.max(micTotal, scrTotal);
+			if (total > 0) {
+				const micBuf = new Int16Array(Math.floor(total / 2));
+				if (micTotal > 0) {
+					const rawMic = new Uint8Array(micBuf.buffer, 0, micTotal);
+					let offset = 0;
+					for (const chunk of httpRelayAudioChunks) {
+						rawMic.set(chunk, offset);
+						offset += chunk.byteLength;
+					}
+				}
+				if (scrTotal > 0) {
+					let sampleOff = 0;
+					for (const chunk of httpRelayScreenAudioChunks) {
+						for (let i = 0; i < chunk.length && sampleOff < micBuf.length; i++, sampleOff++) {
+							const mixed = micBuf[sampleOff] + Math.round(chunk[i] * 0.85);
+							micBuf[sampleOff] = Math.max(-32768, Math.min(32767, mixed));
+						}
+					}
+				}
+				audioB64 = bytesToBase64(new Uint8Array(micBuf.buffer));
 			}
 			httpRelayAudioChunks = [];
-			audioB64 = bytesToBase64(merged);
+			httpRelayScreenAudioChunks = [];
 		} else {
 			httpRelayAudioChunks = [];
+			httpRelayScreenAudioChunks = [];
 		}
 		const screenB64 = hasAnyRelayOnlyPeer() && httpRelayPendingScreen ? httpRelayPendingScreen : undefined;
 		httpRelayPendingScreen = null;
@@ -755,7 +1150,8 @@ async function httpRelayTick() {
 	} finally {
 		httpRelayInFlight = false;
 		if (httpRelayActive && active && roomId) {
-			const nextDelay = screenSharing || httpRelayPendingScreen || httpRelayAudioChunks.length > 0 ? 35 : 70;
+			const hasActiveRemoteScreen = Object.keys(remoteScreenFrameUrls).length > 0 || participants.some((p) => p.screenSharing);
+			const nextDelay = screenSharing || httpRelayPendingScreen || hasActiveRemoteScreen ? 18 : httpRelayAudioChunks.length > 0 ? 30 : 65;
 			httpRelayTimer = setTimeout(() => {
 				void httpRelayTick();
 			}, nextDelay);
@@ -780,6 +1176,7 @@ function disconnectVoiceRelay() {
 	}
 	stopHttpVoiceRelay();
 	stopRelayAudioCapture();
+	stopRelayScreenAudioMirror();
 	stopRelayScreenPump();
 	if (relaySocket) {
 		try { relaySocket.close(); } catch {}
@@ -787,10 +1184,16 @@ function disconnectVoiceRelay() {
 	}
 	relayPeers.clear();
 	relayPlaybackCursor.clear();
+	relayScreenAudioCursor.clear();
+	peerReceivingRelayScreenAudio.clear();
 	for (const g of relayPeerGainNodes.values()) {
 		try { g.disconnect(); } catch {}
 	}
 	relayPeerGainNodes.clear();
+	for (const g of relayScreenAudioGainNodes.values()) {
+		try { g.disconnect(); } catch {}
+	}
+	relayScreenAudioGainNodes.clear();
 	for (const timer of relaySpeakingTimers.values()) clearTimeout(timer);
 	relaySpeakingTimers.clear();
 	relayRemoteCanvases.clear();
@@ -852,9 +1255,23 @@ async function connectVoiceRelay() {
 					} else if (msg.type === "peer_leave" && msg.userId) {
 						relayPeers.delete(msg.userId);
 						relayPlaybackCursor.delete(msg.userId);
+						relayScreenAudioCursor.delete(msg.userId);
+						peerReceivingRelayScreenAudio.delete(msg.userId);
 						relayRemoteCanvases.delete(msg.userId);
 					} else if (msg.type === "screen_stop" && msg.from) {
 						relayRemoteCanvases.delete(msg.from);
+						relayScreenAudioCursor.delete(msg.from);
+						peerReceivingRelayScreenAudio.delete(msg.from);
+						if (remoteScreenHasAudio[msg.from]) {
+							const nextAud = { ...remoteScreenHasAudio };
+							delete nextAud[msg.from];
+							remoteScreenHasAudio = nextAud;
+						}
+						if (remoteStreamStats[msg.from]) {
+							const nextSt = { ...remoteStreamStats };
+							delete nextSt[msg.from];
+							remoteStreamStats = nextSt;
+						}
 						if (remoteScreenStreams[msg.from]) {
 							const next = { ...remoteScreenStreams };
 							delete next[msg.from];
@@ -880,6 +1297,8 @@ async function connectVoiceRelay() {
 					playRelayAudio(senderId, body);
 				} else if (kind === 2) {
 					handleRelayScreenFrame(senderId, body);
+				} else if (kind === 3) {
+					playRelayScreenAudio(senderId, body);
 				}
 			}
 		};
@@ -917,6 +1336,11 @@ function ensureAudioUnlockListener() {
 			void playbackAudioContext.resume().catch(() => {});
 		}
 		for (const audio of remoteAudioElements.values()) {
+			if (audio.paused && audio.srcObject) {
+				void audio.play().catch(() => {});
+			}
+		}
+		for (const audio of remoteScreenAudioElements.values()) {
 			if (audio.paused && audio.srcObject) {
 				void audio.play().catch(() => {});
 			}
@@ -974,9 +1398,9 @@ function ensurePlaybackAudioContext(): AudioContext | null {
 }
 
 function tuneOpusSdp(sdp: string): string {
-	if (isLinuxWebKitEnv()) return sdp;
-	const bitrate = audioSettings.quality === "studio" ? 128000 : 64000;
-	const stereo = audioSettings.quality === "studio" ? 1 : 0;
+	const hasScreenAudio = Boolean(localScreenStream && localScreenStream.getAudioTracks().length > 0);
+	const bitrate = hasScreenAudio ? 192000 : audioSettings.quality === "studio" ? 128000 : 64000;
+	const stereo = hasScreenAudio || audioSettings.quality === "studio" ? 1 : 0;
 	const lines = sdp.split("\r\n");
 	let opusPayload = "";
 	for (const line of lines) {
@@ -1031,17 +1455,22 @@ function tuneOpusSdp(sdp: string): string {
 }
 
 function preferHardwareVideoCodecs(pc: RTCPeerConnection) {
-	if (isLinuxWebKitEnv()) return;
 	try {
 		if (typeof RTCRtpSender === "undefined" || typeof RTCRtpSender.getCapabilities !== "function") return;
 		const caps = RTCRtpSender.getCapabilities("video");
 		if (!caps?.codecs?.length) return;
-		const isLinuxWebKit =
-			typeof navigator !== "undefined" &&
-			/linux/i.test(navigator.userAgent || "") &&
-			!/chrome|chromium|edg/i.test(navigator.userAgent || "");
+		// Prioritize hardware-accelerated H.264 Constrained Baseline (packetization-mode=1, 42e01f)
+		// across AMD VAAPI / NVIDIA NVENC / Intel QSV / Windows AMF, followed by other H.264 and VP8.
+		// Avoid software-heavy VP9/AV1 at the front so 60-120 FPS screen share stays ultra-light on CPU.
+		const h264Hw = caps.codecs.filter((c) => {
+			if (c.mimeType.toLowerCase() !== "video/h264") return false;
+			const fmtp = (c.sdpFmtpLine || "").toLowerCase();
+			return fmtp.includes("packetization-mode=1") && (fmtp.includes("42e0") || fmtp.includes("4200"));
+		});
+		const h264Other = caps.codecs.filter(
+			(c) => c.mimeType.toLowerCase() === "video/h264" && !h264Hw.includes(c)
+		);
 		const vp8 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === "video/vp8");
-		const h264 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === "video/h264");
 		const vp9 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === "video/vp9");
 		const rest = caps.codecs.filter(
 			(c) =>
@@ -1049,10 +1478,12 @@ function preferHardwareVideoCodecs(pc: RTCPeerConnection) {
 				c.mimeType.toLowerCase() !== "video/h264" &&
 				c.mimeType.toLowerCase() !== "video/vp9"
 		);
-		const ordered = isLinuxWebKit ? [...vp8, ...h264, ...vp9, ...rest] : [...h264, ...vp8, ...vp9, ...rest];
+		const ordered = [...h264Hw, ...h264Other, ...vp8, ...vp9, ...rest];
 		for (const transceiver of pc.getTransceivers()) {
 			if (transceiver.sender.track?.kind === "video" && typeof transceiver.setCodecPreferences === "function") {
-				transceiver.setCodecPreferences(ordered);
+				try {
+					transceiver.setCodecPreferences(ordered);
+				} catch {}
 			}
 		}
 	} catch {}
@@ -1060,7 +1491,8 @@ function preferHardwareVideoCodecs(pc: RTCPeerConnection) {
 
 async function applySenderQualityParams(pc: RTCPeerConnection) {
 	const maxVideoBitrate = resolveMaxBitrate(screenSettings);
-	const maxAudioBitrate = audioSettings.quality === "studio" ? 128000 : 64000;
+	const maxMicBitrate = audioSettings.quality === "studio" ? 128000 : 64000;
+	const screenAudioTracks = new Set(localScreenStream?.getAudioTracks() ?? []);
 	for (const sender of pc.getSenders()) {
 		if (!sender.track) continue;
 		try {
@@ -1076,11 +1508,14 @@ async function applySenderQualityParams(pc: RTCPeerConnection) {
 				enc.priority = "high";
 				enc.networkPriority = "high";
 				(params as RTCRtpSendParameters & { degradationPreference?: string }).degradationPreference =
-					screenSettings.resolution === "1080p" || screenSettings.resolution === "1440p" || screenSettings.resolution === "source" || screenSettings.contentHint === "detail"
+					screenSettings.contentHint === "detail"
 						? "maintain-resolution"
-						: "maintain-framerate";
+						: screenSettings.fps >= 60
+							? "maintain-framerate"
+							: "balanced";
 			} else if (sender.track.kind === "audio") {
-				params.encodings[0].maxBitrate = maxAudioBitrate;
+				const isScreenAudioTrack = screenAudioTracks.has(sender.track);
+				params.encodings[0].maxBitrate = isScreenAudioTrack ? 192000 : maxMicBitrate;
 			}
 			await sender.setParameters(params);
 		} catch {}
@@ -1198,12 +1633,21 @@ function startStatsPolling() {
 					let hasSucceededPair = false;
 					let inboundAudioActive = false;
 					let inboundAudioLevel = 0;
+					let inboundVideoFps = 0;
+					let inboundVideoW = 0;
+					let inboundVideoH = 0;
 					report.forEach((stat) => {
 						if (stat.type === "candidate-pair" && stat.state === "succeeded") {
 							hasSucceededPair = true;
 							if (typeof stat.currentRoundTripTime === "number") {
 								rttMs = Math.round(stat.currentRoundTripTime * 1000);
 							}
+						}
+						if (stat.type === "inbound-rtp" && (stat as { kind?: string; mediaType?: string }).kind === "video") {
+							const vStat = stat as { framesPerSecond?: number; frameWidth?: number; frameHeight?: number };
+							if (typeof vStat.framesPerSecond === "number") inboundVideoFps = Math.round(vStat.framesPerSecond);
+							if (typeof vStat.frameWidth === "number") inboundVideoW = vStat.frameWidth;
+							if (typeof vStat.frameHeight === "number") inboundVideoH = vStat.frameHeight;
 						}
 						if (stat.type === "inbound-rtp" && (stat as { kind?: string; mediaType?: string }).kind === "audio") {
 							const bytes = (stat as { bytesReceived?: number }).bytesReceived ?? 0;
@@ -1225,8 +1669,19 @@ function startStatsPolling() {
 							}
 						}
 					});
+					if (inboundVideoW > 0 && inboundVideoH > 0) {
+						remoteStreamStats = {
+							...remoteStreamStats,
+							[peerId]: { width: inboundVideoW, height: inboundVideoH, fps: inboundVideoFps }
+						};
+					}
 					for (const [key, audioEl] of remoteAudioElements.entries()) {
 						if ((key === peerId || key.startsWith(`${peerId}:`)) && audioEl.paused && audioEl.srcObject && !deafened) {
+							void audioEl.play().catch(() => {});
+						}
+					}
+					for (const [key, audioEl] of remoteScreenAudioElements.entries()) {
+						if ((key === peerId || key.startsWith(`${peerId}:`)) && audioEl.paused && audioEl.srcObject && !deafened && !screenAudioMuted[peerId]) {
 							void audioEl.play().catch(() => {});
 						}
 					}
@@ -1700,6 +2155,30 @@ function cleanupPeer(peerId: string) {
 			remoteAudioElements.delete(key);
 		}
 	}
+	for (const [key, audio] of Array.from(remoteScreenAudioElements.entries())) {
+		if (key === peerId || key.startsWith(`${peerId}:`)) {
+			audio.srcObject = null;
+			audio.remove();
+			remoteScreenAudioElements.delete(key);
+		}
+	}
+	relayScreenAudioCursor.delete(peerId);
+	peerReceivingRelayScreenAudio.delete(peerId);
+	const scrGain = relayScreenAudioGainNodes.get(peerId);
+	if (scrGain) {
+		try { scrGain.disconnect(); } catch {}
+		relayScreenAudioGainNodes.delete(peerId);
+	}
+	if (remoteScreenHasAudio[peerId]) {
+		const nextAud = { ...remoteScreenHasAudio };
+		delete nextAud[peerId];
+		remoteScreenHasAudio = nextAud;
+	}
+	if (remoteStreamStats[peerId]) {
+		const nextSt = { ...remoteStreamStats };
+		delete nextSt[peerId];
+		remoteStreamStats = nextSt;
+	}
 	for (const [key, prevSource] of Array.from(remoteSourceNodes.entries())) {
 		if (key === peerId || key.startsWith(`${peerId}:`)) {
 			try { prevSource.disconnect(); } catch {}
@@ -1813,21 +2292,38 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 	pc.ontrack = (event) => {
 		if (event.track.kind === "audio") {
 			const trackKey = `${peerId}:${event.track.id}`;
-			const trackStream = event.streams?.[0] ?? new MediaStream([event.track]);
-			let audio = remoteAudioElements.get(trackKey);
+			// Always isolate the single audio track in its own MediaStream — passing a mixed
+			// video+audio stream to <audio> silently stalls playback on Linux WebKitGTK.
+			const trackStream = new MediaStream([event.track]);
+			const isScreenAudio = Boolean(
+				event.streams?.[0]?.getVideoTracks().length ||
+					(remoteScreenStreams[peerId] &&
+						Array.from(remoteAudioElements.keys()).some((k) => k === peerId || k.startsWith(`${peerId}:`)))
+			);
+			const targetMap = isScreenAudio ? remoteScreenAudioElements : remoteAudioElements;
+			let audio = targetMap.get(trackKey);
 			if (!audio) {
 				audio = document.createElement("audio");
 				audio.autoplay = true;
 				audio.setAttribute("playsinline", "true");
 				audio.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px;top:-9999px;";
 				document.body.appendChild(audio);
-				remoteAudioElements.set(trackKey, audio);
+				targetMap.set(trackKey, audio);
 			}
 			const currentPeer = participants.find((p) => p.id === peerId);
-			const desiredGain = deafened ? 0 : Math.min(1, (currentPeer?.volume ?? 100) / 100);
+			const desiredGain = isScreenAudio
+				? Math.min(1, effectiveScreenAudioGain(peerId))
+				: deafened
+					? 0
+					: Math.min(1, (currentPeer?.volume ?? 100) / 100);
+			const muteForRelayDup =
+				isScreenAudio && isLinuxWebKitEnv() && peerReceivingRelayScreenAudio.has(peerId);
 			audio.srcObject = trackStream;
-			audio.muted = deafened;
+			audio.muted = deafened || (isScreenAudio && Boolean(screenAudioMuted[peerId])) || muteForRelayDup;
 			audio.volume = desiredGain;
+			if (isScreenAudio) {
+				remoteScreenHasAudio = { ...remoteScreenHasAudio, [peerId]: true };
+			}
 			audio.oncanplay = () => {
 				void audio?.play().catch(() => {});
 			};
@@ -1836,7 +2332,7 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 			};
 			ensureAudioUnlockListener();
 			void audio.play().catch(() => {});
-			const ctx = !isLinuxWebKitEnv() ? ensureAudioContext() : null;
+			const ctx = !isScreenAudio && !isLinuxWebKitEnv() ? ensureAudioContext() : null;
 			if (ctx) {
 				try {
 					const oldSrc = remoteSourceNodes.get(trackKey);
@@ -1858,11 +2354,21 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 				} catch {}
 			}
 			event.track.onended = () => {
-				const el = remoteAudioElements.get(trackKey);
+				const el = targetMap.get(trackKey);
 				if (el) {
 					el.srcObject = null;
 					el.remove();
-					remoteAudioElements.delete(trackKey);
+					targetMap.delete(trackKey);
+				}
+				if (isScreenAudio) {
+					const stillHas = Array.from(remoteScreenAudioElements.keys()).some(
+						(k) => k === peerId || k.startsWith(`${peerId}:`)
+					);
+					if (!stillHas && !peerReceivingRelayScreenAudio.has(peerId)) {
+						const nextAud = { ...remoteScreenHasAudio };
+						delete nextAud[peerId];
+						remoteScreenHasAudio = nextAud;
+					}
 				}
 				const srcNode = remoteSourceNodes.get(trackKey);
 				if (srcNode) {
@@ -1876,6 +2382,15 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 				}
 			};
 		} else if (event.track.kind === "video") {
+			// Request minimum playout/jitter buffer latency for 60-120 FPS screen shares
+			try {
+				const recv = event.receiver as RTCRtpReceiver & {
+					playoutDelayHint?: number;
+					jitterBufferTarget?: number;
+				};
+				if ("playoutDelayHint" in recv) recv.playoutDelayHint = 0;
+				if ("jitterBufferTarget" in recv) recv.jitterBufferTarget = 0;
+			} catch {}
 			const videoStream = new MediaStream([event.track]);
 			remoteScreenStreams = { ...remoteScreenStreams, [peerId]: videoStream };
 			activeScreenPeerId = peerId;
@@ -1888,6 +2403,11 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 				const next = { ...remoteScreenStreams };
 				delete next[peerId];
 				remoteScreenStreams = next;
+				if (remoteStreamStats[peerId]) {
+					const nextSt = { ...remoteStreamStats };
+					delete nextSt[peerId];
+					remoteStreamStats = nextSt;
+				}
 				upsertParticipant({ id: peerId, username: peerName, screenSharing: false });
 				if (activeScreenPeerId === peerId) {
 					activeScreenPeerId = localScreenStream ? "local" : Object.keys(next)[0] ?? null;
@@ -2300,6 +2820,42 @@ export const voiceChat = {
 	get audioSettings() { return audioSettings; },
 	get audioDevices() { return audioDevices; },
 	get activeStreamStats() { return activeStreamStats; },
+	get remoteStreamStats() { return remoteStreamStats; },
+	get localScreenAudioMode() { return localScreenAudioMode; },
+	get remoteScreenHasAudio() { return remoteScreenHasAudio; },
+	get screenAudioVolumes() { return screenAudioVolumes; },
+	get screenAudioMuted() { return screenAudioMuted; },
+	setScreenAudioVolume(peerId: string, volume: number) {
+		const clamped = Math.max(0, Math.min(200, Math.round(volume)));
+		screenAudioVolumes = { ...screenAudioVolumes, [peerId]: clamped };
+		if (clamped > 0 && screenAudioMuted[peerId]) {
+			screenAudioMuted = { ...screenAudioMuted, [peerId]: false };
+		}
+		const gain = effectiveScreenAudioGain(peerId);
+		const muteForRelayDup = isLinuxWebKitEnv() && peerReceivingRelayScreenAudio.has(peerId);
+		for (const [key, audio] of remoteScreenAudioElements.entries()) {
+			if (key === peerId || key.startsWith(`${peerId}:`)) {
+				audio.muted = deafened || Boolean(screenAudioMuted[peerId]) || muteForRelayDup;
+				audio.volume = Math.min(1, gain);
+			}
+		}
+		const relayGain = relayScreenAudioGainNodes.get(peerId);
+		if (relayGain) relayGain.gain.value = gain;
+	},
+	toggleScreenAudioMute(peerId: string) {
+		const nextMuted = !screenAudioMuted[peerId];
+		screenAudioMuted = { ...screenAudioMuted, [peerId]: nextMuted };
+		const gain = effectiveScreenAudioGain(peerId);
+		const muteForRelayDup = isLinuxWebKitEnv() && peerReceivingRelayScreenAudio.has(peerId);
+		for (const [key, audio] of remoteScreenAudioElements.entries()) {
+			if (key === peerId || key.startsWith(`${peerId}:`)) {
+				audio.muted = deafened || nextMuted || muteForRelayDup;
+				audio.volume = Math.min(1, gain);
+			}
+		}
+		const relayGain = relayScreenAudioGainNodes.get(peerId);
+		if (relayGain) relayGain.gain.value = gain;
+	},
 	get captureSources() { return captureSources; },
 	get selectedSourceId() { return selectedSourceId; },
 	set selectedSourceId(id: string) { selectedSourceId = id; },
@@ -2489,7 +3045,9 @@ export const voiceChat = {
 	},
 
 	async applyScreenPreset(preset: Exclude<ScreenQualityPreset, "custom">) {
-		if (preset === "ultra_fluid") {
+		if (preset === "ultra_120") {
+			await this.updateScreenSettings({ fps: 120, resolution: "720p", bitrate: "auto", contentHint: "motion" });
+		} else if (preset === "ultra_fluid") {
 			await this.updateScreenSettings({ fps: 60, resolution: "720p", bitrate: "auto", contentHint: "motion" });
 		} else if (preset === "hd_balanced") {
 			await this.updateScreenSettings({ fps: 60, resolution: "1080p", bitrate: "auto", contentHint: "motion" });
@@ -2536,6 +3094,39 @@ export const voiceChat = {
 				}
 			} catch {}
 		}
+		if (patch.includeAudio !== undefined && nativeScreenActive && localScreenStream) {
+			if (!screenSettings.includeAudio) {
+				stopNativeScreenAudioCapture();
+				for (const track of localScreenStream.getAudioTracks()) {
+					localScreenStream.removeTrack(track);
+					track.stop();
+					for (const pc of peerConnections.values()) {
+						const sender = pc.getSenders().find((s) => s.track === track);
+						if (sender) {
+							try { pc.removeTrack(sender); } catch {}
+						}
+					}
+				}
+				for (const [peerId] of peerConnections.entries()) {
+					const peer = participants.find((p) => p.id === peerId);
+					if (peer) void negotiateWithPeer(peerId, peer.username, peer.avatarUrl).catch(() => {});
+				}
+			} else {
+				const [mediaPort, mediaToken] = await Promise.all([getMediaServerPort(), getMediaServerToken()]);
+				if (mediaPort && selectedSourceId) {
+					const audioTrack = await startNativeScreenAudioCapture(mediaPort, mediaToken, selectedSourceId, nativeCaptureToken);
+					if (audioTrack && localScreenStream) {
+						localScreenStream.addTrack(audioTrack);
+						for (const [peerId, pc] of peerConnections.entries()) {
+							pc.addTrack(audioTrack, localScreenStream);
+							await applySenderQualityParams(pc);
+							const peer = participants.find((p) => p.id === peerId);
+							if (peer) void negotiateWithPeer(peerId, peer.username, peer.avatarUrl).catch(() => {});
+						}
+					}
+				}
+			}
+		}
 		for (const pc of peerConnections.values()) {
 			await applySenderQualityParams(pc);
 		}
@@ -2550,6 +3141,15 @@ export const voiceChat = {
 				const peer = participants.find((p) => p.id === peerId);
 				audio.muted = false;
 				audio.volume = Math.min(1, (peer?.volume ?? 100) / 100);
+			}
+			for (const [key, audio] of remoteScreenAudioElements.entries()) {
+				const peerId = key.split(":")[0];
+				const muteForRelayDup = isLinuxWebKitEnv() && peerReceivingRelayScreenAudio.has(peerId);
+				audio.muted = Boolean(screenAudioMuted[peerId]) || muteForRelayDup;
+				audio.volume = Math.min(1, effectiveScreenAudioGain(peerId));
+			}
+			for (const [peerId, relayGain] of relayScreenAudioGainNodes.entries()) {
+				relayGain.gain.value = effectiveScreenAudioGain(peerId);
 			}
 		}
 		if (localAudioStream) {
@@ -2572,6 +3172,15 @@ export const voiceChat = {
 			const peer = participants.find((p) => p.id === peerId);
 			audio.muted = deafened;
 			audio.volume = deafened ? 0 : Math.min(1, (peer?.volume ?? 100) / 100);
+		}
+		for (const [key, audio] of remoteScreenAudioElements.entries()) {
+			const peerId = key.split(":")[0];
+			const muteForRelayDup = isLinuxWebKitEnv() && peerReceivingRelayScreenAudio.has(peerId);
+			audio.muted = deafened || Boolean(screenAudioMuted[peerId]) || muteForRelayDup;
+			audio.volume = Math.min(1, effectiveScreenAudioGain(peerId));
+		}
+		for (const [peerId, relayGain] of relayScreenAudioGainNodes.entries()) {
+			relayGain.gain.value = effectiveScreenAudioGain(peerId);
 		}
 	},
 
@@ -2674,6 +3283,11 @@ export const voiceChat = {
 				screenSharing = true;
 				activeScreenPeerId = "local";
 				startRelayScreenPump();
+				const hasAudioTrack = stream.getAudioTracks().length > 0;
+				localScreenAudioMode = hasAudioTrack ? "system" : "none";
+				if (hasAudioTrack) {
+					startRelayScreenAudioMirror(stream);
+				}
 				let hideAttempts = 0;
 				const tryHide = () => {
 					if (!screenSharing || hideAttempts >= 10) return;
@@ -2686,7 +3300,6 @@ export const voiceChat = {
 				};
 				tryHide();
 				const videoTrack = stream.getVideoTracks()[0];
-				const hasAudioTrack = stream.getAudioTracks().length > 0;
 				if (videoTrack) {
 					if ("contentHint" in videoTrack) {
 						videoTrack.contentHint = screenSettings.contentHint;
@@ -2793,13 +3406,22 @@ export const voiceChat = {
 				firstBitmap.close();
 				nativeCanvas = canvas;
 
-				const captureFps = isLinuxWebKit ? Math.min(60, screenSettings.fps) : 0;
+				const captureFps = isLinuxWebKit ? Math.min(120, screenSettings.fps) : 0;
 				const stream = canvas.captureStream(captureFps);
 				const canvasTrack = stream.getVideoTracks()[0] as (MediaStreamTrack & { requestFrame?: () => void }) | undefined;
 				if (canvasTrack && "contentHint" in canvasTrack) {
 					canvasTrack.contentHint = screenSettings.contentHint;
 				}
 				canvasTrack?.requestFrame?.();
+
+				// Capture native Linux PipeWire/PulseAudio app or desktop audio when requested
+				let capturedAudioTrack: MediaStreamTrack | null = null;
+				if (screenSettings.includeAudio) {
+					capturedAudioTrack = await startNativeScreenAudioCapture(mediaPort, mediaToken, sourceId, token);
+					if (capturedAudioTrack) {
+						stream.addTrack(capturedAudioTrack);
+					}
+				}
 
 				nativeScreenActive = true;
 				nativeStreamReturnsJpeg = firstBlob.type === "image/jpeg";
@@ -2810,12 +3432,200 @@ export const voiceChat = {
 				activeStreamStats = {
 					width: canvas.width,
 					height: canvas.height,
-					fps: screenSettings.fps,
+					fps: 0,
 					sourceName: sourceInfo?.name || "Tela",
 					turbo: hasFastBmp
 				};
 
-				const frameTimes: number[] = [performance.now()];
+				const frameTimes: number[] = [];
+				let lastFrameSeq = 0;
+				let relayEncodingInFlight = false;
+				let canvasDrawInFlight = false;
+				let currentMjpegKey = "";
+				let lastStatsEmitAt = 0;
+
+				const syncMjpegPreviewUrl = (activeId: string, w: number, h: number, fps: number) => {
+					if (!nativeStreamReturnsJpeg) return;
+					if (!localPreviewVisible) {
+						if (currentMjpegKey) {
+							currentMjpegKey = "";
+							clearLocalScreenFrame();
+						}
+						return;
+					}
+					const previewFps = Math.min(60, fps);
+					const key = `${activeId}:${w}x${h}@${previewFps}`;
+					if (key !== currentMjpegKey) {
+						currentMjpegKey = key;
+						setLocalScreenDirectUrl(
+							`http://127.0.0.1:${mediaPort}/screen-mjpeg?id=${encodeURIComponent(activeId)}&w=${w}&h=${h}&fps=${previewFps}${tokenQuery}&v=${token}`
+						);
+					}
+				};
+				syncMjpegPreviewUrl(sourceId, firstDims.w, firstDims.h, screenSettings.fps);
+
+				const decodeEngineCode = (code: number): string | undefined => {
+					if (code === 1) return "hyprland-toplevel";
+					if (code === 2) return "wayland-shm";
+					if (code === 3) return "x11-ffmpeg";
+					if (code === 4) return "grim";
+					return undefined;
+				};
+
+				const emitStatsThrottled = (
+					width: number,
+					height: number,
+					fps: number,
+					sourceName: string,
+					turbo: boolean,
+					engine?: string
+				) => {
+					const now = performance.now();
+					if (now - lastStatsEmitAt < 250 && activeStreamStats && activeStreamStats.fps > 0) return;
+					lastStatsEmitAt = now;
+					activeStreamStats = { width, height, fps, sourceName, turbo, engine };
+				};
+
+				const runBinaryStreamLoop = async (): Promise<boolean> => {
+					if (!isLinuxWebKit || !nativeStreamReturnsJpeg) return false;
+					const desiredKey = () => {
+						const activeId = selectedSourceId || sourceId;
+						const currentSource = captureSources.find((s) => s.id === activeId) || sourceInfo;
+						const exactDims = targetCaptureDims(currentSource);
+						const hasViewers = peerConnections.size > 0 || relayPeers.size > 0 || localPreviewVisible;
+						const effFps = !hasViewers ? 8 : screenSettings.fps;
+						return { activeId, currentSource, exactDims, effFps, key: `${activeId}:${exactDims.w}x${exactDims.h}@${effFps}` };
+					};
+
+					while (token === nativeCaptureToken && nativeCanvas && screenSharing) {
+						const cfg = desiredKey();
+						syncMjpegPreviewUrl(cfg.activeId, cfg.exactDims.w, cfg.exactDims.h, cfg.effFps);
+						const abort = new AbortController();
+						nativeVideoStreamAbort = abort;
+						const watchTimer = setInterval(() => {
+							if (token !== nativeCaptureToken || !screenSharing) {
+								abort.abort();
+								return;
+							}
+							const next = desiredKey();
+							syncMjpegPreviewUrl(next.activeId, next.exactDims.w, next.exactDims.h, next.effFps);
+							if (next.key !== cfg.key) {
+								abort.abort();
+							}
+						}, 250);
+
+						let opened = false;
+						try {
+							const res = await fetch(
+								`http://127.0.0.1:${mediaPort}/screen-stream?id=${encodeURIComponent(cfg.activeId)}&w=${cfg.exactDims.w}&h=${cfg.exactDims.h}&fps=${cfg.effFps}${tokenQuery}`,
+								{ cache: "no-store", signal: abort.signal }
+							);
+							if (!res.ok || !res.body) {
+								clearInterval(watchTimer);
+								return false;
+							}
+							opened = true;
+							const reader = res.body.getReader();
+							let acc = new Uint8Array(0);
+							try {
+								while (token === nativeCaptureToken && screenSharing && !abort.signal.aborted) {
+									const { value, done } = await reader.read();
+									if (done || !value) break;
+									if (acc.byteLength === 0) {
+										acc = value;
+									} else {
+										const merged = new Uint8Array(acc.byteLength + value.byteLength);
+										merged.set(acc, 0);
+										merged.set(value, acc.byteLength);
+										acc = merged;
+									}
+									let offset = 0;
+									while (acc.byteLength - offset >= 12) {
+										const hdrView = new DataView(acc.buffer, acc.byteOffset + offset, 12);
+										const payloadLen = hdrView.getUint32(0, true);
+										if (payloadLen === 0 || payloadLen > 4_000_000) {
+											offset = acc.byteLength;
+											break;
+										}
+										if (acc.byteLength - offset < 12 + payloadLen) break;
+										const backendFps = hdrView.getUint16(8, true);
+										const engineHdr = decodeEngineCode(hdrView.getUint16(10, true));
+										const jpegBytes = acc.subarray(offset + 12, offset + 12 + payloadLen);
+										offset += 12 + payloadLen;
+
+										const relayNeeded = hasAnyRelayOnlyPeer();
+										const wsReady = relaySocket?.readyState === WebSocket.OPEN && relaySocket.bufferedAmount <= 393216;
+										const relayLimit = wsReady ? 245000 : 240000;
+										if (relayNeeded && jpegBytes.byteLength <= relayLimit) {
+											if (wsReady) {
+												const frame = new Uint8Array(1 + jpegBytes.byteLength);
+												frame[0] = 2;
+												frame.set(jpegBytes, 1);
+												try { relaySocket!.send(frame); } catch {}
+											} else if (httpRelayActive) {
+												httpRelayPendingScreen = bytesToBase64(jpegBytes);
+											}
+										}
+										if (peerConnections.size > 0 && !canvasDrawInFlight) {
+											canvasDrawInFlight = true;
+											const copy = new Uint8Array(jpegBytes.byteLength);
+											copy.set(jpegBytes);
+											void createImageBitmap(new Blob([copy], { type: "image/jpeg" }))
+												.then((bmp) => {
+													if (token !== nativeCaptureToken || !screenSharing) {
+														bmp.close();
+														return;
+													}
+													if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+														canvas.width = bmp.width;
+														canvas.height = bmp.height;
+														ctx.imageSmoothingEnabled = false;
+													}
+													ctx.drawImage(bmp, 0, 0);
+													bmp.close();
+													canvasTrack?.requestFrame?.();
+												})
+												.catch(() => {})
+												.finally(() => {
+													canvasDrawInFlight = false;
+												});
+										}
+
+										const now = performance.now();
+										frameTimes.push(now);
+										while (frameTimes.length > 0 && now - frameTimes[0] > 1000) {
+											frameTimes.shift();
+										}
+										const deliveredFps = frameTimes.length;
+										const shownFps = backendFps > 0 ? Math.min(cfg.effFps, Math.max(deliveredFps, backendFps)) : deliveredFps;
+										emitStatsThrottled(
+											peerConnections.size > 0 ? canvas.width : cfg.exactDims.w,
+											peerConnections.size > 0 ? canvas.height : cfg.exactDims.h,
+											shownFps,
+											cfg.currentSource?.name || "Tela",
+											true,
+											engineHdr
+										);
+									}
+									if (offset > 0) {
+										acc = offset >= acc.byteLength ? new Uint8Array(0) : acc.slice(offset);
+									}
+								}
+							} finally {
+								try { reader.releaseLock(); } catch {}
+							}
+						} catch {
+							if (!opened && token === nativeCaptureToken && screenSharing && !abort.signal.aborted) {
+								clearInterval(watchTimer);
+								return false;
+							}
+						} finally {
+							clearInterval(watchTimer);
+							if (nativeVideoStreamAbort === abort) nativeVideoStreamAbort = null;
+						}
+					}
+					return true;
+				};
 
 				const pump = async () => {
 					if (token !== nativeCaptureToken || !nativeCanvas || !screenSharing) return;
@@ -2826,108 +3636,141 @@ export const voiceChat = {
 						const activeId = selectedSourceId || sourceId;
 						const currentSource = captureSources.find((s) => s.id === activeId) || sourceInfo;
 						const exactDims = targetCaptureDims(currentSource);
+						syncMjpegPreviewUrl(activeId, exactDims.w, exactDims.h, effectiveFps);
 						const res = await fetch(
-							`http://127.0.0.1:${mediaPort}/screen-frame?id=${encodeURIComponent(activeId)}&w=${exactDims.w}&h=${exactDims.h}${tokenQuery}`,
+							`http://127.0.0.1:${mediaPort}/screen-frame?id=${encodeURIComponent(activeId)}&w=${exactDims.w}&h=${exactDims.h}&fps=${effectiveFps}&seq=${lastFrameSeq}${tokenQuery}`,
 							{ cache: "no-store" }
 						);
 						if (token !== nativeCaptureToken || !screenSharing) return;
 						if (res.status === 200) {
 							const fastHdr = res.headers.get("x-frame-fast") === "1";
+							const engineHdr = res.headers.get("x-capture-engine") || undefined;
+							const seqRaw = Number(res.headers.get("x-frame-seq") || "0");
+							const isFreshFrame = seqRaw === 0 || seqRaw !== lastFrameSeq;
+							if (seqRaw > 0) lastFrameSeq = seqRaw;
 							const blob = await res.blob();
-							if (localPreviewVisible) {
-								setLocalScreenFrame(blob);
-							}
-							const relayNeeded = hasAnyRelayOnlyPeer();
-							const wsReady = relaySocket?.readyState === WebSocket.OPEN && relaySocket.bufferedAmount <= 393216;
-							const relayLimit = wsReady ? 380000 : 250000;
-							let relaySentDirect = false;
-							if (relayNeeded && blob.type === "image/jpeg" && blob.size <= relayLimit) {
-								relaySentDirect = true;
-								if (wsReady) {
-									void blob.arrayBuffer().then((buf) => {
-										if (relaySocket?.readyState === WebSocket.OPEN) {
-											const frame = new Uint8Array(1 + buf.byteLength);
-											frame[0] = 2;
-											frame.set(new Uint8Array(buf), 1);
-											try { relaySocket.send(frame); } catch {}
-										}
-									}).catch(() => {});
-								} else if (httpRelayActive) {
-									void blob.arrayBuffer().then((buf) => {
-										if (httpRelayActive) httpRelayPendingScreen = bytesToBase64(new Uint8Array(buf));
-									}).catch(() => {});
+							if (isFreshFrame) {
+								if (localPreviewVisible && !nativeStreamReturnsJpeg) {
+									setLocalScreenFrame(blob);
 								}
-							}
-							const needsCanvasDraw = peerConnections.size > 0 || (relayNeeded && !relaySentDirect);
-							if (needsCanvasDraw) {
-								const bmp = await createImageBitmap(blob);
-								if (token !== nativeCaptureToken || !screenSharing) {
-									bmp.close();
-									return;
-								}
-								if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
-									canvas.width = bmp.width;
-									canvas.height = bmp.height;
-									ctx.imageSmoothingEnabled = false;
-								}
-								ctx.drawImage(bmp, 0, 0);
-								// If a crisp 1080p JPEG exceeded the HTTP relay cap, downscale a relay copy cleanly instead of dropping frames.
-								if (relayNeeded && !relaySentDirect && (wsReady || httpRelayActive)) {
-									const rw = Math.min(1280, bmp.width);
-									const rh = Math.max(2, Math.round((bmp.height * rw) / Math.max(1, bmp.width)));
-									const rCanvas = relayScreenCanvas ?? (relayScreenCanvas = document.createElement("canvas"));
-									if (rCanvas.width !== rw || rCanvas.height !== rh) {
-										rCanvas.width = rw;
-										rCanvas.height = rh;
-									}
-									const rCtx = rCanvas.getContext("2d", { alpha: false });
-									if (rCtx) {
-										rCtx.drawImage(bmp, 0, 0, rw, rh);
-										rCanvas.toBlob(
-											(rBlob) => {
-												if (!rBlob || rBlob.size > relayLimit) return;
-												void rBlob.arrayBuffer().then((buf) => {
-													if (relaySocket?.readyState === WebSocket.OPEN) {
-														const frame = new Uint8Array(1 + buf.byteLength);
-														frame[0] = 2;
-														frame.set(new Uint8Array(buf), 1);
-														try { relaySocket.send(frame); } catch {}
-													} else if (httpRelayActive) {
-														httpRelayPendingScreen = bytesToBase64(new Uint8Array(buf));
-													}
-												}).catch(() => {});
-											},
-											"image/jpeg",
-											0.72
-										);
+								const relayNeeded = hasAnyRelayOnlyPeer();
+								const wsReady = relaySocket?.readyState === WebSocket.OPEN && relaySocket.bufferedAmount <= 393216;
+								const relayLimit = wsReady ? 245000 : 240000;
+								let relaySentDirect = false;
+								if (relayNeeded && blob.type === "image/jpeg" && blob.size <= relayLimit) {
+									relaySentDirect = true;
+									if (wsReady) {
+										void blob.arrayBuffer().then((buf) => {
+											if (relaySocket?.readyState === WebSocket.OPEN) {
+												const frame = new Uint8Array(1 + buf.byteLength);
+												frame[0] = 2;
+												frame.set(new Uint8Array(buf), 1);
+												try { relaySocket.send(frame); } catch {}
+											}
+										}).catch(() => {});
+									} else if (httpRelayActive) {
+										void blob.arrayBuffer().then((buf) => {
+											if (httpRelayActive) httpRelayPendingScreen = bytesToBase64(new Uint8Array(buf));
+										}).catch(() => {});
 									}
 								}
-								bmp.close();
-								canvasTrack?.requestFrame?.();
-							}
+								const needsCanvasDraw = peerConnections.size > 0 || (relayNeeded && !relaySentDirect);
+								if (needsCanvasDraw && !canvasDrawInFlight) {
+									canvasDrawInFlight = true;
+									void createImageBitmap(blob)
+										.then((bmp) => {
+											if (token !== nativeCaptureToken || !screenSharing) {
+												bmp.close();
+												return;
+											}
+											if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+												canvas.width = bmp.width;
+												canvas.height = bmp.height;
+												ctx.imageSmoothingEnabled = false;
+											}
+											ctx.drawImage(bmp, 0, 0);
+											if (relayNeeded && !relaySentDirect && !relayEncodingInFlight && (wsReady || httpRelayActive)) {
+												relayEncodingInFlight = true;
+												const rw = Math.min(1280, bmp.width);
+												const rh = Math.max(2, Math.round((bmp.height * rw) / Math.max(1, bmp.width)));
+												const rCanvas = relayScreenCanvas ?? (relayScreenCanvas = document.createElement("canvas"));
+												if (rCanvas.width !== rw || rCanvas.height !== rh) {
+													rCanvas.width = rw;
+													rCanvas.height = rh;
+												}
+												const rCtx = rCanvas.getContext("2d", { alpha: false });
+												if (rCtx) {
+													rCtx.drawImage(bmp, 0, 0, rw, rh);
+													rCanvas.toBlob(
+														(rBlob) => {
+															if (!rBlob || rBlob.size > relayLimit) {
+																relayEncodingInFlight = false;
+																return;
+															}
+															void rBlob.arrayBuffer().then((buf) => {
+																if (relaySocket?.readyState === WebSocket.OPEN) {
+																	const frame = new Uint8Array(1 + buf.byteLength);
+																	frame[0] = 2;
+																	frame.set(new Uint8Array(buf), 1);
+																	try { relaySocket.send(frame); } catch {}
+																} else if (httpRelayActive) {
+																	httpRelayPendingScreen = bytesToBase64(new Uint8Array(buf));
+																}
+															}).catch(() => {}).finally(() => {
+																relayEncodingInFlight = false;
+															});
+														},
+														"image/jpeg",
+														0.72
+													);
+												} else {
+													relayEncodingInFlight = false;
+												}
+											}
+											bmp.close();
+											canvasTrack?.requestFrame?.();
+										})
+										.catch(() => {})
+										.finally(() => {
+											canvasDrawInFlight = false;
+										});
+								}
 
-							const now = performance.now();
-							frameTimes.push(now);
-							while (frameTimes.length > 1 && now - frameTimes[0] > 1000) {
-								frameTimes.shift();
+								const now = performance.now();
+								frameTimes.push(now);
+								while (frameTimes.length > 0 && now - frameTimes[0] > 1000) {
+									frameTimes.shift();
+								}
+								emitStatsThrottled(
+									needsCanvasDraw ? canvas.width : exactDims.w,
+									needsCanvasDraw ? canvas.height : exactDims.h,
+									frameTimes.length,
+									currentSource?.name || "Tela",
+									fastHdr,
+									engineHdr
+								);
 							}
-							const measuredFps = Math.min(screenSettings.fps, Math.max(1, frameTimes.length));
-							activeStreamStats = {
-								width: needsCanvasDraw ? canvas.width : exactDims.w,
-								height: needsCanvasDraw ? canvas.height : exactDims.h,
-								fps: hasViewers ? measuredFps : screenSettings.fps,
-								sourceName: currentSource?.name || "Tela",
-								turbo: fastHdr
-							};
 						}
 					} catch {}
 					if (token !== nativeCaptureToken || !screenSharing) return;
-					const elapsed = performance.now() - startedAt;
-					const targetInterval = 1000 / Math.max(1, effectiveFps);
-					const waitMs = Math.max(1, Math.round(targetInterval - elapsed));
-					nativeCaptureTimer = setTimeout(() => void pump(), waitMs);
+					if (effectiveFps >= 60 && hasFastBmp) {
+						queueMicrotask(() => void pump());
+					} else {
+						const elapsed = performance.now() - startedAt;
+						const targetInterval = 1000 / Math.max(1, effectiveFps);
+						const waitMs = Math.max(0, Math.floor(targetInterval - elapsed));
+						if (waitMs <= 1) {
+							queueMicrotask(() => void pump());
+						} else {
+							nativeCaptureTimer = setTimeout(() => void pump(), waitMs);
+						}
+					}
 				};
-				nativeCaptureTimer = setTimeout(() => void pump(), 16);
+				void runBinaryStreamLoop().then((usedStream) => {
+					if (!usedStream && token === nativeCaptureToken && screenSharing) {
+						nativeCaptureTimer = setTimeout(() => void pump(), 2);
+					}
+				});
 
 				for (const [peerId, pc] of peerConnections.entries()) {
 					for (const track of stream.getTracks()) {
@@ -2941,7 +3784,12 @@ export const voiceChat = {
 					}
 				}
 				const labelRes = screenSettings.resolution === "source" ? "Nativa" : screenSettings.resolution;
-				toast(`Transmitindo ${sourceInfo?.name || "tela"} (${labelRes} · ${screenSettings.fps} FPS)!`, "success");
+				const audioSuffix = capturedAudioTrack
+					? localScreenAudioMode === "app"
+						? " · áudio do app"
+						: " · áudio do sistema"
+					: "";
+				toast(`Transmitindo ${sourceInfo?.name || "tela"} (${labelRes} · ${screenSettings.fps} FPS${audioSuffix})!`, "success");
 				return;
 			} catch (err) {
 				console.warn("Luxmc native screen capture fallback:", err);
@@ -2964,6 +3812,12 @@ export const voiceChat = {
 
 	stopScreenShare() {
 		stopRelayScreenPump();
+		stopRelayScreenAudioMirror();
+		stopNativeScreenAudioCapture();
+		if (nativeVideoStreamAbort) {
+			try { nativeVideoStreamAbort.abort(); } catch {}
+			nativeVideoStreamAbort = null;
+		}
 		clearLocalScreenFrame();
 		httpRelayPendingScreen = null;
 		if (httpRelayActive) httpRelayPendingScreenStop = true;
@@ -3064,6 +3918,8 @@ export const voiceChat = {
 		participants = [];
 		hydratedPeerProfiles.clear();
 		remoteScreenStreams = {};
+		remoteStreamStats = {};
+		remoteScreenHasAudio = {};
 		clearAllRemoteScreenFrames();
 		clearLocalScreenFrame();
 		activeScreenPeerId = null;

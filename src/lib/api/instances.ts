@@ -228,6 +228,28 @@ export async function instanceImportFtb(
 	return api.invoke("instance_import_ftb", { projectId, versionId, profileName, icon, ramMb, operationId });
 }
 
+export async function instanceImportAtlauncher(
+	projectId: string,
+	versionId: string,
+	profileName: string,
+	icon?: string,
+	ramMb?: number,
+    operationId?: string
+): Promise<ProfileRow> {
+	return api.invoke("instance_import_atlauncher", { projectId, versionId, profileName, icon, ramMb, operationId });
+}
+
+export async function instanceImportTechnic(
+	projectId: string,
+	versionId: string,
+	profileName: string,
+	icon?: string,
+	ramMb?: number,
+    operationId?: string
+): Promise<ProfileRow> {
+	return api.invoke("instance_import_technic", { projectId, versionId, profileName, icon, ramMb, operationId });
+}
+
 export async function instanceHealthCheck(profileId: string): Promise<HealthCheckResult> {
 	return api.invoke("instance_health_check", { profileId });
 }

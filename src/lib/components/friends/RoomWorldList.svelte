@@ -23,6 +23,12 @@
         catch(error) { checkError=String(error); } finally { checking=false; }
     }
     let { room }: { room: TunnelStatus } = $props();
+    function formatTransport(raw: string): string {
+        if (/relay/i.test(raw)) return uiText("lanRoom.transportRelay");
+        if (/diret|direct/i.test(raw)) return uiText("lanRoom.transportDirect");
+        if (/quic/i.test(raw)) return uiText("lanRoom.transportQuic");
+        return raw;
+    }
     async function copy(address: string) {
         try { await navigator.clipboard.writeText(address);  }
         catch (error) { toast(String(error), "error"); }
@@ -34,7 +40,7 @@
     <div class="flex flex-wrap gap-3"><GlassSelect bind:value={selected} disabled={checking} options={profiles.list.map(profile=>({value:profile.id,label:profile.name}))} label={uiText('workshop.instance')} onchange={()=>{local=null;warnings=[];checkError='';}} /><button type="button" disabled={checking || !selected} class={button({variant:'secondary',size:'sm'})} onclick={check}><ShieldCheck class="h-4 w-4" />{checking ? uiText('common.loading') : uiText('workshop.preflight')}</button></div>
     {#if checkError}<p role="alert" class="text-xs text-danger">{checkError}</p>{/if}
     <div class="grid gap-2 sm:grid-cols-2">{#each room.members as member (member.id)}<div class="rounded-sm border border-border bg-bg-elevated p-3"><p class="truncate text-sm font-medium">{member.username}</p><p class="mt-1 text-xs text-fg-muted">{uiText(phaseLabels[member.preparation?.phase || 'idle'])}{#if member.preparation} · {member.preparation.percent}%{/if}</p>{#if member.preparation}<progress class="mt-2 h-1 w-full accent-brand-400" aria-label={member.username} value={member.preparation.percent} max="100"></progress>{/if}</div>{/each}</div>
-    {#if local}<div role="status" class="space-y-2 rounded-md border border-border bg-bg-elevated p-4"><p class="text-xs text-fg-muted">{uiText('workshop.connection')}: {room.transport} · {room.pingMs === null ? uiText('workshop.unknown') : `${room.pingMs} ms`}</p><p class="text-xs text-fg-muted">{uiText('workshop.auth')}: {account.value?.id.startsWith('luxmc:') || !account.value?.minecraftToken ? uiText('workshop.authHelp') : account.value.expiresAt > 0 && account.value.expiresAt < Date.now() ? uiText('workshop.authExpired') : uiText('workshop.authPresent')}</p>{#each warnings as warning}<p class="text-xs text-warning">{warning}</p>{/each}</div>{/if}
+    {#if local}<div role="status" class="space-y-2 rounded-md border border-border bg-bg-elevated p-4"><p class="text-xs text-fg-muted">{uiText('workshop.connection')}: {formatTransport(room.transport)} · {room.pingMs === null ? uiText('workshop.unknown') : `${room.pingMs} ms`}</p><p class="text-xs text-fg-muted">{uiText('workshop.auth')}: {account.value?.id.startsWith('luxmc:') || !account.value?.minecraftToken ? uiText('workshop.authHelp') : account.value.expiresAt > 0 && account.value.expiresAt < Date.now() ? uiText('workshop.authExpired') : uiText('workshop.authPresent')}</p>{#each warnings as warning}<p class="text-xs text-warning">{warning}</p>{/each}</div>{/if}
     {#each room.worlds ?? [] as world (world.ownerId)}
         <div class="flex flex-wrap items-center gap-4 rounded-sm border border-border bg-bg/30 p-4">
             <div class="min-w-0 flex-1"><p class="font-semibold text-fg">{world.ownerUsername}</p><p class="mt-1 break-words text-sm text-fg-muted">{world.motd.replace(/§./g, "")}</p></div>

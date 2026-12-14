@@ -3555,7 +3555,7 @@ checksum = "112b39cec0b298b6c1999fee3e31427f74f676e4cb9879ed1a121b43661a4154"
 
 [[package]]
 name = "luxmc"
-version = "4.2.0"
+version = "4.2.1"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -3577,6 +3577,7 @@ dependencies = [
  "image 0.25.10",
  "iroh",
  "keyring",
+ "libc",
  "md5",
  "memchr",
  "memmap2",

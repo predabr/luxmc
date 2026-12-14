@@ -7,9 +7,8 @@
 	import { friendsState } from "$lib/stores/friends.svelte";
 	import { socialPublicProfile, socialSaveProfile, type PublicProfile, type PublicProfileDraft } from "$lib/api/social";
 	import { translateUi as t } from "$lib/i18n/useTranslation.svelte";
-	import { button } from "$lib/components/ui/button";
 	import { focusTrap } from "$lib/utils/focusTrap";
-	import { X, Pencil, Save, LoaderCircle, Eye, Check, Undo2, AlertTriangle, Sparkles } from "lucide-svelte";
+	import { X, Pencil, Save, LoaderCircle, Check, Undo2, AlertTriangle, Sparkles } from "lucide-svelte";
 	import { goto } from "$app/navigation";
 	import PackCollections from "./PackCollections.svelte";
 	import ProfileFavourites from "./ProfileFavourites.svelte";
@@ -193,8 +192,8 @@
 
 {#if publicProfile.open}
 	<div
-		transition:fade={{ duration: 150 }}
-		class="fixed inset-0 z-[180] grid place-items-center bg-bg-overlay/75 p-2.5 backdrop-blur-md sm:p-4"
+		transition:fade={{ duration: 140 }}
+		class="fixed inset-0 z-[180] grid place-items-center bg-black/75 p-2.5 sm:p-4"
 		role="presentation"
 		onclick={(event) => {
 			if (event.target === event.currentTarget) requestClose();
@@ -209,73 +208,55 @@
 	>
 		<ProfileSignature signature={draft.profileStyle} class="contents">
 			<div
-				transition:scale={{ start: 0.97, duration: 170, easing: quintOut }}
+				transition:scale={{ start: 0.98, duration: 160, easing: quintOut }}
 				use:focusTrap
 				role="dialog"
 				aria-modal="true"
 				aria-labelledby="public-profile-title"
 				tabindex="-1"
-				class="profile-dialog public-player-profile relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-md border border-fg/14 bg-bg-elevated/95 text-fg shadow-elevated {fullEditor
-					? 'max-w-[1120px]'
+				class="profile-dialog public-player-profile relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-[16px] border border-fg/10 bg-bg-elevated text-fg shadow-[0_24px_80px_rgb(0_0_0/0.72)] {fullEditor
+					? 'max-w-[1140px]'
 					: 'max-w-2xl'}"
 			>
 				{#if fullEditor}
-					<header class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-fg/[0.08] bg-bg/25 px-5 py-4 sm:px-6">
-						<div class="flex items-center gap-3.5">
-							<span class="grid h-10 w-10 shrink-0 place-items-center rounded-sm border border-brand-400/25 bg-brand-500/12 text-brand-300">
-								<Sparkles class="h-5 w-5" />
+					<header class="flex shrink-0 items-center justify-between gap-3 border-b border-fg/[0.07] bg-bg/30 px-5 py-3.5 sm:px-6">
+						<div class="flex min-w-0 items-center gap-3">
+							<span class="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-brand-500/15 text-brand-400">
+								<Sparkles class="h-4 w-4" />
 							</span>
-							<div>
-								<div class="flex flex-wrap items-center gap-2">
-									<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-brand-300">
-										Luxmc · {t("profileStudio.community")}
-									</p>
-									{#if profile}
-										<span
-											class="inline-flex items-center gap-1.5 rounded-xs border px-2 py-0.5 text-[10px] font-semibold {dirty || pendingImage
-												? 'border-warning/30 bg-warning/10 text-warning'
-												: 'border-success/30 bg-success/10 text-success'}"
-										>
-											<span class="h-1.5 w-1.5 rounded-full {dirty || pendingImage ? 'bg-warning' : 'bg-success'}"></span>
-											{pendingImage ? t("profileStudio.pendingCrop") : dirty ? t("profileStudio.unsaved") : t("profileStudio.upToDate")}
-										</span>
-									{/if}
-								</div>
-								<h2 id="public-profile-title" class="mt-0.5 text-lg font-bold tracking-tight text-fg sm:text-xl">
+							<div class="flex min-w-0 flex-wrap items-center gap-2.5">
+								<h2 id="public-profile-title" class="truncate text-[16px] font-semibold tracking-tight text-fg">
 									{t("profileStudio.title")}
 								</h2>
+								{#if profile}
+									<span
+										class="inline-flex items-center gap-1.5 rounded-[8px] px-2 py-0.5 text-[11px] font-medium {dirty || pendingImage
+											? 'bg-warning/15 text-warning'
+											: 'bg-success/10 text-success'}"
+									>
+										<span class="h-1.5 w-1.5 rounded-full {dirty || pendingImage ? 'bg-warning' : 'bg-success'}"></span>
+										{pendingImage ? t("profileStudio.pendingCrop") : dirty ? t("profileStudio.unsaved") : t("profileStudio.upToDate")}
+									</span>
+								{/if}
 							</div>
 						</div>
 
-						<div class="flex items-center gap-2">
-							{#if profile}
-								<button
-									type="button"
-									disabled={locked || pendingImage}
-									onclick={() => (preview = true)}
-									class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-sm border border-fg/14 bg-bg-subtle/70 px-3 text-xs font-semibold text-fg transition-colors hover:border-brand-400/45 disabled:opacity-45"
-								>
-									<Eye class="h-3.5 w-3.5 text-brand-400" />
-									{t("profileStudio.preview")}
-								</button>
-							{/if}
-							<button
-								type="button"
-								disabled={busy && !!profile}
-								onclick={() => requestClose()}
-								class="grid h-8 w-8 cursor-pointer place-items-center rounded-sm border border-fg/14 bg-bg-subtle/70 text-fg-muted transition-colors hover:border-fg/25 hover:text-fg disabled:opacity-45"
-								aria-label={t("common.close")}
-							>
-								<X class="h-4 w-4" />
-							</button>
-						</div>
+						<button
+							type="button"
+							disabled={busy && !!profile}
+							onclick={() => requestClose()}
+							class="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-[10px] bg-fg/[0.05] text-fg-muted transition-colors hover:bg-fg/10 hover:text-fg disabled:opacity-45"
+							aria-label={t("common.close")}
+						>
+							<X class="h-4 w-4" />
+						</button>
 					</header>
 				{:else}
 					<button
 						type="button"
 						disabled={busy && !!profile}
 						onclick={() => requestClose()}
-						class="absolute right-3.5 top-3.5 z-30 grid h-8 w-8 cursor-pointer place-items-center rounded-full border border-fg/12 bg-bg/25 text-fg/75 backdrop-blur-sm transition-all hover:border-fg/25 hover:bg-bg/50 hover:text-fg disabled:opacity-45"
+						class="absolute right-3.5 top-3.5 z-30 grid h-8 w-8 cursor-pointer place-items-center !rounded-full bg-black/55 text-white/85 transition-colors hover:bg-black/75 hover:text-white disabled:opacity-45"
 						aria-label={t("common.close")}
 					>
 						<X class="h-4 w-4" />
@@ -283,18 +264,9 @@
 				{/if}
 
 				<div class="custom-scrollbar min-h-0 flex-1 overflow-y-auto {fullEditor ? 'px-5 py-5 sm:px-6' : ''}">
-					{#if !fullEditor}
-						<div data-profile-banner class="relative h-48 w-full shrink-0 overflow-hidden bg-gradient-to-br from-brand-500/25 via-bg-subtle to-bg-elevated">
-							{#if draft.banner}
-								<img src={draft.banner} alt="" class="h-full w-full object-cover" />
-							{/if}
-							<div class="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-bg-elevated via-bg-elevated/40 to-transparent"></div>
-						</div>
-					{/if}
-
-					<div class={fullEditor ? "" : "relative z-10 space-y-4 px-5 pb-6 sm:px-6"}>
+					{#if fullEditor}
 						{#if error}
-							<p role="alert" class="mt-4 rounded-sm border border-danger/30 bg-danger/10 p-3 text-xs font-medium text-danger">{error}</p>
+							<p role="alert" class="mb-4 rounded-[10px] border border-danger/25 bg-danger/10 p-3 text-xs font-medium text-danger">{error}</p>
 						{/if}
 						{#if busy && !profile}
 							<p role="status" class="flex min-h-56 items-center justify-center gap-2 text-sm text-fg-muted">
@@ -303,29 +275,77 @@
 							</p>
 						{/if}
 						{#if profile}
-							{#if fullEditor}
-								<ProfileEditor
-									bind:draft
-									{profile}
-									{busy}
-									canManageTags={publicProfile.own && isOwnerRole(friendsState.ownProfile?.role ?? profile?.role, friendsState.ownProfile ?? profile ?? account.value)}
-									bind:processingImage
-									bind:pendingImage
-									bind:section
-									onpreview={() => (preview = true)}
-									onmanageTags={() => {
-										if (isOwnerRole(friendsState.ownProfile?.role ?? profile?.role, friendsState.ownProfile ?? profile ?? account.value)) requestClose("/owner");
-									}}
-								/>
-							{:else}
-								<div data-profile-heading class="relative -mt-12 flex flex-wrap items-end justify-between gap-4 pt-1">
-									<div class="flex min-w-0 items-end gap-4">
-										{#if draft.portrait}
-											<div data-profile-avatar class="h-24 w-24 shrink-0 rounded-md border-4 border-bg-elevated bg-bg-subtle shadow-elevated">
-												<img src={draft.portrait} alt="" class="h-full w-full rounded-[inherit] object-cover" />
+							<ProfileEditor
+								bind:draft
+								{profile}
+								{busy}
+								canManageTags={publicProfile.own && isOwnerRole(friendsState.ownProfile?.role ?? profile?.role, friendsState.ownProfile ?? profile ?? account.value)}
+								bind:processingImage
+								bind:pendingImage
+								bind:section
+								onpreview={() => (preview = true)}
+								onmanageTags={() => {
+									if (isOwnerRole(friendsState.ownProfile?.role ?? profile?.role, friendsState.ownProfile ?? profile ?? account.value)) requestClose("/owner");
+								}}
+							/>
+						{/if}
+					{:else}
+						<div class="relative isolate min-h-full overflow-hidden">
+							<div
+								data-profile-banner
+								class="pointer-events-none !absolute inset-0 -z-10 overflow-hidden bg-transparent"
+							>
+								{#if draft.banner}
+									<img src={draft.banner} alt="" aria-hidden="true" class="h-full w-full object-cover object-center" />
+								{/if}
+							</div>
+
+							<div class="relative z-10 space-y-4 px-5 pb-6 pt-24 sm:px-6 sm:pt-28">
+								{#if error}
+									<p role="alert" class="rounded-[10px] border border-danger/25 bg-danger/10 p-3 text-xs font-medium text-danger">{error}</p>
+								{/if}
+								{#if busy && !profile}
+									<p role="status" class="flex min-h-56 items-center justify-center gap-2 text-sm text-fg-muted">
+										<LoaderCircle class="h-4 w-4 animate-spin text-brand-400" />
+										{t("common.loading")}
+									</p>
+								{/if}
+								{#if profile}
+									<div data-profile-heading class="relative flex flex-wrap items-end justify-between gap-4 pt-1">
+										<div class="flex min-w-0 items-end gap-4">
+											{#if draft.portrait}
+												<div data-profile-avatar class="h-24 w-24 shrink-0 rounded-[14px] border-4 border-bg-elevated bg-transparent shadow-elevated">
+													<img src={draft.portrait} alt="" class="h-full w-full rounded-[inherit] object-cover" />
+												</div>
+											{:else}
+												<div data-profile-avatar class="shrink-0">
+													<Character3DAvatar
+														username={profile.username}
+														skinUrl={ownSkinUrl}
+														avatarUrl={profile.avatarUrl}
+														cape={ownCapeType}
+														customCapeUrl={ownCustomCapeUrl}
+														slim={ownSlim}
+														liveMini={true}
+														interactiveMini={true}
+														status="online"
+														headSizeClass="h-16 w-16"
+														miniSizeClass="h-24 w-16"
+													/>
+												</div>
+											{/if}
+											<div class="min-w-0 pb-1">
+												<h2 id="public-profile-title" data-profile-name class="break-words text-2xl font-semibold tracking-tight text-fg">
+													{draft.displayName || profile.username}
+												</h2>
+												<p class="mt-0.5 truncate font-mono text-xs text-fg-muted">
+													@{profile.username} · #{profile.id.slice(0, 8)}
+												</p>
 											</div>
-										{:else}
-											<div data-profile-avatar class="rounded-md border-4 border-bg-elevated bg-bg-subtle/95 px-2.5 py-2 shadow-elevated">
+										</div>
+
+										{#if draft.portrait}
+											<div class="shrink-0">
 												<Character3DAvatar
 													username={profile.username}
 													skinUrl={ownSkinUrl}
@@ -335,120 +355,105 @@
 													slim={ownSlim}
 													liveMini={true}
 													interactiveMini={true}
+													showMini={true}
 													status="online"
-													headSizeClass="h-16 w-16"
-													miniSizeClass="h-24 w-16"
+													headSizeClass="h-11 w-11"
+													miniSizeClass="h-16 w-11"
 												/>
 											</div>
 										{/if}
-										<div class="min-w-0 pb-1">
-											<h2 id="public-profile-title" data-profile-name class="break-words text-2xl font-bold tracking-tight text-fg">
-												{draft.displayName || profile.username}
-											</h2>
-											<p class="mt-0.5 truncate font-mono text-xs text-fg-muted">
-												@{profile.username} · #{profile.id.slice(0, 8)}
-											</p>
-										</div>
 									</div>
 
-									{#if draft.portrait}
-										<div class="rounded-sm border border-fg/12 bg-bg-subtle/80 px-2.5 py-1.5 shadow-soft">
-											<Character3DAvatar
-												username={profile.username}
-												skinUrl={ownSkinUrl}
-												avatarUrl={profile.avatarUrl}
-												cape={ownCapeType}
-												customCapeUrl={ownCustomCapeUrl}
-												slim={ownSlim}
-												liveMini={true}
-												interactiveMini={true}
-												showMini={true}
-												status="online"
-												headSizeClass="h-11 w-11"
-												miniSizeClass="h-16 w-11"
-											/>
-										</div>
+									<AccountBadges role={resolveRole(profile.role, profile)} plan={profile.membership?.plan} tags={profile.tags} size="md" />
+
+									{#if saved}
+										<p role="status" class="flex items-center gap-2 rounded-[10px] border border-success/25 bg-success/10 px-3.5 py-2.5 text-xs font-medium text-success">
+											<Check class="h-4 w-4 shrink-0" />
+											{t("profileStudio.saved")}
+										</p>
 									{/if}
-								</div>
 
-								<AccountBadges role={resolveRole(profile.role, profile)} plan={profile.membership?.plan} tags={profile.tags} size="md" />
+									{#if draft.status}
+										<p data-profile-status class="rounded-[10px] border border-brand-400/25 bg-brand-500/10 px-4 py-2.5 text-sm text-fg">
+											{draft.status}
+										</p>
+									{/if}
 
-								{#if saved}
-									<p role="status" class="flex items-center gap-2 rounded-sm border border-success/30 bg-success/10 px-3.5 py-2.5 text-xs font-medium text-success">
-										<Check class="h-4 w-4 shrink-0" />
-										{t("profileStudio.saved")}
-									</p>
+									{#if draft.description}
+										<section class="rounded-[12px] border border-fg/[0.08] bg-bg-elevated/70 p-4">
+											<h3 class="text-xs font-semibold text-fg-muted">{t("publicProfile.about")}</h3>
+											<p class="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-fg">{draft.description}</p>
+										</section>
+									{/if}
+
+									{#if draft.packs.length}
+										<section class="rounded-[12px] border border-fg/[0.08] bg-bg-elevated/70 p-4">
+											<h3 class="text-xs font-semibold text-fg-muted">{t("publicProfile.packs")}</h3>
+											<div class="mt-3">
+												<ProfileFavourites
+													names={draft.packs}
+													artwork={draft.packArtwork}
+													layout={draft.profileStyle.showcaseLayout || "grid"}
+													disabled={editing}
+													onselect={(name, kind) => {
+														publicProfile.close();
+														void goto(`/mods?type=${kind}&search=${encodeURIComponent(name)}`);
+													}}
+												/>
+											</div>
+										</section>
+									{/if}
+
+									{#if draft.collections.length}
+										<PackCollections value={draft.collections} disabled={editing} />
+									{/if}
+
+									{#if publicProfile.own && !editing}
+										<button
+											type="button"
+											class="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-brand-400/30 bg-brand-500/15 px-4 text-xs font-semibold text-fg transition-colors hover:bg-brand-500/25 disabled:opacity-45"
+											disabled={busy}
+											onclick={() => {
+												editing = true;
+												preview = false;
+												saved = false;
+												section = "identity";
+											}}
+										>
+											<Pencil class="h-3.5 w-3.5 text-brand-400" />
+											{t("publicProfile.edit")}
+										</button>
+									{/if}
 								{/if}
-
-								{#if draft.status}
-									<p data-profile-status class="rounded-sm border border-brand-400/25 bg-brand-500/10 px-4 py-2.5 text-sm text-fg">
-										{draft.status}
-									</p>
-								{/if}
-
-								{#if draft.description}
-									<section class="rounded-md border border-fg/10 bg-bg-subtle/50 p-4">
-										<h3 class="text-[11px] font-bold uppercase tracking-wider text-fg-muted">{t("publicProfile.about")}</h3>
-										<p class="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-fg">{draft.description}</p>
-									</section>
-								{/if}
-
-								{#if draft.packs.length}
-									<section class="rounded-md border border-fg/10 bg-bg-subtle/50 p-4">
-										<h3 class="text-[11px] font-bold uppercase tracking-wider text-fg-muted">{t("publicProfile.packs")}</h3>
-										<div class="mt-3">
-											<ProfileFavourites
-												names={draft.packs}
-												artwork={draft.packArtwork}
-												layout={draft.profileStyle.showcaseLayout || "grid"}
-												disabled={editing}
-												onselect={(name, kind) => {
-													publicProfile.close();
-													void goto(`/mods?type=${kind}&search=${encodeURIComponent(name)}`);
-												}}
-											/>
-										</div>
-									</section>
-								{/if}
-
-								{#if draft.collections.length}
-									<PackCollections value={draft.collections} disabled={editing} />
-								{/if}
-
-								{#if publicProfile.own && !editing}
-									<button
-										type="button"
-										class="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-sm border border-brand-400/35 bg-brand-500/15 px-4 text-xs font-bold text-fg transition-colors hover:bg-brand-500/25 disabled:opacity-45"
-										disabled={busy}
-										onclick={() => {
-											editing = true;
-											preview = false;
-											saved = false;
-											section = "identity";
-										}}
-									>
-										<Pencil class="h-3.5 w-3.5 text-brand-300" />
-										{t("publicProfile.edit")}
-									</button>
-								{/if}
-							{/if}
-						{/if}
-					</div>
+							</div>
+						</div>
+					{/if}
 				</div>
 
 				{#if editing && profile}
-					<footer class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-fg/[0.08] bg-bg/30 px-5 py-3.5 sm:px-6">
-						<div class="min-w-0 text-xs text-fg-muted">
-							<p class="flex items-center gap-2 font-medium text-fg">
+					<footer class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-fg/[0.07] bg-bg/30 px-5 py-3.5 sm:px-6">
+						<div class="flex min-w-0 items-center gap-3 text-xs text-fg-muted">
+							<span class="inline-flex items-center gap-2 font-medium text-fg">
 								<span class="h-1.5 w-1.5 rounded-full {dirty || pendingImage ? 'bg-warning' : 'bg-success'}"></span>
 								{pendingImage ? t("profileStudio.pendingCrop") : dirty ? t("profileStudio.unsaved") : t("profileStudio.upToDate")}
-							</p>
-							<p class="mt-0.5 hidden text-[10px] text-fg-subtle sm:block">{t("profileStudio.shortcut")}</p>
+							</span>
+							<span class="hidden text-[11px] text-fg-subtle sm:inline">{t("profileStudio.shortcut")}</span>
 						</div>
 						<div class="flex flex-wrap items-center gap-2">
+							{#if preview}
+								<button
+									type="button"
+									disabled={locked || pendingImage}
+									class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] bg-fg/[0.06] px-3.5 text-xs font-medium text-fg transition-colors hover:bg-fg/10 disabled:opacity-45"
+									onclick={() => (preview = false)}
+								>
+									<Pencil class="h-3.5 w-3.5 text-brand-400" />
+									{t("profileStudio.continueEditing")}
+								</button>
+							{/if}
 							<button
 								type="button"
-								class={button({ variant: "ghost", size: "sm" })}
+								class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] px-3 text-xs font-medium text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-fg disabled:opacity-40"
 								disabled={locked || (!dirty && !pendingImage)}
 								onclick={discard}
 							>
@@ -457,17 +462,8 @@
 							</button>
 							<button
 								type="button"
-								disabled={locked || pendingImage}
-								class={button({ variant: "secondary", size: "sm" })}
-								onclick={() => (preview = !preview)}
-							>
-								<Eye class="h-3.5 w-3.5" />
-								{preview ? t("profileStudio.continueEditing") : t("profileStudio.preview")}
-							</button>
-							<button
-								type="button"
 								disabled={locked || pendingImage || !dirty}
-								class={button({ variant: "primary", size: "sm" })}
+								class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] bg-brand-500 px-4 text-xs font-semibold text-brand-foreground transition-colors hover:bg-brand-400 disabled:opacity-45"
 								onclick={() => void save()}
 							>
 								{#if busy}
@@ -482,7 +478,7 @@
 				{/if}
 
 				{#if confirmClose}
-					<div class="absolute inset-0 z-20 grid place-items-center bg-bg-overlay/80 p-5 backdrop-blur-sm">
+					<div class="absolute inset-0 z-20 grid place-items-center bg-black/70 p-5">
 						<div
 							use:focusTrap
 							role="alertdialog"
@@ -490,16 +486,24 @@
 							aria-labelledby="profile-discard-title"
 							aria-describedby="profile-discard-description"
 							tabindex="-1"
-							class="w-full max-w-sm rounded-md border border-fg/15 bg-bg-elevated p-5 shadow-elevated"
+							class="w-full max-w-sm rounded-[14px] border border-fg/10 bg-bg-elevated p-5 shadow-[0_20px_60px_rgb(0_0_0/0.65)]"
 						>
-							<AlertTriangle class="h-6 w-6 text-warning" />
-							<h3 id="profile-discard-title" class="mt-3 text-base font-bold text-fg">{t("profileStudio.closeTitle")}</h3>
-							<p id="profile-discard-description" class="mt-1.5 text-xs leading-5 text-fg-muted">{t("profileStudio.closeHelp")}</p>
-							<div class="mt-4 flex flex-wrap justify-end gap-2">
-								<button type="button" class={button({ variant: "secondary", size: "sm" })} onclick={() => (confirmClose = false)}>
+							<AlertTriangle class="h-5 w-5 text-warning" />
+							<h3 id="profile-discard-title" class="mt-3 text-sm font-semibold text-fg">{t("profileStudio.closeTitle")}</h3>
+							<p id="profile-discard-description" class="mt-1.5 text-xs leading-relaxed text-fg-muted">{t("profileStudio.closeHelp")}</p>
+							<div class="mt-5 flex flex-wrap justify-end gap-2">
+								<button
+									type="button"
+									class="inline-flex h-9 cursor-pointer items-center rounded-[10px] bg-fg/[0.06] px-3.5 text-xs font-medium text-fg transition-colors hover:bg-fg/10"
+									onclick={() => (confirmClose = false)}
+								>
 									{t("profileStudio.continueEditing")}
 								</button>
-								<button type="button" class={button({ variant: "ghostDanger", size: "sm" })} onclick={close}>
+								<button
+									type="button"
+									class="inline-flex h-9 cursor-pointer items-center rounded-[10px] bg-danger/15 px-3.5 text-xs font-semibold text-danger transition-colors hover:bg-danger/25"
+									onclick={close}
+								>
 									{t("profileStudio.discardClose")}
 								</button>
 							</div>

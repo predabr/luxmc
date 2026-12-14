@@ -724,44 +724,72 @@
 <svelte:head><title>Servidores Dedicados · LuxMC</title></svelte:head>
 
 {#if !DEDICATED_SERVERS_ENABLED}
-	<div class="mx-auto flex h-full min-h-0 w-full max-w-[1100px] flex-1 items-center justify-center p-6">
-		<div class="w-full max-w-2xl overflow-hidden rounded-[12px] border border-border-strong bg-[rgb(var(--bg-elevated)/0.96)] p-8 text-center shadow-elevated backdrop-blur-xl">
-			<div class="mx-auto flex h-14 w-14 items-center justify-center rounded-[12px] border border-brand-500/35 bg-brand-500/15 text-brand-400">
-				<Server class="h-7 w-7" />
-			</div>
-			<span class="mt-4 inline-flex items-center gap-1.5 rounded-[6px] border border-warning/40 bg-warning/15 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-warning">
-				Em Desenvolvimento · Não Funcional Ainda
-			</span>
-			<h1 class="mt-3 text-2xl font-bold tracking-tight text-fg">Servidores Dedicados LuxMC</h1>
-			<p class="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-fg-muted">
-				Esta aba está temporariamente desativada enquanto finalizamos a infraestrutura própria de túneis TCP zero portas do LuxMC (para conectar de qualquer launcher sem abrir portas no roteador).
-			</p>
+	<div class="mx-auto flex h-full min-h-0 w-full max-w-[1040px] flex-1 items-center justify-center p-4 sm:p-6">
+		<div class="relative w-full max-w-2xl overflow-hidden rounded-[18px] border border-fg/[0.11] bg-[rgb(var(--bg-elevated)/0.95)] p-7 shadow-[0_24px_60px_-16px_rgb(0_0_0/0.6)] sm:p-9">
+			<div aria-hidden="true" class="pointer-events-none absolute inset-x-0 top-0 h-36 bg-gradient-to-b from-brand-500/[0.1] to-transparent"></div>
 
-			<div class="mt-6 grid grid-cols-1 gap-3 text-left sm:grid-cols-3">
-				<div class="rounded-[10px] border border-border bg-[rgb(var(--bg)/0.85)] p-4">
-					<div class="flex items-center gap-2 text-xs font-bold text-fg">
-						<Radio class="h-4 w-4 text-brand-400" /> Túnel Próprio TCP
-					</div>
-					<p class="mt-1 text-[11px] text-fg-muted">Endereço exclusivo estilo Aternos funcionando mesmo atrás de CGNAT.</p>
+			<div class="relative flex flex-col items-center text-center">
+				<div class="grid h-14 w-14 place-items-center rounded-[15px] border border-brand-400/30 bg-brand-500/14 text-brand-300">
+					<Server class="h-6 w-6" />
 				</div>
-				<div class="rounded-[10px] border border-border bg-[rgb(var(--bg)/0.85)] p-4">
-					<div class="flex items-center gap-2 text-xs font-bold text-fg">
-						<Package class="h-4 w-4 text-brand-400" /> Modpacks &amp; Loaders
+
+				<span class="mt-4 inline-flex items-center gap-1.5 rounded-[7px] border border-warning/35 bg-warning/12 px-2.5 py-1 text-[11px] font-semibold text-warning">
+					<span class="h-1.5 w-1.5 rounded-full bg-warning"></span>
+					Em desenvolvimento
+				</span>
+
+				<h1 class="mt-3 text-[24px] font-bold tracking-[-0.02em] text-fg">Servidores Dedicados Luxmc</h1>
+				<p class="mx-auto mt-2 max-w-lg text-[13px] leading-relaxed text-fg-muted">
+					Estamos finalizando a infraestrutura própria de túneis TCP zero portas para hospedar mundos dedicados direto do seu PC — mesmo atrás de CGNAT.
+				</p>
+
+				<div class="mt-6 grid w-full grid-cols-1 gap-2.5 text-left sm:grid-cols-3">
+					<div class="rounded-[12px] border border-fg/[0.08] bg-bg-subtle/55 p-4">
+						<div class="flex items-center gap-2 text-[12.5px] font-semibold text-fg">
+							<Radio class="h-4 w-4 shrink-0 text-brand-300" />
+							<span>Túnel Próprio TCP</span>
+						</div>
+						<p class="mt-1.5 text-[11.5px] leading-relaxed text-fg-muted">Endereço exclusivo funcionando sem precisar abrir portas no roteador.</p>
 					</div>
-					<p class="mt-1 text-[11px] text-fg-muted">Vanilla, Fabric, Forge, NeoForge, Quilt e modpacks com 1 clique.</p>
+					<div class="rounded-[12px] border border-fg/[0.08] bg-bg-subtle/55 p-4">
+						<div class="flex items-center gap-2 text-[12.5px] font-semibold text-fg">
+							<Package class="h-4 w-4 shrink-0 text-brand-300" />
+							<span>Modpacks &amp; Loaders</span>
+						</div>
+						<p class="mt-1.5 text-[11.5px] leading-relaxed text-fg-muted">Vanilla, Fabric, Forge, NeoForge, Quilt e modpacks com 1 clique.</p>
+					</div>
+					<div class="rounded-[12px] border border-fg/[0.08] bg-bg-subtle/55 p-4">
+						<div class="flex items-center gap-2 text-[12.5px] font-semibold text-fg">
+							<Layers class="h-4 w-4 shrink-0 text-brand-300" />
+							<span>Console &amp; Backups</span>
+						</div>
+						<p class="mt-1.5 text-[11.5px] leading-relaxed text-fg-muted">Datapacks, resource packs obrigatórios, snapshots e console ao vivo.</p>
+					</div>
 				</div>
-				<div class="rounded-[10px] border border-border bg-[rgb(var(--bg)/0.85)] p-4">
-					<div class="flex items-center gap-2 text-xs font-bold text-fg">
-						<Layers class="h-4 w-4 text-brand-400" /> Loja Integrada
-					</div>
-					<p class="mt-1 text-[11px] text-fg-muted">Datapacks, Resource Packs obrigatórios, backups e console ao vivo.</p>
+
+				<div class="mt-6 flex flex-wrap items-center justify-center gap-2.5 border-t border-fg/[0.07] pt-5 w-full">
+					<a
+						href="/friends?tab=p2p"
+						data-solid-cta
+						class="inline-flex h-10 items-center gap-2 rounded-[10px] bg-brand-500 px-5 text-xs font-bold text-brand-foreground transition-[background-color,transform] duration-140 hover:bg-brand-400 active:scale-[0.98]"
+					>
+						<Globe class="h-4 w-4" />
+						<span>Usar Rede LAN P2P agora</span>
+					</a>
+					<a
+						href="/instances"
+						class="inline-flex h-10 items-center gap-2 rounded-[10px] border border-fg/[0.11] bg-fg/[0.045] px-4 text-xs font-semibold text-fg transition-colors hover:border-fg/[0.22] hover:bg-fg/[0.09]"
+					>
+						<Layers class="h-4 w-4 text-fg-muted" />
+						<span>Ver minhas instâncias</span>
+					</a>
 				</div>
 			</div>
 		</div>
 	</div>
 {:else}
 <div class="mx-auto flex h-full min-h-0 w-full max-w-[1440px] flex-1 gap-4 pb-2">
-	<aside class="flex w-[276px] shrink-0 flex-col overflow-hidden rounded-[12px] border border-border-strong bg-[rgb(var(--bg-elevated)/0.96)] shadow-elevated backdrop-blur-xl">
+	<aside class="flex w-[276px] shrink-0 flex-col overflow-hidden rounded-[16px] border border-fg/[0.1] bg-[rgb(var(--bg-elevated)/0.95)] shadow-[0_18px_42px_-18px_rgb(0_0_0/0.5)]">
 		<div class="border-b border-border p-4">
 			<div class="flex items-center justify-between">
 				<div class="flex items-center gap-2">
@@ -844,7 +872,7 @@
 		</div>
 	</aside>
 
-	<section class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[12px] border border-border-strong bg-[rgb(var(--bg-elevated)/0.96)] shadow-elevated backdrop-blur-xl">
+	<section class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[16px] border border-fg/[0.1] bg-[rgb(var(--bg-elevated)/0.95)] shadow-[0_18px_42px_-18px_rgb(0_0_0/0.5)]">
 		{#if !selectedServer}
 			<div class="flex flex-1 flex-col items-center justify-center p-8">
 				<div class="max-w-2xl text-center">

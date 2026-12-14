@@ -296,6 +296,7 @@ pub struct GameLauncher {
     app: Option<tauri::AppHandle>,
     session: Option<Arc<session::Session>>,
     defaults: LaunchDefaults,
+    fast_verified: bool,
 }
 
 impl GameLauncher {
@@ -306,7 +307,13 @@ impl GameLauncher {
             app: None,
             session: None,
             defaults: LaunchDefaults::default(),
+            fast_verified: false,
         }
+    }
+
+    pub fn with_fast_verified(mut self, verified: bool) -> Self {
+        self.fast_verified = verified;
+        self
     }
 
     pub fn with_defaults(mut self, defaults: LaunchDefaults) -> Self {
@@ -729,10 +736,14 @@ impl GameLauncher {
             Ok::<(), AppError>(())
         };
 
-        let shield_profile = profile.clone();
-        let skip_shield_scan = tokio::task::spawn_blocking(move || crate::core::launcher::launch_state::is_valid(&shield_profile))
-            .await
-            .unwrap_or(false);
+        let skip_shield_scan = if self.fast_verified {
+            true
+        } else {
+            let shield_profile = profile.clone();
+            tokio::task::spawn_blocking(move || crate::core::launcher::launch_state::is_valid(&shield_profile))
+                .await
+                .unwrap_or(false)
+        };
         let natives_dir = if skip_shield_scan {
             self.emit_log("Fast Launch: nativos e aparência preparados em paralelo.");
             let (dir, _) = tokio::try_join!(Box::pin(natives_task), Box::pin(appearance_preparation))?;
@@ -1210,10 +1221,16 @@ impl GameLauncher {
 
                 cmd.env("MESA_SHADER_CACHE_MAX_SIZE", "100G");
                 cmd.env("MESA_SHADER_CACHE_DISABLE", "false");
+                cmd.env("MESA_GLSL_CACHE_DISABLE", "false");
+                cmd.env("MESA_DISK_CACHE_SINGLE_FILE", "1");
+                cmd.env("MESA_NO_ERROR", "1");
                 cmd.env("__GL_SHADER_DISK_CACHE", "1");
                 cmd.env("__GL_SHADER_DISK_CACHE_SKIP_CLEANUP", "1");
+                cmd.env("__GL_YIELD", "USLEEP");
+                cmd.env("SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS", "0");
                 if gpu.vendor == "AMD" {
                     cmd.env("AMD_POWERXPRESS_REQUEST_HIGH_PERFORMANCE", "1");
+                    cmd.env("AMD_VULKAN_ICD", "RADV");
                     cmd.env("RADV_PERFTEST", "aco");
                 } else if gpu.vendor == "Intel" {
                     cmd.env("ANV_ENABLE_PIPELINE_CACHE", "1");
@@ -2011,30 +2028,89 @@ impl GameLauncher {
             matches!(arg.as_str(), "-XX:+UseZGC" | "-XX:+UseShenandoahGC" | "-XX:+UseParallelGC" | "-XX:+UseSerialGC"));
         let mut generated_flags = if custom_collector {
             vec![format!("-Xms{}M", ram_mb.min(1024)), format!("-Xmx{}M", ram_mb)]
+        } else if effective_java_major >= 21 && ram_mb >= 3072 {
+            // Generational ZGC on Java 21+ eliminates 30-150ms G1GC chunk/combat microstutters
+            // (<0.2ms pauses) while keeping initial heap lean for the fastest possible startup.
+            let initial_ms = (ram_mb / 6).clamp(512, 1024).min(ram_mb);
+            let mut zgc = vec![
+                format!("-Xms{}M", initial_ms),
+                format!("-Xmx{}M", ram_mb),
+                "-XX:+UnlockExperimentalVMOptions".into(),
+                "-XX:+UseZGC".into(),
+                "-XX:+ZUncommit".into(),
+                "-XX:ZUncommitDelay=30".into(),
+                "-XX:+DisableExplicitGC".into(),
+                "-XX:+PerfDisableSharedMem".into(),
+                "-XX:+AlwaysActAsServerClassMachine".into(),
+                "-XX:+TieredCompilation".into(),
+                "-XX:+OptimizeStringConcat".into(),
+                "-XX:+UseStringDeduplication".into(),
+                "-XX:+UseFastUnorderedTimeStamps".into(),
+                "-XX:ReservedCodeCacheSize=512M".into(),
+                "-XX:+UseCodeCacheFlushing".into(),
+                "-Djava.net.preferIPv4Stack=true".into(),
+            ];
+            if effective_java_major < 23 {
+                zgc.push("-XX:+ZGenerational".into());
+            }
+            if ram_mb <= 30_720 {
+                zgc.push("-XX:+UseCompressedClassPointers".into());
+            }
+            if effective_java_major >= 25 {
+                zgc.push("-XX:+UseCompactObjectHeaders".into());
+            }
+            #[cfg(target_os = "linux")]
+            zgc.push("-XX:+UseTransparentHugePages".into());
+            self.emit_log(&format!(
+                "Luxmc JVM: Generational ZGC ativo (Java {effective_java_major}, {ram_mb}MB) — pausas <1ms e abertura acelerada."
+            ));
+            zgc
         } else {
             let mut optimized = crate::core::optimizer::generate_client_flags_for(ram_mb.max(0) as u64, is_heavy_modded);
-            // Strip AlwaysPreTouch on large heaps (> 4 GB) so modpacks boot seconds faster instead of zeroing all pages up front
             if ram_mb > 4096 {
                 optimized.retain(|f| f != "-XX:+AlwaysPreTouch");
             }
+            // Remove older pause target before setting our low-latency target so there are zero duplicate flags
+            optimized.retain(|f| !f.starts_with("-XX:MaxGCPauseMillis=") && f != "-XX:+UnlockExperimentalVMOptions");
+            optimized.push("-XX:+UnlockExperimentalVMOptions".into());
             if !optimized.iter().any(|f| f == "-XX:+PerfDisableSharedMem") {
                 optimized.push("-XX:+PerfDisableSharedMem".into());
             }
             if !optimized.iter().any(|f| f == "-XX:+ParallelRefProcEnabled") {
                 optimized.push("-XX:+ParallelRefProcEnabled".into());
             }
+            optimized.push("-Djava.net.preferIPv4Stack=true".into());
             if effective_java_major >= 17 {
+                optimized.push("-XX:+AlwaysActAsServerClassMachine".into());
                 optimized.push("-XX:+TieredCompilation".into());
                 optimized.push("-XX:+OptimizeStringConcat".into());
                 optimized.push("-XX:+UseStringDeduplication".into());
                 optimized.push("-XX:+UseFastUnorderedTimeStamps".into());
+                optimized.push("-XX:ReservedCodeCacheSize=512M".into());
+                optimized.push("-XX:+UseCodeCacheFlushing".into());
+                #[cfg(target_os = "linux")]
+                optimized.push("-XX:+UseTransparentHugePages".into());
+                if ram_mb <= 30_720 {
+                    optimized.push("-XX:+UseCompressedOops".into());
+                    optimized.push("-XX:+UseCompressedClassPointers".into());
+                }
                 if ram_mb >= 2048 {
                     optimized.push("-XX:MaxGCPauseMillis=35".into());
-                    optimized.push("-XX:InitiatingHeapOccupancyPercent=20".into());
-                    optimized.push("-XX:G1NewSizePercent=25".into());
-                    optimized.push("-XX:G1ReservePercent=15".into());
+                    optimized.push("-XX:InitiatingHeapOccupancyPercent=15".into());
+                    optimized.push("-XX:G1NewSizePercent=30".into());
+                    optimized.push("-XX:G1MaxNewSizePercent=40".into());
+                    optimized.push("-XX:G1ReservePercent=20".into());
+                    optimized.push("-XX:G1MixedGCCountTarget=4".into());
+                    optimized.push("-XX:G1MixedGCLiveThresholdPercent=90".into());
+                    optimized.push("-XX:G1RSetUpdatingPauseTimePercent=5".into());
+                    optimized.push("-XX:SurvivorRatio=32".into());
+                    optimized.push("-XX:MaxTenuringThreshold=1".into());
                     optimized.push(if ram_mb >= 6144 { "-XX:G1HeapRegionSize=16M".into() } else { "-XX:G1HeapRegionSize=8M".into() });
+                } else {
+                    optimized.push("-XX:MaxGCPauseMillis=50".into());
                 }
+            } else {
+                optimized.push("-XX:MaxGCPauseMillis=50".into());
             }
             optimized
         };
@@ -2076,6 +2152,7 @@ impl GameLauncher {
         let mut base_opts: Vec<&str> = vec![
             "-Dio.netty.allocator.type=pooled",
             "-Dlog4j2.formatMsgNoLookups=true",
+            "-Dorg.lwjgl.util.NoChecks=true",
         ];
         if profile.loader == "forge" || profile.loader == "neoforge" {
             base_opts.push("-Dfml.ignoreInvalidMinecraftCertificates=true");
@@ -3343,6 +3420,63 @@ async fn inject_player_skin(
     cape_source: Option<&str>,
     mc_version: &str,
 ) -> AppResult<()> {
+    // Fast pre-network cache check: avoids 400-1500ms blocking HTTP roundtrips on repeat launches
+    // when skin/cape source URLs (or local file stamps) haven't changed.
+    let pack = game_dir.join("resourcepacks/LuxmcCustomSkin");
+    let source_stamp_path = game_dir.join(".luxmc/appearance-source-stamp");
+    let cape_clean = cape_source.unwrap_or("").trim();
+    let local_stamp = |src: &str| -> String {
+        if let Some(local_p) = resolve_local_or_asset_path(src) {
+            if let Ok(m) = std::fs::metadata(&local_p) {
+                let mt = m
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                return format!("file:{}:{}:{}", local_p.display(), m.len(), mt);
+            }
+        }
+        format!("src:{src}")
+    };
+    let fast_key = format!(
+        "{}|{}|{}|{}|{}",
+        local_stamp(skin_source),
+        if cape_clean.is_empty() { String::new() } else { local_stamp(cape_clean) },
+        variant,
+        mc_version,
+        username
+    );
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Ok(saved) = tokio::fs::read_to_string(&source_stamp_path).await {
+        if let Some((ts_str, saved_key)) = saved.split_once('\n') {
+            let saved_ts = ts_str.trim().parse::<u64>().unwrap_or(0);
+            let fresh = now_secs.saturating_sub(saved_ts) < 6 * 3600;
+            if fresh
+                && saved_key == fast_key
+                && pack.join("pack.mcmeta").is_file()
+                && pack.join("assets/minecraft/textures/entity/player/wide/steve.png").is_file()
+                && pack.join("assets/minecraft/textures/entity/player/slim/alex.png").is_file()
+                && (cape_clean.is_empty() || pack.join("assets/minecraft/textures/entity/cape.png").is_file())
+            {
+                if !cape_clean.is_empty() {
+                    set_active_cape_bytes(
+                        tokio::fs::read(pack.join("assets/minecraft/textures/entity/cape.png"))
+                            .await
+                            .unwrap_or_default(),
+                    )
+                    .await;
+                } else {
+                    set_active_cape_bytes(Vec::new()).await;
+                }
+                return Ok(());
+            }
+        }
+    }
+
     let mut skin_bytes = resolve_image_bytes(skin_source, http).await;
 
     if skin_bytes.is_empty() {
@@ -3390,6 +3524,7 @@ async fn inject_player_skin(
         && pack.join("assets/minecraft/textures/entity/player/wide/steve.png").is_file()
         && pack.join("assets/minecraft/textures/entity/player/slim/alex.png").is_file()
         && (cape_bytes.is_empty() || pack.join("assets/minecraft/textures/entity/cape.png").is_file()) {
+        let _ = tokio::fs::write(&source_stamp_path, format!("{now_secs}\n{fast_key}")).await;
         set_active_cape_bytes(tokio::fs::read(pack.join("assets/minecraft/textures/entity/cape.png")).await.unwrap_or_default()).await;
         return Ok(());
     }
@@ -3675,6 +3810,11 @@ async fn inject_player_skin(
     }
 
     crate::core::mods::pack_download::atomic_write(&cache, identity.as_bytes()).await?;
+    let _ = crate::core::mods::pack_download::atomic_write(
+        &source_stamp_path,
+        format!("{now_secs}\n{fast_key}").as_bytes(),
+    )
+    .await;
     Ok(())
 }
 

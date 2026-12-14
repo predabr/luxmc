@@ -16,17 +16,23 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		selectedCategory = $bindable(null)
 	}: {
 		selectedType: string;
-		selectedSource: "all" | "modrinth" | "curseforge" | "ftb";
+		selectedSource: "all" | "modrinth" | "curseforge" | "ftb" | "atlauncher" | "technic";
 		selectedVersion: string;
 		selectedLoader: string | null;
 		selectedCategory: string | null;
 	} = $props();
 
-    const sources = $derived<Array<{ id: "all" | "modrinth" | "curseforge" | "ftb"; label: string; icon?: typeof Globe }>>([
+    const sources = $derived<Array<{ id: "all" | "modrinth" | "curseforge" | "ftb" | "atlauncher" | "technic"; label: string; title?: string; icon?: typeof Globe }>>([
         { id: 'all', label: uiText('ui.8a0108a42be96e26'), icon: Globe },
         { id: 'modrinth', label: 'Modrinth' },
         { id: 'curseforge', label: 'CurseForge' },
-        ...(selectedType === 'Modpack' ? [{ id: 'ftb' as const, label: 'Feed The Beast' }] : [])
+        ...(selectedType === 'Modpack'
+			? [
+				{ id: 'ftb' as const, label: 'FTB', title: 'Feed The Beast' },
+				{ id: 'atlauncher' as const, label: 'ATLauncher' },
+				{ id: 'technic' as const, label: 'Technic' }
+			]
+			: [])
     ]);
     const activeCount = $derived(Number(selectedSource !== 'all') + Number(selectedVersion !== 'Qualquer Versão') + Number(!!selectedLoader) + Number(!!selectedCategory));
 	const showLoaders = $derived(selectedType === 'Mod' || selectedType === 'Modpack');
@@ -83,10 +89,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				<fieldset class="catalog-provider-row">
 					<legend class="filter-label">{uiText('catalogFilters.source')}</legend>
 					{#each sources as source (source.id)}
-						<button type="button" aria-pressed={selectedSource === source.id} onclick={() => selectedSource = source.id}>
-							<span class="provider-symbol" class:provider-modrinth={source.id === 'modrinth'} class:provider-curseforge={source.id === 'curseforge'} class:provider-ftb={source.id === 'ftb'}>
-								{#if source.id === 'all'}<Globe class="h-4 w-4" />{:else}<ProviderLogo source={source.id} class="h-4 w-4" />{/if}
-							</span><span>{source.label}</span>{#if selectedSource === source.id}<Check class="ml-auto h-3.5 w-3.5" />{/if}
+						<button
+							type="button"
+							class:provider-all={source.id === 'all'}
+							title={source.title}
+							aria-pressed={selectedSource === source.id}
+							onclick={() => selectedSource = source.id}
+						>
+							<span class="provider-symbol" class:provider-modrinth={source.id === 'modrinth'} class:provider-curseforge={source.id === 'curseforge'} class:provider-ftb={source.id === 'ftb'} class:provider-atlauncher={source.id === 'atlauncher'} class:provider-technic={source.id === 'technic'}>
+								{#if source.id === 'all'}<Globe class="h-3.5 w-3.5" />{:else}<ProviderLogo source={source.id} class="h-3.5 w-3.5" />{/if}
+							</span><span class="provider-name">{source.label}</span>{#if selectedSource === source.id}<Check class="ml-auto h-3 w-3 shrink-0" />{/if}
 						</button>
 					{/each}
 				</fieldset>
@@ -164,13 +176,18 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	.filter-grid > div { min-width: 0; }
 	.filter-count { padding: 1px 6px; border-radius: 6px; background: rgb(var(--brand-500) / .14); color: rgb(var(--brand-action)); font-size: 10px; font-weight: 700; }
 	.filter-label { margin-bottom: 6px; color: rgb(var(--fg-muted)); font-size: 10px; font-weight: 700; letter-spacing: .06em; }
-	.catalog-provider-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; border: 0; padding: 0; margin: 0; }
-	.catalog-provider-row button { display: flex; align-items: center; justify-content: flex-start; gap: 9px; min-width: 0; width: 100%; min-height: 40px; padding: 7px 9px; border: 1px solid rgb(var(--border)); border-radius: 12px; color: rgb(var(--fg-muted)); background: rgb(var(--bg-elevated) / .92); font-size: 11px; font-weight: 650; text-align: left; transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease; }
+	.catalog-provider-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; min-width: 0; border: 0; padding: 0; margin: 0; }
+	.catalog-provider-row button { display: flex; align-items: center; justify-content: flex-start; gap: 6px; min-width: 0; width: 100%; min-height: 36px; padding: 6px 8px; border: 1px solid rgb(var(--border)); border-radius: 10px; color: rgb(var(--fg-muted)); background: rgb(var(--bg-elevated) / .92); font-size: 11px; font-weight: 650; text-align: left; cursor: pointer; transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease; }
+	.catalog-provider-row button.provider-all { grid-column: 1 / -1; }
 	.catalog-provider-row button:hover { color: rgb(var(--fg)); background: rgb(var(--bg-elevated) / .98); }
 	.catalog-provider-row button[aria-pressed='true'] { color: rgb(var(--brand-action)); border-color: rgb(var(--brand-400) / .45); background: rgb(var(--brand-500) / .15); }
-	.provider-symbol { display: grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; border-radius: 8px; background: rgb(var(--fg) / .07); }
+	.provider-symbol { display: grid; place-items: center; width: 22px; height: 22px; flex-shrink: 0; border-radius: 7px; background: rgb(var(--fg) / .07); }
+	.provider-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.provider-modrinth { color: rgb(var(--success)); background: rgb(var(--success) / .12); }
 	.provider-curseforge { color: rgb(var(--warning)); background: rgb(var(--warning) / .14); }
+	.provider-ftb { color: rgb(var(--danger)); background: rgb(var(--danger) / .14); }
+	.provider-atlauncher { color: rgb(var(--info)); background: rgb(var(--info) / .14); }
+	.provider-technic { color: rgb(var(--brand-400)); background: rgb(var(--brand-500) / .14); }
 	.provider-note { margin: -4px 0 2px; color: rgb(var(--warning)); font-size: 10px; line-height: 1.45; }
 	.filter-choice { min-height: 30px; }
 	.categories > div:last-child { max-height: 150px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgb(var(--border)) transparent; padding: 1px 2px 4px 0; gap: 8px; }

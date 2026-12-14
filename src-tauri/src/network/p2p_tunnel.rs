@@ -270,7 +270,7 @@ impl TunnelSession {
 
 fn build_transport_config() -> iroh::endpoint::QuicTransportConfig {
     let mut transport = iroh::endpoint::QuicTransportConfig::builder()
-        .keep_alive_interval(Duration::from_millis(1500))
+        .keep_alive_interval(Duration::from_millis(1000))
         .initial_rtt(Duration::from_millis(15))
         .max_concurrent_bidi_streams(128u32.into())
         .stream_receive_window((4 * 1024 * 1024u32).into())
@@ -284,13 +284,48 @@ fn build_transport_config() -> iroh::endpoint::QuicTransportConfig {
     transport.build()
 }
 
+/// Best-effort background UPnP/IGD UDP port mapping so peers on home routers establish
+/// direct low-latency P2P QUIC (~15-40ms) instead of falling back to distant public relays.
+fn spawn_upnp_udp_mapping(port: u16) {
+    if port == 0 || cfg!(test) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let Ok(gateway) = igd_next::search_gateway(igd_next::SearchOptions {
+            timeout: Some(Duration::from_secs(3)),
+            ..Default::default()
+        }) else {
+            return;
+        };
+        let local_ip = super::lan_advertiser::interfaces()
+            .into_iter()
+            .find(|ip| !ip.is_loopback());
+        let Some(ip) = local_ip else { return; };
+        let local_addr = std::net::SocketAddr::new(std::net::IpAddr::V4(ip), port);
+        let _ = gateway.add_port(
+            igd_next::PortMappingProtocol::UDP,
+            port,
+            local_addr,
+            3600,
+            "Luxmc P2P LAN",
+        );
+    });
+}
+
 async fn endpoint() -> AppResult<Endpoint> {
-    Endpoint::builder(presets::N0)
+    let ep = Endpoint::builder(presets::N0)
         .transport_config(build_transport_config())
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await
-        .map_err(failure)
+        .map_err(failure)?;
+    for sock in ep.bound_sockets() {
+        if sock.is_ipv4() {
+            spawn_upnp_udp_mapping(sock.port());
+            break;
+        }
+    }
+    Ok(ep)
 }
 
 async fn pump_stream<R, W>(mut reader: R, mut writer: W) -> std::io::Result<()>
@@ -341,7 +376,7 @@ async fn bridge(
 fn start_lan_broadcast(local_port: u16, room: Arc<Mutex<RoomSnapshot>>) -> JoinHandle<()> {
     tokio::spawn(async move {
         let advertiser = super::lan_advertiser::Advertiser::new();
-        let mut interval = tokio::time::interval(Duration::from_millis(1000));
+        let mut interval = tokio::time::interval(Duration::from_millis(750));
         loop {
             interval.tick().await;
             let snapshot = room.lock().await.clone();

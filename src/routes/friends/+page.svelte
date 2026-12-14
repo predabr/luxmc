@@ -171,7 +171,7 @@
 		} catch (error) {
 			const msg = String(error);
 			communityError = msg.includes("Unknown action")
-				? "O servidor do portal ainda está na versão antiga. Atualize o luxmc-sldz-host.zip na SLDZ para ativar a aba Comunidade."
+				? uiText("socialUi.communityOutdatedServer")
 				: msg;
 		} finally {
 			loadingCommunity = false;
@@ -195,7 +195,7 @@
 			communityMembers = communityMembers.map((m) =>
 				m.id === member.id ? { ...m, relationship: "pending_out" } : m
 			);
-			toast(`Convite enviado para ${member.username}!`, "success");
+			toast(uiText("socialUi.inviteSentTo", { name: member.username }), "success");
 		} catch (error) {
 			toast(String(error), "error");
 		} finally {
@@ -211,7 +211,7 @@
 			communityMembers = communityMembers.map((m) =>
 				m.id === member.id ? { ...m, relationship: "friend" } : m
 			);
-			toast(`${member.username} agora é seu amigo!`, "success");
+			toast(uiText("socialUi.nowYourFriend", { name: member.username }), "success");
 		} catch (error) {
 			toast(String(error), "error");
 		} finally {
@@ -362,7 +362,7 @@
 				profileStyle: own?.profileStyle ? { ...own.profileStyle } : { ...defaultProfileStyle }
 			});
 			await Promise.allSettled([friendsState.refreshProfile(), friendsState.refresh()]);
-			toast("Status atualizado!", "success");
+			toast(uiText("socialUi.statusUpdated"), "success");
 		} catch (error) {
 			toast(String(error), "error");
 		} finally {
@@ -404,7 +404,7 @@
 
 			if (target) {
 				await friendsState.action("invite", target.id);
-				toast(`Convite enviado para ${target.username}!`, "success");
+				toast(uiText("socialUi.inviteSentTo", { name: target.username }), "success");
 			} else {
 				throw new Error(uiText("ui.d7433f454fe54e8a"));
 			}
@@ -433,7 +433,7 @@
 					localStorage.setItem("luxmc_blocked_users_v1", JSON.stringify(blockedIds));
 				} catch {}
 			}
-			toast(`${friend.username} foi bloqueado.`, "info");
+			toast(uiText("socialUi.userBlocked", { name: friend.username }), "info");
 		});
 	}
 	function unblockUser(entry: { id: string; username: string }) {
@@ -443,7 +443,7 @@
 			try {
 				localStorage.setItem("luxmc_blocked_users_v1", JSON.stringify(blockedIds));
 			} catch {}
-			toast(`${entry.username} foi desbloqueado.`, "success");
+			toast(uiText("socialUi.userUnblocked", { name: entry.username }), "success");
 		});
 	}
 	function joinFriend(friend: Friend) {
@@ -486,7 +486,7 @@
 		try {
 			await navigator.clipboard.writeText(friendCode);
 			copiedCode = true;
-			toast("Código de amizade copiado!", "success");
+			toast(uiText("ui.31b0fc0e4eaf096e"), "success");
 			setTimeout(() => {
 				copiedCode = false;
 			}, 2200);
@@ -495,13 +495,20 @@
 		}
 	}
 
+	function labelOr(key: string, fallback: string): string {
+		const translated = uiText(key);
+		return translated === key ? fallback : translated;
+	}
+
 	function friendStatusText(friend: Friend): string {
 		if (friend.status === "in_game") {
 			const detail = friend.activity || "Minecraft";
-			return friend.serverIp ? `Jogando em LAN · ${detail}` : `Jogando · ${detail}`;
+			return friend.serverIp
+				? `${labelOr("socialUi.playingLan", "Jogando em LAN")} · ${detail}`
+				: `${labelOr("socialUi.playing", uiText("ui.476e526adee711e8"))} · ${detail}`;
 		}
 		if (friend.status === "online") {
-			return friend.profileStatus || "No lobby · Preparando jogo";
+			return friend.profileStatus || uiText("friendsDesign.onlineLauncher");
 		}
 		return friend.profileStatus || lastSeenLabel(friend.lastSeen);
 	}
@@ -514,17 +521,15 @@
 				<h1 class="text-2xl font-bold tracking-tight text-fg sm:text-[28px]">{uiText("nav.friends")}</h1>
 				<span
 					role="status"
-					class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold {cloudOffline
-						? 'border-warning/35 bg-warning/10 text-warning'
-						: friendsState.me
-							? 'border-success/35 bg-success/10 text-success'
-							: 'border-fg/[0.1] bg-fg/[0.05] text-fg-muted'}"
+					class="inline-flex items-center gap-2 rounded-lg border border-fg/[0.1] bg-bg-elevated/95 px-2.5 py-1 text-xs font-medium {cloudOffline
+						? 'border-warning/30 text-warning'
+						: 'text-fg-muted'}"
 				>
 					{#if cloudOffline}
-						<CloudOff class="h-3 w-3" />
+						<CloudOff class="h-3.5 w-3.5 shrink-0" />
 						{uiText(friendsState.me ? "socialPresence.reconnecting" : "ui.c81bb1c4da9eb81e")}
 					{:else}
-						<span class="h-1.5 w-1.5 rounded-full {friendsState.me ? 'bg-success' : 'bg-fg-subtle'}"></span>
+						<span class="h-2 w-2 shrink-0 rounded-full {friendsState.me ? 'bg-success' : 'bg-fg-subtle'}"></span>
 						{friendsState.me ? uiText("socialUi.connected") : uiText("ui.098304fee8dd79fc")}
 					{/if}
 				</span>
@@ -537,7 +542,7 @@
 			<input
 				type="text"
 				bind:value={searchQuery}
-				aria-label="Buscar amigos"
+				aria-label={uiText("friendsDesign.search")}
 				placeholder={uiText("socialUi.searchPlaceholder")}
 				class="h-10 w-full rounded-xl border border-fg/[0.1] bg-bg-elevated/95 pl-9 pr-8 text-xs text-fg outline-none placeholder:text-fg-subtle transition-[border-color,background-color] duration-150 focus:border-brand-500/70 focus:bg-bg-elevated"
 			/>
@@ -545,7 +550,7 @@
 				<button
 					type="button"
 					onclick={() => (searchQuery = "")}
-					aria-label="Limpar busca"
+					aria-label={uiText("socialUi.clearSearch")}
 					class="absolute right-2 top-1/2 grid h-5 w-5 -translate-y-1/2 cursor-pointer place-items-center rounded-lg text-fg-subtle transition-colors hover:bg-fg/[0.08] hover:text-fg"
 				>
 					<X class="h-3 w-3" />
@@ -554,7 +559,7 @@
 		</div>
 	</header>
 
-	<nav class="flex flex-wrap items-center justify-between gap-3 border-b border-fg/[0.08] pb-3" aria-label="Filtros de amigos">
+	<nav class="flex flex-wrap items-center justify-between gap-3 border-b border-fg/[0.08] pb-3" aria-label={uiText("socialUi.friendFilters")}>
 		<div class="flex flex-wrap items-center gap-1 sm:gap-1.5" role="tablist">
 			<button
 				type="button"
@@ -690,12 +695,10 @@
 						{:else}
 							<div class="space-y-2">
 								{#each sortedCommunityMembers as member (member.id)}
-									<article class="friends-surface relative flex items-center justify-between gap-3 overflow-hidden rounded-xl border {member.role === 'owner' ? 'border-warning/40' : 'border-fg/[0.08]'} px-4 py-3 transition-[border-color,transform] duration-150 hover:-translate-y-0.5 hover:border-brand-400/35">
+									<article class="friends-surface relative isolate flex items-center justify-between gap-3 overflow-hidden rounded-xl border {member.role === 'owner' ? 'border-warning/40' : 'border-fg/[0.08]'} px-4 py-3 transition-[border-color,transform] duration-150 hover:-translate-y-0.5 hover:border-brand-400/35">
 										{#if member.cardBackground}
-											<div class="pointer-events-none absolute inset-0 overflow-hidden rounded-xl">
-												<img src={member.cardBackground} alt="" aria-hidden="true" class="h-full w-full object-cover opacity-45" />
-												<div class="absolute inset-0 bg-gradient-to-r from-bg-elevated/92 via-bg-elevated/60 to-bg-elevated/85"></div>
-											</div>
+											<img src={member.cardBackground} alt="" aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 h-full w-full object-cover object-center" />
+											<div aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-r from-[rgb(var(--bg-elevated)/0.92)] via-[rgb(var(--bg-elevated)/0.72)] to-[rgb(var(--bg-elevated)/0.86)]"></div>
 										{/if}
 										<div class="relative z-10 flex min-w-0 flex-1 items-center gap-3.5">
 											<button
@@ -732,9 +735,9 @@
 										</div>
 										<div class="relative z-10 shrink-0">
 											{#if member.relationship === "self"}
-												<span class="inline-flex h-8 items-center gap-1.5 rounded-xs border border-amber-400/35 bg-amber-500/12 px-3 text-xs font-semibold text-amber-300">
+												<span class="inline-flex h-8 items-center gap-1.5 rounded-xs border border-amber-400/35 bg-amber-500/15 px-3 text-xs font-semibold text-amber-300">
 													<User class="h-3.5 w-3.5" />
-													Você
+													{uiText("socialUi.you")}
 												</span>
 											{:else if member.relationship === "friend"}
 												<span class="inline-flex h-8 items-center gap-1.5 rounded-xs border border-success/30 bg-success/10 px-3 text-xs font-semibold text-success">
@@ -775,7 +778,7 @@
 					</section>
 				{:else if activeTab === "pending"}
 					<section class="friends-surface space-y-4 rounded-2xl border border-fg/[0.08] p-5">
-						<h2 class="text-sm font-bold text-fg">Solicitações de amizade</h2>
+						<h2 class="text-sm font-bold text-fg">{uiText("socialUi.friendRequestsTitle")}</h2>
 						{#if pendingFriends.length === 0}
 							<div class="flex flex-col items-center justify-center rounded-xl border border-dashed border-fg/[0.12] bg-bg-subtle/35 py-12 text-center">
 								<UserCheck class="h-7 w-7 text-fg-muted" />
@@ -785,7 +788,7 @@
 						{:else}
 							{#if incomingRequests.length > 0}
 								<div class="space-y-2.5">
-									<p class="text-[11px] font-bold uppercase tracking-wider text-warning">Recebidos ({incomingRequests.length})</p>
+									<p class="text-[11px] font-bold uppercase tracking-wider text-warning">{uiText("socialUi.receivedCount", { count: incomingRequests.length })}</p>
 									{#each incomingRequests as req (req.id)}
 										<article class="flex items-center gap-3 rounded-xl border border-warning/25 bg-warning/[0.05] p-3">
 											<Character3DAvatar username={req.username} avatarUrl={req.avatarUrl} status="pending" headSizeClass="h-10 w-10" miniSizeClass="h-11 w-7" />
@@ -801,14 +804,14 @@
 													class="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl bg-success px-3 text-xs font-bold text-bg hover:opacity-90"
 												>
 													<Check class="h-3.5 w-3.5" />
-													Aceitar
+													{uiText("socialUi.accept")}
 												</button>
 												<button
 													type="button"
 													onclick={() => declineFriend(req)}
 													disabled={working}
 													class="grid h-8 w-8 cursor-pointer place-items-center rounded-xl border border-danger/30 bg-danger/10 text-danger hover:bg-danger/20"
-													aria-label="Recusar"
+													aria-label={uiText("socialUi.decline")}
 												>
 													<X class="h-3.5 w-3.5" />
 												</button>
@@ -820,9 +823,9 @@
 
 							{#if outgoingRequests.length > 0}
 								<div class="space-y-2.5">
-									<p class="text-[11px] font-bold uppercase tracking-wider text-fg-muted">Enviados ({outgoingRequests.length})</p>
+									<p class="text-[11px] font-bold uppercase tracking-wider text-fg-muted">{uiText("socialUi.sentCount", { count: outgoingRequests.length })}</p>
 									{#each outgoingRequests as req (req.id)}
-										<article class="flex items-center gap-3 rounded-xl border border-fg/[0.08] bg-bg-subtle/50 p-3">
+										<article class="flex items-center gap-3 rounded-xl border border-fg/[0.08] bg-transparent p-3">
 											<Character3DAvatar username={req.username} avatarUrl={req.avatarUrl} status="pending" headSizeClass="h-10 w-10" miniSizeClass="h-11 w-7" />
 											<div class="min-w-0 flex-1">
 												<p class="truncate text-sm font-semibold text-fg">{req.username}</p>
@@ -837,7 +840,7 @@
 												disabled={working}
 												class="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border border-fg/[0.1] px-3 text-xs text-fg-muted transition-colors hover:border-danger/35 hover:text-danger"
 											>
-												Cancelar
+												{uiText("socialUi.screenCancel")}
 											</button>
 										</article>
 									{/each}
@@ -847,12 +850,12 @@
 					</section>
 				{:else if activeTab === "blocked"}
 					<section class="friends-surface space-y-4 rounded-2xl border border-fg/[0.08] p-5">
-						<h2 class="text-sm font-bold text-fg">Jogadores bloqueados</h2>
+						<h2 class="text-sm font-bold text-fg">{uiText("socialUi.blockedPlayersTitle")}</h2>
 						{#if blockedIds.length === 0}
 							<div class="flex flex-col items-center justify-center rounded-xl border border-dashed border-fg/[0.12] bg-bg-subtle/35 py-12 text-center">
 								<Ban class="h-7 w-7 text-fg-muted" />
-								<p class="mt-3 text-sm font-semibold text-fg">Nenhum jogador bloqueado</p>
-								<p class="mt-1 text-xs text-fg-muted">Jogadores bloqueados não podem enviar convites ou entrar nas suas salas.</p>
+								<p class="mt-3 text-sm font-semibold text-fg">{uiText("socialUi.noBlockedPlayers")}</p>
+								<p class="mt-1 text-xs text-fg-muted">{uiText("socialUi.blockedPlayersHint")}</p>
 							</div>
 						{:else}
 							<div class="space-y-2">
@@ -865,7 +868,7 @@
 											disabled={working}
 											class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-fg/[0.1] px-3 text-xs font-semibold text-fg transition-colors hover:border-brand-400/50"
 										>
-											Desbloquear
+											{uiText("socialUi.unblock")}
 										</button>
 									</div>
 								{/each}
@@ -885,11 +888,11 @@
 								<button
 									type="button"
 									onclick={() => publicProfile.edit()}
-									class="party-slot group relative flex min-h-[118px] cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-xl border border-brand-400/35 bg-bg-subtle/65 px-2.5 py-3 text-center transition-[transform,border-color,background-color] duration-150 hover:-translate-y-0.5 hover:border-brand-400/65 hover:bg-bg-subtle"
+									class="party-slot group relative isolate flex min-h-[118px] cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-xl border border-brand-400/35 bg-transparent px-2.5 py-3 text-center transition-[transform,border-color,background-color] duration-150 hover:-translate-y-0.5 hover:border-brand-400/65"
 								>
 									{#if selfBanner}
-										<img src={selfBanner} alt="" aria-hidden="true" class="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-55" />
-										<div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-bg-elevated/92 via-bg-elevated/60 to-bg-elevated/35"></div>
+										<img src={selfBanner} alt="" aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 h-full w-full object-cover object-center" />
+										<div aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-[rgb(var(--bg-elevated)/0.38)] via-[rgb(var(--bg-elevated)/0.68)] to-[rgb(var(--bg-elevated)/0.95)]"></div>
 									{/if}
 									<div class="relative z-10 flex w-full flex-col items-center gap-2">
 										<Character3DAvatar
@@ -909,7 +912,7 @@
 										<div class="min-w-0 w-full">
 											<p class="truncate text-xs font-semibold text-fg">{selfDisplayName}</p>
 											<p class="text-[10px] font-medium {voiceChat.active && voiceChat.muted ? 'text-danger' : voiceChat.localSpeaking ? 'text-success' : 'text-brand-300'}">
-												{voiceChat.active ? (voiceChat.deafened ? "Ensurdecido" : voiceChat.muted ? "Mutado" : voiceChat.localSpeaking ? "Falando..." : "(Líder)") : "(Líder)"}
+												{voiceChat.active ? (voiceChat.deafened ? uiText("socialUi.audioOff") : voiceChat.muted ? uiText("socialUi.muted") : voiceChat.localSpeaking ? uiText("socialUi.speaking") : uiText("socialUi.leaderTag")) : uiText("socialUi.leaderTag")}
 											</p>
 										</div>
 										{#if voiceChat.active}
@@ -928,14 +931,14 @@
 									<button
 										type="button"
 										onclick={() => publicProfile.show({ id: peer.id, username: peer.username, avatarUrl: peer.avatarUrl })}
-										title={`Ver perfil de ${peer.displayName || peer.username}`}
-										class="party-slot relative flex min-h-[118px] cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-xl border {peer.speaking
-											? 'border-success/55 bg-success/[0.08]'
-											: 'border-fg/[0.08] bg-bg-subtle/50'} px-2.5 py-3 text-center transition-[transform,border-color,background-color] duration-150 hover:-translate-y-0.5 hover:border-brand-400/45"
+										title={uiText("socialUi.viewProfileOf", { name: peer.displayName || peer.username })}
+										class="party-slot relative isolate flex min-h-[118px] cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-xl border {peer.speaking
+											? 'border-success/55'
+											: 'border-fg/[0.08]'} bg-transparent px-2.5 py-3 text-center transition-[transform,border-color,background-color] duration-150 hover:-translate-y-0.5 hover:border-brand-400/45"
 									>
 										{#if peerCardBanner}
-											<img src={peerCardBanner} alt="" aria-hidden="true" class="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-55" />
-											<div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-bg-elevated/92 via-bg-elevated/60 to-bg-elevated/35"></div>
+											<img src={peerCardBanner} alt="" aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 h-full w-full object-cover object-center" />
+											<div aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-[rgb(var(--bg-elevated)/0.38)] via-[rgb(var(--bg-elevated)/0.68)] to-[rgb(var(--bg-elevated)/0.95)]"></div>
 										{/if}
 										<div class="relative z-10 flex w-full flex-col items-center gap-2">
 											<Character3DAvatar
@@ -968,7 +971,7 @@
 										class="party-slot flex min-h-[118px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-fg/[0.14] bg-bg-subtle/30 px-2.5 py-3 text-fg-muted transition-[transform,border-color,background-color,color] duration-150 hover:-translate-y-0.5 hover:border-brand-400/50 hover:bg-bg-subtle/55 hover:text-fg"
 									>
 										<Plus class="h-4 w-4" />
-										<span class="text-[11px] font-semibold">Convidar</span>
+										<span class="text-[11px] font-semibold">{uiText("socialUi.invite")}</span>
 									</button>
 								{/each}
 							</div>
@@ -1026,7 +1029,7 @@
 											bind:value={newFriendUsername}
 											disabled={working || cloudOffline}
 											placeholder={uiText("socialUi.invitePlaceholder")}
-											aria-label="Digite o nickname ou código de seu amigo"
+											aria-label={uiText("socialUi.invitePlaceholder")}
 											class="h-10 w-full rounded-xl border border-fg/[0.1] bg-bg-subtle/75 pl-10 pr-9 text-xs text-fg outline-none placeholder:text-fg-subtle transition-[border-color,background-color] duration-150 focus:border-brand-500/70 focus:bg-bg-subtle"
 										/>
 										{#if searchingUsers}
@@ -1036,7 +1039,7 @@
 									<button
 										type="submit"
 										disabled={working || cloudOffline || !newFriendUsername.trim() || !friendsState.me}
-										class="lux-invite-btn inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl px-5 text-xs font-bold text-brand-foreground transition-[opacity,transform] duration-150 hover:opacity-95 active:scale-[0.98] disabled:opacity-45"
+										class="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-brand-500 px-5 text-xs font-bold text-brand-foreground transition-[background-color,border-color,color,transform] duration-150 hover:bg-brand-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:border disabled:border-fg/[0.12] disabled:bg-bg-subtle/90 disabled:text-fg-muted"
 									>
 										{#if working}
 											<LoaderCircle class="h-3.5 w-3.5 animate-spin" />
@@ -1049,7 +1052,7 @@
 								{#if suggestions.length > 0}
 									<div class="grid gap-2 pt-1 sm:grid-cols-2">
 										{#each suggestions.slice(0, 4) as suggestion (suggestion.id)}
-											<div class="flex items-center justify-between gap-2.5 rounded-sm border border-fg/10 bg-bg/80 p-2">
+											<div class="flex items-center justify-between gap-2.5 rounded-sm border border-fg/10 bg-transparent p-2">
 												<div class="flex min-w-0 items-center gap-2.5">
 													<Character3DAvatar username={suggestion.username} avatarUrl={suggestion.avatarUrl} headSizeClass="h-9 w-9" miniSizeClass="h-10 w-6" />
 													<div class="min-w-0">
@@ -1064,7 +1067,7 @@
 													class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-xs bg-brand-500 px-2.5 text-[11px] font-semibold text-brand-foreground hover:bg-brand-400"
 												>
 													<UserPlus class="h-3 w-3" />
-													Adicionar
+													{uiText("socialUi.add")}
 												</button>
 											</div>
 										{/each}
@@ -1083,14 +1086,14 @@
 											onclick={() => void voiceChat.retryPermissions()}
 											class="cursor-pointer rounded-xs border border-warning/45 bg-warning/20 px-2.5 py-1 text-[11px] font-bold text-warning hover:bg-warning/30"
 										>
-											Permitir / Tentar novamente
+											{uiText("socialUi.retryPermissions")}
 										</button>
 										<button
 											type="button"
 											onclick={() => voiceChat.clearPermissionErrors()}
 											class="cursor-pointer rounded-xs border border-warning/25 px-2 py-1 text-[11px] font-medium text-warning/80 hover:text-warning"
 										>
-											Fechar
+											{uiText("socialUi.screenClose")}
 										</button>
 									</div>
 								</div>
@@ -1105,13 +1108,13 @@
 					{#if incomingRequests.length > 0}
 						<section class="friends-surface space-y-2.5 rounded-2xl border border-warning/35 bg-warning/[0.04] p-4">
 							<div class="flex items-center justify-between gap-2">
-								<h2 class="text-sm font-bold tracking-tight text-warning">Solicitações recebidas ({incomingRequests.length})</h2>
+								<h2 class="text-sm font-bold tracking-tight text-warning">{uiText("socialUi.incomingRequestsCount", { count: incomingRequests.length })}</h2>
 								<button
 									type="button"
 									onclick={() => (activeTab = "pending")}
 									class="cursor-pointer text-[11px] font-semibold text-fg-muted hover:text-fg"
 								>
-									Ver todas
+									{uiText("socialUi.viewAll")}
 								</button>
 							</div>
 							<div class="space-y-2">
@@ -1120,7 +1123,7 @@
 										<Character3DAvatar username={req.username} avatarUrl={req.avatarUrl} status="pending" headSizeClass="h-10 w-10" miniSizeClass="h-11 w-7" />
 										<div class="min-w-0 flex-1">
 											<p class="truncate text-sm font-semibold text-fg">{req.username}</p>
-											<p class="font-mono text-[11px] text-warning">#{req.id.slice(0, 8)} · Quer ser seu amigo</p>
+											<p class="font-mono text-[11px] text-warning">#{req.id.slice(0, 8)} · {uiText("socialUi.wantsToBeFriend")}</p>
 										</div>
 										<div class="flex shrink-0 items-center gap-1.5">
 											<button
@@ -1130,14 +1133,14 @@
 												class="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl bg-success px-3 text-xs font-bold text-bg hover:opacity-90 disabled:opacity-45"
 											>
 												<Check class="h-3.5 w-3.5" />
-												Aceitar
+												{uiText("socialUi.accept")}
 											</button>
 											<button
 												type="button"
 												onclick={() => declineFriend(req)}
 												disabled={working}
 												class="grid h-8 w-8 cursor-pointer place-items-center rounded-xl border border-danger/30 bg-danger/10 text-danger hover:bg-danger/20 disabled:opacity-45"
-												aria-label="Recusar"
+												aria-label={uiText("socialUi.decline")}
 											>
 												<X class="h-3.5 w-3.5" />
 											</button>
@@ -1161,11 +1164,11 @@
 								{@const playing = friend.status === "in_game"}
 								{@const online = friend.status === "online"}
 								{@const isFavourite = friendsState.favourites.includes(friend.id)}
-								<article class="friends-surface group relative flex items-center justify-between gap-3 rounded-2xl border border-fg/[0.08] px-4 py-3 transition-[border-color,transform] duration-150 hover:-translate-y-0.5 hover:border-brand-400/35 has-[details[open]]:z-30">
+								<article class="friends-surface group relative isolate flex items-center justify-between gap-3 rounded-2xl border border-fg/[0.08] px-4 py-3 transition-[border-color,transform] duration-150 hover:-translate-y-0.5 hover:border-brand-400/35 has-[details[open]]:z-30">
 									{#if friend.cardBackground}
-										<div class="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
-											<img src={friend.cardBackground} alt="" aria-hidden="true" class="h-full w-full object-cover opacity-55" />
-											<div class="absolute inset-0 bg-gradient-to-r from-bg-elevated/92 via-bg-elevated/55 to-bg-elevated/82"></div>
+										<div class="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-2xl">
+											<img src={friend.cardBackground} alt="" aria-hidden="true" class="h-full w-full object-cover object-center" />
+											<div aria-hidden="true" class="absolute inset-0 bg-gradient-to-r from-[rgb(var(--bg-elevated)/0.92)] via-[rgb(var(--bg-elevated)/0.72)] to-[rgb(var(--bg-elevated)/0.86)]"></div>
 										</div>
 									{/if}
 									<div class="relative z-10 flex min-w-0 flex-1 items-center gap-3.5">
@@ -1173,7 +1176,7 @@
 											type="button"
 											onclick={() => publicProfile.show(friend)}
 											class="shrink-0 cursor-pointer rounded-sm focus-visible:ring-2 focus-visible:ring-brand-400"
-											aria-label={`Ver perfil de ${friend.username}`}
+											aria-label={uiText("socialUi.viewProfileOf", { name: friend.username })}
 										>
 											<Character3DAvatar
 												username={friend.username}
@@ -1215,7 +1218,7 @@
 												disabled={working}
 												class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-fg/[0.1] bg-bg-subtle/80 px-3.5 text-xs font-semibold text-fg transition-colors hover:border-brand-400/50 hover:bg-brand-500/15"
 											>
-												<span>Entrar</span>
+												<span>{uiText("socialUi.join")}</span>
 												<ArrowRight class="h-3.5 w-3.5" />
 											</button>
 										{/if}
@@ -1224,16 +1227,16 @@
 											type="button"
 											onclick={() => void voiceChat.inviteFriend(friend)}
 											class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-fg/[0.1] bg-bg-subtle/80 px-3 text-xs font-semibold text-fg transition-colors hover:border-success/50 hover:bg-success/10 hover:text-success"
-											title={`Convidar ${friend.username} para chat de voz`}
+											title={`${uiText("socialUi.callVoice")} · ${friend.username}`}
 										>
 											<PhoneCall class="h-3.5 w-3.5" />
-											<span>Chamar voz</span>
+											<span>{uiText("socialUi.callVoice")}</span>
 										</button>
 
 										<details class="relative" data-friend-menu>
 											<summary
 												class="grid h-8 w-8 cursor-pointer list-none place-items-center rounded-xl border border-fg/[0.1] bg-bg-subtle/60 text-fg-muted transition-colors hover:border-fg/[0.2] hover:text-fg"
-												aria-label={`Mais opções para ${friend.username}`}
+												aria-label={uiText("socialUi.moreOptionsFor", { name: friend.username })}
 											>
 												<MoreHorizontal class="h-4 w-4" />
 											</summary>
@@ -1247,7 +1250,7 @@
 													}}
 												>
 													<User class="h-3.5 w-3.5" />
-													Ver perfil
+													{uiText("publicProfile.view")}
 												</button>
 												<button
 													type="button"
@@ -1258,7 +1261,7 @@
 													}}
 												>
 													<Star class="h-3.5 w-3.5 {isFavourite ? 'fill-warning text-warning' : ''}" />
-													{isFavourite ? "Remover favorito" : "Favoritar"}
+													{isFavourite ? uiText("socialUi.removeFavorite") : uiText("socialUi.addFavorite")}
 												</button>
 												<button
 													type="button"
@@ -1269,7 +1272,7 @@
 													}}
 												>
 													<Globe class="h-3.5 w-3.5" />
-													Convidar p/ LAN
+													{uiText("socialUi.inviteToLan")}
 												</button>
 												<button
 													type="button"
@@ -1280,7 +1283,7 @@
 													}}
 												>
 													<Trash2 class="h-3.5 w-3.5" />
-													Remover amigo
+													{uiText("friendsDesign.remove")}
 												</button>
 												<button
 													type="button"
@@ -1291,7 +1294,7 @@
 													}}
 												>
 													<ShieldOff class="h-3.5 w-3.5" />
-													Bloquear
+													{uiText("socialUi.block")}
 												</button>
 											</div>
 										</details>
@@ -1302,10 +1305,10 @@
 							{#if sortedFriends.length === 0}
 								<div class="rounded-2xl border border-dashed border-fg/[0.1] bg-bg-elevated/60 px-5 py-7 text-center text-xs text-fg-muted">
 									{searchQuery
-										? `Nenhum amigo encontrado para "${searchQuery}".`
+										? uiText("socialUi.noFriendsForSearch", { query: searchQuery })
 										: activeTab === "online"
-											? "Nenhum amigo online no momento."
-											: "Sua lista de amigos está vazia. Digite o nickname ou código acima para convidar sua turma."}
+											? uiText("socialUi.noFriendsOnline")
+											: uiText("socialUi.friendsListEmpty")}
 								</div>
 							{/if}
 						</div>
@@ -1315,15 +1318,27 @@
 
 			<aside class="friends-sidebar min-w-0">
 				<section class="friends-surface overflow-hidden rounded-2xl border border-fg/[0.08]">
-					<div class="flex flex-col items-center px-5 pt-3.5 pb-5 text-center">
-						<div class="mb-2.5 flex w-full items-center justify-end gap-1.5">
+					<div class="relative isolate flex flex-col items-center overflow-hidden px-5 pt-3.5 pb-5 text-center">
+						{#if selfBanner}
+							<img
+								src={selfBanner}
+								alt=""
+								aria-hidden="true"
+								class="pointer-events-none absolute inset-0 -z-10 h-full w-full object-cover object-center"
+							/>
+							<div
+								aria-hidden="true"
+								class="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-[rgb(var(--bg-elevated)/0.34)] via-[rgb(var(--bg-elevated)/0.72)] to-[rgb(var(--bg-elevated)/0.97)]"
+							></div>
+						{/if}
+						<div class="relative z-10 mb-2.5 flex w-full items-center justify-end gap-1.5">
 							<button
 								type="button"
 								disabled={!friendsState.me}
 								onclick={() => publicProfile.edit()}
 								class="grid h-8 w-8 cursor-pointer place-items-center rounded-xl border border-fg/[0.1] bg-bg-subtle/75 text-fg-muted transition-colors hover:border-brand-400/50 hover:text-fg disabled:opacity-40"
-								title="Editar perfil"
-								aria-label="Editar perfil"
+								title={uiText("socialUi.editProfile")}
+								aria-label={uiText("socialUi.editProfile")}
 							>
 								<Pencil class="h-3.5 w-3.5" />
 							</button>
@@ -1332,8 +1347,8 @@
 								onclick={() => (friendsState.me && !friendsState.error ? void friendsState.refresh() : void friendsState.connect())}
 								disabled={friendsState.busy || !account.value}
 								class="grid h-8 w-8 cursor-pointer place-items-center rounded-xl border border-fg/[0.1] bg-bg-subtle/75 text-fg-muted transition-colors hover:border-fg/[0.2] hover:text-fg disabled:opacity-40"
-								title="Atualizar conexão"
-								aria-label="Atualizar conexão"
+								title={uiText("socialUi.refreshConnection")}
+								aria-label={uiText("socialUi.refreshConnection")}
 							>
 								{#if friendsState.busy}
 									<LoaderCircle class="h-3.5 w-3.5 animate-spin" />
@@ -1343,11 +1358,7 @@
 							</button>
 						</div>
 
-						<div class="character-showcase relative flex w-full items-center justify-center gap-3 overflow-hidden rounded-xl border border-fg/[0.08] px-5 py-3.5">
-							{#if selfBanner}
-								<img src={selfBanner} alt="" aria-hidden="true" class="pointer-events-none absolute inset-0 h-full w-full object-cover" />
-								<div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-bg/85 via-bg/35 to-bg/20"></div>
-							{/if}
+						<div class="{selfBanner ? 'relative z-10 flex w-full items-center justify-center gap-3 px-5 py-2' : 'character-showcase relative z-10 flex w-full items-center justify-center gap-3 overflow-hidden rounded-xl border border-fg/[0.08] px-5 py-3.5'}">
 							<Character3DAvatar
 								username={selfUsername}
 								skinUrl={selfSkinUrl}
@@ -1366,9 +1377,9 @@
 							/>
 						</div>
 
-						<h2 class="mt-3.5 text-lg font-bold tracking-tight text-fg">{selfDisplayName}</h2>
+						<h2 class="relative z-10 mt-3.5 text-lg font-bold tracking-tight text-fg">{selfDisplayName}</h2>
 						{#if selfRole === "owner" || (friendsState.ownProfile?.membership?.plan && friendsState.ownProfile.membership.plan !== "free") || friendsState.ownProfile?.tags?.length}
-							<div class="mt-1.5 flex justify-center">
+							<div class="relative z-10 mt-1.5 flex justify-center">
 								<AccountBadges
 									plan={friendsState.ownProfile?.membership?.plan}
 									role={selfRole}
@@ -1377,14 +1388,14 @@
 							</div>
 						{/if}
 						{#if editingStatus}
-							<div class="mt-2 flex w-full items-center gap-1.5">
+							<div class="relative z-10 mt-2 flex w-full items-center gap-1.5">
 								<input
 									bind:this={statusInputEl}
 									type="text"
 									maxlength="80"
 									bind:value={statusDraft}
 									disabled={savingStatus}
-									placeholder="Defina seu status rápido..."
+									placeholder={uiText("socialUi.statusPlaceholder")}
 									onkeydown={(e) => {
 										if (e.key === "Enter") void commitStatus();
 										else if (e.key === "Escape") editingStatus = false;
@@ -1397,27 +1408,27 @@
 							<button
 								type="button"
 								onclick={startEditStatus}
-								title="Clique para alterar seu status rápido"
-								class="group/status mt-1.5 inline-flex max-w-full cursor-pointer items-center justify-center gap-1.5 rounded-xs px-2 py-0.5 text-xs text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-fg"
+								title={uiText("socialUi.statusTooltip")}
+								class="group/status relative z-10 mt-1.5 inline-flex max-w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-bg-elevated/65 px-2.5 py-0.5 text-xs text-fg-muted transition-colors hover:bg-bg-elevated/90 hover:text-fg"
 							>
 								<span class="h-1.5 w-1.5 shrink-0 rounded-full bg-success"></span>
-								<span class="truncate">{friendsState.ownProfile?.status || "Definir status personalizado..."}</span>
+								<span class="truncate">{friendsState.ownProfile?.status || uiText("socialUi.setCustomStatus")}</span>
 								<Pencil class="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover/status:opacity-75" />
 							</button>
 						{:else}
-							<p class="mt-1.5 flex items-center justify-center gap-1.5 text-xs text-fg-muted">
+							<p class="relative z-10 mt-1.5 flex items-center justify-center gap-1.5 text-xs text-fg-muted">
 								<span class="h-1.5 w-1.5 rounded-full bg-fg-subtle"></span>
-								<span>Conecte-se à rede social</span>
+								<span>{uiText("socialUi.connectSocialPrompt")}</span>
 							</p>
 						{/if}
 
 						{#if isOwner}
 							<a
 								href="/owner"
-								class="mt-3 inline-flex h-8 items-center gap-1.5 rounded-sm border border-warning/35 bg-warning/10 px-3 text-[11px] font-bold text-warning transition-colors hover:bg-warning/20"
+								class="relative z-10 mt-3 inline-flex h-8 items-center gap-1.5 rounded-lg border border-warning/45 bg-bg-elevated/90 px-3.5 text-[11px] font-bold text-warning shadow-sm transition-colors hover:bg-warning/20"
 							>
 								<ShieldCheck class="h-3.5 w-3.5" />
-								Painel Owner
+								{uiText("socialUi.ownerPanel")}
 							</a>
 						{/if}
 					</div>
@@ -1425,11 +1436,11 @@
 					<div class="grid grid-cols-3 divide-x divide-fg/[0.08] border-y border-fg/[0.08] bg-bg/35 py-3 text-center">
 						<div>
 							<span class="block font-mono text-base font-bold text-fg">{totalFriends}</span>
-							<span class="block text-[10px] text-fg-muted">Amigos</span>
+							<span class="block text-[10px] text-fg-muted">{uiText("nav.friends")}</span>
 						</div>
 						<div>
 							<span class="block font-mono text-base font-bold text-success">{onlineCount}</span>
-							<span class="block text-[10px] text-fg-muted">Online</span>
+							<span class="block text-[10px] text-fg-muted">{uiText("socialUi.tabOnline")}</span>
 						</div>
 						<div>
 							<span class="block font-mono text-base font-bold text-fg">{lanWorldCount}</span>
@@ -1441,7 +1452,7 @@
 						{#if friendCode}
 							<div class="space-y-2">
 								<span class="block text-[10px] font-bold uppercase tracking-[0.12em] text-fg-subtle">
-									SEU CÓDIGO DE AMIZADE
+									{uiText("friendsDesign.yourCode")}
 								</span>
 								<button
 									type="button"
@@ -1468,48 +1479,51 @@
 								{:else}
 									<RefreshCw class="h-3.5 w-3.5" />
 								{/if}
-								Conectar à rede social
+								{uiText("socialUi.connectSocialBtn")}
 							</button>
 						{/if}
 
 						<div class="space-y-3 border-t border-fg/[0.08] pt-4">
 							<div class="flex items-center justify-between gap-2">
-								<span class="text-[11px] font-bold uppercase tracking-[0.12em] text-fg">CO-OP & SERVIDORES</span>
-								<span class="rounded-lg border border-success/30 bg-success/10 px-2 py-0.5 text-[10px] font-semibold text-success">
-									P2P Seguro
+								<span class="text-[11px] font-bold uppercase tracking-[0.12em] text-fg">
+									{labelOr("socialUi.coopTitle", "CO-OP & SERVIDORES")}
+								</span>
+								<span class="inline-flex items-center gap-1.5 rounded-lg border border-fg/[0.1] bg-bg-subtle/80 px-2 py-0.5 text-[10px] font-medium text-fg-muted">
+									<span class="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true"></span>
+									{labelOr("socialUi.p2pSafe", "P2P Seguro")}
 								</span>
 							</div>
 							<p class="text-xs leading-relaxed text-fg-muted">
-								Abra uma sala LAN instantânea ou crie um servidor local com mods para sua turma.
+								{labelOr("socialUi.coopDesc", uiText("friendsDesign.roomHint"))}
 							</p>
 
 							<div class="space-y-2">
 								<button
 									type="button"
 									onclick={() => (activeTab = "p2p")}
-									class="lux-lan-btn flex h-10 w-full cursor-pointer items-center justify-between rounded-xl px-4 text-xs font-bold text-brand-foreground transition-[opacity,transform] duration-150 hover:opacity-95 active:scale-[0.98]"
+									class="flex h-10 w-full cursor-pointer items-center justify-between rounded-xl bg-brand-500 px-4 text-xs font-semibold text-brand-foreground transition-colors duration-150 hover:bg-brand-400 active:scale-[0.98]"
 								>
 									<span class="inline-flex items-center gap-2">
 										<Globe class="h-4 w-4" />
-										Abrir rede LAN
+										{uiText("friendsDesign.openRoom")}
 									</span>
 									<ArrowRight class="h-4 w-4" />
 								</button>
 
 								<a
 									href="/hosting/server"
-									class="flex h-10 w-full items-center justify-between rounded-xl border border-fg/[0.1] bg-bg-subtle/70 px-4 text-xs font-semibold text-fg transition-[background-color,border-color] duration-150 hover:border-fg/[0.2] hover:bg-bg-subtle"
+									class="flex h-10 w-full items-center justify-between rounded-xl border border-fg/[0.1] bg-bg-subtle/80 px-4 text-xs font-semibold text-fg transition-colors duration-150 hover:border-fg/[0.2] hover:bg-bg-subtle"
 								>
 									<span class="inline-flex items-center gap-2">
 										<Server class="h-4 w-4 text-fg-muted" />
-										Gerenciar servidor local
+										{uiText("localServer.manage")}
 									</span>
 									<ArrowRight class="h-4 w-4 text-fg-muted" />
 								</a>
 							</div>
 
 							<p class="pt-1 text-[11px] leading-relaxed text-fg-subtle">
-								Jogue em LAN sem Hamachi: Crie uma sala criptografada e abra seu mundo.
+								{labelOr("socialUi.lanHint", uiText("multiplayer.createAnytime"))}
 							</p>
 						</div>
 					</div>
@@ -1547,7 +1561,7 @@
 		class="fixed inset-0 z-[220] flex items-center justify-center bg-bg-overlay/80 p-4"
 		role="dialog"
 		aria-modal="true"
-		aria-label="Convidar amigos para Sua Turma"
+		aria-label={uiText("socialUi.inviteToPartyTitle")}
 		tabindex="-1"
 		onclick={(e) => { if (e.target === e.currentTarget) showPartyInviteModal = false; }}
 		onkeydown={(e) => { if (e.key === "Escape") showPartyInviteModal = false; }}
@@ -1555,16 +1569,16 @@
 		<div class="w-full max-w-md overflow-hidden rounded-2xl border border-fg/[0.1] bg-bg-elevated shadow-2xl">
 			<div class="flex items-center justify-between border-b border-fg/[0.08] px-5 py-4">
 				<div>
-					<h3 class="text-sm font-bold text-fg">Convidar para Sua Turma</h3>
+					<h3 class="text-sm font-bold text-fg">{uiText("socialUi.inviteToPartyTitle")}</h3>
 					<p class="mt-0.5 text-[11px] text-fg-muted">
-						O convite aparece no centro da tela do seu amigo para aceitar na hora.
+						{uiText("socialUi.inviteToPartyDesc")}
 					</p>
 				</div>
 				<button
 					type="button"
 					onclick={() => (showPartyInviteModal = false)}
 					class="grid h-8 w-8 cursor-pointer place-items-center rounded-xl text-fg-muted transition-colors hover:bg-fg/[0.08] hover:text-fg"
-					aria-label="Fechar"
+					aria-label={uiText("socialUi.screenClose")}
 				>
 					<X class="h-4 w-4" />
 				</button>
@@ -1576,7 +1590,7 @@
 					<input
 						type="text"
 						bind:value={partyInviteSearch}
-						placeholder="Filtrar amigos..."
+						placeholder={uiText("socialUi.filterFriends")}
 						class="h-9 w-full rounded-xl border border-fg/[0.1] bg-bg-subtle/75 pl-9 pr-3 text-xs text-fg outline-none placeholder:text-fg-subtle focus:border-brand-500/70"
 					/>
 				</div>
@@ -1584,21 +1598,21 @@
 				<div class="max-h-72 space-y-2 overflow-y-auto custom-scrollbar pr-1">
 					{#if invitableFriends.length === 0}
 						<div class="rounded-xl border border-fg/[0.08] bg-bg-subtle/50 p-6 text-center">
-							<p class="text-xs font-semibold text-fg">Nenhum amigo encontrado</p>
-							<p class="mt-1 text-[11px] text-fg-muted">Adicione amigos pelo nickname ou código primeiro.</p>
+							<p class="text-xs font-semibold text-fg">{uiText("socialUi.noFriendsFound")}</p>
+							<p class="mt-1 text-[11px] text-fg-muted">{uiText("socialUi.addFriendsFirst")}</p>
 							<button
 								type="button"
 								onclick={focusInviteBar}
 								class="mt-3 inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl bg-brand-500 px-3 text-xs font-bold text-brand-foreground hover:bg-brand-400"
 							>
 								<UserPlus class="h-3.5 w-3.5" />
-								Adicionar amigo
+								{uiText("socialUi.addFriend")}
 							</button>
 						</div>
 					{:else}
 						{#each invitableFriends as friend (friend.id)}
 							{@const inParty = voiceChat.participants.some((p) => p.id === friend.id)}
-							<div class="flex items-center justify-between gap-3 rounded-xl border border-fg/[0.08] bg-bg-subtle/60 px-3 py-2.5">
+							<div class="flex items-center justify-between gap-3 rounded-xl border border-fg/[0.08] bg-transparent px-3 py-2.5">
 								<div class="flex min-w-0 items-center gap-2.5">
 									<Character3DAvatar
 										username={friend.username}
@@ -1617,9 +1631,9 @@
 									</div>
 								</div>
 								{#if inParty}
-									<span class="inline-flex h-8 shrink-0 items-center gap-1 rounded-sm border border-success/35 bg-success/12 px-2.5 text-[11px] font-bold text-success">
+									<span class="inline-flex h-8 shrink-0 items-center gap-1 rounded-sm border border-success/35 bg-success/15 px-2.5 text-[11px] font-bold text-success">
 										<Check class="h-3.5 w-3.5" />
-										Na turma
+										{uiText("socialUi.inParty")}
 									</span>
 								{:else}
 									<button
@@ -1630,10 +1644,10 @@
 									>
 										{#if invitingFriendId === friend.id}
 											<LoaderCircle class="h-3.5 w-3.5 animate-spin" />
-											Enviando...
+											{uiText("socialUi.sending")}
 										{:else}
 											<PhoneCall class="h-3.5 w-3.5" />
-											Convidar
+											{uiText("socialUi.invite")}
 										{/if}
 									</button>
 								{/if}
@@ -1648,8 +1662,8 @@
 
 <style>
 	.friends-surface {
-		background: rgb(var(--bg-elevated) / 0.95);
-		box-shadow: 0 2px 10px rgb(0 0 0 / 0.16);
+		background: rgb(var(--bg-elevated) / 0.86);
+		box-shadow: 0 8px 24px -16px rgb(0 0 0 / 0.55);
 	}
 	.friends-tab {
 		position: relative;
@@ -1716,19 +1730,15 @@
 		height: 30px;
 		border-radius: 10px;
 	}
-	.lux-invite-btn,
-	.lux-lan-btn {
-		background: linear-gradient(90deg, rgb(var(--info)), rgb(var(--brand-500)) 48%, rgb(var(--amethyst-500)));
-		box-shadow: 0 4px 16px rgb(var(--brand-500) / 0.22);
+	.lux-invite-btn {
+		background: rgb(var(--brand-500));
+	}
+	.lux-invite-btn:hover {
+		background: rgb(var(--brand-400));
 	}
 	.character-showcase {
-		background:
-			radial-gradient(ellipse 85% 65% at 50% 25%, rgb(var(--brand-400) / 0.24), transparent 70%),
-			radial-gradient(ellipse 75% 45% at 50% 95%, rgb(var(--info) / 0.2), transparent 65%),
-			linear-gradient(180deg, rgb(var(--bg-subtle) / 0.78), rgb(var(--bg) / 0.94));
-		box-shadow:
-			inset 0 1px 0 rgb(var(--fg) / 0.08),
-			0 10px 28px rgb(var(--brand-500) / 0.16);
+		background: transparent;
+		box-shadow: none;
 	}
 	summary::-webkit-details-marker {
 		display: none;

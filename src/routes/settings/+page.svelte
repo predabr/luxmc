@@ -22,7 +22,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		Trash2,
 		AlertCircle,
 		Download,
-		Puzzle,
 		Sparkles,
 		HardDrive,
 		Layers,
@@ -32,9 +31,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		ArrowLeft,
 		Search,
 		X,
-		Wrench,
 		Copy,
-		Activity
+		Activity,
+		Zap,
+		Radio,
+		Keyboard
 	} from "lucide-svelte";
 	import { storageFullReport, storageClearLogs, storageClearCache, storageOptimize, storageOpenPath, storageDeleteInstance } from "$lib/api/system";
     import { storageActivity } from "$lib/stores/storageActivity.svelte";
@@ -64,7 +65,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import SettingsExtras from "$lib/components/settings/SettingsExtras.svelte";
     import { profilesUpdate } from "$lib/api/instances";
 	import ThemeSection from "$lib/components/settings/ThemeSection.svelte";
-	import PluginManager from "$lib/components/plugins/PluginManager.svelte";
 
 	let { modal = false, onClose }: { modal?: boolean; onClose?: () => void } = $props();
 
@@ -72,6 +72,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	type SettingsTab =
 		| "general"
+		| "performance"
+		| "network"
+		| "shortcuts"
 		| "accounts"
 		| "language"
 		| "appearance"
@@ -81,12 +84,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		| "runtime"
         | "interface"
         | "catalog"
-        | "plugins"
         | "wallpaper";
 
 	let activeTab = $state<SettingsTab>(untrack(() => (modal ? "appearance" : "general")));
 	$effect(() => {
-		if (modal && appState.settingsModalTab) {
+		if (modal && appState.settingsModalTab && appState.settingsModalTab !== "plugins") {
 			activeTab = appState.settingsModalTab as SettingsTab;
 		}
 	});
@@ -108,13 +110,15 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	});
 
 	const settingsSearchIndex: Array<{ tab: SettingsTab; keywords: string }> = [
-		{ tab: "general", keywords: "geral general updates atualizador versao resolucao resolution fullscreen discord rpc bandeja tray backup desempenho performance som audio downloads diagnostico diagnostic suporte support bug" },
+		{ tab: "general", keywords: "geral general updates atualizador versao resolucao resolution fullscreen discord rpc bandeja tray backup desempenho performance som audio ui sounds efeitos sonoros downloads diagnostico diagnostic suporte support bug gamemode linux prioridade priority crash logs console" },
+		{ tab: "performance", keywords: "desempenho performance fps ram memoria gamemode linux wayland otimizacao cache downloads paralelos" },
+		{ tab: "network", keywords: "rede network voz voice discord rpc call amigos social streamer canal beta estavel atualizacoes" },
+		{ tab: "shortcuts", keywords: "atalhos shortcuts teclado keyboard ctrl k paleta comandos fechar iniciar diagnostico" },
 		{ tab: "language", keywords: "idioma language portugues english espanol traducao locale" },
-		{ tab: "appearance", keywords: "aparencia appearance tema theme escuro claro dark light cor accent densidade opacidade capa skin 3d fps" },
-		{ tab: "interface", keywords: "interface animacoes animations motion gif preload fluidez" },
-		{ tab: "wallpaper", keywords: "wallpaper papel de parede fundo video imagem shader renderizacao blur" },
+		{ tab: "appearance", keywords: "aparencia appearance tema theme escuro claro dark light cor accent densidade opacidade capa skin 3d fps wallpaper animado" },
+		{ tab: "interface", keywords: "interface animacoes animations motion gif preload fluidez efeitos sonoros ui sounds wallpaper animado" },
+		{ tab: "wallpaper", keywords: "wallpaper papel de parede fundo video imagem shader renderizacao blur animado nativo" },
 		{ tab: "catalog", keywords: "catalogo catalog modrinth curseforge mods modpacks downloads" },
-		{ tab: "plugins", keywords: "plugins extensoes addons" },
 		{ tab: "accounts", keywords: "conta contas accounts microsoft offline login portal skin" },
 		{ tab: "privacy", keywords: "privacidade privacy streamer discord telemetria telemetry cache" },
 		{ tab: "java", keywords: "java ram memoria memory gb jvm flags g1gc wayland caminho path" },
@@ -353,18 +357,20 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             ]
         },
         {
-            label: "Instâncias",
+            label: t("nav.instances"),
             tabs: [
                 { id: "java", label: t("settings.tabs.java"), icon: Coffee },
                 { id: "commands", label: t("settings.tabs.commands"), icon: Terminal },
-                { id: "catalog", label: t("extendedSettings.catalog"), icon: Download },
-                { id: "plugins", label: t("plugins.tab"), icon: Puzzle }
+                { id: "catalog", label: t("extendedSettings.catalog"), icon: Download }
             ]
         },
         {
-            label: "Sistema",
+            label: t("settingsNew.groupSystem"),
             tabs: [
-                { id: "general", label: t("settings.tabs.general"), icon: Home }
+                { id: "general", label: t("settings.tabs.general"), icon: Home },
+                { id: "performance", label: t("settingsNew.tabPerformance"), icon: Zap },
+                { id: "network", label: t("settingsNew.tabNetwork"), icon: Radio },
+                { id: "shortcuts", label: t("settingsNew.tabShortcuts"), icon: Keyboard }
             ]
         }
     ]);
@@ -716,20 +722,23 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 <div class="settings-page mx-auto flex w-full flex-col {modal ? 'settings-page-modal h-full' : 'gap-4 pb-8'}">
 	<div class="settings-shell overflow-hidden {modal ? 'flex h-full flex-col rounded-2xl border-0 shadow-none' : ''}">
-		<header class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-fg/[0.08] bg-bg-elevated {modal ? 'px-6 py-4' : 'px-6 py-4'}">
-			<div class="flex items-center gap-3">
-				<h1 class="text-[18px] font-bold tracking-tight text-fg">{t("nav.settings") || "Configurações"}</h1>
+		<header class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-fg/[0.08] bg-[rgb(var(--bg-frame)/0.85)] px-5 py-3.5">
+			<div class="flex items-center gap-2.5">
+				<span class="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] border border-brand-400/25 bg-brand-500/14 text-brand-300">
+					<SlidersHorizontal class="h-3.5 w-3.5" strokeWidth={2.2} />
+				</span>
+				<h1 class="text-[16px] font-bold tracking-[-0.015em] text-fg">{t("nav.settings") || "Configurações"}</h1>
 			</div>
 
-			<div class="flex flex-1 flex-wrap items-center justify-end gap-2.5">
-				<div class="relative w-full max-w-[220px]">
+			<div class="flex flex-1 flex-wrap items-center justify-end gap-2">
+				<div class="relative w-full max-w-[240px]">
 					<Search class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
 					<input
 						type="text"
 						bind:value={settingsSearch}
 						placeholder={uiText("settingsUi.searchPlaceholder")}
 						aria-label={uiText("settingsUi.searchPlaceholder")}
-						class="h-8 w-full rounded-xl border border-fg/[0.1] bg-bg-subtle/80 pl-8 pr-7 text-xs text-fg outline-none placeholder:text-fg-subtle transition-colors focus:border-brand-500/70"
+						class="h-8 w-full rounded-[10px] border border-fg/[0.1] bg-bg-elevated/90 pl-8 pr-7 text-xs text-fg outline-none placeholder:text-fg-subtle transition-colors focus:border-brand-400/65"
 					/>
 					{#if settingsSearch}
 						<button
@@ -743,21 +752,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					{/if}
 				</div>
 
-				<a
-					href="/workshop"
-					onclick={() => { if (modal) onClose?.(); }}
-					class="inline-flex h-8 items-center gap-1.5 rounded-xl border border-fg/[0.1] bg-bg-subtle/80 px-3 text-xs font-semibold text-fg-muted transition-colors hover:border-fg/[0.2] hover:bg-fg/[0.1] hover:text-fg"
-				>
-					<Wrench class="h-3.5 w-3.5 text-brand-400" />
-					<span class="hidden sm:inline">{uiText("workshop.title")}</span>
-				</a>
 				{#if modal}
 					<button
 						type="button"
 						onclick={() => onClose?.()}
 						aria-label="Fechar configurações"
 						title="Fechar (Esc)"
-						class="grid h-8 w-8 cursor-pointer place-items-center rounded-full border border-fg/[0.1] bg-bg-subtle/90 text-fg-muted transition-colors hover:border-fg/[0.2] hover:bg-fg/[0.14] hover:text-fg"
+						class="grid h-8 w-8 cursor-pointer place-items-center rounded-[9px] border border-fg/[0.09] bg-fg/[0.04] text-fg-muted transition-colors hover:border-fg/[0.2] hover:bg-fg/[0.1] hover:text-fg"
 					>
 						<X class="h-4 w-4" />
 					</button>
@@ -765,7 +766,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					<button
 						type="button"
 						onclick={() => goto("/")}
-						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-fg/[0.1] bg-bg-subtle/80 px-3 text-xs font-semibold text-fg transition-colors hover:border-fg/[0.2] hover:bg-fg/[0.1]"
+						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[9px] border border-fg/[0.1] bg-fg/[0.04] px-3 text-xs font-semibold text-fg transition-colors hover:border-fg/[0.2] hover:bg-fg/[0.09]"
 					>
 						<ArrowLeft class="h-3.5 w-3.5" />
 						{uiText("settingsUi.back")}
@@ -802,10 +803,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					{/if}
 				</div>
 
-				<div class="mt-4 hidden items-center gap-2.5 border-t border-fg/[0.08] px-2 pt-3.5 lg:flex">
-					<img src="/logo.png" alt="Luxmc" class="h-6 w-6 shrink-0 rounded-lg object-contain opacity-90" />
+				<div class="mt-4 hidden items-center gap-2.5 rounded-[11px] border border-fg/[0.07] bg-fg/[0.03] px-2.5 py-2 lg:flex">
+					<img src="/logo.png" alt="Luxmc" class="h-6 w-6 shrink-0 rounded-[7px] object-contain opacity-95" />
 					<div class="min-w-0 leading-tight">
-						<p class="truncate text-[11px] font-semibold text-fg-muted">Luxmc App {APP_VERSION}</p>
+						<p class="truncate text-[11.5px] font-semibold text-fg">Luxmc {APP_VERSION}</p>
 						<p class="truncate text-[10px] text-fg-subtle">{runtimePlatform.isLinux ? "Linux" : runtimePlatform.isWindows ? "Windows" : "Desktop"}</p>
 					</div>
 				</div>
@@ -1083,6 +1084,84 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				<div class="settings-row">
 					<div class="min-w-0 flex-1 space-y-0.5">
 						<div class="flex items-center gap-2">
+							<h3 class="text-[13.5px] font-semibold text-fg">Prioridade alta para o processo do Minecraft</h3>
+							<span class="rounded-xs border border-brand-400/25 bg-brand-500/12 px-1.5 py-0.5 text-[10px] font-bold text-brand-300">Desempenho</span>
+						</div>
+						<p class="text-xs leading-relaxed text-fg-muted">Prioriza o processo do jogo no sistema operacional para reduzir engasgos e quedas de FPS.</p>
+					</div>
+					<button
+						type="button"
+						role="switch"
+						aria-checked={settings.value.highProcessPriority !== false}
+						aria-label="Prioridade alta para o processo do Minecraft"
+						onclick={() => { settings.patch({ highProcessPriority: settings.value.highProcessPriority === false }); schedulePersist(); }}
+						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 {settings.value.highProcessPriority !== false ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15 hover:bg-fg/25'}"
+					>
+						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 {settings.value.highProcessPriority !== false ? 'translate-x-6' : ''}"></span>
+					</button>
+				</div>
+
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
+						<div class="flex items-center gap-2">
+							<h3 class="text-[13.5px] font-semibold text-fg">Ativar GameMode automaticamente no Linux</h3>
+							<span class="rounded-xs border border-fg/12 bg-bg/60 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-fg-muted">Linux</span>
+						</div>
+						<p class="text-xs leading-relaxed text-fg-muted">Usa Feral GameMode automaticamente ao iniciar instâncias no Linux para otimizar CPU e energia.</p>
+					</div>
+					<button
+						type="button"
+						role="switch"
+						aria-checked={settings.value.autoGamemode !== false}
+						aria-label="Ativar GameMode automaticamente no Linux"
+						onclick={() => { settings.patch({ autoGamemode: settings.value.autoGamemode === false }); schedulePersist(); }}
+						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 {settings.value.autoGamemode !== false ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15 hover:bg-fg/25'}"
+					>
+						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 {settings.value.autoGamemode !== false ? 'translate-x-6' : ''}"></span>
+					</button>
+				</div>
+
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
+						<h3 class="text-[13.5px] font-semibold text-fg">Abrir console de logs automaticamente em caso de crash</h3>
+						<p class="text-xs leading-relaxed text-fg-muted">Redireciona para o console de logs assim que o Minecraft encerrar inesperadamente.</p>
+					</div>
+					<button
+						type="button"
+						role="switch"
+						aria-checked={settings.value.openLogsOnCrash !== false}
+						aria-label="Abrir console de logs automaticamente em caso de crash"
+						onclick={() => {
+							const next = settings.value.openLogsOnCrash === false;
+							settings.patch({ openLogsOnCrash: next, showLogsOnLaunch: next ? "on_crash" : "never" });
+							schedulePersist();
+						}}
+						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 {settings.value.openLogsOnCrash !== false ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15 hover:bg-fg/25'}"
+					>
+						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 {settings.value.openLogsOnCrash !== false ? 'translate-x-6' : ''}"></span>
+					</button>
+				</div>
+
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
+						<h3 class="text-[13.5px] font-semibold text-fg">Efeitos sonoros sutis nos botões e notificações</h3>
+						<p class="text-xs leading-relaxed text-fg-muted">Reproduz feedback sonoro discreto ao interagir com botões e receber avisos do launcher.</p>
+					</div>
+					<button
+						type="button"
+						role="switch"
+						aria-checked={Boolean(settings.value.uiSoundsEnabled)}
+						aria-label="Efeitos sonoros sutis nos botões e notificações"
+						onclick={() => { settings.patch({ uiSoundsEnabled: !settings.value.uiSoundsEnabled }); schedulePersist(); }}
+						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 {settings.value.uiSoundsEnabled ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15 hover:bg-fg/25'}"
+					>
+						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 {settings.value.uiSoundsEnabled ? 'translate-x-6' : ''}"></span>
+					</button>
+				</div>
+
+				<div class="settings-row">
+					<div class="min-w-0 flex-1 space-y-0.5">
+						<div class="flex items-center gap-2">
 							<h3 class="text-[13.5px] font-semibold text-fg">{t("settings.perfModeTitle")}</h3>
 							<span class="rounded-xs border border-success/30 bg-success/12 px-1.5 py-0.5 font-mono text-[10px] font-bold text-success">FPS+</span>
 						</div>
@@ -1097,6 +1176,367 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 {performanceMode ? 'border-emerald-400 bg-emerald-500' : 'border-fg/15 bg-fg/15 hover:bg-fg/25'}"
 					>
 						<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 {performanceMode ? 'translate-x-6' : ''}"></span>
+					</button>
+				</div>
+			</div>
+		</div>
+
+	{:else if activeTab === "performance"}
+		<div class="space-y-5">
+			<div class="space-y-1">
+				<h2 class="text-[19px] font-bold tracking-[-0.02em] text-fg">{t("settingsNew.perfTitle")}</h2>
+				<p class="text-xs text-fg-muted">{t("settingsNew.perfDesc")}</p>
+			</div>
+
+			<div class="overflow-hidden rounded-[14px] border border-fg/[0.08] bg-bg-subtle/40 divide-y divide-fg/[0.06]">
+				<div class="flex items-center justify-between gap-4 px-4 py-3.5">
+					<div class="min-w-0 flex-1">
+						<div class="flex items-center gap-2">
+							<span class="text-[13px] font-semibold text-fg">{t("settings.perfModeTitle")}</span>
+							<span class="rounded-[5px] border border-success/30 bg-success/12 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-success">FPS+</span>
+						</div>
+						<p class="mt-0.5 text-[11.5px] text-fg-muted">{t("settings.perfModeDesc")}</p>
+					</div>
+					<button
+						type="button"
+						role="switch"
+						aria-checked={performanceMode}
+						aria-label={t("settings.perfModeTitle")}
+						onclick={() => { performanceMode = !performanceMode; appState.performanceMode = performanceMode; saveGeneral(); }}
+						class="relative h-6 w-11 shrink-0 cursor-pointer rounded-full"
+					>
+						<span></span>
+					</button>
+				</div>
+
+				{#if runtimePlatform.isLinux}
+					<div class="flex items-center justify-between gap-4 px-4 py-3.5">
+						<div class="min-w-0 flex-1">
+							<div class="flex items-center gap-2">
+								<span class="text-[13px] font-semibold text-fg">{t("settingsNew.gamemodeTitle")}</span>
+								<span class="rounded-[5px] border border-brand-400/30 bg-brand-500/12 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-brand-300">gamemoderun</span>
+							</div>
+							<p class="mt-0.5 text-[11.5px] text-fg-muted">{t("settingsNew.gamemodeDesc")}</p>
+						</div>
+						<button
+							type="button"
+							role="switch"
+							aria-checked={settings.value.gamemode !== false}
+							aria-label={t("settingsNew.gamemodeTitle")}
+							onclick={() => {
+								const next = settings.value.gamemode === false;
+								gameWrapper = next ? "gamemoderun" : "";
+								settings.patch({ gamemode: next });
+								schedulePersist();
+							}}
+							class="relative h-6 w-11 shrink-0 cursor-pointer rounded-full"
+						>
+							<span></span>
+						</button>
+					</div>
+
+					<div class="flex items-center justify-between gap-4 px-4 py-3.5">
+						<div class="min-w-0 flex-1">
+							<span class="text-[13px] font-semibold text-fg">{t("settingsNew.waylandTitle")}</span>
+							<p class="mt-0.5 text-[11.5px] text-fg-muted">{t("settingsNew.waylandDesc")}</p>
+						</div>
+						<button
+							type="button"
+							role="switch"
+							aria-checked={waylandNative}
+							aria-label={t("settingsNew.waylandTitle")}
+							onclick={() => { waylandNative = !waylandNative; saveJava(); }}
+							class="relative h-6 w-11 shrink-0 cursor-pointer rounded-full"
+						>
+							<span></span>
+						</button>
+					</div>
+				{/if}
+
+				<div class="space-y-3 px-4 py-3.5">
+					<div class="flex items-center justify-between gap-3">
+						<div>
+							<span class="text-[13px] font-semibold text-fg">{t("settingsNew.ramTitle")}</span>
+							<p class="mt-0.5 text-[11.5px] text-fg-muted">{t("settingsNew.ramDesc")}</p>
+						</div>
+						<span class="rounded-[7px] border border-brand-400/30 bg-brand-500/14 px-2.5 py-1 font-mono text-xs font-bold text-brand-300 tabular-nums">
+							{maxRamGb.toFixed(maxRamGb % 1 === 0 ? 0 : 1)} GB
+						</span>
+					</div>
+					<div class="flex flex-wrap items-center gap-1.5">
+						{#each [4, 6, 8, 12, 16] as gb}
+							<button
+								type="button"
+								onclick={() => setRamPreset(gb)}
+								class="h-8 cursor-pointer rounded-[8px] border px-3 font-mono text-xs font-semibold transition-colors {Math.round(maxRamGb) === gb ? 'border-brand-400/55 bg-brand-500/18 text-brand-200' : 'border-fg/[0.1] bg-fg/[0.04] text-fg-muted hover:border-fg/[0.2] hover:text-fg'}"
+							>
+								{gb} GB
+							</button>
+						{/each}
+						<button
+							type="button"
+							disabled={recommendingRam}
+							onclick={() => void applyRecommendedRam()}
+							class="ml-auto h-8 cursor-pointer rounded-[8px] border border-brand-400/30 bg-brand-500/10 px-3 text-[11.5px] font-semibold text-brand-300 transition-colors hover:bg-brand-500/18 disabled:opacity-50"
+						>
+							{recommendingRam ? t("settingsNew.ramCalculating") : t("settingsNew.ramRecommended")}
+						</button>
+					</div>
+				</div>
+
+				<div class="space-y-2.5 px-4 py-3.5">
+					<div class="flex items-center justify-between gap-3">
+						<div>
+							<span class="text-[13px] font-semibold text-fg">{t("settingsNew.concurrentTitle")}</span>
+							<p class="mt-0.5 text-[11.5px] text-fg-muted">{t("settingsNew.concurrentDesc")}</p>
+						</div>
+						<span class="rounded-[7px] border border-fg/[0.12] bg-bg/70 px-2.5 py-1 font-mono text-xs font-bold text-fg tabular-nums">
+							{concurrentDownloads}x
+						</span>
+					</div>
+					<input
+						type="range"
+						min="4"
+						max="48"
+						step="4"
+						bind:value={concurrentDownloads}
+						onchange={saveGeneral}
+						aria-label={t("settingsNew.concurrentTitle")}
+						class="w-full cursor-pointer accent-brand-500"
+					/>
+				</div>
+
+				<div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+					<div>
+						<span class="text-[13px] font-semibold text-fg">{t("settingsNew.clearCacheTitle")}</span>
+						<p class="mt-0.5 text-[11.5px] text-fg-muted">{t("settingsNew.clearCacheDesc")}</p>
+					</div>
+					<button
+						type="button"
+						onclick={() => void handleClearCache(true)}
+						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[9px] border border-fg/[0.12] bg-fg/[0.05] px-3.5 text-xs font-semibold text-fg transition-colors hover:border-brand-400/40 hover:bg-fg/[0.1]"
+					>
+						<Trash2 class="h-3.5 w-3.5 text-fg-muted" />
+						<span>{t("settingsNew.clearCacheBtn")}</span>
+					</button>
+				</div>
+			</div>
+		</div>
+
+	{:else if activeTab === "network"}
+		<div class="space-y-5">
+			<div class="space-y-1">
+				<h2 class="text-[19px] font-bold tracking-[-0.02em] text-fg">{t("settingsNew.netTitle")}</h2>
+				<p class="text-xs text-fg-muted">{t("settingsNew.netDesc")}</p>
+			</div>
+
+			<div class="flex flex-wrap items-center justify-between gap-4 rounded-[14px] border border-fg/[0.09] bg-bg-subtle/50 px-4 py-3.5">
+				<div class="flex items-center gap-3">
+					<span class="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] border {friendsState.connected ? 'border-success/35 bg-success/12 text-success' : 'border-fg/[0.1] bg-fg/[0.05] text-fg-muted'}">
+						<Radio class="h-4 w-4" />
+					</span>
+					<div>
+						<div class="flex items-center gap-2">
+							<span class="text-[13px] font-semibold text-fg">{t("settingsNew.socialRelayTitle")}</span>
+							<span class="rounded-[5px] px-1.5 py-0.5 text-[10px] font-semibold {friendsState.connected ? 'bg-success/15 text-success' : 'bg-fg/[0.08] text-fg-muted'}">
+								{friendsState.connected ? t("settingsNew.statusConnected") : friendsState.busy ? t("settingsNew.statusConnecting") : t("settingsNew.statusOffline")}
+							</span>
+						</div>
+						<p class="mt-0.5 text-[11.5px] text-fg-muted">
+							{voiceChat.active ? t("settingsNew.inCallCount", { count: voiceChat.participants.length + 1 }) : t("settingsNew.relayReadyDesc")}
+						</p>
+					</div>
+				</div>
+				<button
+					type="button"
+					disabled={friendsState.busy || !account.value}
+					onclick={() => (friendsState.connected ? void friendsState.refresh() : void friendsState.connect())}
+					class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[9px] border border-fg/[0.12] bg-fg/[0.05] px-3 text-xs font-semibold text-fg transition-colors hover:border-brand-400/40 hover:bg-fg/[0.1] disabled:opacity-45"
+				>
+					<RefreshCw class="h-3.5 w-3.5 {friendsState.busy ? 'animate-spin' : ''}" />
+					<span>{friendsState.connected ? t("settingsNew.syncBtn") : t("settingsNew.reconnectBtn")}</span>
+				</button>
+			</div>
+
+			<div class="overflow-hidden rounded-[14px] border border-fg/[0.08] bg-bg-subtle/40 divide-y divide-fg/[0.06]">
+				<div class="flex items-center justify-between gap-4 px-4 py-3.5">
+					<div class="min-w-0 flex-1">
+						<span class="text-[13px] font-semibold text-fg">{t("settingsNew.discordRpcTitle")}</span>
+						<p class="mt-0.5 text-[11.5px] text-fg-muted">{t("settingsNew.discordRpcDesc")}</p>
+					</div>
+					<button
+						type="button"
+						role="switch"
+						aria-checked={discordIntegration}
+						aria-label={t("settingsNew.discordRpcTitle")}
+						onclick={() => { discordIntegration = !discordIntegration; saveGeneral(); }}
+						class="relative h-6 w-11 shrink-0 cursor-pointer rounded-full"
+					>
+						<span></span>
+					</button>
+				</div>
+
+				<div class="flex items-center justify-between gap-4 px-4 py-3.5">
+					<div class="min-w-0 flex-1">
+						<span class="text-[13px] font-semibold text-fg">{t("settingsNew.hideDiscordTitle")}</span>
+						<p class="mt-0.5 text-[11.5px] text-fg-muted">{t("settingsNew.hideDiscordDesc")}</p>
+					</div>
+					<button
+						type="button"
+						role="switch"
+						aria-checked={hideDiscordDetails}
+						aria-label={t("settingsNew.hideDiscordTitle")}
+						onclick={() => { hideDiscordDetails = !hideDiscordDetails; savePrivacy(); }}
+						class="relative h-6 w-11 shrink-0 cursor-pointer rounded-full"
+					>
+						<span></span>
+					</button>
+				</div>
+
+				<div class="flex items-center justify-between gap-4 px-4 py-3.5">
+					<div class="min-w-0 flex-1">
+						<span class="text-[13px] font-semibold text-fg">{t("settingsNew.streamerTitle")}</span>
+						<p class="mt-0.5 text-[11.5px] text-fg-muted">{t("settingsNew.streamerDesc")}</p>
+					</div>
+					<button
+						type="button"
+						role="switch"
+						aria-checked={streamerMode}
+						aria-label={t("settingsNew.streamerTitle")}
+						onclick={() => { streamerMode = !streamerMode; savePrivacy(); }}
+						class="relative h-6 w-11 shrink-0 cursor-pointer rounded-full"
+					>
+						<span></span>
+					</button>
+				</div>
+
+				<div class="flex items-center justify-between gap-4 px-4 py-3.5">
+					<div class="min-w-0 flex-1">
+						<span class="text-[13px] font-semibold text-fg">{t("settingsNew.publishActivityTitle")}</span>
+						<p class="mt-0.5 text-[11.5px] text-fg-muted">{t("settingsNew.publishActivityDesc")}</p>
+					</div>
+					<button
+						type="button"
+						role="switch"
+						aria-checked={settings.value.publishGameActivity !== false}
+						aria-label={t("settingsNew.publishActivityTitle")}
+						onclick={() => { settings.patch({ publishGameActivity: settings.value.publishGameActivity === false }); schedulePersist(); }}
+						class="relative h-6 w-11 shrink-0 cursor-pointer rounded-full"
+					>
+						<span></span>
+					</button>
+				</div>
+
+				<div class="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+					<div class="min-w-0 flex-1">
+						<span class="text-[13px] font-semibold text-fg">{t("settingsNew.releaseChannelTitle")}</span>
+						<p class="mt-0.5 text-[11.5px] text-fg-muted">{t("settingsNew.releaseChannelDesc")}</p>
+					</div>
+					<select
+						aria-label={t("settingsNew.releaseChannelTitle")}
+						bind:value={releaseChannel}
+						onchange={saveGeneral}
+						class="min-w-[140px]"
+					>
+						<option value="stable">{t("settingsNew.channelStable")}</option>
+						<option value="beta">{t("settingsNew.channelBeta")}</option>
+					</select>
+				</div>
+			</div>
+		</div>
+
+	{:else if activeTab === "shortcuts"}
+		<div class="space-y-5">
+			<div class="space-y-1">
+				<h2 class="text-[19px] font-bold tracking-[-0.02em] text-fg">{t("settingsNew.shortcutsTitle")}</h2>
+				<p class="text-xs text-fg-muted">{t("settingsNew.shortcutsDesc")}</p>
+			</div>
+
+			<div class="overflow-hidden rounded-[14px] border border-fg/[0.08] bg-bg-subtle/40 divide-y divide-fg/[0.06]">
+				{#each [
+					{ keys: ["Ctrl", "K"], title: t("settingsNew.scPaletteTitle"), desc: t("settingsNew.scPaletteDesc"), action: () => { onClose?.(); window.dispatchEvent(new CustomEvent("luxmc-toggle-palette")); }, actionLabel: t("settingsNew.scOpenNow") },
+					{ keys: ["Ctrl", ","], title: t("settingsNew.scSettingsTitle"), desc: t("settingsNew.scSettingsDesc"), action: null, actionLabel: "" },
+					{ keys: ["Esc"], title: t("settingsNew.scEscTitle"), desc: t("settingsNew.scEscDesc"), action: null, actionLabel: "" },
+					{ keys: ["Alt", "← / →"], title: t("settingsNew.scHistoryTitle"), desc: t("settingsNew.scHistoryDesc"), action: null, actionLabel: "" }
+				] as shortcut}
+					<div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+						<div class="min-w-0 flex-1">
+							<div class="text-[13px] font-semibold text-fg">{shortcut.title}</div>
+							<div class="mt-0.5 text-[11.5px] text-fg-muted">{shortcut.desc}</div>
+						</div>
+						<div class="flex shrink-0 items-center gap-2">
+							{#if shortcut.action}
+								<button
+									type="button"
+									onclick={shortcut.action}
+									class="h-7 cursor-pointer rounded-[7px] border border-brand-400/30 bg-brand-500/12 px-2.5 text-[11px] font-semibold text-brand-300 transition-colors hover:bg-brand-500/20"
+								>
+									{shortcut.actionLabel}
+								</button>
+							{/if}
+							<div class="flex items-center gap-1">
+								{#each shortcut.keys as key}
+									<kbd class="rounded-[6px] border border-fg/[0.14] bg-bg/85 px-2 py-0.5 font-mono text-[11px] font-semibold text-fg">{key}</kbd>
+								{/each}
+							</div>
+						</div>
+					</div>
+				{/each}
+			</div>
+
+			<div class="overflow-hidden rounded-[14px] border border-fg/[0.08] bg-bg-subtle/40 divide-y divide-fg/[0.06]">
+				<div class="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+					<div class="min-w-0 flex-1">
+						<span class="text-[13px] font-semibold text-fg">{t("settingsNew.onLaunchTitle")}</span>
+						<p class="mt-0.5 text-[11.5px] text-fg-muted">{t("settingsNew.onLaunchDesc")}</p>
+					</div>
+					<select
+						aria-label={t("settingsNew.onLaunchTitle")}
+						bind:value={launcherAction}
+						onchange={saveGeneral}
+						class="min-w-[190px]"
+					>
+						<option value="hide_reopen">{t("settingsNew.onLaunchHide")}</option>
+						<option value="keep_open">{t("settingsNew.onLaunchKeep")}</option>
+						<option value="close">{t("settingsNew.onLaunchClose")}</option>
+					</select>
+				</div>
+
+				<div class="flex items-center justify-between gap-4 px-4 py-3.5">
+					<div class="min-w-0 flex-1">
+						<span class="text-[13px] font-semibold text-fg">{t("settingsNew.closeWarnTitle")}</span>
+						<p class="mt-0.5 text-[11.5px] text-fg-muted">{t("settingsNew.closeWarnDesc")}</p>
+					</div>
+					<button
+						type="button"
+						role="switch"
+						aria-checked={showCloseWarning}
+						aria-label={t("settingsNew.closeWarnTitle")}
+						onclick={() => { showCloseWarning = !showCloseWarning; saveGeneral(); }}
+						class="relative h-6 w-11 shrink-0 cursor-pointer rounded-full"
+					>
+						<span></span>
+					</button>
+				</div>
+
+				<div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+					<div class="min-w-0 flex-1">
+						<span class="text-[13px] font-semibold text-fg">{t("settingsNew.diagTitle")}</span>
+						<p class="mt-0.5 text-[11.5px] text-fg-muted">{t("settingsNew.diagDesc")}</p>
+					</div>
+					<button
+						type="button"
+						disabled={copyingDiagnostic}
+						onclick={() => void copyDiagnosticSummary()}
+						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[9px] border border-fg/[0.12] bg-fg/[0.05] px-3.5 text-xs font-semibold text-fg transition-colors hover:border-brand-400/40 hover:bg-fg/[0.1] disabled:opacity-50"
+					>
+						{#if diagnosticCopied}
+							<Check class="h-3.5 w-3.5 text-success" />
+							<span>{t("settingsNew.diagCopied")}</span>
+						{:else}
+							<Copy class="h-3.5 w-3.5 text-fg-muted" />
+							<span>{t("settingsNew.diagCopy")}</span>
+						{/if}
 					</button>
 				</div>
 			</div>
@@ -1229,25 +1669,56 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	{:else if activeTab === "appearance"}
 		<div class="space-y-5">
-			<div class="flex items-center justify-between">
-				<h2 class="text-lg font-bold tracking-tight text-fg">{t("settings.tabs.appearance")}</h2>
-				<span class="text-xs text-fg-muted">{t("settings.accentColorHint")}</span>
+			<div class="space-y-1">
+				<h2 class="text-[19px] font-bold tracking-[-0.02em] text-fg">{t("settings.tabs.appearance")}</h2>
+				<p class="text-xs text-fg-muted">{t("settings.accentColorHint")}</p>
 			</div>
 
-			<div class="rounded-md border border-fg/10 bg-bg/40 p-5">
-				<ThemeSection section="appearance" onSave={() => schedulePersist()} />
-			</div>
+			<ThemeSection section="appearance" onSave={() => schedulePersist()} />
 		</div>
 
 	{:else if activeTab === "interface"}
 		<ExperienceSection />
+		<div class="settings-row-list">
+			<div class="settings-row">
+				<div class="min-w-0 flex-1 space-y-0.5">
+					<h3 class="text-[13.5px] font-semibold text-fg">Animar wallpapers nativos do launcher</h3>
+					<p class="text-xs leading-relaxed text-fg-muted">Mantém o movimento suave acelerado por GPU nos fundos nativos do Luxmc.</p>
+				</div>
+				<button
+					type="button"
+					role="switch"
+					aria-checked={settings.value.animatedNativeWallpaper !== false}
+					aria-label="Animar wallpapers nativos do launcher"
+					onclick={() => { settings.patch({ animatedNativeWallpaper: settings.value.animatedNativeWallpaper === false }); schedulePersist(); }}
+					class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 {settings.value.animatedNativeWallpaper !== false ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15 hover:bg-fg/25'}"
+				>
+					<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 {settings.value.animatedNativeWallpaper !== false ? 'translate-x-6' : ''}"></span>
+				</button>
+			</div>
+
+			<div class="settings-row">
+				<div class="min-w-0 flex-1 space-y-0.5">
+					<h3 class="text-[13.5px] font-semibold text-fg">Efeitos sonoros sutis nos botões e notificações</h3>
+					<p class="text-xs leading-relaxed text-fg-muted">Reproduz feedback sonoro discreto ao interagir com botões e receber avisos do launcher.</p>
+				</div>
+				<button
+					type="button"
+					role="switch"
+					aria-checked={Boolean(settings.value.uiSoundsEnabled)}
+					aria-label="Efeitos sonoros sutis nos botões e notificações"
+					onclick={() => { settings.patch({ uiSoundsEnabled: !settings.value.uiSoundsEnabled }); schedulePersist(); }}
+					class="relative h-6 w-12 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 {settings.value.uiSoundsEnabled ? 'border-brand-400 bg-brand-500' : 'border-fg/15 bg-fg/15 hover:bg-fg/25'}"
+				>
+					<span class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 {settings.value.uiSoundsEnabled ? 'translate-x-6' : ''}"></span>
+				</button>
+			</div>
+		</div>
 	{:else if activeTab === "wallpaper"}
 		<h2 class="text-lg font-bold tracking-tight text-fg">{t('extendedSettings.wallpaper')}</h2>
 		<p class="text-xs text-fg-muted">{t('extendedSettings.wallpaperHelp')}</p>
 		<ThemeSection section="wallpaper" onSave={() => schedulePersist()} />
 		<RenderingSection />
-	{:else if activeTab === "plugins"}
-		<PluginManager showHeader={false} />
 	{:else if activeTab === "catalog"}
 		<CatalogSection />
 	{:else if activeTab === "java"}
@@ -1836,7 +2307,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		</div>
 	{/if}
 
-	{#if !["interface","wallpaper","catalog"].includes(activeTab)}<SettingsExtras section={activeTab} />{/if}
+	{#if !["interface","wallpaper","catalog","performance","network","shortcuts"].includes(activeTab)}<SettingsExtras section={activeTab} />{/if}
 			</div>
 		</div>
 	</div>

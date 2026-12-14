@@ -30,7 +30,7 @@
 		aria-modal="true"
 		aria-label={t("settings.modalTitle")}
 		tabindex="-1"
-		transition:fade={{ duration: 140 }}
+		transition:fade={{ duration: 110 }}
 		onclick={(e) => {
 			if (e.target === e.currentTarget) appState.closeSettings();
 		}}
@@ -39,8 +39,8 @@
 		}}
 	>
 		<div
-			class="settings-floating-dialog relative h-[min(84vh,700px)] w-full max-w-[960px] overflow-hidden rounded-2xl border border-fg/[0.11] bg-bg-elevated shadow-[0_28px_80px_rgb(0_0_0/0.72)]"
-			transition:scale={{ start: 0.97, duration: 150, easing: cubicOut }}
+			class="settings-floating-dialog relative h-[min(86vh,720px)] w-full max-w-[980px] overflow-hidden rounded-[18px] border border-fg/[0.12] bg-bg-elevated shadow-[0_28px_72px_-12px_rgb(0_0_0/0.72)] [transform:translateZ(0)] [will-change:transform,opacity]"
+			transition:scale={{ start: 0.985, duration: 120, easing: cubicOut }}
 		>
 			<SettingsPage modal={true} onClose={() => appState.closeSettings()} />
 		</div>

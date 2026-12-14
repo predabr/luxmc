@@ -170,7 +170,7 @@
 <div class="inline-flex shrink-0 items-center gap-2 {className}">
 	<div class="relative shrink-0 {headSizeClass}">
 		<div
-			class="h-full w-full overflow-hidden bg-bg-subtle/60 transition-all {headShape === 'circle'
+			class="h-full w-full overflow-hidden bg-transparent transition-all {headShape === 'circle'
 				? 'rounded-full'
 				: 'rounded-sm'} {speaking
 				? 'ring-2 ring-success shadow-[0_0_16px_rgb(var(--success)/0.45)]'
