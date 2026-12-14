@@ -1379,8 +1379,6 @@ html.light .lux-recessed-viewport {
   inset: 0 0 auto 0;
   z-index: 9000;
   isolation: isolate;
-  transform: translateZ(0);
-  contain: layout style;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1764,6 +1762,11 @@ html.platform-linux [role="dialog"] {
   -webkit-backdrop-filter: none !important;
 }
 
+:is(.catalog-card, .friend-row, .instance-library-card, .workshop-card, .mod-item-row, .instance-content-row) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+}
+
 html.platform-linux :is(.catalog-card, .friend-row, .instance-library-card, .workshop-card) {
   content-visibility: auto;
   contain-intrinsic-size: auto 76px;
@@ -1777,6 +1780,12 @@ html.platform-linux .instances-card-glass,
 html.platform-linux .workshop-card,
 html.platform-linux .dl-card {
   box-shadow: 0 2px 8px rgb(var(--shadow-color) / 0.14) !important;
+}
+
+html.platform-linux .lux-titlebar {
+  transform: none;
+  contain: none;
+  will-change: auto;
 }
 
 html.platform-linux .lux-titlebar-logo {

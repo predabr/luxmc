@@ -231,15 +231,44 @@
 		}
 	}
 
+	async function blobToPng(blob: Blob): Promise<Blob> {
+		if (blob.type === "image/png") return blob;
+		const url = URL.createObjectURL(blob);
+		try {
+			const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+				const el = new Image();
+				el.onload = () => resolve(el);
+				el.onerror = () => reject(new Error("Falha ao decodificar imagem"));
+				el.src = url;
+			});
+			const canvas = document.createElement("canvas");
+			canvas.width = img.naturalWidth || img.width;
+			canvas.height = img.naturalHeight || img.height;
+			const ctx = canvas.getContext("2d");
+			if (!ctx) throw new Error("Canvas indisponível");
+			ctx.drawImage(img, 0, 0);
+			return await new Promise<Blob>((resolve, reject) => {
+				canvas.toBlob((out) => (out ? resolve(out) : reject(new Error("Falha ao converter PNG"))), "image/png");
+			});
+		} finally {
+			URL.revokeObjectURL(url);
+		}
+	}
+
 	async function copyImage(screenshot: { name: string; path: string }) {
 		try {
 			const res = await fetch(convertFileSrc(screenshot.path));
 			const blob = await res.blob();
-			const pngBlob = blob.type === "image/png" ? blob : new Blob([blob], { type: "image/png" });
+			const pngBlob = await blobToPng(blob);
 			await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
 			toast(t("screenshots.copiedPasteHint"), "success");
 		} catch (e) {
-			toast(t("screenshots.copyFailed", { error: String(e) }), "error");
+			try {
+				await navigator.clipboard.writeText(screenshot.path);
+				toast("Caminho da captura copiado para a área de transferência.", "info");
+			} catch {
+				toast(t("screenshots.copyFailed", { error: String(e) }), "error");
+			}
 		}
 	}
 

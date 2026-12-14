@@ -45,7 +45,7 @@
 	import { friendsNavigation } from "$lib/stores/friendsNavigation.svelte";
 	import type { CommunityMember, Friend, SocialIdentity } from "$lib/api/social";
 	import { friendDisplayName, socialCommunity, socialSaveProfile } from "$lib/api/social";
-	import { defaultProfileStyle } from "$lib/utils/profileStyle";
+	import { activeProfileImage, defaultProfileStyle } from "$lib/utils/profileStyle";
 	import { p2pScanLanWorlds } from "$lib/api/p2p";
 	import { joinWorld } from "$lib/utils/directJoin";
 	import { lastSeenLabel } from "$lib/utils/lastSeen";
@@ -303,12 +303,24 @@
 			uiText("friendsDesign.profileUnavailable")
 	);
 	const selfSkinUrl = $derived(activeSkinStore.current.skinUrl || account.value?.skinUrl || null);
-	const selfAvatarUrl = $derived(activeSkinStore.current.avatarUrl || account.value?.avatarUrl || null);
+	const selfRole = $derived(resolveRole(friendsState.ownProfile?.role ?? friendsState.me?.role));
+	const isOwner = $derived(isOwnerRole(friendsState.ownProfile?.role ?? friendsState.me?.role));
+	const selfPortraitUrl = $derived(
+		activeProfileImage(
+			friendsState.ownProfile?.portrait || "",
+			isOwner ? "pro" : (friendsState.ownProfile?.membership?.plan || friendsState.me?.membership?.plan || "free")
+		)
+	);
+	const selfAvatarUrl = $derived(
+		selfPortraitUrl ||
+			friendsState.me?.avatarUrl ||
+			activeSkinStore.current.avatarUrl ||
+			account.value?.avatarUrl ||
+			null
+	);
 	const selfSlim = $derived(
 		activeSkinStore.current.type === "alex" || account.value?.skinVariant?.toLowerCase() === "slim"
 	);
-	const selfRole = $derived(resolveRole(friendsState.ownProfile?.role ?? friendsState.me?.role));
-	const isOwner = $derived(isOwnerRole(friendsState.ownProfile?.role ?? friendsState.me?.role));
 	const selfBanner = $derived(friendsState.ownProfile?.banner || "");
 	const friendCode = $derived(
 		friendsState.me ? `${friendsState.me.username}#${friendsState.me.id.slice(0, 8)}` : ""

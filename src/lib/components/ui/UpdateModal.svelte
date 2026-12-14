@@ -62,7 +62,7 @@
 	);
 
 	function close() {
-		if (!busy) {
+		if (!updaterStore.isRestarting) {
 			showNotes = false;
 			updaterStore.showModal = false;
 		}
@@ -242,6 +242,17 @@
 								{#if transferLabel}
 									<span class="ml-auto font-mono tabular-nums">{transferLabel}</span>
 								{/if}
+							</div>
+						{/if}
+						{#if !updaterStore.isRestarting}
+							<div class="mt-3 flex justify-end">
+								<button
+									type="button"
+									class={button({ variant: "ghost", size: "sm", class: "rounded-xl text-xs" })}
+									onclick={close}
+								>
+									Continuar em segundo plano
+								</button>
 							</div>
 						{/if}
 					</div>

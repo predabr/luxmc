@@ -27,6 +27,7 @@ async function limited(db, key, now, window, max) {
   const row = await db.prepare("INSERT INTO social_limits(bucket, count, expires_at) VALUES (?, 1, ?) ON CONFLICT(bucket) DO UPDATE SET count = count + 1 RETURNING count").bind(bucket, now + window).first();
   return row.count > max;
 }
+let cachedTurnIce = null;
 async function onRequest({ request, env, params, waitUntil }) {
   if (!sameOrigin(request))
     return respond({ error: "Origem n\xE3o permitida" }, 403);
@@ -310,27 +311,43 @@ async function onRequest({ request, env, params, waitUntil }) {
       ];
       let extra = [];
       if (env.CLOUDFLARE_TURN_KEY_ID && env.CLOUDFLARE_TURN_API_TOKEN) {
-        try {
-          const cf = await fetch(
-            `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(env.CLOUDFLARE_TURN_KEY_ID)}/credentials/generate-ice-servers`,
-            {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${env.CLOUDFLARE_TURN_API_TOKEN}`,
-                "Content-Type": "application/json"
-              },
-              body: JSON.stringify({ ttl: 86400 })
+        if (cachedTurnIce && cachedTurnIce.expiresAt > now) {
+          extra = cachedTurnIce.servers;
+        } else {
+          try {
+            const cf = await fetch(
+              `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(env.CLOUDFLARE_TURN_KEY_ID)}/credentials/generate-ice-servers`,
+              {
+                method: "POST",
+                headers: {
+                  Authorization: `Bearer ${env.CLOUDFLARE_TURN_API_TOKEN}`,
+                  "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ ttl: 86400 })
+              }
+            );
+            if (cf.ok) {
+              const data = await cf.json();
+              if (Array.isArray(data?.iceServers)) {
+                extra = data.iceServers;
+              } else if (data?.iceServers && typeof data.iceServers === "object") {
+                extra = [data.iceServers];
+              }
+              if (extra.length > 0) {
+                cachedTurnIce = { expiresAt: now + 15 * 60 * 1e3, servers: extra };
+              }
             }
-          );
-          if (cf.ok) {
-            const data = await cf.json();
-            if (Array.isArray(data?.iceServers)) {
-              extra = data.iceServers;
-            } else if (data?.iceServers && typeof data.iceServers === "object") {
-              extra = [data.iceServers];
-            }
+          } catch {
           }
-        } catch {
+        }
+      } else if (env.TURN_URLS) {
+        const urls = env.TURN_URLS.split(",").map((item) => item.trim()).filter(Boolean);
+        if (urls.length > 0) {
+          extra = [{
+            urls: urls.length === 1 ? urls[0] : urls,
+            ...env.TURN_USERNAME ? { username: env.TURN_USERNAME } : {},
+            ...env.TURN_CREDENTIAL ? { credential: env.TURN_CREDENTIAL } : {}
+          }];
         }
       } else if (env.VOICE_ICE_SERVERS) {
         try {

@@ -9,7 +9,7 @@ import { account } from "./account.svelte";
 import { appState } from "./app.svelte";
 
 import { activeProfileImage } from '$lib/utils/profileStyle';
-import { resolveRole } from '$lib/utils/owner';
+import { isOwnerRole, resolveRole } from '$lib/utils/owner';
 
 let list = $state<Friend[]>([]);
 let me = $state<SocialIdentity | null>(null);
@@ -144,9 +144,11 @@ async function refreshNow(run: number) {
 	if (!identity || run !== generation) return;
 	try {
 		const game = appState.activeGameDetails;
+		const ownPlan = isOwnerRole(ownProfile?.role ?? me?.role) ? "pro" : (ownProfile?.membership?.plan || me?.membership?.plan || "free");
+		const ownPortrait = activeProfileImage(ownProfile?.portrait || "", ownPlan);
 		const result = await socialSync(identity, {
 			status: appState.isGameRunning && settings.value.publishGameActivity !== false ? "in_game" : "online",
-            avatarUrl: settings.value.shareCustomAvatar === false ? "" : activeSkinStore.current.avatarUrl || account.value?.avatarUrl || undefined,
+            avatarUrl: settings.value.shareCustomAvatar === false ? "" : ownPortrait || activeSkinStore.current.avatarUrl || account.value?.avatarUrl || undefined,
 			instanceName: settings.value.publishGameActivity === false ? undefined : game?.name, mcVersion: settings.value.publishGameActivity === false ? undefined : game?.version, loader: settings.value.publishGameActivity === false ? undefined : game?.loader,
 			serverHost: appState.isGameRunning && settings.value.publishGameActivity !== false ? sharedWorld?.host : undefined,
 			serverPort: appState.isGameRunning && settings.value.publishGameActivity !== false ? sharedWorld?.port : undefined
@@ -154,7 +156,9 @@ async function refreshNow(run: number) {
 		if (run !== generation) return;
         applyFriends(result.friends);
         const resolvedRole = resolveRole(result.me.role ?? ownProfile?.role ?? me?.role, result.me);
-        const normalizedMe: SocialIdentity = { ...result.me, role: resolvedRole };
+        const syncedPlan = isOwnerRole(resolvedRole) ? "pro" : (result.me.membership?.plan || ownProfile?.membership?.plan || "free");
+        const syncedPortrait = activeProfileImage(ownProfile?.portrait || "", syncedPlan);
+        const normalizedMe: SocialIdentity = { ...result.me, role: resolvedRole, avatarUrl: syncedPortrait || result.me.avatarUrl };
         me = normalizedMe;
         if (!ownProfile || Date.now() - profileRefreshedAt > 60000) void refreshProfile().catch(() => {});
         if (ownProfile) ownProfile = {...ownProfile,profileStyle:normalizedMe.profileStyle ?? ownProfile.profileStyle,membership:normalizedMe.membership ?? ownProfile.membership,role:resolvedRole === "owner" || ownProfile.role === "owner" ? "owner" : resolvedRole,tags:normalizedMe.tags ?? ownProfile.tags};
@@ -185,7 +189,16 @@ function refreshProfile(): Promise<void> {
     if (!accountId) return Promise.resolve();
     if (refreshingProfile?.run === run) return refreshingProfile.promise;
     const promise = socialPublicProfile(accountId).then(profile => {
-        if (run === generation && accountId === identity) { ownProfile = { ...profile, role: resolveRole(profile.role, profile) }; profileRefreshedAt = Date.now(); }
+        if (run === generation && accountId === identity) {
+            const resolvedRole = resolveRole(profile.role, profile);
+            ownProfile = { ...profile, role: resolvedRole };
+            profileRefreshedAt = Date.now();
+            const plan = isOwnerRole(resolvedRole) ? "pro" : (profile.membership?.plan || me?.membership?.plan || "free");
+            const portrait = activeProfileImage(profile.portrait || "", plan);
+            if (me && portrait && me.avatarUrl !== portrait) {
+                me = { ...me, avatarUrl: portrait };
+            }
+        }
     });
     refreshingProfile = { run, promise };
     void promise.then(() => { if (refreshingProfile?.promise === promise) refreshingProfile = null; }, () => { if (refreshingProfile?.promise === promise) refreshingProfile = null; });
@@ -232,7 +245,9 @@ export const friendsState = {
                     if (event.snapshot) {
                         applyFriends(event.snapshot.friends);
                         const nextRole = resolveRole(event.snapshot.me.role ?? ownProfile?.role ?? me?.role, event.snapshot.me);
-                        me = { ...event.snapshot.me, role: nextRole };
+                        const nextPlan = isOwnerRole(nextRole) ? "pro" : (event.snapshot.me.membership?.plan || ownProfile?.membership?.plan || "free");
+                        const nextPortrait = activeProfileImage(ownProfile?.portrait || "", nextPlan);
+                        me = { ...event.snapshot.me, role: nextRole, avatarUrl: nextPortrait || event.snapshot.me.avatarUrl };
                         if (ownProfile) ownProfile = { ...ownProfile, profileStyle:me.profileStyle ?? ownProfile.profileStyle,membership:me.membership ?? ownProfile.membership,role: nextRole === "owner" || ownProfile.role === "owner" ? "owner" : nextRole, tags: me.tags ?? ownProfile.tags };
                         clearSyncError();
                     } else if (event.error) recordSyncError(event.error);

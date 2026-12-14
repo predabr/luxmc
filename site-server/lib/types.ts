@@ -15,6 +15,9 @@ export interface SiteEnvironment {
     OWNER_SOCIAL_ID?: string;
     CLOUDFLARE_TURN_KEY_ID?: string;
     CLOUDFLARE_TURN_API_TOKEN?: string;
+    TURN_URLS?: string;
+    TURN_USERNAME?: string;
+    TURN_CREDENTIAL?: string;
     VOICE_ICE_SERVERS?: string;
     MICROSOFT_CLIENT_ID?: string;
     MICROSOFT_CLIENT_SECRET?: string;

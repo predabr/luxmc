@@ -1136,7 +1136,7 @@ pub(crate) mod linux {
                             let Some((raw, src_id, max_w, max_h, engine_name, started)) = job else {
                                 continue;
                             };
-                            let quality = if max_h >= 1080 { 76 } else { 78 };
+                            let quality = if max_h >= 1080 { 86 } else { 88 };
                             if let Ok(jpeg) = encoder.encode_raw(
                                 &raw.pixels,
                                 raw.width,

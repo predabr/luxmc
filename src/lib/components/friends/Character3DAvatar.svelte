@@ -140,9 +140,17 @@
 		}
 	});
 
+	const hasCustomPortrait = $derived(
+		Boolean(
+			avatarUrl &&
+				!avatarUrl.includes("mc-heads.net/avatar/") &&
+				!avatarUrl.includes("minotar.net/") &&
+				!avatarUrl.includes("crafatar.com/avatars/")
+		)
+	);
+
 	const headSrc = $derived.by(() => {
 		const encoded = encodeURIComponent(username || "Steve");
-		const hasCustomPortrait = Boolean(avatarUrl && !avatarUrl.includes("mc-heads.net/avatar/") && !avatarUrl.includes("minotar.net/"));
 		if (headFallback === 0 && hasCustomPortrait && avatarUrl) return avatarUrl;
 		if (headFallback === 0 && remoteHeadDataUrl) return remoteHeadDataUrl;
 		if (headFallback === 0 && avatarUrl) return avatarUrl;
@@ -182,7 +190,7 @@
 				decoding="async"
 				loading="lazy"
 				referrerpolicy="no-referrer"
-				class="h-full w-full object-cover [image-rendering:pixelated] {status === 'offline' ? 'opacity-75' : ''}"
+				class="h-full w-full object-cover {hasCustomPortrait && headFallback === 0 ? '[image-rendering:auto]' : '[image-rendering:pixelated]'} {status === 'offline' ? 'opacity-75' : ''}"
 				onerror={() => {
 					if (headFallback < 3) headFallback = Math.max(headFallback + 1, avatarUrl ? 1 : 2);
 				}}

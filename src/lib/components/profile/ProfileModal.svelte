@@ -570,6 +570,7 @@
 				profileStyle: normalizeStyle(draftStyle)
 			});
 			await friendsState.refreshProfile();
+			void friendsState.refresh().catch(() => {});
 			await friendsState.refresh();
 			syncDraftFromProfile();
 			toast(labelOr("profileStudio.saved", "Perfil atualizado."), "success");
