@@ -435,11 +435,14 @@ function hasAnyRelayOnlyPeer(): boolean {
 	return false;
 }
 
-// Always mirror lightweight speech PCM over the relay whenever any peer is in the room so
-// Linux WebKitGTK (whose hidden <audio> WebRTC sink is silent on PipeWire/Wayland) always
-// receives crisp audible voice from Windows peers even after WebRTC ICE connects.
+// Mirror lightweight speech PCM over the persistent WebSocket relay whenever open;
+// when falling back to HTTP polling (proxies that block WS), ONLY relay for peers that are not P2P-connected
+// so we never flood Cloudflare Workers / portal HTTP rate limits.
 function hasAnyRelayAudioPeer(): boolean {
-	return relayPeers.size > 0;
+	if (relaySocket && relaySocket.readyState === WebSocket.OPEN) {
+		return relayPeers.size > 0;
+	}
+	return hasAnyRelayOnlyPeer();
 }
 
 function downsampleToInt16(input: Float32Array, fromRate: number, toRate: number): Int16Array {
@@ -1127,6 +1130,18 @@ function stopHttpVoiceRelay() {
 
 async function httpRelayTick() {
 	if (!httpRelayActive || httpRelayInFlight || !active || !roomId || !friendsState.accountId) return;
+	// If all room peers are already connected via WebRTC P2P, stay completely silent on HTTP
+	// (avoids burning Cloudflare Workers / portal request quotas).
+	const p2pCoversAll = participants.length > 0 && !hasAnyRelayOnlyPeer();
+	if (p2pCoversAll) {
+		httpRelayAudioChunks = [];
+		httpRelayScreenAudioChunks = [];
+		httpRelayPendingScreen = null;
+		httpRelayTimer = setTimeout(() => {
+			void httpRelayTick();
+		}, 5000);
+		return;
+	}
 	httpRelayInFlight = true;
 	try {
 		let audioB64: string | undefined;
@@ -1161,7 +1176,7 @@ async function httpRelayTick() {
 			httpRelayAudioChunks = [];
 			httpRelayScreenAudioChunks = [];
 		}
-		const screenB64 = hasAnyRelayOnlyPeer() && httpRelayPendingScreen ? httpRelayPendingScreen : undefined;
+		// Never pump screen frames over HTTP polling (screen sharing uses WebRTC P2P / TURN or WebSocket).
 		httpRelayPendingScreen = null;
 		const screenStop = httpRelayPendingScreenStop || undefined;
 		httpRelayPendingScreenStop = false;
@@ -1170,7 +1185,6 @@ async function httpRelayTick() {
 			roomId,
 			seq: httpRelaySeq,
 			audio: audioB64,
-			screen: screenB64,
 			screenStop
 		});
 		httpRelayFailures = 0;
@@ -1216,8 +1230,8 @@ async function httpRelayTick() {
 	} finally {
 		httpRelayInFlight = false;
 		if (httpRelayActive && active && roomId) {
-			const hasActiveRemoteScreen = Object.keys(remoteScreenFrameUrls).length > 0 || participants.some((p) => p.screenSharing);
-			const nextDelay = screenSharing || httpRelayPendingScreen || hasActiveRemoteScreen ? 18 : httpRelayAudioChunks.length > 0 ? 30 : 65;
+			const errBackoff = httpRelayFailures > 0 ? Math.min(15000, 1500 * Math.pow(2, Math.min(httpRelayFailures - 1, 4))) : 0;
+			const nextDelay = errBackoff || (httpRelayAudioChunks.length > 0 ? 250 : hasAnyRelayOnlyPeer() ? 650 : 2500);
 			httpRelayTimer = setTimeout(() => {
 				void httpRelayTick();
 			}, nextDelay);
@@ -2985,8 +2999,9 @@ async function pollSignals() {
 	}
 	if (pollingRunning) {
 		const hidden = typeof document !== "undefined" && document.hidden;
-		const backoff = pollFailures > 0 ? Math.min(12000, 2500 * Math.min(pollFailures, 4)) : 0;
-		const delay = backoff || (active ? 1100 : hidden ? 6000 : 2500);
+		const backoff = pollFailures > 0 ? Math.min(30000, 3000 * Math.min(pollFailures, 6)) : 0;
+		const allP2PConnected = active && participants.length > 0 && participants.every((p) => isPeerP2PConnected(p.id));
+		const delay = backoff || (active ? (allP2PConnected ? 4500 : 1800) : hidden ? 30000 : 10000);
 		pollTimer = setTimeout(() => void pollSignals(), delay);
 	}
 }
