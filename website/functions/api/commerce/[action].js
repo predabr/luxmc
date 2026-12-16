@@ -33,7 +33,7 @@ async function onRequest({ request, env, params, waitUntil }) {
       const tokenHash = await digest(token);
       const age = isOwnerIdentity(env.OWNER_SOCIAL_ID, ticket.social_id) ? 900 : 3600;
       const config = await db.prepare("SELECT owner_password_hash FROM lux_commerce_config WHERE id = 1").first();
-      const initialVerifiedAt = isOwnerIdentity(env.OWNER_SOCIAL_ID, ticket.social_id) && !config?.owner_password_hash ? now : null;
+      const initialVerifiedAt = isOwnerIdentity(env.OWNER_SOCIAL_ID, ticket.social_id) && !config?.owner_password_hash ? now : 0;
       const results = await db.batch([
         db.prepare("INSERT INTO lux_commerce_sessions(token_hash, social_id, expires_at, verified_at, created_at, last_activity_at) SELECT ?, social_id, ?, ?, ?, ? FROM lux_commerce_tickets WHERE token_hash = ? AND expires_at > ?").bind(tokenHash, now + age, initialVerifiedAt, now, now, hash, now),
         db.prepare("DELETE FROM lux_commerce_tickets WHERE token_hash = ?").bind(hash)
