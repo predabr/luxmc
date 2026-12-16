@@ -91,7 +91,7 @@ beforeEach(() => {
 });
 
 describe("InstanceCard", () => {
-	it("renders crisp eager artwork at full opacity and removes loader watermarks in grid view", () => {
+	it("renders crisp lazy artwork at full opacity and removes loader watermarks in grid view", () => {
 		const { container } = render(InstanceCard, {
 			profile: sampleProfile,
 			viewMode: "grid",
@@ -106,7 +106,7 @@ describe("InstanceCard", () => {
 		const images = Array.from(container.querySelectorAll("img"));
 		expect(images.length).toBeGreaterThan(0);
 		for (const img of images) {
-			expect(img.getAttribute("loading")).toBe("eager");
+			expect(img.getAttribute("loading")).toBe("lazy");
 			expect(img.getAttribute("decoding")).toBe("async");
 			expect(img.className).not.toContain("[image-rendering:pixelated]");
 		}

@@ -121,18 +121,21 @@ describe("ModCard & ModCardList", () => {
 		expect(onOpenDetails).not.toHaveBeenCalled();
 	});
 
-	it("renders secondary disabled state when item is already installed", () => {
+	it("keeps the install action available for another destination when item is already installed", async () => {
+		const onInstall = vi.fn();
 		const { container } = render(ModCardList, {
 			item: sampleModpack,
 			contentType: "Modpack",
 			isInstalled: true,
 			onOpenDetails: vi.fn(),
-			onInstall: vi.fn()
+			onInstall
 		});
 
 		const installBtn = container.querySelector(".catalog-install") as HTMLButtonElement;
-		expect(installBtn.disabled).toBe(true);
+		expect(installBtn.disabled).toBe(false);
 		expect(installBtn.className).toContain("launcher-button--secondary");
-		expect(installBtn.getAttribute("aria-label")).toBe("Instalado: Fabulously Optimized");
+		expect(installBtn.getAttribute("aria-label")).toBe("Instalado aqui · escolher outro destino: Fabulously Optimized");
+		await fireEvent.click(installBtn);
+		expect(onInstall).toHaveBeenCalledWith(sampleModpack);
 	});
 });
