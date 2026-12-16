@@ -34,7 +34,7 @@
 
 <script lang="ts">
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
-	import { Download, Users, Loader2, Check, Box, PackagePlus, Heart, Info } from "lucide-svelte";
+	import { Download, Users, Loader2, Check, Box, PackagePlus, Heart, Info, RefreshCw, Plus } from "lucide-svelte";
 	import LazyImage from "$lib/components/ui/LazyImage.svelte";
 	import SourceBadge from "./SourceBadge.svelte";
     import LoaderBadge from "$lib/components/instances/LoaderBadge.svelte";
@@ -49,11 +49,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		item,
 		isInstalling = false,
 		isInstalled = false,
+		updateAvailable = false,
+		isUpdating = false,
 		contentType = "Mod",
 		presentation = "square",
 		cardSize = "grid",
 		onOpenDetails,
 		onInstall,
+		onUpdate,
 		interactive = false,
 		isDragging = false,
 		onCatalogDragStart,
@@ -65,11 +68,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		item: ModSearchResultItem;
 		isInstalling?: boolean;
 		isInstalled?: boolean;
+		updateAvailable?: boolean;
+		isUpdating?: boolean;
 		contentType?: string;
 		presentation?: "square" | "row";
 		cardSize?: "grid" | "compact" | "large" | "interactive";
 		onOpenDetails: (item: ModSearchResultItem) => void;
 		onInstall: (item: ModSearchResultItem) => void;
+		onUpdate?: (item: ModSearchResultItem) => void;
 		interactive?: boolean;
 		isDragging?: boolean;
 		onCatalogDragStart?: (event: DragEvent) => void;
@@ -263,13 +269,18 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		<div class="mt-auto flex shrink-0 items-center justify-between gap-2 border-t border-border pt-3">
 			<button
 				type="button"
-				class={button({ variant: isInstalled ? "secondary" : "primary", size: "sm", class: "catalog-install relative z-10" })}
-				onclick={(e) => { e.stopPropagation(); installItem(); }}
-				disabled={isInstalling || isInstalled}
-				aria-label={`${isInstalled ? uiText("mods.installed") : uiText("mods.install")}: ${item.title}`}
+				class={button({ variant: updateAvailable ? "primary" : isInstalled ? "secondary" : "primary", size: "sm", class: "catalog-install relative z-10" })}
+				onclick={(e) => { e.stopPropagation(); updateAvailable ? onUpdate?.(item) : installItem(); }}
+				disabled={isInstalling || isUpdating}
+				aria-label={`${updateAvailable ? uiText("contentInstall.update") : isInstalled ? uiText("contentInstall.chooseAnotherTarget") : uiText("mods.install")}: ${item.title}`}
 			>
-				{#if isInstalling}<Loader2 class="h-3.5 w-3.5 animate-spin" />{uiText("ui.f4200333ccfd750e")}{:else if isInstalled}<Check class="h-3.5 w-3.5 text-success" />{uiText("mods.installed")}{:else if isModpack}<PackagePlus class="h-3.5 w-3.5" />{uiText("catalogDesign.installPack")}{:else}<Download class="h-3.5 w-3.5" />{uiText("mods.install")}{/if}
+				{#if isInstalling || isUpdating}<Loader2 class="h-3.5 w-3.5 animate-spin" />{uiText("ui.f4200333ccfd750e")}{:else if updateAvailable}<RefreshCw class="h-3.5 w-3.5" />{uiText("contentInstall.update")}{:else if isInstalled}<Check class="h-3.5 w-3.5 text-success" /><span class="max-w-36 truncate">{uiText("contentInstall.chooseAnotherTarget")}</span>{:else if isModpack}<PackagePlus class="h-3.5 w-3.5" />{uiText("catalogDesign.installPack")}{:else}<Download class="h-3.5 w-3.5" />{uiText("mods.install")}{/if}
 			</button>
+			{#if updateAvailable && isInstalled}
+				<button type="button" class="details-btn" title={uiText("contentInstall.chooseAnotherTarget")} aria-label={uiText("contentInstall.chooseAnotherTarget")} onclick={(e) => { e.stopPropagation(); installItem(); }}>
+					<Plus class="h-3.5 w-3.5" />
+				</button>
+			{/if}
 			<button
 				type="button"
 				class="details-btn"

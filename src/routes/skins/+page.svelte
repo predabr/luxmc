@@ -826,10 +826,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					<p class="studio-eyebrow">{uiText("skinsStudio.preview")}</p>
 					<p class="mt-0.5 truncate text-sm font-semibold text-fg">{selectedSkinNick || username}</p>
 				</div>
-				<div class="flex items-center gap-1.5">
-					<span class="studio-pill">{skinType === "alex" ? "Alex" : "Steve"}</span>
-					<span class="studio-pill">3D</span>
-				</div>
 			</div>
 
 			<div class="skin-preview-stage relative flex h-[400px] w-full flex-col items-center justify-center overflow-hidden">
@@ -867,7 +863,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						<Move class="h-3 w-3 text-brand-400/80" />
 						<span>{uiText("ui.7d6a6d773e0cd710")}</span>
 					</span>
-					<span class="rounded-md bg-fg/[0.05] px-1.5 py-0.5 text-[10px] font-medium text-fg-subtle">60 FPS</span>
 				</div>
 
 				<div class="studio-control-dock grid w-full grid-cols-4 gap-1 p-1" role="group" aria-label="Animação">

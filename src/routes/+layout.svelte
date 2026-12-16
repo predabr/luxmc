@@ -36,7 +36,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { publicProfile } from '$lib/stores/publicProfile.svelte';
     let publicProfileLoaded=$state(false);
     function loadPublicProfile() {return import('$lib/components/friends/PublicProfileModal.svelte').then(module=>{publicProfileLoaded=true;return module;});}
-	import BedrockDownloadStatus from "$lib/components/instances/BedrockDownloadStatus.svelte";
     import ModpackUpdateStatus from "$lib/components/mods/ModpackUpdateStatus.svelte";
     import RoomPreparationStatus from "$lib/components/friends/RoomPreparationStatus.svelte";
     import Toasts from "$lib/components/ui/Toasts.svelte";
@@ -296,6 +295,29 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let showSplash = $state(true);
 	let showGithubStarModal = $state(false);
 	let showDiscordInviteModal = $state(false);
+	let showOnboarding = $state(false);
+	let onboardingImport: Promise<typeof import("$lib/components/ui/OnboardingModal.svelte")> | null = null;
+
+	function loadOnboarding() {
+		onboardingImport ??= import("$lib/components/ui/OnboardingModal.svelte");
+		return onboardingImport;
+	}
+
+	function showPostOnboardingPrompt() {
+		try {
+			if (localStorage.getItem("luxmc_discord_invite_prompt_seen_v1") !== "1") {
+				showDiscordInviteModal = true;
+			} else if (localStorage.getItem("luxmc_github_star_prompt_seen_v2") !== "1") {
+				showGithubStarModal = true;
+			}
+		} catch {}
+	}
+
+	function finishOnboarding() {
+		showOnboarding = false;
+		try { localStorage.setItem("luxmc_onboarding_completed_v1", "1"); } catch {}
+		showPostOnboardingPrompt();
+	}
 
 	function handleCutsceneComplete() {
 		showSplash = false;
@@ -305,11 +327,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				import.meta.env.MODE === "browser-test" ||
 				(typeof navigator !== "undefined" && Boolean(navigator.webdriver));
 			if (isAutomatedTest) return;
-			if (localStorage.getItem("luxmc_discord_invite_prompt_seen_v1") !== "1") {
-				showDiscordInviteModal = true;
-			} else if (localStorage.getItem("luxmc_github_star_prompt_seen_v2") !== "1") {
-				showGithubStarModal = true;
-			}
+			if (localStorage.getItem("luxmc_onboarding_completed_v1") !== "1") showOnboarding = true;
+			else showPostOnboardingPrompt();
 		} catch {}
 	}
 
@@ -1184,6 +1203,17 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     <ProfileModal onClose={() => (appState.showProfileModal = false)} />
 {/if}
 <SettingsModal />
+{#if showOnboarding}
+	{#await loadOnboarding()}
+		<div class="fixed inset-0 z-40 grid place-items-center bg-bg-overlay/70 text-sm text-fg-muted" role="status">Preparando configuração inicial…</div>
+	{:then onboarding}
+		<onboarding.default onComplete={finishOnboarding} />
+	{:catch}
+		<div class="fixed inset-0 z-40 grid place-items-center bg-bg-overlay/80 p-6" role="alert">
+			<div class="rounded-2xl border border-fg/10 bg-bg-elevated p-6 text-sm text-fg">Não foi possível abrir a configuração inicial. <button type="button" class="ml-2 font-bold text-brand-300" onclick={finishOnboarding}>Continuar</button></div>
+		</div>
+	{/await}
+{/if}
 <DiscordInviteModal open={showDiscordInviteModal} onClose={handleDiscordInviteClose} />
 <GithubStarModal open={showGithubStarModal} onClose={() => (showGithubStarModal = false)} />
 
@@ -1201,6 +1231,5 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 </ErrorBoundary>
 
 <ModpackUpdateStatus />
-<BedrockDownloadStatus />
 <RoomPreparationStatus />
 

@@ -14,6 +14,7 @@ import { account } from "$lib/stores/account.svelte";
 import { appState } from "$lib/stores/app.svelte";
 import { toast } from "$lib/stores/toasts.svelte";
 import { getMediaServerPort, getMediaServerToken, hideSharingIndicator, listCaptureSources, type CaptureSource } from "$lib/api/screenCapture";
+import { audioOutputDevices, setAudioOutputDevice } from "$lib/api/audio";
 import { createKrispPipeline, type NoiseSuppressionMode, type NoiseSuppressorHandle } from "$lib/utils/noiseSuppressor";
 export type { NoiseSuppressionMode };
 
@@ -150,6 +151,9 @@ let signalingNotice = $state("");
 let remoteSignalingAvailable = $state(true);
 let audioDevices = $state<Array<{ deviceId: string; label: string }>>([]);
 let outputDevices = $state<Array<{ deviceId: string; label: string }>>([]);
+let outputDeviceError = $state("");
+let outputDeviceStatus = $state("");
+let lastNativeOutputRouteAttemptAt = 0;
 let micTestActive = $state(false);
 let pttPressed = $state(false);
 let micTestSource: MediaStreamAudioSourceNode | null = null;
@@ -439,6 +443,11 @@ function hasAnyRelayOnlyPeer(): boolean {
 // when falling back to HTTP polling (proxies that block WS), ONLY relay for peers that are not P2P-connected
 // so we never flood Cloudflare Workers / portal HTTP rate limits.
 function hasAnyRelayAudioPeer(): boolean {
+	// On Linux WebKitGTK the WebRTC <audio> sink is silent on PipeWire, so voice must always
+	// be relayed even for peers that are P2P-connected.
+	if (isLinuxWebKitEnv()) {
+		return relayPeers.size > 0;
+	}
 	if (relaySocket && relaySocket.readyState === WebSocket.OPEN) {
 		return relayPeers.size > 0;
 	}
@@ -852,6 +861,7 @@ function playRelayScreenAudio(peerId: string, pcmBytes: Uint8Array) {
 	}
 	gain.gain.value = effectiveScreenAudioGain(peerId);
 	source.connect(gain);
+	routeNativeOutputWhenActive();
 	source.onended = () => {
 		try { source.disconnect(); } catch {}
 	};
@@ -944,6 +954,7 @@ function playRelayAudio(peerId: string, pcmBytes: Uint8Array) {
 	const vol = peer?.volume ?? savedPeerVolumes[peerId] ?? 100;
 	gain.gain.value = deafened ? 0 : Math.min(2, vol / 100);
 	source.connect(gain);
+	routeNativeOutputWhenActive();
 	source.onended = () => {
 		try { source.disconnect(); } catch {}
 	};
@@ -1132,7 +1143,7 @@ async function httpRelayTick() {
 	if (!httpRelayActive || httpRelayInFlight || !active || !roomId || !friendsState.accountId) return;
 	// If all room peers are already connected via WebRTC P2P, stay completely silent on HTTP
 	// (avoids burning Cloudflare Workers / portal request quotas).
-	const p2pCoversAll = participants.length > 0 && !hasAnyRelayOnlyPeer();
+	const p2pCoversAll = !isLinuxWebKitEnv() && participants.length > 0 && !hasAnyRelayOnlyPeer();
 	if (p2pCoversAll) {
 		httpRelayAudioChunks = [];
 		httpRelayScreenAudioChunks = [];
@@ -1473,6 +1484,14 @@ function ensurePlaybackAudioContext(): AudioContext | null {
 	if (!playbackAudioContext || playbackAudioContext.state === "closed") {
 		const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
 		if (Ctx) playbackAudioContext = new Ctx({ latencyHint: "interactive" });
+		if (playbackAudioContext && audioSettings.outputDeviceId) {
+			void applyOutputDevice(audioSettings.outputDeviceId)
+				.then((routed) => {
+					outputDeviceError = "";
+					outputDeviceStatus = routed === 0 ? "A saída será ativada quando o áudio começar." : "";
+				})
+				.catch((error) => { outputDeviceError = String(error); });
+		}
 	}
 	if (playbackAudioContext && playbackAudioContext.state === "suspended") {
 		void playbackAudioContext.resume().catch(() => {});
@@ -1635,24 +1654,53 @@ function ensurePttListeners() {
 
 async function applyOutputDevice(deviceId: string) {
 	const sinkId = deviceId || "";
+	if (isLinuxWebKitEnv()) {
+		const route = await setAudioOutputDevice(sinkId);
+		return route.routedInputs;
+	}
+	let applied = false;
+	if (playbackAudioContext) {
+		const ctx = playbackAudioContext as AudioContext & { setSinkId?: (id: string) => Promise<void> };
+		if (typeof ctx.setSinkId === "function") {
+			await ctx.setSinkId(sinkId);
+			applied = true;
+		} else if (deviceId) {
+			throw new Error("Este runtime não permite direcionar o áudio de voz para uma saída específica.");
+		}
+	}
 	for (const audio of remoteAudioElements.values()) {
 		const el = audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
 		if (typeof el.setSinkId === "function") {
-			try { await el.setSinkId(sinkId); } catch {}
+			await el.setSinkId(sinkId);
+			applied = true;
 		}
 	}
 	for (const audio of remoteScreenAudioElements.values()) {
 		const el = audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
 		if (typeof el.setSinkId === "function") {
-			try { await el.setSinkId(sinkId); } catch {}
+			await el.setSinkId(sinkId);
+			applied = true;
 		}
 	}
-	if (playbackAudioContext) {
-		const ctx = playbackAudioContext as AudioContext & { setSinkId?: (id: string) => Promise<void> };
-		if (typeof ctx.setSinkId === "function") {
-			try { await ctx.setSinkId(sinkId); } catch {}
-		}
+	if (deviceId && !applied) {
+		throw new Error("Este runtime não permite direcionar o áudio de voz para uma saída específica.");
 	}
+	return null;
+}
+
+function routeNativeOutputWhenActive() {
+	if (!isLinuxWebKitEnv() || !audioSettings.outputDeviceId) return;
+	const now = Date.now();
+	if (now - lastNativeOutputRouteAttemptAt < 2000) return;
+	lastNativeOutputRouteAttemptAt = now;
+	void applyOutputDevice(audioSettings.outputDeviceId)
+		.then((routed) => {
+			if (routed) {
+				outputDeviceError = "";
+				outputDeviceStatus = "Saída de áudio ativa.";
+			}
+		})
+		.catch((error) => { outputDeviceError = String(error); });
 }
 
 function stopMicTestInternal() {
@@ -1699,22 +1747,29 @@ async function applySenderQualityParams(pc: RTCPeerConnection) {
 }
 
 async function refreshAudioDevices() {
-	if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) return;
-	try {
-		const list = await navigator.mediaDevices.enumerateDevices();
-		audioDevices = list
-			.filter((d) => d.kind === "audioinput")
-			.map((d, idx) => ({
-				deviceId: d.deviceId,
-				label: d.label || `Microfone ${idx + 1}`
-			}));
-		outputDevices = list
-			.filter((d) => d.kind === "audiooutput")
-			.map((d, idx) => ({
-				deviceId: d.deviceId,
-				label: d.label || `Saída de áudio ${idx + 1}`
-			}));
-	} catch {}
+	if (typeof navigator === "undefined") return;
+	let devices: MediaDeviceInfo[] = [];
+	if (navigator.mediaDevices?.enumerateDevices) {
+		try {
+			devices = await navigator.mediaDevices.enumerateDevices();
+		} catch {}
+	}
+	audioDevices = devices
+		.filter((device) => device.kind === "audioinput")
+		.map((device, index) => ({ deviceId: device.deviceId, label: device.label || `Microfone ${index + 1}` }));
+	if (isLinuxWebKitEnv()) {
+		try {
+			outputDevices = await audioOutputDevices();
+			outputDeviceError = "";
+		} catch (error) {
+			outputDevices = [];
+			outputDeviceError = `Não foi possível listar as saídas do PipeWire: ${String(error)}`;
+		}
+		return;
+	}
+	outputDevices = devices
+		.filter((device) => device.kind === "audiooutput")
+		.map((device, index) => ({ deviceId: device.deviceId, label: device.label || `Saída de áudio ${index + 1}` }));
 }
 
 function startAudioMeter() {
@@ -2543,6 +2598,7 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 								: Math.min(2, (currentPeer?.volume ?? 100) / 100);
 						src.connect(gain);
 						gain.connect(pCtx.destination);
+							routeNativeOutputWhenActive();
 						remoteSourceNodes.set(trackKey, src);
 						remoteGainNodes.set(trackKey, gain);
 						// Avoid double playback while WebAudio sink is active
@@ -3043,6 +3099,8 @@ export const voiceChat = {
 	get audioSettings() { return audioSettings; },
 	get audioDevices() { return audioDevices; },
 	get outputDevices() { return outputDevices; },
+	get outputDeviceError() { return outputDeviceError; },
+	get outputDeviceStatus() { return outputDeviceStatus; },
 	get micTestActive() { return micTestActive; },
 	get pttPressed() { return pttPressed; },
 	get activeStreamStats() { return activeStreamStats; },
@@ -3269,6 +3327,44 @@ export const voiceChat = {
 		}
 	},
 
+	async testOutputDevice() {
+		const ctx = ensurePlaybackAudioContext();
+		if (!ctx) {
+			outputDeviceError = "O teste de áudio não está disponível neste ambiente.";
+			outputDeviceStatus = "";
+			return;
+		}
+		try {
+			outputDeviceError = "";
+			outputDeviceStatus = "";
+			if (!isLinuxWebKitEnv()) await applyOutputDevice(audioSettings.outputDeviceId);
+			if (ctx.state === "suspended") await ctx.resume();
+			let routedBeforeTest = false;
+			if (isLinuxWebKitEnv()) routedBeforeTest = Boolean(await applyOutputDevice(audioSettings.outputDeviceId));
+			const oscillator = ctx.createOscillator();
+			const gain = ctx.createGain();
+			oscillator.type = "sine";
+			oscillator.frequency.value = 660;
+			gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+			gain.gain.exponentialRampToValueAtTime(0.08, ctx.currentTime + 0.02);
+			gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.45);
+			oscillator.connect(gain);
+			gain.connect(ctx.destination);
+			oscillator.start();
+			oscillator.stop(ctx.currentTime + 0.46);
+			if (isLinuxWebKitEnv() && !routedBeforeTest) {
+				await new Promise((resolve) => setTimeout(resolve, 70));
+				const routed = await applyOutputDevice(audioSettings.outputDeviceId);
+				if (!routed) throw new Error("O fluxo de áudio do launcher não apareceu no PipeWire. Tente novamente com uma sala de voz ativa.");
+			}
+			outputDeviceError = "";
+			outputDeviceStatus = `Teste enviado para ${outputDevices.find((device) => device.deviceId === audioSettings.outputDeviceId)?.label || "a saída padrão"}.`;
+		} catch (error) {
+			outputDeviceError = String(error);
+			outputDeviceStatus = "";
+		}
+	},
+
 	stopMicTest() {
 		stopMicTestInternal();
 	},
@@ -3291,7 +3387,14 @@ export const voiceChat = {
 			syncMicTrackEnabled();
 		}
 		if (outputChanged) {
-			await applyOutputDevice(audioSettings.outputDeviceId);
+			outputDeviceError = "";
+			outputDeviceStatus = "";
+			try {
+				const routed = await applyOutputDevice(audioSettings.outputDeviceId);
+				if (isLinuxWebKitEnv() && routed === 0) outputDeviceStatus = "A saída será aplicada assim que o áudio da sala começar.";
+			} catch (error) {
+				outputDeviceError = String(error);
+			}
 		}
 		if (krispChanged && !krispToggledOnOff && krispHandle) {
 			krispHandle.setMode(audioSettings.krispMode);

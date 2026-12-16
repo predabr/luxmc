@@ -1,9 +1,25 @@
 <script lang="ts">
 	import InstanceCard from "./InstanceCard.svelte";
+	import CatalogResults from "$lib/components/mods/CatalogResults.svelte";
 	import type { Profile } from "$lib/stores/profiles.svelte";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
 
 	const { t } = useTranslation();
+	let container = $state<HTMLDivElement | null>(null);
+	let columns = $state(1);
+
+	$effect(() => {
+		const element = container;
+		const mode = viewMode;
+		if (!element) return;
+		const update = () => {
+			columns = mode === "list" ? 1 : element.clientWidth >= 1024 ? 3 : element.clientWidth >= 640 ? 2 : 1;
+		};
+		update();
+		const observer = new ResizeObserver(update);
+		observer.observe(element);
+		return () => observer.disconnect();
+	});
 
 	interface Props {
 		instances: Profile[];
@@ -58,6 +74,33 @@
 	}: Props = $props();
 </script>
 
+{#snippet instanceCard(p: Profile, mode: "grid" | "list")}
+	<InstanceCard
+		profile={p}
+		isActive={activeId === p.id}
+		tagColor={instanceColors[p.id]}
+		{colorOptions}
+		{getIconSrc}
+		{formatTimeAgo}
+		{formatBytes}
+		{selectionMode}
+		isSelected={selectedIds.has(p.id)}
+		{launchingInstanceId}
+		{navigatingInstanceId}
+		{onSelect}
+		{onToggleSelect}
+		{onQuickPlay}
+		{onEdit}
+		{onOpenFolder}
+		{onDelete}
+		{onDuplicate}
+		{onScreenshots}
+		{onNotes}
+		{onHealthCheck}
+		viewMode={mode}
+	/>
+{/snippet}
+
 {#if instances.length === 0}
 	<div class="flex flex-col items-center gap-3 rounded-md border border-dashed border-fg/14 bg-bg/35 py-12 text-center">
 		<div class="relative mb-1">
@@ -71,62 +114,12 @@
 			{/if}
 		</p>
 	</div>
-{:else if viewMode === "grid"}
-	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-		{#each instances as p (p.id)}
-			<InstanceCard
-				profile={p}
-				isActive={activeId === p.id}
-				tagColor={instanceColors[p.id]}
-				{colorOptions}
-				{getIconSrc}
-				{formatTimeAgo}
-				{formatBytes}
-				{selectionMode}
-				isSelected={selectedIds.has(p.id)}
-				{launchingInstanceId}
-				{navigatingInstanceId}
-				{onSelect}
-				{onToggleSelect}
-				{onQuickPlay}
-				{onEdit}
-				{onOpenFolder}
-				{onDelete}
-				{onDuplicate}
-				{onScreenshots}
-				{onNotes}
-				{onHealthCheck}
-				viewMode="grid"
-			/>
-		{/each}
-	</div>
 {:else}
-	<div class="flex flex-col gap-2.5">
-		{#each instances as p (p.id)}
-			<InstanceCard
-				profile={p}
-				isActive={activeId === p.id}
-				tagColor={instanceColors[p.id]}
-				{colorOptions}
-				{getIconSrc}
-				{formatTimeAgo}
-				{formatBytes}
-				{selectionMode}
-				isSelected={selectedIds.has(p.id)}
-				{launchingInstanceId}
-				{navigatingInstanceId}
-				{onSelect}
-				{onToggleSelect}
-				{onQuickPlay}
-				{onEdit}
-				{onOpenFolder}
-				{onDelete}
-				{onDuplicate}
-				{onScreenshots}
-				{onNotes}
-				{onHealthCheck}
-				viewMode="list"
-			/>
-		{/each}
+	<div bind:this={container} class="w-full">
+		<CatalogResults items={instances} columns={viewMode === "grid" ? columns : 1} layout={viewMode === "grid" ? "grid" : "rows"} rowHeight={340} listRowHeight={128}>
+			{#snippet children(p)}
+				{@render instanceCard(p, viewMode)}
+			{/snippet}
+		</CatalogResults>
 	</div>
 {/if}

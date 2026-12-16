@@ -39,7 +39,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	} from "lucide-svelte";
 	import { storageFullReport, storageClearLogs, storageClearCache, storageOptimize, storageOpenPath, storageDeleteInstance } from "$lib/api/system";
     import { storageActivity } from "$lib/stores/storageActivity.svelte";
-	import { bedrock } from "$lib/stores/bedrock.svelte";
 	import { settingsSetConcurrentDownloads } from "$lib/api/settings";
 	import type { InstanceStorageInfo } from "$lib/api/types";
 	import { profiles } from "$lib/stores/profiles.svelte";
@@ -709,7 +708,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		try {
 			await storageDeleteInstance(inst.id);
 			profiles.remove(inst.id);
-			if (inst.loader === "bedrock") await bedrock.refresh();
 			confirmingDeleteInstance = null;
 			await loadStorageReport(true);
 		} catch (e) {
@@ -2260,8 +2258,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						<AlertCircle class="h-5 w-5" />
 					</div>
 					<div>
-						<h3 class="text-base font-bold text-fg">{confirmingDeleteInstance.loader === "bedrock" ? "Remover vínculo Bedrock" : uiText("ui.91d84bee8890761b")}</h3>
-						<p class="text-xs text-fg-muted">{confirmingDeleteInstance.loader === "bedrock" ? "Os mundos e arquivos permanecem no provedor. Esta ação não libera espaço no disco." : uiText("ui.c7842b815f11bb3e")}</p>
+						<h3 class="text-base font-bold text-fg">{uiText("ui.91d84bee8890761b")}</h3>
+						<p class="text-xs text-fg-muted">{uiText("ui.c7842b815f11bb3e")}</p>
 					</div>
 				</div>
 
@@ -2299,7 +2297,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							<span>{uiText("ui.abba6d98c1f6fc8f")}</span>
 						{:else}
 							<Trash2 class="h-3.5 w-3.5" />
-							<span>{confirmingDeleteInstance.loader === "bedrock" ? "Remover vínculo" : uiText("ui.6930e70bb14980df")}</span>
+							<span>{uiText("ui.6930e70bb14980df")}</span>
 						{/if}
 					</button>
 				</div>

@@ -112,7 +112,7 @@ pub async fn fetch_versions(
 }
 
 async fn fetch_versions_from(http: &reqwest::Client, mc_version: &str, promotions_url: &str, metadata_url: &str) -> AppResult<Vec<LoaderVersion>> {
-    let ttl = std::time::Duration::from_secs(1800);
+    let ttl = std::time::Duration::from_secs(300);
     let mut versions = Vec::new();
     let mut seen = std::collections::HashSet::new();
 

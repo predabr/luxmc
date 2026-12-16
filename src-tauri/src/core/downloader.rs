@@ -799,6 +799,43 @@ impl DownloadManager {
         true
     }
 
+    pub async fn fast_validate_assets(&self, detail: &VersionDetail) -> bool {
+        let assets_dir = self.assets_dir();
+        let detail = detail.clone();
+        tokio::task::spawn_blocking(move || Self::fast_validate_assets_at(&assets_dir, &detail))
+            .await
+            .unwrap_or(false)
+    }
+
+    fn fast_validate_assets_at(assets_dir: &std::path::Path, detail: &VersionDetail) -> bool {
+        let Some(asset_index) = detail.asset_index.as_ref() else {
+            return true;
+        };
+        let index_path = assets_dir.join("indexes").join(format!("{}.json", asset_index.id));
+        let Ok(bytes) = std::fs::read(index_path) else {
+            return false;
+        };
+        let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+            return false;
+        };
+        let Some(objects) = value.get("objects").and_then(serde_json::Value::as_object) else {
+            return false;
+        };
+        objects.values().all(|object| {
+            let Some(hash) = object.get("hash").and_then(serde_json::Value::as_str) else {
+                return false;
+            };
+            if hash.len() < 2 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                return false;
+            }
+            let path = assets_dir.join("objects").join(&hash[..2]).join(hash);
+            let Some(size) = object.get("size").and_then(serde_json::Value::as_u64) else {
+                return path.is_file();
+            };
+            std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.len() == size)
+        })
+    }
+
     pub async fn validate_version(&self, detail: &VersionDetail) -> AppResult<()> {
         if let Some(ref downloads) = detail.downloads {
             let client_path = self

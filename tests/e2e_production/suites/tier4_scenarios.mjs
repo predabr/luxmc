@@ -136,48 +136,10 @@ export function buildTier4Tests(contextOptions = {}) {
 					assert.equal(calls[0].args?.input?.loader, 'quilt');
 					const newCard = app.page.locator('.instance-library-card').filter({ hasText: 'Journey Quilt 1.21.4' }).first();
 					await newCard.waitFor({ state: 'visible', timeout: 5000 });
-					assertZeroRuntimeErrors(app);
-				} finally {
-					await app.close();
-				}
-			}
-		},
-		{
-			id: 'S4-New-Bedrock-Instance-MSA',
-			tier: 4,
-			feature: 'F8',
-			features: ['F8', 'F9'],
-			name: 'Scenario 4: New Bedrock Instance flow -> MSA notice review -> channel switch -> install -> verify Ctrl+K',
-			fn: async (browser) => {
-				const app = await openAppPage(browser, { baseUrl, route: '/instances' });
-				try {
-					await app.page.locator('button').filter({ hasText: /Nova Instância|New Instance/i }).first().click();
-					const dialog = app.page.locator('[role="dialog"]').first();
-					await dialog.waitFor({ state: 'visible', timeout: 8000 });
-					await dialog.locator('button').filter({ hasText: /Bedrock Edition/i }).first().click();
-					await app.page.waitForTimeout(250);
-
-					const dialogText = await dialog.innerText();
-					assert.ok(/(?:conta.*microsoft.*obrigat|official microsoft account.*mandatory|microsoft account.*required|conta oficial da microsoft)/i.test(dialogText));
-
-					await dialog.getByRole('button', { name: /Preview/i }).click();
-					await app.page.waitForTimeout(150);
-					await dialog.locator('input[aria-label*="Buscar versão Bedrock"], input[aria-label*="Search Bedrock"]').first().fill('1.21.80.20');
-					await dialog.locator('[role="option"]').first().click();
-					await dialog.locator('input[aria-label*="Nome da instância Bedrock"], input[aria-label*="Bedrock instance"]').first().fill('Bedrock Preview Journey');
-					await dialog.locator('button').filter({ hasText: /Instalar versão|Install version/i }).first().click();
-					await app.page.waitForTimeout(300);
-
-					const calls = await getIpcCalls(app.page, 'bedrock_install');
-					assert.equal(calls.length, 1);
-					assert.equal(calls[0].args?.versionId, 'uwp-prev-1.21.80.20');
-
-					await app.page.keyboard.press('Escape');
-					await app.page.waitForTimeout(150);
-					await app.page.keyboard.press('Control+k');
-					const palette = app.page.locator('[role="dialog"]').first();
-					await palette.waitFor({ state: 'visible', timeout: 5000 });
-					assert.ok(/Bedrock Preview Journey|Bedrock Survival/i.test(await palette.innerText()));
+					const playButton = newCard.locator('button[aria-label^="Play "], button[aria-label^="Jogar "]').first();
+					await playButton.click();
+					await app.page.waitForFunction(() => window.__IPC_CALLS__.filter((call) => call.command === 'launch_game').length === 1);
+					assert.equal((await getIpcCalls(app.page, 'launch_game')).length, 1);
 					assertZeroRuntimeErrors(app);
 				} finally {
 					await app.close();

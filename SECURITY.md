@@ -10,6 +10,4 @@ Cookies do portal usam HttpOnly, Secure e SameSite. Operações de conta limitam
 
 Para comunicar uma vulnerabilidade, use a opção de relato privado na aba Security do repositório. Não publique credenciais ou detalhes que permitam explorar contas de usuários numa issue pública. Se o relato privado estiver indisponível, abra uma issue contendo somente um pedido de canal privado, sem os detalhes sensíveis.
 
-Os jogos, modpacks, bibliotecas e componentes de rede mantêm seus autores e licenças. A edição Bedrock instalada pelo Luxmc passa pela instalação do Windows; o launcher não substitui nem remove a verificação de licença da Microsoft.
-
-Alguns servidores Microsoft de pacotes antigos oferecem o conteúdo por HTTP. O catálogo e a resolução de metadados usam HTTPS; downloads tentam HTTPS primeiro e podem usar o endereço HTTP do mesmo servidor Microsoft. A identidade UWP é conferida antes da instalação e o Windows verifica a assinatura do pacote. Essa alternativa se limita aos pacotes Bedrock; o atualizador do Luxmc exige HTTPS e manifesto assinado.
+Os jogos, modpacks, bibliotecas e componentes de rede mantêm seus autores e licenças. Downloads e atualizações do launcher usam fontes verificadas e HTTPS.

@@ -174,6 +174,20 @@ export interface HealthCheckResult {
 	natives: boolean;
 	modsOk: boolean;
 	issues: string[];
+	offline: {
+		ready: boolean;
+		versionMetadata: boolean;
+		clientJar: boolean;
+		librariesCached: number;
+		librariesTotal: number;
+		assetIndex: boolean;
+		assetsCached: number;
+		assetsTotal: number;
+		java: boolean;
+		loaderProfile: boolean;
+		loaderLibrariesCached: number;
+		loaderLibrariesTotal: number;
+	};
 }
 
 export interface FileTreeEntry {

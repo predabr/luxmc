@@ -138,7 +138,6 @@
 	const resolvedIcon = $derived(getIconSrc(profile.icon));
 	const isPixelIcon = $derived(
 		resolvedIcon === "/grass_block.png" ||
-			resolvedIcon === "/bedrock_block.png" ||
 			resolvedIcon === "/branding/loaders/fabric.png" ||
 			resolvedIcon === "/branding/loaders/neoforge.png"
 	);
@@ -252,7 +251,7 @@
 					: 'object-cover object-center'}"
 				class:instance-card-logo={bannerIsLogo || banner === resolvedIcon}
 				style:opacity={1}
-				loading="eager"
+				loading="lazy"
 				decoding="async"
 				onload={(event) => {
 					const image = event.currentTarget as HTMLImageElement;
@@ -270,7 +269,7 @@
 						src={resolvedIcon}
 						alt={profile.name}
 						class="h-full w-full {isPixelIcon ? 'p-1.5 object-contain [image-rendering:pixelated]' : 'object-cover'}"
-						loading="eager"
+						loading="lazy"
 						decoding="async"
 						onerror={(e) => {
 							(e.currentTarget as HTMLImageElement).src = "/grass_block.png";
@@ -287,7 +286,7 @@
 				src={resolvedIcon}
 				alt={profile.name}
 				class="h-full w-full {isPixelIcon ? 'p-1.5 object-contain [image-rendering:pixelated]' : 'object-cover'}"
-				loading="eager"
+				loading="lazy"
 				decoding="async"
 				onerror={(e) => {
 					(e.currentTarget as HTMLImageElement).src = "/grass_block.png";

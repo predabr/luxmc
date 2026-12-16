@@ -56,7 +56,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import MicrosoftLogo from "$lib/components/ui/MicrosoftLogo.svelte";
 	import RightSidebar from "$lib/components/layout/RightSidebar.svelte";
 	import CreateInstanceModal from "$lib/components/instances/CreateInstanceModal.svelte";
-	import BedrockLibrary from "$lib/components/instances/BedrockLibrary.svelte";
     import Modal from '$lib/components/ui/Modal.svelte';
     let deletingFolder = $state('');
     let deletingFolderBusy = $state(false);
@@ -83,7 +82,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		instancesOpenFolder,
         profilesUpdate,
         profilesDelete,
-		versionsList,
+		versionsListWithRetry,
 		api,
 		optimizerInstallPerfPack
 	} from "$lib/api";
@@ -133,6 +132,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let showCreateModal = $state(false);
 	let availableVersions = $state<Array<{ id: string; versionType: string; releaseTime: string }>>([]);
 	let versionsLoading = $state(false);
+	let versionsError = $state("");
 	let systemRamMb = $state(8192);
 
 	onMount(() => {
@@ -266,16 +266,24 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				if (parsed?.versions?.length > 0) availableVersions = parsed.versions;
 			}
 		} catch {}
+		versionsLoading = availableVersions.length === 0;
+		versionsError = "";
 		try {
-			const response = await versionsList();
-			if (response?.versions?.length > 0) {
-				availableVersions = response.versions;
-				const payload = JSON.stringify(response);
-				setTimeout(() => {
-					try { localStorage.setItem("luxmc_cached_versions", payload); } catch {}
-				}, 0);
-			}
-		} catch {}
+			const response = await versionsListWithRetry();
+			availableVersions = response.versions;
+			const payload = JSON.stringify(response);
+			setTimeout(() => {
+				try { localStorage.setItem("luxmc_cached_versions", payload); } catch {}
+			}, 0);
+		} catch (error) {
+			versionsError = String(error);
+		} finally {
+			versionsLoading = false;
+		}
+	}
+
+	function retryVersions() {
+		void loadVersions();
 	}
 
 	async function handleMicrosoftLogin() {
@@ -814,7 +822,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				{@const heroInst = jumpInInstances[0]}
 				{@const heroBanner = resolveProfileBanner(heroInst)}
 				{@const heroIconSrc = getIconSrc(heroInst.icon)}
-				{@const heroIsPixel = heroIconSrc === "/grass_block.png" || heroIconSrc.includes("bedrock_block") || heroIconSrc.includes("/branding/loaders/fabric") || heroIconSrc.includes("/branding/loaders/neoforge")}
+				{@const heroIsPixel = heroIconSrc === "/grass_block.png" || heroIconSrc.includes("/branding/loaders/fabric") || heroIconSrc.includes("/branding/loaders/neoforge")}
 				{@const heroRunning = appState.isGameRunning && appState.activeGameDetails?.profileId === heroInst.id}
 				{@const heroLaunching = (isLaunching || appState.isLaunching) && (launchingProfileId === heroInst.id || appState.launchingProfileId === heroInst.id)}
 				{@const heroMins = gamingStats.profileMinutes(heroInst.id)}
@@ -970,7 +978,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 									<a href={`/instances/${inst.id}`} onpointerenter={() => preloadRoute(`/instances/${inst.id}`)} class="flex flex-1 items-center gap-3.5 min-w-[220px] rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
 										<div class="w-12 h-12 rounded-[12px] overflow-hidden shrink-0 flex items-center justify-center shadow-inner {instIconSrc !== '/grass_block.png' ? 'bg-bg-subtle border border-fg/[0.08]' : tileCol.bg}">
 											{#if instIconSrc !== '/grass_block.png'}
-												{@const listIsPixel = instIconSrc.includes("bedrock_block") || instIconSrc.includes("/branding/loaders/fabric") || instIconSrc.includes("/branding/loaders/neoforge")}
+											{@const listIsPixel = instIconSrc.includes("/branding/loaders/fabric") || instIconSrc.includes("/branding/loaders/neoforge")}
 												<img loading="eager" decoding="async"
 													src={instIconSrc}
 													alt={inst.name}
@@ -1114,7 +1122,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				{/if}
 			</section>
 
-			<BedrockLibrary />
 			<section class="space-y-4 pb-8">
 
 				<div class="space-y-3">
@@ -1277,7 +1284,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								<div class="w-full flex-1 flex items-center justify-center relative my-2">
 									<div class="home-instance-icon w-28 h-28 rounded-[14px] flex items-center justify-center overflow-hidden {cardIconSrc !== '/grass_block.png' ? 'bg-bg-subtle border border-fg/[0.08]' : tileCol.bg}">
 										{#if cardIconSrc !== '/grass_block.png'}
-											{@const tileIsPixel = cardIconSrc.includes("bedrock_block") || cardIconSrc.includes("/branding/loaders/fabric") || cardIconSrc.includes("/branding/loaders/neoforge")}
+									{@const tileIsPixel = cardIconSrc.includes("/branding/loaders/fabric") || cardIconSrc.includes("/branding/loaders/neoforge")}
 											<img loading="eager" decoding="async"
 												src={cardIconSrc}
 												alt={inst.name}
@@ -1357,6 +1364,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		onClose={() => showCreateModal = false}
 		versions={availableVersions}
 		{versionsLoading}
+		{versionsError}
+		onRetryVersions={retryVersions}
 		{systemRamMb}
 		onCreate={handleCreateInstance}
 	/>

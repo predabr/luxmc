@@ -58,17 +58,6 @@ async fn prepare_java_format(root:&Path,format:u32) -> AppResult<bool> {
     Ok(true)
 }
 
-pub async fn prepare_bedrock(root:&Path) -> AppResult<()> {
-    let base=destination(root,&format!("resource_packs/{NAME}"))?;
-    if tokio::fs::try_exists(&base).await? && !tokio::fs::try_exists(base.join(".luxmc-owned")).await? {return Ok(());}
-    let metadata=serde_json::json!({"format_version":2,"header":{"name":"Luxmc Essentials","description":"Seu mundo. Sua turma. Identidade Luxmc no menu.","uuid":"f229d367-dc89-4141-8a2f-761f7727c050","version":[1,0,0],"min_engine_version":[1,16,0]},"modules":[{"type":"resources","uuid":"6d189428-09be-4ab1-ac89-f6a3e3130f74","version":[1,0,0]}],"metadata":{"authors":["Luxmc"]}});
-    let splashes=serde_json::json!({"splashes":SPLASHES.lines().collect::<Vec<_>>()});
-    for (relative,bytes) in [("manifest.json",serde_json::to_vec_pretty(&metadata)?),("pack_icon.png",ICON.to_vec()),("splashes.json",serde_json::to_vec_pretty(&splashes)?),(".luxmc-owned",b"1\n".to_vec())] {
-        write_changed(&destination(root,&format!("resource_packs/{NAME}/{relative}"))?,&bytes).await?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,14 +107,5 @@ mod tests {
         assert!(prepare_java_format(broken.path(),34).await.is_err());
         assert_eq!(tokio::fs::read_to_string(broken.path().join("options.txt")).await.unwrap(),"resourcePacks:broken\n");
         assert!(!prepare_java(broken.path(),"1.5.2").await.unwrap());
-    }
-    #[tokio::test]
-    async fn bedrock_uses_distinct_manifest_and_does_not_change_world_pack_lists() {
-        let root=tempfile::tempdir().unwrap();
-        tokio::fs::write(root.path().join("global_resource_packs.json"),b"[]").await.unwrap();
-        prepare_bedrock(root.path()).await.unwrap();
-        let value:serde_json::Value=serde_json::from_slice(&tokio::fs::read(root.path().join("resource_packs/LuxmcEssentials/manifest.json")).await.unwrap()).unwrap();
-        assert_eq!(value["format_version"],2);assert_ne!(value["header"]["uuid"],value["modules"][0]["uuid"]);
-        assert_eq!(tokio::fs::read(root.path().join("global_resource_packs.json")).await.unwrap(),b"[]");
     }
 }

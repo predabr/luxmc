@@ -10,7 +10,7 @@ pub(super) async fn supported_game_versions(http: &reqwest::Client) -> AppResult
 }
 
 async fn supported_game_versions_from(http: &reqwest::Client, meta: &str) -> AppResult<Vec<String>> {
-    let ttl = std::time::Duration::from_secs(1800);
+    let ttl = std::time::Duration::from_secs(300);
     if let Some((at, versions)) = GAME_VERSIONS.lock().ok().and_then(|cache| cache.get(meta).cloned()) {
         if at.elapsed() < ttl {
             return Ok(versions);
@@ -89,7 +89,7 @@ async fn fetch_versions_from(
     mc_version: &str,
     meta: &str,
 ) -> AppResult<Vec<LoaderVersion>> {
-    let ttl = std::time::Duration::from_secs(1800);
+    let ttl = std::time::Duration::from_secs(300);
     let cache_key = (meta.to_owned(), mc_version.to_owned());
     if let Some((at, versions)) = LOADER_VERSIONS.lock().ok().and_then(|cache| cache.get(&cache_key).cloned()) {
         if at.elapsed() < ttl {

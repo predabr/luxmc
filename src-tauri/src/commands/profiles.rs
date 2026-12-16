@@ -54,6 +54,19 @@ fn validate_game_dir(path: &str) -> AppResult<()> {
     Ok(())
 }
 
+fn validate_mc_version(value: &str) -> AppResult<String> {
+    let version = value.trim().trim_matches('\'').trim_matches('"');
+    if version.is_empty()
+        || version.len() > 64
+        || !version
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_' | b'+'))
+    {
+        return Err(AppError::InvalidInput("Selecione uma versão válida do Minecraft".into()));
+    }
+    Ok(version.to_owned())
+}
+
 #[cfg(test)]
 mod path_tests {
     use super::validate_game_dir;
@@ -203,6 +216,7 @@ pub async fn profiles_get(id: String) -> AppResult<ProfileRow> {
 pub async fn profiles_create(
     input: ProfileCreate,
 ) -> AppResult<ProfileRow> {
+    let mc_version = validate_mc_version(&input.mc_version)?;
     let db = crate::db::shared_db().await?;
     let now = Utc::now();
     let id = Uuid::new_v4().to_string();
@@ -244,7 +258,7 @@ pub async fn profiles_create(
         id,
         name: input.name,
         icon: input.icon.unwrap_or_else(|| "grass_block".into()),
-        mc_version: input.mc_version.trim().trim_matches('\'').trim_matches('"').to_string(),
+        mc_version,
         loader: input.loader,
         loader_version: input.loader_version,
         java_path: input.java_path,
@@ -279,7 +293,7 @@ pub async fn profiles_create(
     crate::db::schema::profiles::upsert(&db, &row).await?;
     let base = directories::ProjectDirs::from("io", "github", "Luxmc").ok_or_else(|| crate::error::AppError::InvalidState("Diretório de dados indisponível".into()))?;
     crate::core::instance_paths::isolate(&mut row, base.data_dir()).await?;
-    if row.loader!="bedrock" {crate::core::luxmc_pack::prepare_java(std::path::Path::new(&row.game_dir),&row.mc_version).await?;}
+    crate::core::luxmc_pack::prepare_java(std::path::Path::new(&row.game_dir),&row.mc_version).await?;
     Ok(row)
 }
 
@@ -306,10 +320,10 @@ pub async fn profiles_update(
     };
 
     let now = Utc::now();
-    let new_mc_version = input
-        .mc_version
-        .map(|v| v.trim().trim_matches('\'').trim_matches('"').to_string())
-        .unwrap_or_else(|| existing.mc_version.clone());
+    let new_mc_version = match input.mc_version {
+        Some(value) => validate_mc_version(&value)?,
+        None => existing.mc_version.clone(),
+    };
     let resolved_name = {
         let base_name = input.name.unwrap_or_else(|| existing.name.clone());
         if new_mc_version != existing.mc_version

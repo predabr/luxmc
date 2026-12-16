@@ -125,6 +125,39 @@ export async function fetchVersionsDirect(): Promise<{
 	};
 }
 
+export async function versionsListWithRetry(maxAttempts = 3): Promise<{
+	versions: Array<{ id: string; versionType: string; url: string; releaseTime: string }>;
+	latestRelease: string;
+	latestSnapshot: string;
+}> {
+	let lastError: unknown;
+	for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+		try {
+			let response: Awaited<ReturnType<typeof versionsList>>;
+			try {
+				response = await versionsList();
+				if (!response.versions.some((version) => version.id.trim() && version.versionType === "release")) {
+					throw new Error("O catálogo oficial não retornou versões válidas.");
+				}
+			} catch (error) {
+				const direct = await fetchVersionsDirect();
+				if (!direct.versions.some((version) => version.id.trim() && version.versionType === "release")) {
+					throw new Error(`Catálogo principal: ${String(error)}; catálogo direto sem versões válidas.`);
+				}
+				response = { ...direct, versions: direct.versions.map((version) => ({ ...version, url: "" })) };
+			}
+			return {
+				...response,
+				versions: response.versions.filter((version) => version.id.trim())
+			};
+		} catch (error) {
+			lastError = error;
+			if (attempt < maxAttempts) await new Promise((resolve) => setTimeout(resolve, 350 * attempt));
+		}
+	}
+	throw new Error(`Falha ao carregar o catálogo de versões após ${maxAttempts} tentativas: ${String(lastError)}`);
+}
+
 export async function versionsDetail(id: string): Promise<{
 	id: string;
 	versionType: string;
@@ -140,4 +173,8 @@ export async function versionsDownload(id: string): Promise<void> {
 
 export async function versionsCheckInstalled(id: string): Promise<boolean> {
 	return api.invoke("versions_check_installed", { id });
+}
+
+export async function versionsCacheList(): Promise<Array<{ id: string; metadata: boolean; clientJar: boolean }>> {
+	return api.invoke("versions_cache_list");
 }

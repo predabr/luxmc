@@ -1,6 +1,6 @@
 pub mod auth;
+pub mod audio;
 pub(crate) mod site_session;
-pub mod bedrock;
 pub mod changelog;
 pub mod dep_checker;
 pub mod discord;
@@ -58,8 +58,6 @@ pub mod content_icons;
 
 pub mod experience;
 pub mod studio;
-pub mod bedrock_catalog;
-pub mod bedrock_content;
 pub mod screen_capture;
 #[cfg(target_os = "linux")]
 pub mod wayland_capture;

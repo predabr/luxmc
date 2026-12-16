@@ -13,13 +13,17 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		selectedSource = $bindable("all"),
 		selectedVersion = $bindable("Qualquer Versão"),
 		selectedLoader = $bindable(null),
-		selectedCategory = $bindable(null)
+		selectedCategory = $bindable(null),
+		selectedCompatibility = $bindable("all"),
+		targetProfileId = ""
 	}: {
 		selectedType: string;
 		selectedSource: "all" | "modrinth" | "curseforge" | "ftb" | "atlauncher" | "technic";
 		selectedVersion: string;
 		selectedLoader: string | null;
 		selectedCategory: string | null;
+		selectedCompatibility: "all" | "compatible";
+		targetProfileId?: string;
 	} = $props();
 
     const sources = $derived<Array<{ id: "all" | "modrinth" | "curseforge" | "ftb" | "atlauncher" | "technic"; label: string; title?: string; icon?: typeof Globe }>>([
@@ -34,7 +38,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			]
 			: [])
     ]);
-    const activeCount = $derived(Number(selectedSource !== 'all') + Number(selectedVersion !== 'Qualquer Versão') + Number(!!selectedLoader) + Number(!!selectedCategory));
+	const activeCount = $derived(Number(selectedSource !== 'all') + Number(selectedVersion !== 'Qualquer Versão') + Number(!!selectedLoader) + Number(!!selectedCategory) + Number(selectedCompatibility === 'compatible'));
+	const targetProfile = $derived(profiles.list.find(profile => profile.id === targetProfileId));
 	const showLoaders = $derived(selectedType === 'Mod' || selectedType === 'Modpack');
 	const showCategories = $derived(selectedType === 'Modpack' || selectedType === 'Mod');
 
@@ -122,6 +127,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					</div>
 					{#if versionsUnavailable}<p class="mt-2 text-xs text-fg-muted">{uiText("ui.939284277cae2162")}</p>{/if}
 				</div>
+
+				{#if targetProfile}
+					<div>
+						<div class="text-[11px] font-bold text-fg-muted uppercase tracking-wider mb-2">{uiText("catalogFilters.compatibility")}</div>
+						<div class="grid grid-cols-2 gap-2">
+							<button type="button" aria-pressed={selectedCompatibility === 'all'} class="filter-choice px-2.5 py-2 rounded-sm text-xs font-semibold transition-[color,background-color,border-color] cursor-pointer border {selectedCompatibility === 'all' ? 'bg-brand-500/15 text-brand-400 border-brand-400/50 font-bold' : 'bg-bg-elevated text-fg/80 border-fg/15 hover:border-fg/30 hover:text-fg'}" onclick={() => selectedCompatibility = 'all'}>{uiText("catalogFilters.allItems")}</button>
+							<button type="button" aria-pressed={selectedCompatibility === 'compatible'} class="filter-choice px-2.5 py-2 rounded-sm text-xs font-semibold transition-[color,background-color,border-color] cursor-pointer border {selectedCompatibility === 'compatible' ? 'bg-brand-500/15 text-brand-400 border-brand-400/50 font-bold' : 'bg-bg-elevated text-fg/80 border-fg/15 hover:border-fg/30 hover:text-fg'}" onclick={() => selectedCompatibility = 'compatible'}>{uiText("catalogFilters.compatibleWith", { instance: targetProfile.name })}</button>
+						</div>
+					</div>
+				{/if}
 
 				{#if showLoaders}
 					<div>

@@ -21,7 +21,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	);
 	const pixelatedIcon = $derived(
 		icon === "/grass_block.png" ||
-			icon === "/bedrock_block.png" ||
 			icon === "/branding/loaders/fabric.png" ||
 			icon === "/branding/loaders/neoforge.png"
 	);

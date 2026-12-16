@@ -24,18 +24,17 @@ const run = args => {
 const horizontal = [
     { start: 0, end: 6.666667, source: media('biblioteca'), title: 'Seu próximo<br>mundo.', hero: true, crop: [390, 0, 1350, 1080], label: 'LUXMC 3.6', detail: 'Organize. Personalize. Explore.' },
     { start: 6.666667, end: 10.8, source: media('biblioteca'), title: 'Cada mundo, no seu lugar.', crop: [410, 30, 1330, 980], label: '01 / BIBLIOTECA' },
-    { start: 10.8, end: 15.933333, source: path.join(root, 'captures/raw/criar-instancia.webm'), seek: 11.25, title: 'Uma instância.<br>Do seu jeito.', hero: true, crop: [612, 0, 696, 1080], narrow: true, label: '02 / JAVA + BEDROCK', detail: 'Versões à sua escolha.<br>Vanilla e loaders.<br>Configurações separadas.' },
+    { start: 10.8, end: 15.933333, source: path.join(root, 'captures/raw/criar-instancia.webm'), seek: 11.25, title: 'Uma instância.<br>Do seu jeito.', hero: true, crop: [612, 0, 696, 1080], narrow: true, label: '02 / JAVA', detail: 'Versões à sua escolha.<br>Vanilla e loaders.<br>Configurações separadas.' },
     { start: 15.933333, end: 25.266667, source: media('modpacks'), title: 'Explore uma nova experiência.', crop: [270, 145, 1320, 855], label: '03 / MODRINTH + CURSEFORGE' },
     { start: 25.266667, end: 33.7, source: media('conteudos'), title: 'Tudo no lugar certo.', crop: [250, 10, 1360, 1010], label: '04 / MODS · RECURSOS · SHADERS' },
     { start: 33.7, end: 42.9, source: media('personalizador'), title: 'O visual também é seu.', crop: [250, 70, 1450, 965], label: '05 / PERSONALIZAÇÃO' },
     { start: 42.9, end: 46.933333, source: media('amigos'), seek: 1.4, title: 'Seu perfil. Sua turma.', crop: [305, 30, 1570, 830], label: '06 / AMIGOS' },
     { start: 46.933333, end: 51.433333, source: media('configuracoes'), title: 'Controle a sua experiência.', crop: [540, 10, 1180, 1050], label: '07 / AJUSTES' },
-    { start: 51.433333, end: 61.833333, source: media('bedrock'), title: 'Bedrock, na sua biblioteca.', crop: [255, 10, 1400, 990], label: '08 / MINECRAFT PARA WINDOWS', note: 'Minecraft para Windows requer licença.' },
-    { start: 61.833333, end: 72.166667, source: photo('home'), title: 'Seu próximo mundo<br>começa aqui.', cta: true, label: 'LUXMC 3.6' }
+    { start: 51.433333, end: 61.766667, source: photo('home'), title: 'Seu próximo mundo<br>começa aqui.', cta: true, label: 'LUXMC 3.6' }
 ];
 const vertical = [
     { start: 0, end: 3.8, source: media('biblioteca'), title: 'Seu próximo<br>mundo.', crop: [360, 10, 920, 1070], label: 'LUXMC 3.6' },
-    { start: 3.8, end: 6.7, source: path.join(root, 'captures/raw/criar-instancia.webm'), seek: 11.25, title: 'Escolha sua<br>versão.', crop: [612, 0, 696, 1080], narrow: true, label: 'JAVA + BEDROCK' },
+    { start: 3.8, end: 6.7, source: path.join(root, 'captures/raw/criar-instancia.webm'), seek: 11.25, title: 'Escolha sua<br>versão.', crop: [612, 0, 696, 1080], narrow: true, label: 'JAVA' },
     { start: 6.7, end: 11.733333, source: media('modpacks'), title: 'Mude a<br>experiência.', crop: [370, 165, 910, 870], label: 'MODPACKS' },
     { start: 11.733333, end: 15.6, source: media('conteudos'), title: 'Tudo no<br>lugar certo.', crop: [350, 15, 965, 1050], label: 'MODS · RECURSOS · SHADERS' },
     { start: 15.6, end: 19.766667, source: media('personalizador'), title: 'O visual<br>também é seu.', crop: [255, 120, 525, 920], label: 'SKINS EM 3D' },

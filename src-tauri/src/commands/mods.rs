@@ -574,7 +574,7 @@ async fn mods_install_single_core(state: &AppState, request: ModInstallRequest) 
         .fetch_optional(db.pool())
         .await?
         .ok_or_else(|| crate::error::AppError::NotFound(format!("profile {} not found", request.profile_id)))?;
-    if target_subfolder == "mods" { ensure_content_idle(&profile.game_dir)?; }
+    ensure_content_idle(&profile.game_dir)?;
     if target_subfolder == "mods" && matches!(profile.loader.as_str(), "vanilla" | "") {
         return Err(crate::error::AppError::InvalidInput("Esta instância Vanilla aceita resource packs e data packs, mas mods precisam de um loader compatível.".into()));
     }
@@ -722,6 +722,7 @@ async fn mods_install_single_core(state: &AppState, request: ModInstallRequest) 
             source: request.source,
             installed_at: String::new(),
             content_type: "world".to_string(),
+            world_name: None,
         };
         crate::db::schema::mods::upsert(&db, &mod_row).await?;
         return Ok(());
@@ -740,6 +741,7 @@ async fn mods_install_single_core(state: &AppState, request: ModInstallRequest) 
         source: request.source,
         installed_at: String::new(),
         content_type: content_type.to_string(),
+        world_name: if content_type == "datapack" { request.world_name.clone() } else { None },
     };
     crate::db::schema::mods::upsert(&db, &mod_row).await?;
 
@@ -843,7 +845,7 @@ pub async fn mods_install_with_deps_core(
             }
             tokio::fs::rename(staging.join(&filename), mods_dir.join(&filename)).await?;
             if version.project_id == request.project_id { cache_content_icon(db.pool(), &mods_dir.join(&filename), request.icon_url.as_deref()).await; }
-            crate::db::schema::mods::upsert(&db, &ModRow { profile_id: profile.id.clone(), project_id: version.project_id.clone(), version_id: version.id.clone(), file_name: filename.clone(), sha1: file.sha1.clone(), source: request.source.clone(), installed_at: String::new(), content_type: "mod".into() }).await?;
+            crate::db::schema::mods::upsert(&db, &ModRow { profile_id: profile.id.clone(), project_id: version.project_id.clone(), version_id: version.id.clone(), file_name: filename.clone(), sha1: file.sha1.clone(), source: request.source.clone(), installed_at: String::new(), content_type: "mod".into(), world_name: None }).await?;
             if let Some(old) = existing.iter().find(|old| old.source == request.source && old.project_id == version.project_id && old.file_name != filename) {
                 let old_path = mods_dir.join(safe_file_name(&old.file_name));
                 if old_path.is_file() { tokio::fs::remove_file(old_path).await?; }
@@ -964,6 +966,21 @@ mod compatibility_tests {
         }
     }
 
+    #[tokio::test]
+    async fn datapacks_resolve_only_to_the_selected_world() {
+        let root = tempfile::tempdir().unwrap();
+        let game_dir = root.path().join("instance");
+        for world in ["survival", "creative"] {
+            let world_dir = game_dir.join("saves").join(world);
+            tokio::fs::create_dir_all(&world_dir).await.unwrap();
+            tokio::fs::write(world_dir.join("level.dat"), b"level").await.unwrap();
+        }
+        let directory = datapack_directory(game_dir.to_str().unwrap(), Some("survival")).await.unwrap();
+        assert_eq!(directory, game_dir.join("saves/survival/datapacks"));
+        assert!(datapack_directory(game_dir.to_str().unwrap(), Some("../creative")).await.is_err());
+        assert!(datapack_directory(game_dir.to_str().unwrap(), None).await.is_err());
+    }
+
     #[test]
     fn exact_game_version_and_loader_are_required_before_installation() {
         let version = crate::core::mods::ModVersionDetail { id: "pinned".into(), project_id: "project".into(), name: "Dependency".into(), version_number: "1".into(), game_versions: vec!["1.20.1".into()], loaders: vec!["fabric".into()], files: vec![], dependencies: vec![] };
@@ -1015,7 +1032,11 @@ pub async fn mods_remove(
         if let Some(prof) = &profile {
             let game_dir = std::path::PathBuf::from(&prof.game_dir);
             if subfolder == "datapacks" {
-                if let Ok(saves) = tokio::fs::read_dir(game_dir.join("saves")).await {
+                if let Some(world_name) = m.world_name.as_deref() {
+                    if let Ok(directory) = datapack_directory(&prof.game_dir, Some(world_name)).await {
+                        primary_dirs.push(directory);
+                    }
+                } else if let Ok(saves) = tokio::fs::read_dir(game_dir.join("saves")).await {
                     let mut entries = saves;
                     while let Ok(Some(entry)) = entries.next_entry().await {
                         if entry.path().is_dir() {
@@ -1088,36 +1109,50 @@ pub async fn mods_check_updates_core(
             })?;
 
     let loader_owned = profile.loader.to_lowercase();
-    if loader_owned == "vanilla" {
-        return Ok(Vec::new());
-    }
-
-    let mods_dir = std::path::PathBuf::from(&profile.game_dir).join("mods");
-    let existing_files: std::collections::HashSet<String> = tokio::task::spawn_blocking(move || {
-        let mut set = std::collections::HashSet::new();
-        if let Ok(entries) = std::fs::read_dir(&mods_dir) {
-            for entry in entries.flatten() {
-                if let Some(name) = entry.file_name().to_str() {
-                    let lower = name.to_lowercase();
-                    set.insert(lower.clone());
-                    if let Some(stripped) = lower.strip_suffix(".disabled") {
-                        set.insert(stripped.to_string());
+    let game_dir = std::path::PathBuf::from(&profile.game_dir);
+    let mut candidates = Vec::new();
+    for mut row in installed {
+        let content_type = canonical_content_type(Some(&row.content_type));
+        if content_type == "mod" && loader_owned == "vanilla" { continue; }
+        if !matches!(row.source.as_str(), "modrinth" | "curseforge")
+            || row.project_id.is_empty()
+            || row.project_id.len() > 100
+            || !row.project_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        { continue; }
+        let file_name = safe_file_name(&row.file_name);
+        let present = match content_type {
+            "mod" => {
+                let mods_dir = game_dir.join("mods");
+                tokio::fs::metadata(mods_dir.join(&file_name)).await.is_ok()
+                    || tokio::fs::metadata(mods_dir.join(format!("{file_name}.disabled"))).await.is_ok()
+            }
+            "resourcepack" | "shader" => {
+                let folder = if content_type == "resourcepack" { "resourcepacks" } else { "shaderpacks" };
+                tokio::fs::metadata(game_dir.join(folder).join(&file_name)).await.is_ok()
+            }
+            "datapack" => {
+                let saves = game_dir.join("saves");
+                let mut matches = Vec::new();
+                if let Some(world_name) = row.world_name.as_deref().filter(|name| !name.is_empty() && !name.contains(['/', '\\']) && *name != "." && *name != "..") {
+                    if tokio::fs::metadata(saves.join(world_name).join("datapacks").join(&file_name)).await.is_ok() {
+                        matches.push(world_name.to_owned());
+                    }
+                } else if let Ok(mut entries) = tokio::fs::read_dir(&saves).await {
+                    while let Ok(Some(entry)) = entries.next_entry().await {
+                        let name = entry.file_name().to_string_lossy().into_owned();
+                        if tokio::fs::metadata(entry.path().join("datapacks").join(&file_name)).await.is_ok() {
+                            matches.push(name);
+                        }
                     }
                 }
+                if row.world_name.is_none() && matches.len() == 1 { row.world_name = matches.first().cloned(); }
+                !matches.is_empty() && (row.world_name.is_some() || matches.len() == 1)
             }
-        }
-        set
-    })
-    .await
-    .unwrap_or_default();
-
-    let candidates: Vec<_> = installed
-        .into_iter()
-        .filter(|m| {
-            let safe = safe_file_name(&m.file_name).to_lowercase();
-            existing_files.contains(&safe) || existing_files.contains(&format!("{safe}.disabled"))
-        })
-        .collect();
+            "world" => tokio::fs::metadata(game_dir.join("saves").join(&file_name).join("level.dat")).await.is_ok(),
+            _ => false,
+        };
+        if present { candidates.push(row); }
+    }
 
     let loaders: Vec<String> = match loader_owned.as_str() {
         "fabric" | "legacyfabric" | "babric" => vec!["fabric".into()],
@@ -1140,15 +1175,13 @@ pub async fn mods_check_updates_core(
                 let installed_name = safe_file_name(&mod_row.file_name).to_lowercase();
                 let installed_sha1 = mod_row.sha1.trim().to_lowercase();
 
+                let content_type = canonical_content_type(Some(&mod_row.content_type)).to_owned();
                 if mod_row.source == "curseforge" {
-                    let versions = curseforge::get_mod_versions_for_loader(
-                        &http,
-                        &mod_row.project_id,
-                        &mc_version,
-                        &loader_owned,
-                    )
-                    .await
-                    .ok()?;
+                    let versions = if content_type == "mod" {
+                        curseforge::get_mod_versions_for_loader(&http, &mod_row.project_id, &mc_version, &loader_owned).await
+                    } else {
+                        curseforge::get_mod_versions(&http, &mod_row.project_id, &mc_version).await
+                    }.ok()?;
                     let latest = versions.first()?;
                     if latest.id == mod_row.version_id {
                         return None;
@@ -1169,11 +1202,14 @@ pub async fn mods_check_updates_core(
                     return Some(ModUpdate {
                         project_id: mod_row.project_id,
                         project_name: latest.name.clone(),
+                        source: mod_row.source,
                         current_version_id: mod_row.version_id,
                         latest_version_id: latest.id.clone(),
                         latest_version_number: latest.version_number.clone(),
                         download_url: primary.url.clone(),
                         file_name: Some(mod_row.file_name),
+                        content_type,
+                        world_name: mod_row.world_name,
                     });
                 }
 
@@ -1182,10 +1218,11 @@ pub async fn mods_check_updates_core(
                     .map(|l| format!("\"{}\"", l))
                     .collect::<Vec<_>>()
                     .join(",");
-                let url = format!(
-                    "https://api.modrinth.com/v2/project/{}/version?game_versions=[\"{}\"]&loaders=[{}]",
-                    mod_row.project_id, mc_version, loader_list
-                );
+                let url = if content_type == "mod" {
+                    format!("https://api.modrinth.com/v2/project/{}/version?game_versions=[\"{}\"]&loaders=[{}]", mod_row.project_id, urlencoding::encode(&mc_version), loader_list)
+                } else {
+                    format!("https://api.modrinth.com/v2/project/{}/version?game_versions=[\"{}\"]", mod_row.project_id, urlencoding::encode(&mc_version))
+                };
                 let versions: Vec<serde_json::Value> = http
                     .get(&url)
                     .timeout(std::time::Duration::from_secs(15))
@@ -1251,11 +1288,14 @@ pub async fn mods_check_updates_core(
                 Some(ModUpdate {
                     project_id: mod_row.project_id,
                     project_name,
+                    source: mod_row.source,
                     current_version_id: mod_row.version_id,
                     latest_version_id: latest_id,
                     latest_version_number: latest_num,
                     download_url,
                     file_name: Some(mod_row.file_name),
+                    content_type,
+                    world_name: mod_row.world_name,
                 })
             }
         })
@@ -1283,7 +1323,10 @@ pub async fn mods_update_core(
     project_id: String,
     version_id: String,
     profile_id: String,
+    content_type: Option<String>,
+    world_name: Option<String>,
 ) -> AppResult<()> {
+    let _guard = state.launch_lock.try_lock().map_err(|_| crate::error::AppError::InvalidState("Aguarde a preparação ou instalação em andamento.".into()))?;
     let db = crate::db::shared_db().await?;
 
     let old = sqlx::query_as::<_, crate::db::schema::mods::ModRow>(
@@ -1294,6 +1337,57 @@ pub async fn mods_update_core(
     .fetch_optional(db.pool())
     .await?;
 
+    let stored_content_type = old.as_ref().map(|item| item.content_type.as_str()).unwrap_or("mod");
+    let content_type = canonical_content_type(content_type.as_deref().or(Some(stored_content_type)));
+    if content_type != "mod" {
+        let existing = old.as_ref().ok_or_else(|| crate::error::AppError::NotFound("Conteúdo instalado não encontrado nesta instância".into()))?;
+        let previous_file = safe_file_name(&existing.file_name);
+        let datapack_world = world_name.clone().or_else(|| existing.world_name.clone());
+        let request = ModInstallRequest {
+            profile_id,
+            project_id,
+            version_id,
+            source: existing.source.clone(),
+            content_type: Some(content_type.to_string()),
+            world_name: datapack_world.clone(),
+            icon_url: None,
+        };
+        mods_install_single_core(state, request).await?;
+        if content_type != "world" {
+            let profile = sqlx::query_as::<_, crate::db::models::ProfileRow>("SELECT * FROM profiles WHERE id = ?")
+                .bind(&existing.profile_id)
+                .fetch_optional(db.pool())
+                .await?;
+            let latest = sqlx::query_as::<_, crate::db::schema::mods::ModRow>("SELECT * FROM mods WHERE profile_id = ? AND project_id = ?")
+                .bind(&existing.profile_id)
+                .bind(&existing.project_id)
+                .fetch_optional(db.pool())
+                .await?;
+            if let (Some(profile), Some(latest)) = (profile, latest) {
+                let latest_file = safe_file_name(&latest.file_name);
+                if previous_file != latest_file {
+                    let previous_path = match content_type {
+                        "resourcepack" => Some(std::path::PathBuf::from(&profile.game_dir).join("resourcepacks").join(previous_file)),
+                        "shader" => Some(std::path::PathBuf::from(&profile.game_dir).join("shaderpacks").join(previous_file)),
+                        "datapack" => match datapack_directory(&profile.game_dir, datapack_world.as_deref()).await {
+                            Ok(directory) => Some(directory.join(previous_file)),
+                            Err(error) => { tracing::warn!(%error, "Updated datapack installed but the previous file could not be located safely"); None }
+                        },
+                        _ => None,
+                    };
+                    if let Some(path) = previous_path {
+                        if tokio::fs::try_exists(&path).await.unwrap_or(false) {
+                            if let Err(error) = tokio::fs::remove_file(&path).await {
+                                tracing::warn!(path = %path.display(), %error, "Updated content is active; could not remove the previous file");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return Ok(());
+    }
+
     let profile = sqlx::query_as::<_, crate::db::models::ProfileRow>(
         "SELECT * FROM profiles WHERE id = ?",
     )
@@ -1301,6 +1395,8 @@ pub async fn mods_update_core(
     .fetch_optional(db.pool())
     .await?
     .ok_or_else(|| crate::error::AppError::NotFound(format!("profile {profile_id} not found")))?;
+
+    ensure_content_idle(&profile.game_dir)?;
 
     let source = old
         .as_ref()
@@ -1429,6 +1525,7 @@ pub async fn mods_update_core(
         source,
         installed_at: String::new(),
         content_type: "mod".into(),
+        world_name: None,
     };
     crate::db::schema::mods::upsert(&db, &mod_row).await
 }
@@ -1440,8 +1537,10 @@ pub async fn mods_update(
     projectId: String,
     versionId: String,
     profileId: String,
+    contentType: Option<String>,
+    worldName: Option<String>,
 ) -> AppResult<()> {
-    mods_update_core(&state, projectId, versionId, profileId).await
+    mods_update_core(&state, projectId, versionId, profileId, contentType, worldName).await
 }
 
 pub async fn mods_download_to_temp_core(

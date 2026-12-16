@@ -66,10 +66,13 @@ pub struct ModDependency {
 pub struct ModUpdate {
     pub project_id: String,
     pub project_name: String,
+    pub source: String,
     pub current_version_id: String,
     pub latest_version_id: String,
     pub latest_version_number: String,
     pub download_url: String,
+    pub content_type: String,
+    pub world_name: Option<String>,
     #[serde(default)]
     pub file_name: Option<String>,
 }

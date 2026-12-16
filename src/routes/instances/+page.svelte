@@ -15,7 +15,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import InstanceGrid from "$lib/components/instances/InstanceGrid.svelte";
 	import InstanceFilters from "$lib/components/instances/InstanceFilters.svelte";
 	import CreateInstanceModal from "$lib/components/instances/CreateInstanceModal.svelte";
-	import BedrockLibrary from "$lib/components/instances/BedrockLibrary.svelte";
 	import UniversalImporterModal from "$lib/components/instances/UniversalImporterModal.svelte";
 	import FilterableVersionSelect from "$lib/components/ui/FilterableVersionSelect.svelte";
 	import {
@@ -51,7 +50,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import {
 		api,
         profilesDelete,
-		versionsList,
+		versionsListWithRetry,
 		instancesDuplicate,
 		instancesOpenFolder,
 		instancesScreenshots,
@@ -129,6 +128,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let systemRamMb = $state(8192);
 	let availableVersions = $state<Array<{ id: string; versionType: string; releaseTime: string }>>([]);
 	let versionsLoading = $state(false);
+	let versionsError = $state("");
 
 	let viewMode = $state<"grid" | "list">("grid");
 	let searchQuery = $state("");
@@ -328,8 +328,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		ensureSystemSpecs();
 	}
 
-	function ensureVersions() {
-		if (versionsRequested && Date.now() - versionsUpdatedAt < 60000) return;
+	function ensureVersions(force = false) {
+		if (!force && versionsRequested && Date.now() - versionsUpdatedAt < 60000) return;
 		versionsRequested = true;
         versionsUpdatedAt = Date.now();
 		void loadVersions();
@@ -344,21 +344,28 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			}
 		} catch {}
 		versionsLoading = availableVersions.length === 0;
+		versionsError = "";
 		try {
-			const response = await versionsList();
+			const response = await versionsListWithRetry();
 			availableVersions = response.versions;
 			const payload = JSON.stringify(response);
 			setTimeout(() => {
 				try { localStorage.setItem("luxmc_cached_versions", payload); } catch {}
 			}, 0);
 		} catch (error) {
+			versionsError = String(error);
+			versionsRequested = false;
+			versionsUpdatedAt = 0;
 			if (availableVersions.length === 0) {
-				lastError = `Could not load Minecraft versions: ${String(error)}`;
-				toast(lastError, "error");
+				toast(`Não foi possível carregar as versões do Minecraft: ${String(error)}`, "error");
 			}
 		} finally {
 			versionsLoading = false;
 		}
+	}
+
+	function retryVersions() {
+		ensureVersions(true);
 	}
 
 	async function handleCreateInstance(input: {
@@ -679,7 +686,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		healthResult = null;
 		try { healthResult = await instanceHealthCheck(id); } catch (e) {
 			toast(t("instances.failedHealthCheck", { error: String(e) }), "error");
-			healthResult = { clientJar: false, natives: false, modsOk: false, issues: ["Health check failed: " + String(e)] };
+			healthResult = { clientJar: false, natives: false, modsOk: false, issues: ["Health check failed: " + String(e)], offline: { ready: false, versionMetadata: false, clientJar: false, librariesCached: 0, librariesTotal: 0, assetIndex: false, assetsCached: 0, assetsTotal: 0, java: false, loaderProfile: false, loaderLibrariesCached: 0, loaderLibrariesTotal: 0 } };
 		} finally { healthChecking = false; }
 	}
 
@@ -1126,8 +1133,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			</div>
 		{/if}
 
-		<BedrockLibrary />
-
 		<InstanceGrid
 			instances={filteredInstances}
 			{viewMode}
@@ -1162,6 +1167,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		onClose={() => (showCreate = false)}
 		versions={availableVersions}
 		{versionsLoading}
+		{versionsError}
+		onRetryVersions={retryVersions}
 		{systemRamMb}
 		onCreate={handleCreateInstance}
 	/>
@@ -1225,7 +1232,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			onkeydown={(e) => { if (e.key === "Escape") closeHealthCheck(); }}
 			role="dialog" aria-modal="true" aria-label={t("health.title")} tabindex="-1"
 		>
-			<Card class="w-full max-w-md">
+			<Card class="max-h-[85vh] w-full max-w-md overflow-y-auto">
 				<div class="mb-4 flex items-center justify-between">
 					<div class="flex items-center gap-2">
 						<HeartPulse class="h-5 w-5" style="color: rgb(var(--fg-muted));" />
@@ -1242,6 +1249,45 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					</div>
 				{:else if healthResult}
 					<div class="flex flex-col gap-3">
+						<section class="rounded-lg px-3 py-3" style="border: 1px solid rgb(var(--{healthResult.offline.ready ? 'success' : 'warning'}) / 0.3); background: rgb(var(--{healthResult.offline.ready ? 'success' : 'warning'}) / 0.08);">
+							<div class="flex items-center gap-2">
+								{#if healthResult.offline.ready}<Check class="h-4 w-4" style="color: rgb(var(--success));" />{:else}<HeartPulse class="h-4 w-4" style="color: rgb(var(--warning));" />{/if}
+								<p class="text-sm font-semibold">{t(healthResult.offline.ready ? "health.offlineReady" : "health.offlineIncomplete")}</p>
+							</div>
+							<p class="mt-1 text-xs" style="color: rgb(var(--fg-muted));">{t("health.offlineDescription")}</p>
+						</section>
+						<div class="flex flex-col gap-2">
+							<div class="flex items-center gap-2 rounded-lg px-3 py-2" style="border: 1px solid rgb(var(--border)); background: rgb(var(--bg));">
+								{#if healthResult.offline.versionMetadata}<Check class="h-4 w-4" style="color: rgb(var(--success));" />{:else}<HeartPulse class="h-4 w-4" style="color: rgb(var(--warning));" />{/if}
+								<span class="text-sm">{t("health.versionMetadata")}</span>
+								<span class="ml-auto text-xs" style="color: rgb(var(--fg-muted));">{healthResult.offline.versionMetadata ? t("health.cached") : t("health.missing")}</span>
+							</div>
+							<div class="flex items-center gap-2 rounded-lg px-3 py-2" style="border: 1px solid rgb(var(--border)); background: rgb(var(--bg));">
+								{#if healthResult.offline.clientJar}<Check class="h-4 w-4" style="color: rgb(var(--success));" />{:else}<HeartPulse class="h-4 w-4" style="color: rgb(var(--warning));" />{/if}
+								<span class="text-sm">{t("health.clientJar")}</span>
+								<span class="ml-auto text-xs" style="color: rgb(var(--fg-muted));">{healthResult.offline.clientJar ? t("health.cached") : t("health.missing")}</span>
+							</div>
+							<div class="flex items-center gap-2 rounded-lg px-3 py-2" style="border: 1px solid rgb(var(--border)); background: rgb(var(--bg));">
+								{#if healthResult.offline.librariesCached === healthResult.offline.librariesTotal && healthResult.offline.librariesTotal > 0}<Check class="h-4 w-4" style="color: rgb(var(--success));" />{:else}<HeartPulse class="h-4 w-4" style="color: rgb(var(--warning));" />{/if}
+								<span class="text-sm">{t("health.libraries")}</span>
+								<span class="ml-auto text-xs" style="color: rgb(var(--fg-muted));">{healthResult.offline.librariesCached}/{healthResult.offline.librariesTotal}</span>
+							</div>
+							<div class="flex items-center gap-2 rounded-lg px-3 py-2" style="border: 1px solid rgb(var(--border)); background: rgb(var(--bg));">
+								{#if healthResult.offline.assetIndex && healthResult.offline.assetsCached === healthResult.offline.assetsTotal}<Check class="h-4 w-4" style="color: rgb(var(--success));" />{:else}<HeartPulse class="h-4 w-4" style="color: rgb(var(--warning));" />{/if}
+								<span class="text-sm">{t("health.assets")}</span>
+								<span class="ml-auto text-xs" style="color: rgb(var(--fg-muted));">{healthResult.offline.assetsCached}/{healthResult.offline.assetsTotal}</span>
+							</div>
+							<div class="flex items-center gap-2 rounded-lg px-3 py-2" style="border: 1px solid rgb(var(--border)); background: rgb(var(--bg));">
+								{#if healthResult.offline.java}<Check class="h-4 w-4" style="color: rgb(var(--success));" />{:else}<HeartPulse class="h-4 w-4" style="color: rgb(var(--warning));" />{/if}
+								<span class="text-sm">{t("health.javaRuntime")}</span>
+								<span class="ml-auto text-xs" style="color: rgb(var(--fg-muted));">{healthResult.offline.java ? t("health.cached") : t("health.missing")}</span>
+							</div>
+							<div class="flex items-center gap-2 rounded-lg px-3 py-2" style="border: 1px solid rgb(var(--border)); background: rgb(var(--bg));">
+								{#if healthResult.offline.loaderProfile && healthResult.offline.loaderLibrariesCached === healthResult.offline.loaderLibrariesTotal}<Check class="h-4 w-4" style="color: rgb(var(--success));" />{:else}<HeartPulse class="h-4 w-4" style="color: rgb(var(--warning));" />{/if}
+								<span class="text-sm">{t("health.loaderFiles")}</span>
+								<span class="ml-auto text-xs" style="color: rgb(var(--fg-muted));">{healthResult.offline.loaderLibrariesCached}/{healthResult.offline.loaderLibrariesTotal}</span>
+							</div>
+						</div>
 						<div class="flex items-center gap-2 rounded-lg px-3 py-2" style="border: 1px solid rgb(var(--border)); background: rgb(var(--bg));">
 							{#if healthResult.clientJar}<Check class="h-4 w-4" style="color: rgb(var(--success));" />{:else}<HeartPulse class="h-4 w-4" style="color: rgb(var(--danger));" />{/if}
 							<span class="text-sm">{t("health.clientJar")}</span>

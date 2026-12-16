@@ -245,30 +245,6 @@ export function createDefaultFixtures(overrides = {}) {
 		...(overrides.settings || {})
 	};
 
-	const bedrock = overrides.bedrock || {
-		provider: null,
-		installations: [],
-		instances: [
-			{
-				id: 'br-inst-1',
-				name: 'Bedrock Survival',
-				installationId: 'br-gdk-1',
-				profileId: 'br-prof-1'
-			}
-		],
-		warning: null,
-		supported: true
-	};
-
-	const bedrockVersions = overrides.bedrockVersions || [
-		{ id: 'gdk-release-1.21.70.3', version: '1.21.70.3', channel: 'release', packageType: 'GDK', packageVersion: '1.21.7003.0', urls: ['https://example.invalid/bedrock-1.21.70.3.msixvc'] },
-		{ id: 'gdk-release-1.21.60.2', version: '1.21.60.2', channel: 'release', packageType: 'GDK', packageVersion: '1.21.6002.0', urls: ['https://example.invalid/bedrock-1.21.60.2.msixvc'] },
-		{ id: 'uwp-prev-1.21.80.20', version: '1.21.80.20', channel: 'preview', packageType: 'UWP', packageVersion: '1.21.8020.0', urls: [] },
-		{ id: 'uwp-prev-1.21.80.21', version: '1.21.80.21', channel: 'preview', packageType: 'UWP', packageVersion: '1.21.8021.0', urls: [] },
-		{ id: 'uwp-beta-1.21.60.10', version: '1.21.60.10', channel: 'beta', packageType: 'UWP', packageVersion: '1.21.6010.0', urls: [] },
-		{ id: 'uwp-beta-1.21.50.10', version: '1.21.50.10', channel: 'beta', packageType: 'UWP', packageVersion: '1.21.5010.0', urls: [] }
-	];
-
 	const catalogItems = overrides.catalogItems || [
 		{
 			slug: 'fabulously-optimized',
@@ -384,12 +360,11 @@ export function createDefaultFixtures(overrides = {}) {
 		profiles,
 		activeProfileId: overrides.activeProfileId !== undefined ? overrides.activeProfileId : profiles[0]?.id || null,
 		settings,
-		bedrock,
-		bedrockVersions,
 		catalogItems,
 		loaderVersions,
 		versionsList,
 		installedMods: overrides.installedMods || [],
+		worlds: overrides.worlds || [],
 		faults: overrides.faults || {},
 		newsEntries: overrides.newsEntries || [
 			{
@@ -507,12 +482,11 @@ export async function openAppPage(browser, options = {}) {
 			profiles: seed.fixtures.profiles,
 			activeProfileId: seed.fixtures.activeProfileId,
 			settings: persistedSettings,
-			bedrock: seed.fixtures.bedrock,
-			bedrockVersions: seed.fixtures.bedrockVersions,
 			catalogItems: seed.fixtures.catalogItems,
 			loaderVersions: seed.fixtures.loaderVersions,
 			versionsList: seed.fixtures.versionsList,
 			installedMods: seed.fixtures.installedMods,
+			worlds: seed.fixtures.worlds,
 			faults: seed.fixtures.faults,
 			runningGame: { active: false, pid: 0, profileId: null, sessionId: null },
 			storeData: {
@@ -739,58 +713,6 @@ export async function openAppPage(browser, options = {}) {
 					const loader = String(args?.loader || 'fabric').toLowerCase();
 					return state.loaderVersions[loader] || { versions: [], supportedGameVersions: null };
 				}
-				case 'bedrock_state':
-					return state.bedrock;
-				case 'bedrock_versions':
-					return state.bedrockVersions;
-				case 'bedrock_install': {
-					const instId = `br-inst-${Date.now()}`;
-					const newInst = {
-						id: instId,
-						name: args?.name || 'Bedrock Instance',
-						installationId: args?.versionId || 'gdk-release-1.21.70.3',
-						profileId: `br-prof-${Date.now()}`
-					};
-					state.bedrock = {
-						...state.bedrock,
-						instances: [...state.bedrock.instances, newInst]
-					};
-					return null;
-				}
-				case 'bedrock_add': {
-					state.bedrock = {
-						...state.bedrock,
-						instances: [
-							...state.bedrock.instances,
-							{
-								id: `br-inst-${Date.now()}`,
-								name: args?.name || 'Bedrock Custom',
-								installationId: args?.installationId || 'inst',
-								profileId: args?.profileId || 'prof'
-							}
-						]
-					};
-					return null;
-				}
-				case 'bedrock_remove':
-					state.bedrock = {
-						...state.bedrock,
-						instances: state.bedrock.instances.filter((item) => item.id !== args?.id)
-					};
-					return null;
-				case 'bedrock_rename':
-					state.bedrock = {
-						...state.bedrock,
-						instances: state.bedrock.instances.map((item) =>
-							item.id === args?.id ? { ...item, name: args?.name || item.name } : item
-						)
-					};
-					return null;
-				case 'bedrock_open':
-					return { providerOpened: true, notice: null };
-				case 'bedrock_cancel_install':
-				case 'bedrock_connect':
-					return null;
 				case 'profiles_list':
 				case 'instances_list':
 					return state.profiles;
@@ -861,9 +783,10 @@ export async function openAppPage(browser, options = {}) {
 						);
 					}
 					return null;
+				case 'instance_worlds_list':
+					return state.worlds;
 				case 'instance_file_tree':
 				case 'instance_content_icons':
-				case 'instance_worlds_list':
 				case 'instance_config_list':
 				case 'instances_screenshots':
 				case 'instance_world_snapshots_list':
@@ -975,6 +898,8 @@ export async function openAppPage(browser, options = {}) {
 							fileName: 'mod.jar',
 							sha1: '0000',
 							source: req.source || 'modrinth',
+							contentType: req.contentType || 'mod',
+							worldName: req.worldName || null,
 							installedAt: new Date().toISOString()
 						}
 					];

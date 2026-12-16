@@ -17,6 +17,9 @@ pub struct ModRow {
     #[serde(default = "default_content_type")]
     #[sqlx(default)]
     pub content_type: String,
+    #[serde(default)]
+    #[sqlx(default)]
+    pub world_name: Option<String>,
 }
 
 fn default_content_type() -> String {
@@ -36,15 +39,16 @@ pub async fn list_by_profile(db: &Db, profile_id: &str) -> AppResult<Vec<ModRow>
 pub async fn upsert(db: &Db, m: &ModRow) -> AppResult<()> {
     let now = Utc::now().to_rfc3339();
     sqlx::query(
-		"INSERT INTO mods (profile_id, project_id, version_id, file_name, sha1, source, installed_at, content_type)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		"INSERT INTO mods (profile_id, project_id, version_id, file_name, sha1, source, installed_at, content_type, world_name)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(profile_id, project_id) DO UPDATE SET
 			version_id = excluded.version_id,
 			file_name = excluded.file_name,
 			sha1 = excluded.sha1,
 			source = excluded.source,
 			installed_at = excluded.installed_at,
-			content_type = excluded.content_type",
+			content_type = excluded.content_type,
+			world_name = excluded.world_name",
 	)
 	.bind(&m.profile_id)
 	.bind(&m.project_id)
@@ -54,6 +58,7 @@ pub async fn upsert(db: &Db, m: &ModRow) -> AppResult<()> {
 	.bind(&m.source)
 	.bind(now)
 	.bind(if m.content_type.trim().is_empty() { "mod" } else { &m.content_type })
+	.bind(m.world_name.as_deref())
 	.execute(db.pool())
 	.await?;
     Ok(())
@@ -165,6 +170,7 @@ pub async fn reconcile_profile(
                 source: "local".into(),
                 installed_at: Utc::now().to_rfc3339(),
                 content_type: "mod".into(),
+                world_name: None,
             },
         )
         .await?;

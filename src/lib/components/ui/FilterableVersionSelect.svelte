@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
-	import { Search, Check, Sparkles, X, Layers } from "lucide-svelte";
+	import { Search, Check, Sparkles, X, Layers, Database } from "lucide-svelte";
+	import { versionsCacheList } from "$lib/api/launch";
 
 	type Version = {
 		id: string;
@@ -25,7 +26,18 @@
 	}: Props = $props();
 
 	let search = $state("");
+	let cachedVersions = $state(new Map<string, { metadata: boolean; clientJar: boolean }>());
 	let typeFilter = $state<"all" | "release" | "snapshot" | "old_beta" | "old_alpha">("release");
+	$effect(() => {
+		versions.length;
+		let active = true;
+		void versionsCacheList().then(entries => {
+			if (active) cachedVersions = new Map(entries.map(entry => [entry.id, { metadata: entry.metadata, clientJar: entry.clientJar }]));
+		}).catch(() => {
+			if (active) cachedVersions = new Map();
+		});
+		return () => { active = false; };
+	});
 	const activeFilter = $derived(
 		onlySupported && !versions.some((version) => version.versionType === typeFilter) ? "all" : typeFilter
 	);
@@ -35,7 +47,6 @@
 			.filter((v) => (activeFilter === "all" ? true : v.versionType === activeFilter))
 			.filter((v) => (search.trim() ? v.id.toLowerCase().includes(search.trim().toLowerCase()) : true))
 			.toSorted((a, b) => b.releaseTime.localeCompare(a.releaseTime))
-			.slice(0, 100)
 	);
 
 	function pick(id: string) {
@@ -47,7 +58,8 @@
 		{ id: "release", label: uiText("ui.1a6f7cae06cc1fc9") },
 		{ id: "all", label: uiText("instances.groupAll") },
 		{ id: "snapshot", label: uiText("ui.f187f78e07efb26e") },
-		{ id: "old_beta", label: uiText("ui.4d1cbbcdc56bb30d") }
+		{ id: "old_beta", label: uiText("ui.4d1cbbcdc56bb30d") },
+		{ id: "old_alpha", label: uiText("instances.oldAlphas") }
 	] as const;
 
 	const latestRelease = $derived(
@@ -96,7 +108,7 @@
 		</div>
 
 		<div
-			class="version-filters grid shrink-0 grid-cols-4 gap-1 rounded-sm border border-fg/12 bg-bg/70 p-1"
+			class="version-filters grid shrink-0 grid-cols-5 gap-1 rounded-sm border border-fg/12 bg-bg/70 p-1"
 			role="group"
 			aria-label={uiText("ui.be772845450077f0")}
 		>
@@ -167,6 +179,7 @@
 				{#each filtered as v (v.id)}
 					{@const isSelected = value === v.id}
 					{@const meta = typeBadge(v.versionType)}
+					{@const cache = cachedVersions.get(v.id)}
 					<button
 						type="button"
 						class="version-option group relative flex min-w-0 cursor-pointer items-center justify-between gap-2 rounded-sm border px-3 py-2.5 text-left {isSelected
@@ -180,9 +193,15 @@
 							<span class="version-label block font-mono text-xs font-bold tracking-tight {isSelected ? 'text-fg' : 'text-fg/90 group-hover:text-fg'}">
 								{v.id}
 							</span>
-							<span class="mt-0.5 block text-[10px] font-semibold uppercase tracking-wider {isSelected ? 'text-brand-300' : meta.tone} opacity-80">
-								{meta.label}
-							</span>
+							<div class="mt-0.5 flex flex-wrap items-center gap-1.5">
+								<span class="text-[10px] font-semibold uppercase tracking-wider {isSelected ? 'text-brand-300' : meta.tone} opacity-80">{meta.label}</span>
+								{#if cache?.metadata || cache?.clientJar}
+									<span class="inline-flex items-center gap-1 text-[9px] font-semibold text-success" title={`${cache.metadata ? uiText("health.versionMetadata") : ""}${cache.metadata && cache.clientJar ? " · " : ""}${cache.clientJar ? uiText("health.clientJar") : ""}`}>
+										<Database class="h-2.5 w-2.5" />
+										{#if cache.metadata}<span>JSON</span>{/if}{#if cache.clientJar}<span>JAR</span>{/if}
+									</span>
+								{/if}
+							</div>
 						</div>
 						{#if isSelected}
 							<span class="grid h-5 w-5 shrink-0 place-items-center rounded-xs bg-brand-500 text-brand-foreground shadow-sm">

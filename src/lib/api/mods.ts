@@ -32,7 +32,7 @@ export async function modsSearch(
     if (pending) return pending;
     const request = api.invoke<ModSearchResultItem[]>("mods_search", args).then(items => {
         if (searchCache.size >= 48) searchCache.delete(searchCache.keys().next().value!);
-        searchCache.set(key, { items, expires: Date.now() + 300_000 });
+        searchCache.set(key, { items, expires: Date.now() + 30_000 });
         return items;
     }).finally(() => pendingSearches.delete(key));
     pendingSearches.set(key, request);
@@ -88,6 +88,7 @@ export async function modsList(profileId: string): Promise<Array<{
 	source: string;
 	installedAt: string;
 	contentType?: string;
+	worldName?: string | null;
 }>> {
 	return api.invoke("mods_list", { profileId });
 }
@@ -112,20 +113,23 @@ export interface ModUpdateItem {
 	projectId: string;
 	projectName?: string;
 	projectTitle?: string;
+	source: string;
 	currentVersionId: string;
 	currentVersionNumber?: string;
 	latestVersionId: string;
 	latestVersionNumber: string;
 	downloadUrl?: string;
 	fileName?: string;
+	contentType: string;
+	worldName?: string | null;
 }
 
 export async function modsCheckUpdates(profileId: string): Promise<ModUpdateItem[]> {
 	return api.invoke("mods_check_updates", { profileId });
 }
 
-export async function modsUpdate(projectId: string, versionId: string, profileId: string): Promise<void> {
-	return api.invoke("mods_update", { projectId, versionId, profileId });
+export async function modsUpdate(projectId: string, versionId: string, profileId: string, contentType?: string, worldName?: string | null): Promise<void> {
+	return api.invoke("mods_update", { projectId, versionId, profileId, contentType, worldName });
 }
 
 export async function modsDownloadToTemp(url: string, fileName: string, operationId?:string): Promise<string> {

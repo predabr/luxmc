@@ -93,9 +93,6 @@
 			}
 			return { kind: "instances", label: safeUiText("nav.instances", "Instâncias") };
 		}
-		if (path.startsWith("/bedrock")) {
-			return { kind: "instances", label: "Bedrock" };
-		}
 		if (path.startsWith("/mods")) {
 			return { kind: "mods", label: safeUiText("nav.mods", "Mods") };
 		}
@@ -234,8 +231,7 @@
 
 			<span class="mx-1 hidden h-3.5 w-px shrink-0 bg-fg/[0.1] sm:block" aria-hidden="true"></span>
 
-			{#key `${routeCrumb.kind}:${routeCrumb.label}`}
-				<div class="lux-titlebar-crumb hidden min-w-0 max-w-[210px] items-center gap-1.5 rounded-md bg-[rgb(var(--bg-frame))] px-1 py-0.5 text-[12px] font-semibold text-fg/90 sm:inline-flex">
+			<div class="lux-titlebar-crumb hidden min-w-0 max-w-[210px] items-center gap-1.5 rounded-md bg-[rgb(var(--bg-frame))] px-1 py-0.5 text-[12px] font-semibold text-fg/90 sm:inline-flex">
 					{#if routeCrumb.kind === "home"}
 						<Home class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
 					{:else if routeCrumb.kind === "instances"}
@@ -264,8 +260,7 @@
 						<Wrench class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
 					{/if}
 					<span class="truncate">{routeCrumb.label}</span>
-				</div>
-			{/key}
+			</div>
 		{/if}
 	</div>
 

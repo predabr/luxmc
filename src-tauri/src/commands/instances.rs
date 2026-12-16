@@ -60,6 +60,24 @@ pub struct HealthCheckResult {
     pub natives: bool,
     pub mods_ok: bool,
     pub issues: Vec<String>,
+    pub offline: OfflineCacheStatus,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfflineCacheStatus {
+    pub ready: bool,
+    pub version_metadata: bool,
+    pub client_jar: bool,
+    pub libraries_cached: usize,
+    pub libraries_total: usize,
+    pub asset_index: bool,
+    pub assets_cached: usize,
+    pub assets_total: usize,
+    pub java: bool,
+    pub loader_profile: bool,
+    pub loader_libraries_cached: usize,
+    pub loader_libraries_total: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -306,7 +324,7 @@ pub async fn instances_duplicate(id: String) -> AppResult<ProfileRow> {
         pre_launch_hook: existing.pre_launch_hook.clone(),
         post_exit_hook: existing.post_exit_hook.clone(),
     };
-    if row.loader != "bedrock" { crate::core::luxmc_pack::prepare_java(std::path::Path::new(&row.game_dir), &row.mc_version).await?; }
+    crate::core::luxmc_pack::prepare_java(std::path::Path::new(&row.game_dir), &row.mc_version).await?;
     crate::db::schema::profiles::upsert(&db, &row).await?;
     Ok(row)
 }
@@ -1070,6 +1088,7 @@ pub(crate) async fn download_cf_mod_file(
                             version_id: cf_file.file_id.to_string(), file_name: info.file_name.clone(),
                             sha1: info.sha1.clone().unwrap_or_default(), source: "curseforge".into(), installed_at: String::new(),
                             content_type: "mod".into(),
+                            world_name: None,
                         };
                         crate::db::schema::mods::upsert(&db, &row).await?;
                     }
@@ -1141,6 +1160,7 @@ pub(crate) async fn download_cf_mod_file(
                         version_id: cf_file.file_id.to_string(), file_name: info.file_name.clone(),
                         sha1: persisted.sha1.unwrap_or_default(), source: "curseforge".into(), installed_at: String::new(),
                         content_type: "mod".into(),
+                        world_name: None,
                     };
                     let _ = crate::db::schema::mods::upsert(&db, &row).await;
                   }
@@ -2817,15 +2837,19 @@ pub async fn instance_health_check(
     let client_jar_ok = tokio::fs::metadata(&client_jar).await.is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0);
 
     let version_path = data_dir.join("versions").join(&row.mc_version).join(format!("{}.json", row.mc_version));
-    let natives_ok = match tokio::fs::read(&version_path).await {
-        Ok(bytes) => match serde_json::from_slice::<crate::core::minecraft::VersionDetail>(&bytes) {
-            Ok(detail) if detail.id == row.mc_version => {
-                let manager = crate::core::downloader::DownloadManager::new(crate::state::shared_http().clone(), data_dir.to_path_buf());
-                manager.natives_ready(&detail).await?
-            }
-            _ => false,
-        },
-        Err(_) => false,
+    let version_bytes = tokio::fs::read(&version_path).await.ok();
+    let detail = version_bytes
+        .as_deref()
+        .and_then(|bytes| serde_json::from_slice::<crate::core::minecraft::VersionDetail>(bytes).ok())
+        .filter(|detail| detail.id == row.mc_version);
+    let manager = crate::core::downloader::DownloadManager::new(
+        crate::state::shared_http().clone(),
+        data_dir.to_path_buf(),
+    );
+    let natives_ok = if let Some(detail) = detail.as_ref() {
+        manager.natives_ready(detail).await?
+    } else {
+        false
     };
 
     let mut mods_error: Option<String> = None;
@@ -2850,12 +2874,324 @@ pub async fn instance_health_check(
         issues.push(error);
     }
 
+    let offline_profile = row.clone();
+    let offline_detail = detail.clone();
+    let offline_data_dir = data_dir.clone();
+    let offline = tokio::task::spawn_blocking(move || {
+        offline_cache_status(&offline_profile, offline_detail.as_ref(), &offline_data_dir)
+    })
+    .await
+    .map_err(|error| AppError::Internal(error.to_string()))?;
     Ok(HealthCheckResult {
         client_jar: client_jar_ok,
         natives: natives_ok,
         mods_ok,
         issues,
+        offline,
     })
+}
+
+fn offline_cache_status(
+    profile: &ProfileRow,
+    detail: Option<&crate::core::minecraft::VersionDetail>,
+    data_dir: &std::path::Path,
+) -> OfflineCacheStatus {
+    let version_id = profile.mc_version.trim();
+    let version_dir = data_dir.join("versions").join(version_id);
+    let metadata_path = version_dir.join(format!("{version_id}.json"));
+    let version_metadata = detail.is_some() && metadata_path.is_file();
+    let client_path = version_dir.join(format!("{version_id}.jar"));
+    let client_jar = detail.is_some_and(|detail| {
+        let Some(download) = detail.downloads.as_ref().map(|downloads| &downloads.client) else {
+            return client_path.is_file();
+        };
+        std::fs::metadata(&client_path)
+            .is_ok_and(|metadata| metadata.is_file() && metadata.len() == download.size && download.size > 0)
+    });
+
+    let (libraries_cached, libraries_total) = detail
+        .map(|detail| minecraft_library_cache_counts(detail, data_dir))
+        .unwrap_or_default();
+    let (asset_index, assets_cached, assets_total) = detail
+        .map(|detail| asset_cache_counts(detail, data_dir))
+        .unwrap_or_default();
+
+    let major = detail.map(|detail| {
+        let mut major = detail.java_major_version();
+        let clean = profile.clean_mc_version();
+        major = major.max(crate::core::minecraft::detect_java_major_from_version_id(&clean));
+        if (clean.starts_with("1.21") || clean.starts_with("1.20.5") || clean.starts_with("1.20.6")) && major < 21 {
+            major = 21;
+        }
+        major
+    });
+    let java = major.is_some_and(|major| {
+        crate::core::java::JavaRuntimeManager::new(
+            crate::state::shared_http().clone(),
+            data_dir.to_path_buf(),
+        )
+        .locate_existing(major)
+        .is_some()
+    });
+
+    let (loader_profile, loader_libraries_cached, loader_libraries_total) =
+        loader_cache_counts(profile, data_dir);
+    let libraries_ready = libraries_cached == libraries_total;
+    let assets_ready = asset_index && assets_total == assets_cached;
+    let loader_ready = loader_profile
+        && loader_libraries_cached == loader_libraries_total;
+    let ready = version_metadata
+        && client_jar
+        && libraries_ready
+        && assets_ready
+        && java
+        && loader_ready;
+
+    OfflineCacheStatus {
+        ready,
+        version_metadata,
+        client_jar,
+        libraries_cached,
+        libraries_total,
+        asset_index,
+        assets_cached,
+        assets_total,
+        java,
+        loader_profile,
+        loader_libraries_cached,
+        loader_libraries_total,
+    }
+}
+
+fn minecraft_library_cache_counts(
+    detail: &crate::core::minecraft::VersionDetail,
+    data_dir: &std::path::Path,
+) -> (usize, usize) {
+    let libraries_dir = data_dir.join("libraries");
+    let os = crate::core::launcher::platform_mojang_name(crate::core::launcher::current_platform());
+    let mut paths = std::collections::HashSet::new();
+    for library in &detail.libraries {
+        if !crate::core::launcher::is_library_allowed(library) {
+            continue;
+        }
+        if let Some(downloads) = library.downloads.as_ref() {
+            if downloads.artifact.is_some() {
+                paths.insert(crate::core::launcher::lib_path_from_name(&libraries_dir, &library.name));
+            }
+            if let Some(classifiers) = downloads.classifiers.as_ref() {
+                for classifier in classifiers.keys().filter(|classifier| {
+                    (classifier.starts_with(&format!("natives-{os}"))
+                        || os == "osx" && classifier.starts_with("natives-macos"))
+                        && crate::core::launcher::is_native_classifier_allowed(classifier)
+                }) {
+                    paths.insert(crate::core::launcher::lib_path_from_name(
+                        &libraries_dir,
+                        &format!("{}:{classifier}", library.name),
+                    ));
+                }
+            }
+        } else if let Some(classifier) = library
+            .natives
+            .as_ref()
+            .and_then(|natives| natives.get(os))
+        {
+            let classifier = classifier.replace(
+                "${arch}",
+                if cfg!(target_arch = "x86") { "32" } else { "64" },
+            );
+            paths.insert(crate::core::launcher::lib_path_from_name(
+                &libraries_dir,
+                &format!("{}:{classifier}", library.name),
+            ));
+        } else if library.downloads.is_none() {
+            paths.insert(crate::core::launcher::lib_path_from_name(&libraries_dir, &library.name));
+        }
+    }
+    let total = paths.len();
+    let cached = paths
+        .iter()
+        .filter(|path| std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0))
+        .count();
+    (cached, total)
+}
+
+fn asset_cache_counts(
+    detail: &crate::core::minecraft::VersionDetail,
+    data_dir: &std::path::Path,
+) -> (bool, usize, usize) {
+    let Some(index) = detail.asset_index.as_ref() else {
+        return (true, 0, 0);
+    };
+    let index_path = data_dir.join("assets").join("indexes").join(format!("{}.json", index.id));
+    let Ok(bytes) = std::fs::read(index_path) else {
+        return (false, 0, 0);
+    };
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return (false, 0, 0);
+    };
+    let Some(objects) = value.get("objects").and_then(serde_json::Value::as_object) else {
+        return (false, 0, 0);
+    };
+    let total = objects.len();
+    let cached = objects
+        .values()
+        .filter_map(|object| {
+            Some((
+                object.get("hash")?.as_str()?,
+                object.get("size").and_then(serde_json::Value::as_u64),
+            ))
+        })
+        .filter(|(hash, _)| hash.len() >= 2 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .filter(|(hash, size)| {
+            let path = data_dir.join("assets").join("objects").join(&hash[..2]).join(hash);
+            std::fs::metadata(path).is_ok_and(|metadata| {
+                metadata.is_file() && size.map_or(true, |size| metadata.len() == size)
+            })
+        })
+        .count();
+    (true, cached, total)
+}
+
+fn loader_cache_counts(profile: &ProfileRow, data_dir: &std::path::Path) -> (bool, usize, usize) {
+    let loader = profile.loader.to_ascii_lowercase();
+    if loader == "vanilla" {
+        return (true, 0, 0);
+    }
+    let Some(version) = profile.loader_version.as_deref().map(str::trim).filter(|version| !version.is_empty()) else {
+        return (false, 0, 0);
+    };
+    let clean_mc = profile.clean_mc_version();
+    let libraries_dir = data_dir.join("libraries");
+
+    if matches!(loader.as_str(), "fabric" | "legacyfabric" | "babric" | "quilt") {
+        let (base, cache_dir) = match loader.as_str() {
+            "fabric" => ("https://meta.fabricmc.net/v2", ".luxmc-fabric"),
+            "legacyfabric" => ("https://meta.legacyfabric.net/v2", ".luxmc-fabric"),
+            "babric" => ("https://meta.babric.glass-launcher.net/v2", ".luxmc-fabric"),
+            "quilt" => ("https://meta.quiltmc.org/v3", ".luxmc-quilt"),
+            _ => unreachable!(),
+        };
+        let profile_url = format!("{base}/versions/loader/{clean_mc}/{version}/profile/json");
+        let key = format!("{:016x}.json", xxhash_rust::xxh3::xxh3_64(profile_url.as_bytes()));
+        let path = libraries_dir.join(cache_dir).join(key);
+        let Ok(bytes) = std::fs::read(path) else {
+            return (false, 0, 0);
+        };
+        return count_loader_libraries(&bytes, &libraries_dir);
+    }
+
+    if !matches!(loader.as_str(), "forge" | "neoforge") {
+        return (false, 0, 0);
+    }
+    let normalized_version = version
+        .strip_prefix("forge-")
+        .or_else(|| version.strip_prefix("neoforge-"))
+        .unwrap_or(version);
+    let versions_dir = data_dir.join("versions");
+    let Ok(entries) = std::fs::read_dir(&versions_dir) else {
+        return (false, 0, 0);
+    };
+    let expected_marker = if loader == "neoforge" { "neoforge" } else { "forge" };
+    let selected = entries.flatten().find_map(|entry| {
+        let id = entry.file_name().to_string_lossy().to_string();
+        if !id.to_ascii_lowercase().starts_with(&clean_mc.to_ascii_lowercase())
+            || !id.to_ascii_lowercase().contains(expected_marker)
+            || !id.contains(normalized_version)
+        {
+            return None;
+        }
+        let json_path = entry.path().join(format!("{id}.json"));
+        std::fs::read(json_path).ok()
+    });
+    let Some(bytes) = selected else {
+        return (false, 0, 0);
+    };
+    let (profile_cached, cached, total) = count_loader_libraries(&bytes, &libraries_dir);
+    if !profile_cached {
+        return (false, 0, 0);
+    }
+
+    let installer_version = if loader == "forge" {
+        if normalized_version.starts_with(&clean_mc) {
+            normalized_version.to_owned()
+        } else {
+            format!("{clean_mc}-{normalized_version}")
+        }
+    } else if clean_mc == "1.20.1" {
+        if normalized_version.starts_with("1.20.1-") {
+            normalized_version.to_owned()
+        } else {
+            format!("1.20.1-{normalized_version}")
+        }
+    } else {
+        normalized_version.to_owned()
+    };
+    let (group, artifact) = if loader == "neoforge" && clean_mc == "1.20.1" {
+        ("net/neoforged/forge", "forge")
+    } else if loader == "neoforge" {
+        ("net/neoforged/neoforge", "neoforge")
+    } else {
+        ("net/minecraftforge/forge", "forge")
+    };
+    let installer = libraries_dir
+        .join(group)
+        .join(&installer_version)
+        .join(format!("{artifact}-{installer_version}-installer.jar"));
+    (installer.is_file(), cached, total)
+}
+
+fn count_loader_libraries(bytes: &[u8], libraries_dir: &std::path::Path) -> (bool, usize, usize) {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return (false, 0, 0);
+    };
+    if value.get("mainClass").and_then(serde_json::Value::as_str).is_none() {
+        return (false, 0, 0);
+    }
+    let Some(libraries) = value.get("libraries").and_then(serde_json::Value::as_array) else {
+        return (false, 0, 0);
+    };
+    let os = crate::core::launcher::platform_mojang_name(crate::core::launcher::current_platform());
+    let mut paths = std::collections::HashSet::new();
+    for library in libraries {
+        let Some(name) = library.get("name").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        if let Some(classifier) = library
+            .get("natives")
+            .and_then(|natives| natives.get(os))
+            .and_then(serde_json::Value::as_str)
+        {
+            let classifier = classifier.replace(
+                "${arch}",
+                if cfg!(target_arch = "x86") { "32" } else { "64" },
+            );
+            paths.insert(crate::core::launcher::lib_path_from_name(
+                &libraries_dir.to_path_buf(),
+                &format!("{name}:{classifier}"),
+            ));
+        } else if let Some(relative) = library
+            .get("downloads")
+            .and_then(|downloads| downloads.get("artifact"))
+            .and_then(|artifact| artifact.get("path"))
+            .and_then(serde_json::Value::as_str)
+        {
+            let relative_path = std::path::Path::new(relative);
+            if relative_path.components().all(|part| matches!(part, std::path::Component::Normal(_))) {
+                paths.insert(libraries_dir.join(relative_path));
+            }
+        } else {
+            paths.insert(crate::core::launcher::lib_path_from_name(
+                &libraries_dir.to_path_buf(),
+                name,
+            ));
+        }
+    }
+    let total = paths.len();
+    let cached = paths
+        .iter()
+        .filter(|path| std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0))
+        .count();
+    (total > 0, cached, total)
 }
 
 fn compute_dir_size(dir: &std::path::Path) -> u64 {
@@ -3425,7 +3761,7 @@ async fn index_pack_mods(profile: &ProfileRow) -> AppResult<()> {
                     async move {
                         let bytes = tokio::fs::read(meta_path).await.ok()?;
                         let info = serde_json::from_slice::<crate::core::mods::curseforge::CurseForgeFileInfo>(&bytes).ok()?;
-                        Some(crate::db::schema::mods::ModRow { profile_id, project_id:file.project_id.to_string(), version_id:file.file_id.to_string(), file_name:info.file_name, sha1:info.sha1.unwrap_or_default(), source:"curseforge".into(), installed_at:String::new(), content_type:"mod".into() })
+                        Some(crate::db::schema::mods::ModRow { profile_id, project_id:file.project_id.to_string(), version_id:file.file_id.to_string(), file_name:info.file_name, sha1:info.sha1.unwrap_or_default(), source:"curseforge".into(), installed_at:String::new(), content_type:"mod".into(), world_name: None })
                     }
                 }).buffer_unordered(8).collect::<Vec<_>>().await;
                 rows_to_insert.extend(rows.into_iter().flatten());
@@ -3453,6 +3789,7 @@ async fn index_pack_mods(profile: &ProfileRow) -> AppResult<()> {
                             source: "modrinth".into(),
                             installed_at: String::new(),
                             content_type: "mod".into(),
+                            world_name: None,
                         });
                         break;
                     }

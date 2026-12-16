@@ -44,17 +44,6 @@ async function openCreateJavaModal(page) {
 	return dialog;
 }
 
-async function openCreateBedrockModal(page) {
-	const btn = page.locator('button').filter({ hasText: /Nova Instância|New Instance/i }).first();
-	await btn.click();
-	const dialog = page.locator('[role="dialog"]').first();
-	await dialog.waitFor({ state: 'visible', timeout: 10000 });
-	const bedrockCard = dialog.locator('button').filter({ hasText: /Bedrock Edition/i }).first();
-	await bedrockCard.click();
-	await page.waitForTimeout(300);
-	return dialog;
-}
-
 export function buildTier1Tests(contextOptions = {}) {
 	const { baseUrl, withCli = false } = contextOptions;
 
@@ -895,132 +884,6 @@ export function buildTier1Tests(contextOptions = {}) {
 		},
 
 		{
-			id: 'F8-T1',
-			tier: 1,
-			feature: 'F8',
-			name: 'Bedrock New Instance loads version catalog and renders upgraded header/layout',
-			fn: async (browser) => {
-				const app = await openAppPage(browser, { baseUrl, route: '/instances' });
-				try {
-					const dialog = await openCreateBedrockModal(app.page);
-					const calls = await getIpcCalls(app.page, 'bedrock_versions');
-					assert.ok(calls.length >= 1, 'Expected bedrock_versions IPC call');
-					const listbox = dialog.locator('[role="listbox"]').first();
-					await listbox.waitFor({ state: 'visible', timeout: 8000 });
-					assert.ok((await listbox.locator('[role="option"]').count()) >= 1, 'Expected Bedrock version options');
-					assertZeroRuntimeErrors(app);
-				} finally {
-					await app.close();
-				}
-			}
-		},
-		{
-			id: 'F8-T2',
-			tier: 1,
-			feature: 'F8',
-			name: 'Bedrock New Instance displays prominent mandatory Microsoft account notice',
-			fn: async (browser) => {
-				const app = await openAppPage(browser, { baseUrl, route: '/instances' });
-				try {
-					const dialog = await openCreateBedrockModal(app.page);
-					const notice = await dialog.evaluate(() => {
-						const re = /(?:conta.*microsoft.*obrigat|official microsoft account.*mandatory|microsoft account.*required|conta oficial da microsoft)/i;
-						const candidates = Array.from(document.querySelectorAll('[role="dialog"] [role="note"], [role="dialog"] [role="alert"], [role="dialog"] div, [role="dialog"] p, [role="dialog"] aside'));
-						for (const el of candidates) {
-							const txt = (el.textContent || '').trim();
-							if (re.test(txt)) {
-								const cs = window.getComputedStyle(el);
-								const r = el.getBoundingClientRect();
-								return {
-									found: true,
-									text: txt,
-									fontSize: parseFloat(cs.fontSize || '0'),
-									bg: cs.backgroundColor,
-									border: cs.borderWidth,
-									height: r.height
-								};
-							}
-						}
-						return { found: false };
-					});
-					assert.equal(notice.found, true, 'Missing prominent mandatory Microsoft account notice in Bedrock setup');
-					assert.ok(notice.fontSize >= 12, `MSA notice fontSize ${notice.fontSize}px too small to be prominent`);
-					assert.notEqual(notice.bg, 'rgba(0, 0, 0, 0)', 'MSA notice lacks prominent callout background');
-					assertZeroRuntimeErrors(app);
-				} finally {
-					await app.close();
-				}
-			}
-		},
-		{
-			id: 'F8-T3',
-			tier: 1,
-			feature: 'F8',
-			name: 'Bedrock channel switcher filters between Estáveis, Preview, and Betas',
-			fn: async (browser) => {
-				const app = await openAppPage(browser, { baseUrl, route: '/instances' });
-				try {
-					const dialog = await openCreateBedrockModal(app.page);
-					assert.ok((await dialog.locator('[role="option"]').allTextContents()).some((t) => t.includes('1.21.70.3')));
-					await dialog.getByRole('button', { name: /Preview/i }).click();
-					await app.page.waitForTimeout(150);
-					assert.ok((await dialog.locator('[role="option"]').allTextContents()).some((t) => t.includes('1.21.80.20')));
-					await dialog.getByRole('button', { name: /Betas?/i }).click();
-					await app.page.waitForTimeout(150);
-					assert.ok((await dialog.locator('[role="option"]').allTextContents()).some((t) => t.includes('1.21.60.10')));
-					assertZeroRuntimeErrors(app);
-				} finally {
-					await app.close();
-				}
-			}
-		},
-		{
-			id: 'F8-T4',
-			tier: 1,
-			feature: 'F8',
-			name: 'Bedrock version search filters listbox options and tracks aria-selected',
-			fn: async (browser) => {
-				const app = await openAppPage(browser, { baseUrl, route: '/instances' });
-				try {
-					const dialog = await openCreateBedrockModal(app.page);
-					const searchInput = dialog.locator('input[aria-label*="Buscar versão Bedrock"], input[aria-label*="Search Bedrock"]').first();
-					await searchInput.fill('1.21.60.2');
-					await app.page.waitForTimeout(150);
-					const options = dialog.locator('[role="option"]');
-					assert.equal(await options.count(), 1);
-					await options.first().click();
-					assert.equal(await options.first().getAttribute('aria-selected'), 'true');
-					assertZeroRuntimeErrors(app);
-				} finally {
-					await app.close();
-				}
-			}
-		},
-		{
-			id: 'F8-T5',
-			tier: 1,
-			feature: 'F8',
-			name: 'Bedrock install button submits selected versionId and custom name',
-			fn: async (browser) => {
-				const app = await openAppPage(browser, { baseUrl, route: '/instances' });
-				try {
-					const dialog = await openCreateBedrockModal(app.page);
-					const nameInput = dialog.locator('input[aria-label*="Nome da instância Bedrock"], input[aria-label*="Bedrock instance"]').first();
-					await nameInput.fill('Bedrock Realm');
-					await dialog.locator('button').filter({ hasText: /Instalar versão|Install version/i }).first().click();
-					await app.page.waitForTimeout(250);
-					const calls = await getIpcCalls(app.page, 'bedrock_install');
-					assert.equal(calls.length, 1, 'Expected bedrock_install IPC call');
-					assert.equal(calls[0].args?.name, 'Bedrock Realm');
-					assert.equal(calls[0].args?.versionId, 'gdk-release-1.21.70.3');
-					assertZeroRuntimeErrors(app);
-				} finally {
-					await app.close();
-				}
-			}
-		},
-
-		{
 			id: 'F9-T1',
 			tier: 1,
 			feature: 'F9',
@@ -1059,25 +922,6 @@ export function buildTier1Tests(contextOptions = {}) {
 					for (const img of itemImgs) {
 						assert.ok(img.complete && img.naturalWidth > 0, `Ctrl+K instance icon failed to load: ${img.src}`);
 					}
-					assertZeroRuntimeErrors(app);
-				} finally {
-					await app.close();
-				}
-			}
-		},
-		{
-			id: 'F9-T3',
-			tier: 1,
-			feature: 'F9',
-			name: 'Ctrl+K Command Palette includes Bedrock instances in quick launch list',
-			fn: async (browser) => {
-				const app = await openAppPage(browser, { baseUrl, route: '/' });
-				try {
-					await app.page.keyboard.press('Control+k');
-					const dialog = app.page.locator('[role="dialog"]').first();
-					await dialog.waitFor({ state: 'visible', timeout: 5000 });
-					const text = await dialog.innerText();
-					assert.ok(/Bedrock Survival/i.test(text), 'Expected seeded Bedrock instance in Ctrl+K palette');
 					assertZeroRuntimeErrors(app);
 				} finally {
 					await app.close();
@@ -1291,17 +1135,6 @@ export function buildTier1Tests(contextOptions = {}) {
 				const contracts = checkRustBackendContracts();
 				assert.equal(contracts.loadersHaveCache, true, 'core/loaders/mod.rs missing loader version TTL cache');
 				assert.equal(contracts.quiltHasSupportedVersions, true, 'quilt loader missing supportedGameVersions support');
-			}
-		},
-		{
-			id: 'F11-T4',
-			tier: 1,
-			feature: 'F11',
-			name: 'Bedrock catalog uses TTL caching and content_icons batches SQLite queries',
-			fn: async () => {
-				const contracts = checkRustBackendContracts();
-				assert.equal(contracts.bedrockHasCache, true, 'bedrock_catalog.rs missing TTL cache');
-				assert.equal(contracts.contentIconsBatched, true, 'content_icons.rs missing batched SQLite lookup');
 			}
 		},
 		{

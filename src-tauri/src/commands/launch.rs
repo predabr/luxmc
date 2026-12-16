@@ -339,10 +339,19 @@ async fn launch_game_inner(
         java = java.with_app(a.clone());
     }
 
-    let assets_ready = detail.asset_index.as_ref().map_or(true, |index| downloader.assets_dir().join(format!(".complete_{}", index.id)).exists());
+    let assets_marker = detail.asset_index.as_ref().map(|index| downloader.assets_dir().join(format!(".complete_{}", index.id)));
+    let assets_ready = downloader.fast_validate_assets(&detail).await;
+    if assets_ready {
+        if let Some(marker) = assets_marker.filter(|marker| !marker.exists()) {
+            if let Some(parent) = marker.parent() {
+                let _ = tokio::fs::create_dir_all(parent).await;
+            }
+            let _ = tokio::fs::write(marker, b"ok").await;
+        }
+    }
     let version_ready = assets_ready && downloader.fast_validate_version(&detail);
     if version_ready {
-        emit_log("Instant Launch: Minecraft e bibliotecas já estão prontos localmente.");
+        emit_log("Arquivos do Minecraft e dependências estão no cache local; a instância pode ser preparada sem rede.");
     } else {
         downloader.download_version(&detail).await?;
     }
@@ -365,6 +374,7 @@ async fn launch_game_inner(
     crate::core::luxmc_pack::prepare_java(&game_dir,&profile.mc_version).await?;
 
 
+    let mut use_offline_session = false;
     if !account.refresh_token.is_empty() && account.expires_at.map_or(true, |expiry| expiry <= chrono::Utc::now() + chrono::Duration::minutes(10)) {
         let _guard = crate::core::auth::AUTH_REFRESH_LOCK.lock().await;
         if let Ok(Some(latest)) = crate::db::schema::accounts::get_by_id(&db, &account.id).await {
@@ -413,9 +423,8 @@ async fn launch_game_inner(
                         .map(|exp| exp <= chrono::Utc::now() - chrono::Duration::minutes(5))
                         .unwrap_or(true);
                     if expired {
-                        return Err(AppError::InvalidState(
-                            "Sessão Microsoft expirada e não foi possível renová-la. Faça login novamente antes de jogar.".into(),
-                        ));
+                        use_offline_session = true;
+                        emit_log("A sessão Microsoft expirou e não há conexão disponível. Tentando abrir a instância em modo offline; recursos online do Minecraft não estarão disponíveis.");
                     }
                 }
             }
@@ -423,7 +432,8 @@ async fn launch_game_inner(
     }
 
     let token_str = account.access_token.as_deref().unwrap_or("");
-    let is_real_msa = !token_str.is_empty()
+    let is_real_msa = !use_offline_session
+        && !token_str.is_empty()
         && !token_str.starts_with("offline")
         && !token_str.starts_with("token_")
         && !token_str.starts_with("dev-")

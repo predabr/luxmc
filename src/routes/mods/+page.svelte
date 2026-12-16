@@ -19,12 +19,13 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	import { profiles } from "$lib/stores/profiles.svelte";
     import { settings } from '$lib/stores/settings.svelte';
 	import { modpackInstallation } from "$lib/stores/modpackInstallation.svelte";
+	import { modpackUpdates } from "$lib/stores/modpackUpdates.svelte";
 	import { downloadActivity, type DownloadKind } from "$lib/stores/downloadActivity.svelte";
 	import {
-		modsSearch, modsVersions, modsVersionHistory, modsInstall, modsList, modsProjectDetails, modsChangelog,
+		modsSearch, modsVersions, modsVersionHistory, modsInstall, modsList, modsProjectDetails, modsChangelog, modsCheckUpdates, modsUpdate,
 		modsDownloadToTemp, instanceImportMrpack, instanceImportModpack, instanceCancelImport,
 		curseforgeStatus,
-		type ModProjectDetails, type ModVersion, type ModSearchResultItem
+		type ModProjectDetails, type ModVersion, type ModSearchResultItem, type ModUpdateItem
 	} from "$lib/api";
 	import { listen } from "$lib/api/client";
 	import { marked } from "marked";
@@ -58,7 +59,20 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			catalogSearchInput.focus();
 		}
 		window.addEventListener("keydown", handleCatalogShortcut);
-		return () => window.removeEventListener("keydown", handleCatalogShortcut);
+		const refreshUpdates = () => {
+			if (!document.hidden && targetInstanceId && targetInstanceId !== "default") void refreshInstalledUpdates(targetInstanceId);
+			if (!document.hidden) void modpackUpdates.checkLibrary();
+		};
+		const updateTimer = window.setInterval(refreshUpdates, 300_000);
+		window.addEventListener("focus", refreshUpdates);
+		document.addEventListener("visibilitychange", refreshUpdates);
+		void modpackUpdates.checkLibrary();
+		return () => {
+			window.removeEventListener("keydown", handleCatalogShortcut);
+			window.removeEventListener("focus", refreshUpdates);
+			document.removeEventListener("visibilitychange", refreshUpdates);
+			window.clearInterval(updateTimer);
+		};
 	});
 
 	$effect(() => {
@@ -105,6 +119,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 	let selectedLoader = $state<string | null>(null);
 	let selectedCategory = $state<string | null>(null);
 	let selectedVersion = $state("Qualquer Versão");
+	let selectedCompatibility = $state<"all" | "compatible">("all");
 	let selectedSort = $state<"downloads" | "relevance" | "updated" | "newest">("downloads");
 	$effect(() => {
 		const query = page.url.search;
@@ -173,7 +188,8 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
         ...(selectedSource !== "all" ? [{ label: contentSourceLabel(selectedSource), clear: () => selectedSource = "all" as const }] : []),
 		...(selectedVersion !== "Qualquer Versão" ? [{ label: selectedVersion, clear: () => selectedVersion = "Qualquer Versão" }] : []),
 		...(selectedLoader ? [{ label: selectedLoader, clear: () => selectedLoader = null }] : []),
-		...(selectedCategory ? [{ label: selectedCategory, clear: () => selectedCategory = null }] : [])
+		...(selectedCategory ? [{ label: selectedCategory, clear: () => selectedCategory = null }] : []),
+		...(selectedCompatibility === "compatible" ? [{ label: uiText("catalogFilters.compatible"), clear: () => selectedCompatibility = "all" as const }] : [])
 	]);
 
 	function resetFilters() {
@@ -182,6 +198,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		selectedLoader = null;
 		selectedCategory = null;
 		selectedSource = "all";
+		selectedCompatibility = "all";
 		favoritesOnly = false;
 	}
 
@@ -194,7 +211,96 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 	const pageSize = $derived(settings.value.catalogPageSize || 36);
 	let installingIds = $state<Set<string>>(new Set());
 	let installedIds = $state<Set<string>>(new Set());
+	let installedUpdates = $state<ModUpdateItem[]>([]);
+	let updatingIds = $state<Set<string>>(new Set());
+	let updateCheckProfile = "";
+	let updateCheckAt = 0;
+	let updateCheckRequest: Promise<void> | null = null;
 	let hasSearched = $state(false);
+
+	async function refreshInstalledUpdates(profileId: string, force = false): Promise<void> {
+		if (!profileId || profileId === "default") { installedUpdates = []; updateCheckProfile = profileId; return; }
+		if (!force && updateCheckProfile === profileId && Date.now() - updateCheckAt < 300_000) return;
+		if (updateCheckRequest) {
+			await updateCheckRequest;
+			if (profileId !== targetInstanceId) return;
+			if (!force && updateCheckProfile === profileId && Date.now() - updateCheckAt < 300_000) return;
+		}
+		let request!: Promise<void>;
+		request = modsCheckUpdates(profileId)
+			.then((updates) => {
+				if (profileId === targetInstanceId) {
+					installedUpdates = updates;
+					updateCheckProfile = profileId;
+					updateCheckAt = Date.now();
+				}
+			})
+			.catch(() => {})
+			.finally(() => { if (updateCheckRequest === request) updateCheckRequest = null; });
+		updateCheckRequest = request;
+		return request;
+	}
+
+	$effect(() => {
+		const profileId = targetInstanceId;
+		if (profileId && profileId !== "default") void refreshInstalledUpdates(profileId);
+	});
+
+	function updateFor(item: ModSearchResultItem, contentType = selectedType): ModUpdateItem | undefined {
+		const normalizedType = contentType.toLowerCase().replace(/\s+|_/g, "");
+		return installedUpdates.find((update) => update.projectId === item.sourceId && update.source === item.source && update.contentType.toLowerCase().replace(/\s+|_/g, "") === normalizedType);
+	}
+
+	function modpackUpdateFor(item: ModSearchResultItem) {
+		if (selectedType !== "Modpack" || !targetInstanceId || targetInstanceId === "default") return undefined;
+		const info = modpackUpdates.forProfile(targetInstanceId)?.info;
+		return info?.projectId === item.sourceId && info.source === item.source ? info : undefined;
+	}
+
+	function itemIsInstalled(item: ModSearchResultItem): boolean {
+		return installedIds.has(installedKey(targetInstanceId, item)) || Boolean(modpackUpdateFor(item));
+	}
+
+	function itemHasUpdate(item: ModSearchResultItem): boolean {
+		return Boolean(updateFor(item) || (modpackUpdateFor(item)?.hasUpdate && modpackUpdateFor(item)?.versionId));
+	}
+
+	function itemIsUpdating(item: ModSearchResultItem): boolean {
+		return updatingIds.has(installedKey(targetInstanceId, item));
+	}
+
+	async function applyCatalogUpdate(item: ModSearchResultItem): Promise<void> {
+		const profileId = targetInstanceId;
+		const contentUpdate = updateFor(item);
+		if (!profileId || profileId === "default") return;
+		const key = installedKey(profileId, item);
+		if (updatingIds.has(key)) return;
+		updatingIds = new Set([...updatingIds, key]);
+		try {
+			if (selectedType === "Modpack") {
+				const info = modpackUpdateFor(item);
+				if (!info?.versionId || !info.projectId) throw new Error(uiText("contentInstall.updateUnavailable"));
+				await modpackUpdates.apply(profileId, info.versionId, info.source, info.projectId, info.latestVersion ?? info.versionId);
+				await modpackUpdates.check(profileId, true).catch(() => {});
+				return;
+			}
+			if (!contentUpdate) throw new Error(uiText("contentInstall.updateUnavailable"));
+			const kind = (contentUpdate.contentType === "resourcepack" ? "resourcepack" : contentUpdate.contentType) as DownloadKind;
+			downloadActivity.beginLocal(item.title, { kind, iconUrl: item.iconUrl || "" });
+			await modsUpdate(contentUpdate.projectId, contentUpdate.latestVersionId, profileId, contentUpdate.contentType, contentUpdate.worldName);
+			downloadActivity.completeInstall(item.title, `${contentUpdate.contentType}:${item.source}:${item.sourceId}`, item.iconUrl || "", kind);
+			installedUpdates = installedUpdates.filter((entry) => entry.projectId !== contentUpdate.projectId || entry.source !== contentUpdate.source || entry.contentType !== contentUpdate.contentType);
+			toast(uiText("contentInstall.updated", { instance: profiles.list.find((profile) => profile.id === profileId)?.name || profileId }), "success");
+			void profiles.refresh();
+		} catch (error) {
+			downloadActivity.finishLocal();
+			toast(String(error), "error");
+		} finally {
+			const next = new Set(updatingIds);
+			next.delete(key);
+			updatingIds = next;
+		}
+	}
 
 	$effect(() => {
 		const pid = targetInstanceId;
@@ -220,7 +326,13 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 	});
 
 	const favoriteItems = $derived(favorites.forType(selectedType));
-	const displayResults = $derived(favoritesOnly ? favoriteItems : results);
+	const displayResults = $derived.by(() => {
+		const items = favoritesOnly ? favoriteItems : results;
+		if (selectedCompatibility !== "compatible") return items;
+		const profile = profiles.list.find(entry => entry.id === targetInstanceId);
+		if (!profile) return items;
+		return items.filter(item => !catalogCompatibility(item, profile, selectedType, true));
+	});
 	const catalogItems = $derived.by(() => {
 		if (viewMode !== "interactive" || interactiveOrder.length === 0) return displayResults;
 		const itemsById = new Map(displayResults.map(item => [`${item.source}:${item.sourceId}`, item]));
@@ -309,7 +421,10 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 	}
 
 	function createYouTubeVideoCard(vid: string): string {
-		return uiText("ui.423dbb1457a25e45", {arg0: (vid), arg1: (vid), arg2: (vid), arg3: (vid)});
+		if (!YOUTUBE_ID_PATTERN.test(vid)) return "";
+		const preview = `https://img.youtube.com/vi/${vid}/hqdefault.jpg`;
+		const watchUrl = `https://www.youtube.com/watch?v=${vid}`;
+		return `<section class="lux-video-card"><div class="video-player-container lux-video-player" data-video-id="${vid}"><img src="${preview}" alt="${uiText("contentMedia.previewAlt")}" loading="lazy" decoding="async"><button type="button" class="btn-play-video lux-video-play" data-video-id="${vid}" aria-label="${uiText("contentMedia.playVideo")}"><span aria-hidden="true">▶</span><span>${uiText("contentMedia.playVideo")}</span></button></div><div class="lux-video-footer"><span>${uiText("contentMedia.demoVideo")}</span><a class="btn-browser-link" href="${watchUrl}" target="_blank" rel="noopener noreferrer">${uiText("contentMedia.watchInBrowser")}</a></div></section>`;
 	}
 
 	const YOUTUBE_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
@@ -331,7 +446,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			"allow",
 			"accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
 		);
-		iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation allow-popups");
+		iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation allow-popups allow-forms");
 		iframe.setAttribute("allowfullscreen", "");
 		container.replaceChildren(iframe);
 		return true;
@@ -366,13 +481,13 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			}
 		);
 
-		html = html.replace(/<iframe[^>]*src=["']([^"']+)["'][^>]*>[\s\S]*?<\/iframe>/gi, (_m, src) => uiText("ui.9a48920d166a8b5c", {arg0: (src)})
-		);
-
-		html = html.replace(/<video[^>]*src=["']([^"']+)["'][^>]*>[\s\S]*?<\/video>/gi, (_m, src) => uiText("ui.02ee3107a0e16bc0", {arg0: (src), arg1: (src)})
-		);
-		html = html.replace(/<video[^>]*>[\s\S]*?<source[^>]*src=["']([^"']+)["'][^>]*>[\s\S]*?<\/video>/gi, (_m, src) => uiText("ui.02ee3107a0e16bc0", {arg0: (src), arg1: (src)})
-		);
+		html = html.replace(/<iframe[^>]*src=["']([^"']+)["'][^>]*>[\s\S]*?<\/iframe>/gi, (_m, rawUrl) => {
+			let url: URL;
+			try { url = new URL(rawUrl, window.location.href); } catch { return ""; }
+			if (url.protocol !== "https:" && url.protocol !== "http:") return "";
+			const href = url.href.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+			return `<div class="lux-video-card lux-video-external"><p>${uiText("contentMedia.externalEmbed")}</p><a href="${href}" target="_blank" rel="noopener noreferrer">${uiText("contentMedia.openInBrowser")}</a></div>`;
+		});
 
 		html = html.replace(/<a\s+(?![^>]*\btarget=)([^>]+)>/gi, '<a target="_blank" rel="noopener noreferrer" $1>');
 
@@ -516,9 +631,12 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		if (isItemModpack(item)) { openModpackInstall(item, versionId); return; }
 		if (profiles.list.length === 0) { toast(uiText("ui.f00ac39128b9de9d"), "error"); return; }
 		const compatible = profiles.list.filter(profile => !catalogCompatibility(item, profile, selectedType, false));
-		
+		const currentIsInstalled = installedIds.has(installedKey(targetInstanceId, item));
+		const alternate = compatible.find(profile => profile.id !== targetInstanceId);
 		itemToInstall = { item, versionId };
-		chosenInstanceId = compatible.find(profile => profile.id === targetInstanceId)?.id ?? compatible.find(profile => profile.id === profiles.activeId)?.id ?? compatible[0]?.id ?? "";
+		chosenInstanceId = currentIsInstalled && normalizedCatalogType() !== "datapack" && alternate
+			? alternate.id
+			: compatible.find(profile => profile.id === targetInstanceId)?.id ?? compatible.find(profile => profile.id === profiles.activeId)?.id ?? compatible[0]?.id ?? "";
 		showInstancePickerModal = true;
 	}
 
@@ -538,20 +656,22 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 	async function confirmInstanceInstall() {
 		if (!itemToInstall) return;
 		const { item, versionId } = itemToInstall;
+		const targetProfileId = chosenInstanceId;
 		showInstancePickerModal = false;
-		await executeInstallItem(item, chosenInstanceId, versionId);
+		targetInstanceId = targetProfileId;
+		await executeInstallItem(item, targetProfileId, versionId);
 		chosenWorldName = "";
 		itemToInstall = null;
 	}
 
 	async function executeInstallItem(item: ModSearchResultItem, profileId: string, versionId?: string) {
-		const id = `${item.source}:${item.sourceId}`;
 		const installType = selectedType;
 		const installWorld = chosenWorldName;
-		if (installingIds.has(id)) return;
-		installingIds = new Set([...installingIds, id]);
+		const pid = profileId || targetInstanceId || profiles.activeId || profiles.list[0]?.id || "default";
+		const key = installedKey(pid, item, installType);
+		if (installingIds.has(key)) return;
+		installingIds = new Set([...installingIds, key]);
 		try {
-			const pid = profileId || targetInstanceId || profiles.activeId || profiles.list[0]?.id || "default";
 			const prof = profiles.list.find(p => p.id === pid);
 			if (!prof) throw new Error(uiText("ui.57d70370f60875d9"));
 			const incompatibility = catalogCompatibility(item, prof, installType, false);
@@ -575,7 +695,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			downloadActivity.completeInstall(item.title, `${ct}:${item.sourceId}`, item.iconUrl || "", kind);
 			if (pid && pid !== "default") { void profiles.refresh(); }
 			targetInstanceId = pid;
-			installedIds = new Set([...installedIds, installedKey(pid, item, ct)]);
+			installedIds = new Set([...installedIds, installedKey(pid, item, installType)]);
 			const pn = profiles.list.find(p => p.id === pid)?.name;
 			const installedMessage = pn ? uiText("contentInstall.inInstance", {name: item.title, instance: pn}) : uiText("ui.8cb332040d3078ab", {arg0: item.title});
 			const activationKey = ({resourcepack: "contentInstall.resourcepack", shader: "contentInstall.shader", datapack: "contentInstall.datapack", world: "contentInstall.world"} as Record<string, string>)[ct];
@@ -583,7 +703,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		} catch (e) {
 			downloadActivity.finishLocal();
 			toast(uiText("ui.523804d745b0d9e4", {arg0: (item.title), arg1: (e instanceof Error ? e.message : String(e))}), "error");
-		} finally { const n = new Set(installingIds); n.delete(id); installingIds = n; }
+		} finally { const n = new Set(installingIds); n.delete(key); installingIds = n; }
 	}
 </script>
 
@@ -599,11 +719,14 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			versions={modVersionsList}
 			{loadingDetails}
 			bind:activeTab={activeDetailTab}
-			isInstalling={installingIds.has(id)}
-			isInstalled={installedIds.has(installedKey(targetInstanceId, selectedItem))}
+			isInstalling={installingIds.has(installedKey(targetInstanceId, selectedItem))}
+			isUpdating={itemIsUpdating(selectedItem)}
+			isInstalled={itemIsInstalled(selectedItem)}
+			updateAvailable={itemHasUpdate(selectedItem)}
 			contentType={selectedType}
 			onBack={closeDetails}
 			onInstall={() => (selectedItem && isItemModpack(selectedItem)) ? openModpackInstall(selectedItem) : promptInstall(selectedItem!)}
+			onUpdate={() => selectedItem && void applyCatalogUpdate(selectedItem)}
 			onOpenGuide={() => showInstallGuide = true}
 			onInstallVersion={(verId) => promptInstall(selectedItem!, verId)}
 			onToggleFavorite={() => selectedItem && favorites.toggle(selectedItem, selectedType)}
@@ -801,11 +924,11 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
                 <div role="status" aria-label={uiText('ui.268872b3efb06a70')} class="catalog-skeleton-grid" class:catalog-skeleton-compact={viewMode === "compact"} class:catalog-skeleton-large={viewMode === "large"} style:grid-template-columns={`repeat(${resultColumns}, minmax(0, 1fr))`}>
                     {#each Array(6) as _}<div class="catalog-skeleton" aria-hidden="true"><div class="catalog-skeleton-art"></div><div class="p-5 space-y-3"><div class="h-5 w-3/4 rounded-lg bg-fg/10"></div><div class="h-3 w-full rounded bg-fg/5"></div><div class="h-3 w-2/3 rounded bg-fg/5"></div></div></div>{/each}
                 </div>
-            {:else if results.length === 0 && hasSearched}
+			{:else if displayResults.length === 0 && hasSearched}
 				<div class="flex-1 flex items-center justify-center py-20">
 					<div class="flex flex-col items-center gap-3">
 						<Search class="w-8 h-8 text-fg/20" />
-						<p class="text-xs text-fg/35 font-medium">{uiText("ui.61c53e10c67742dc")}</p>
+						<p class="text-xs text-fg/35 font-medium">{selectedCompatibility === "compatible" && results.length > 0 ? uiText("catalogFilters.noCompatibleResults") : uiText("ui.61c53e10c67742dc")}</p>
 						<p class="text-[10px] text-fg/30">{uiText("ui.08061693739daef1")}</p>
 						<button type="button" class={button({ variant: "secondary", size: "sm" })} onclick={resetFilters}>{uiText("ui.937f8ee080a9f405")}</button>
 					</div>
@@ -821,12 +944,15 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
                             {#if viewShape === "row"}
                                 <ModCardList
                                     {item}
-                                    isInstalling={installingIds.has(id)}
-                                    isInstalled={installedIds.has(installedKey(targetInstanceId, item))}
+                                    isInstalling={installingIds.has(installedKey(targetInstanceId, item))}
+									isUpdating={itemIsUpdating(item)}
+									isInstalled={itemIsInstalled(item)}
+									updateAvailable={itemHasUpdate(item)}
                                     contentType={selectedType}
                                     cardSize={viewMode}
                                     onOpenDetails={openDetails}
                                     onInstall={promptInstall}
+									onUpdate={(entry) => void applyCatalogUpdate(entry)}
                                     interactive={viewMode === "interactive"}
                                     isDragging={draggedCatalogItemId === id}
                                     onCatalogDragStart={(event) => startCatalogItemDrag(event, id)}
@@ -838,13 +964,16 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
                             {:else}
                                 <ModCard
                                     {item}
-                                    isInstalling={installingIds.has(id)}
-                                    isInstalled={installedIds.has(installedKey(targetInstanceId, item))}
+                                    isInstalling={installingIds.has(installedKey(targetInstanceId, item))}
+									isUpdating={itemIsUpdating(item)}
+									isInstalled={itemIsInstalled(item)}
+									updateAvailable={itemHasUpdate(item)}
                                     contentType={selectedType}
 									presentation={viewShape}
 									cardSize={viewMode}
                                     onOpenDetails={openDetails}
                                     onInstall={promptInstall}
+									onUpdate={(entry) => void applyCatalogUpdate(entry)}
                                     interactive={viewMode === "interactive"}
                                     isDragging={draggedCatalogItemId === id}
                                     onCatalogDragStart={(event) => startCatalogItemDrag(event, id)}
@@ -894,7 +1023,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		</div>
 		</div>
 		<aside class="catalog-rail" class:open={filtersOpen} aria-label={uiText('ui.57ac13ce3d5bedff')}>
-			<ModSearchBar bind:selectedType bind:selectedSource bind:selectedVersion bind:selectedLoader bind:selectedCategory />
+			<ModSearchBar bind:selectedType bind:selectedSource bind:selectedVersion bind:selectedLoader bind:selectedCategory bind:selectedCompatibility targetProfileId={targetInstanceId} />
 		</aside>
 		</div>
 	{/if}

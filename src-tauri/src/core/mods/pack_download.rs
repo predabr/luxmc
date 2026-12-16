@@ -128,7 +128,6 @@ fn is_allowed_pack_host(host: &str) -> bool {
         ".neoforged.net",
         ".minecraftforge.net",
         ".parchmentmc.org",
-        ".geysermc.org",
         ".papermc.io",
         ".spongepowered.org",
         ".feed-the-beast.com",

@@ -39,15 +39,6 @@ async function openCreateJavaModal(page) {
 	return dialog;
 }
 
-async function openCreateBedrockModal(page) {
-	await page.locator('button').filter({ hasText: /Nova Instância|New Instance/i }).first().click();
-	const dialog = page.locator('[role="dialog"]').first();
-	await dialog.waitFor({ state: 'visible', timeout: 10000 });
-	await dialog.locator('button').filter({ hasText: /Bedrock Edition/i }).first().click();
-	await page.waitForTimeout(250);
-	return dialog;
-}
-
 export function buildTier2Tests(contextOptions = {}) {
 	const { baseUrl } = contextOptions;
 
@@ -544,31 +535,54 @@ export function buildTier2Tests(contextOptions = {}) {
 			id: 'F5-B1',
 			tier: 2,
 			feature: 'F5',
-			name: 'Already-installed mod shows disabled Installed CTA with zero ArrowUpRight',
+			name: 'Mods and all catalog content types install into the selected instance and world',
 			fn: async (browser) => {
-				const app = await openAppPage(browser, {
-					baseUrl,
-					route: '/mods?type=mod',
-					installedMods: [
-						{
-							profileId: 'inst-vanilla',
-							projectId: 'AANobbMI',
-							versionId: 'ver-1',
-							fileName: 'sodium.jar',
-							sha1: '0000',
-							source: 'modrinth',
-							installedAt: '2026-11-01T00:00:00Z'
+				const cases = [
+					{ type: 'mod', profileId: 'inst-quilt', profileName: 'Quilt Studio' },
+					{ type: 'resourcepack', profileId: 'inst-vanilla', profileName: 'Vanilla Survival' },
+					{ type: 'shader', profileId: 'inst-vanilla', profileName: 'Vanilla Survival' },
+					{ type: 'datapack', profileId: 'inst-vanilla', profileName: 'Vanilla Survival', worldName: 'Survival World' },
+					{ type: 'world', profileId: 'inst-vanilla', profileName: 'Vanilla Survival' }
+				];
+				for (const testCase of cases) {
+					const app = await openAppPage(browser, {
+						baseUrl,
+						route: `/mods?type=${testCase.type}&instance=inst-fabric`,
+						installedMods: [
+							{
+								profileId: 'inst-fabric',
+								projectId: 'AANobbMI',
+								versionId: 'ver-1',
+								fileName: `example-${testCase.type}.zip`,
+								sha1: '0000',
+								source: 'modrinth',
+								contentType: testCase.type,
+								installedAt: '2026-11-01T00:00:00Z'
+							}
+						],
+						worlds: testCase.type === 'datapack' ? [{ name: 'Survival World', folderName: 'survival_world', iconBase64: null, lastPlayed: null, gameMode: 'Survival', sizeBytes: 1024 }] : []
+					});
+					try {
+						const installedBtn = app.page.getByRole('button', { name: /escolher outro destino.*Sodium/i }).first();
+						await installedBtn.waitFor({ state: 'visible', timeout: 10000 });
+						assert.equal(await installedBtn.isDisabled(), false, `An installed ${testCase.type} must still allow another target`);
+						await clearIpcCalls(app.page);
+						await installedBtn.click();
+						const dialog = app.page.getByRole('dialog').last();
+						await dialog.getByRole('button', { name: new RegExp(testCase.profileName) }).click();
+						if (testCase.worldName) {
+							await dialog.locator('select').selectOption({ label: testCase.worldName });
 						}
-					]
-				});
-				try {
-					const installedBtn = app.page.locator('button[aria-label*="Sodium"]').first();
-					await installedBtn.waitFor({ state: 'visible', timeout: 10000 });
-					assert.equal(await installedBtn.isDisabled(), true, 'Already installed mod CTA should be disabled');
-					assert.equal(await installedBtn.locator('.lucide-arrow-up-right').count(), 0);
-					assertZeroRuntimeErrors(app);
-				} finally {
-					await app.close();
+						await dialog.getByRole('button').last().click();
+						await app.page.waitForFunction(() => window.__IPC_CALLS__.some((call) => call.command === 'mods_install'));
+						const installCall = (await getIpcCalls(app.page, 'mods_install')).at(-1);
+						assert.equal(installCall.args.request.profileId, testCase.profileId, `${testCase.type} target profile`);
+						assert.equal(installCall.args.request.contentType, testCase.type, `${testCase.type} install type`);
+						assert.equal(installCall.args.request.worldName, testCase.worldName ? 'survival_world' : undefined, `${testCase.type} target world`);
+						assertZeroRuntimeErrors(app);
+					} finally {
+						await app.close();
+					}
 				}
 			}
 		},
@@ -901,8 +915,8 @@ export function buildTier2Tests(contextOptions = {}) {
 					await app.page.waitForTimeout(200);
 					await dialog.getByRole('button', { name: /^Vanilla/i }).first().click();
 					await app.page.waitForTimeout(200);
-					const pedestalSrc = (await dialog.locator('.instance-icon-pedestal img, [data-testid="instance-loader-preview"] img').first().getAttribute('src')) || '';
-					assert.ok(pedestalSrc.includes('grass_block'), `Expected Vanilla logo restored, got ${pedestalSrc}`);
+					const instanceIconSrc = (await dialog.locator('button[title="Trocar ícone da instância"] img').getAttribute('src')) || '';
+					assert.ok(instanceIconSrc.includes('grass_block'), `Expected Vanilla icon restored, got ${instanceIconSrc}`);
 					assertZeroRuntimeErrors(app);
 				} finally {
 					await app.close();
@@ -940,11 +954,16 @@ export function buildTier2Tests(contextOptions = {}) {
 			id: 'F7-B5',
 			tier: 2,
 			feature: 'F7',
-			name: 'Whitespace-only Java instance name cannot submit profiles_create',
+			name: 'Create dialog stays centered and rejects whitespace-only names',
 			fn: async (browser) => {
 				const app = await openAppPage(browser, { baseUrl, route: '/instances' });
 				try {
 					const dialog = await openCreateJavaModal(app.page);
+					const bounds = await dialog.boundingBox();
+					const viewport = app.page.viewportSize();
+					assert.ok(bounds && viewport);
+					assert.ok(Math.abs(bounds.x + bounds.width / 2 - viewport.width / 2) <= 2, 'Create dialog should be centered horizontally');
+					assert.ok(Math.abs(bounds.y + bounds.height / 2 - viewport.height / 2) <= 2, 'Create dialog should be centered vertically');
 					await dialog.locator('#instance-name').fill('   ');
 					const submit = dialog.getByRole('button', { name: /Criar Instância|Create Instance/i }).last();
 					if (await submit.isEnabled()) {
@@ -961,111 +980,32 @@ export function buildTier2Tests(contextOptions = {}) {
 		},
 
 		{
-			id: 'F8-B1',
+			id: 'F7-B6',
 			tier: 2,
-			feature: 'F8',
-			name: 'Unsupported platform (bedrock_state.supported=false) shows graceful Windows-only status notice',
+			feature: 'F7',
+			name: 'Empty Minecraft version catalog exposes retry and never submits an empty profile version',
 			fn: async (browser) => {
 				const app = await openAppPage(browser, {
 					baseUrl,
 					route: '/instances',
-					bedrock: { provider: null, installations: [], instances: [], warning: null, supported: false }
+					versionsList: { latestRelease: '', latestSnapshot: '', versions: [] }
 				});
 				try {
-					const dialog = await openCreateBedrockModal(app.page);
-					const status = dialog.locator('[role="status"]').first();
-					await status.waitFor({ state: 'visible', timeout: 5000 });
-					assert.ok(/Windows/i.test(await status.innerText()));
+					const dialog = await openCreateJavaModal(app.page);
+					await dialog.getByText(/Não foi possível carregar as versões|Failed to load versions/i).waitFor({ state: 'visible', timeout: 8000 });
+					const retry = dialog.getByRole('button', { name: /Tentar novamente|Try again/i });
+					await retry.waitFor({ state: 'visible' });
+					assert.equal(await dialog.getByRole('button', { name: /Criar Instância|Create Instance/i }).last().isEnabled(), false);
+					const firstAttemptCount = (await getIpcCalls(app.page, 'versions_list')).length;
+					assert.ok(firstAttemptCount >= 1);
+					await retry.click();
+					await app.page.waitForFunction((previous) => window.__IPC_CALLS__.filter((call) => call.command === 'versions_list').length > previous, firstAttemptCount);
 					assertZeroRuntimeErrors(app);
 				} finally {
 					await app.close();
 				}
 			}
 		},
-		{
-			id: 'F8-B2',
-			tier: 2,
-			feature: 'F8',
-			name: 'Empty bedrock_versions catalog displays clean empty state without crashing',
-			fn: async (browser) => {
-				const app = await openAppPage(browser, { baseUrl, route: '/instances', bedrockVersions: [] });
-				try {
-					const dialog = await openCreateBedrockModal(app.page);
-					const text = await dialog.innerText();
-					assert.ok(/Não há versões|No versions/i.test(text));
-					assertZeroRuntimeErrors(app);
-				} finally {
-					await app.close();
-				}
-			}
-		},
-		{
-			id: 'F8-B3',
-			tier: 2,
-			feature: 'F8',
-			name: 'Non-matching Bedrock search query shows empty message while keeping MSA notice visible',
-			fn: async (browser) => {
-				const app = await openAppPage(browser, { baseUrl, route: '/instances' });
-				try {
-					const dialog = await openCreateBedrockModal(app.page);
-					const searchInput = dialog.locator('input[aria-label*="Buscar versão Bedrock"], input[aria-label*="Search Bedrock"]').first();
-					await searchInput.fill('99.99.99');
-					await app.page.waitForTimeout(150);
-					assert.equal(await dialog.locator('[role="option"]').count(), 0);
-					const dialogText = await dialog.innerText();
-					assert.ok(/(?:conta.*microsoft.*obrigat|official microsoft account.*mandatory|microsoft account.*required|conta oficial da microsoft)/i.test(dialogText));
-					assertZeroRuntimeErrors(app);
-				} finally {
-					await app.close();
-				}
-			}
-		},
-		{
-			id: 'F8-B4',
-			tier: 2,
-			feature: 'F8',
-			name: 'bedrock_versions error surfaces role=alert cleanly without uncaught pageerror',
-			fn: async (browser) => {
-				const app = await openAppPage(browser, {
-					baseUrl,
-					route: '/instances',
-					faults: { bedrock_versions: { message: 'Catalog network error' } }
-				});
-				try {
-					const dialog = await openCreateBedrockModal(app.page);
-					const alert = dialog.locator('[role="alert"]').first();
-					await alert.waitFor({ state: 'visible', timeout: 5000 });
-					assert.ok((await alert.innerText()).includes('Catalog network error'));
-					assertZeroRuntimeErrors(app);
-				} finally {
-					await app.close();
-				}
-			}
-		},
-		{
-			id: 'F8-B5',
-			tier: 2,
-			feature: 'F8',
-			name: 'Bedrock MSA mandatory notice stays readable (>= 12px) and unclipped at 960x800',
-			fn: async (browser) => {
-				const app = await openAppPage(browser, { baseUrl, route: '/instances', viewport: { width: 960, height: 800 } });
-				try {
-					const dialog = await openCreateBedrockModal(app.page);
-					const dialogBox = (await getBoxes(dialog))[0];
-					assert.ok(dialogBox.width <= 960);
-					const noticeFont = await dialog.evaluate(() => {
-						const re = /(?:conta.*microsoft.*obrigat|official microsoft account.*mandatory|microsoft account.*required|conta oficial da microsoft)/i;
-						const el = Array.from(document.querySelectorAll('[role="dialog"] *')).find((n) => re.test(n.textContent || '') && n.children.length <= 2);
-						return el ? parseFloat(window.getComputedStyle(el).fontSize || '0') : 0;
-					});
-					assert.ok(noticeFont >= 12, `MSA notice font ${noticeFont}px < 12px`);
-					assertZeroRuntimeErrors(app);
-				} finally {
-					await app.close();
-				}
-			}
-		},
-
 		{
 			id: 'F9-B1',
 			tier: 2,
@@ -1120,24 +1060,6 @@ export function buildTier2Tests(contextOptions = {}) {
 					await dialog.locator('input').first().fill('<img src=x onerror="window.__XSS_FIRED__=true">&"\'');
 					await app.page.waitForTimeout(200);
 					assert.equal(await app.page.evaluate(() => window.__XSS_FIRED__), false);
-					assertZeroRuntimeErrors(app);
-				} finally {
-					await app.close();
-				}
-			}
-		},
-		{
-			id: 'F9-B4',
-			tier: 2,
-			feature: 'F9',
-			name: 'Ctrl+K still displays Bedrock instances when Java profiles list is empty',
-			fn: async (browser) => {
-				const app = await openAppPage(browser, { baseUrl, route: '/', profiles: [] });
-				try {
-					await app.page.keyboard.press('Control+k');
-					const dialog = app.page.locator('[role="dialog"]').first();
-					await dialog.waitFor({ state: 'visible', timeout: 5000 });
-					assert.ok(/Bedrock Survival/i.test(await dialog.innerText()), 'Expected Bedrock instance in Ctrl+K even when Java list is empty');
 					assertZeroRuntimeErrors(app);
 				} finally {
 					await app.close();

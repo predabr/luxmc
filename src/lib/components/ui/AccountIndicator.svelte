@@ -62,6 +62,12 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	onMount(() => {
 		void loadAccounts();
+		const openLogin = () => {
+			showMenu = false;
+			showLoginModal = true;
+		};
+		window.addEventListener("luxmc:open-account-login", openLogin);
+		return () => window.removeEventListener("luxmc:open-account-login", openLogin);
 	});
 
 	function handleLogout() {

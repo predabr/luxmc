@@ -217,7 +217,7 @@ static REPORT: std::sync::LazyLock<tokio::sync::Mutex<Option<(std::time::Instant
 static CLEANUP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 pub(crate) async fn invalidate_report() { *REPORT.lock().await = None; }
 
-fn collect_report(base: &Path, root: &Path, config: &Path, cache: &Path, local: Option<&Path>, executable: Option<&Path>, profiles: Vec<crate::db::models::ProfileRow>, bedrock: Vec<InstanceStorageInfo>) -> StorageFullReport {
+fn collect_report(base: &Path, root: &Path, config: &Path, cache: &Path, local: Option<&Path>, executable: Option<&Path>, profiles: Vec<crate::db::models::ProfileRow>) -> StorageFullReport {
     let mut scan = DiskScan::default();
     let mut categories = Vec::new();
     let mut add = |scan: &mut DiskScan, category: &str, path: &Path| {
@@ -265,12 +265,6 @@ fn collect_report(base: &Path, root: &Path, config: &Path, cache: &Path, local: 
             }
         }
         instance_items.push(InstanceStorageInfo { id: profile.id, name: profile.name, mc_version: profile.mc_version, loader: profile.loader, icon: profile.icon, bytes: inst_bytes, path: path.to_string_lossy().into_owned() });
-    }
-    for mut instance in bedrock {
-        let path = PathBuf::from(&instance.path);
-        add(&mut scan,"external_instances", &path);
-        instance.bytes = scan.instance_size(&path);
-        instance_items.push(instance);
     }
     instance_items.sort_by(|a,b| b.bytes.cmp(&a.bytes));
     let mut grouped: std::collections::BTreeMap<String, StorageBreakdown> = std::collections::BTreeMap::new();
@@ -374,18 +368,8 @@ async fn compute_report() -> AppResult<StorageFullReport> {
     let executable = std::env::current_exe().ok();
     let db = crate::db::shared_db().await?;
     let profiles = crate::db::schema::profiles::list(&db).await?;
-    let (bedrock, bedrock_warning) = match crate::commands::bedrock::bedrock_state().await {
-        Ok(state) => (Some(state), None), Err(error) => (None, Some(format!("Não foi possível medir as instâncias Bedrock: {error}"))),
-    };
-    let bedrock = bedrock.iter().flat_map(|state| state.instances.iter().filter_map(move |instance| {
-        state.installations.iter().find(|installation| installation.id == instance.installation_id && installation.profile_id == instance.profile_id).map(|installation| InstanceStorageInfo {
-            id: instance.id.clone(), name: instance.name.clone(), mc_version: installation.version.clone(), loader: "bedrock".into(), icon: "grass_block".into(), bytes: 0, path: installation.directory.clone(),
-        })
-    })).collect();
     tokio::task::spawn_blocking(move || {
-        let mut report = collect_report(&base, &root, &config, &cache, Some(&local), executable.as_deref(), profiles, bedrock);
-        if let Some(warning) = bedrock_warning { report.warnings.push(warning); }
-        report
+        collect_report(&base, &root, &config, &cache, Some(&local), executable.as_deref(), profiles)
     }).await.map_err(|error| AppError::Internal(error.to_string()))
 }
 
@@ -472,7 +456,6 @@ pub async fn storage_clear_cache_core(state: &crate::state::AppState) -> AppResu
 
 #[tauri::command]
 pub async fn storage_delete_instance(id: String) -> AppResult<()> {
-    if crate::commands::bedrock::bedrock_state().await.is_ok_and(|bedrock| bedrock.instances.iter().any(|instance| instance.id == id)) { return crate::commands::bedrock::bedrock_remove(id).await; }
     crate::commands::profiles::profiles_delete(id).await
 }
 
@@ -707,7 +690,7 @@ mod tests {
         file(root.path(), "local-servers/fixture/world/region/world.mca", 512);
         file(root.path(), "local-servers/fixture/server.jar", 128);
         file(root.path(), "cache/temporary.bin", 16);
-        let report = collect_report(root.path(), root.path(), &root.path().join("configuration"), &root.path().join("cache"), None, None, Vec::new(), Vec::new());
+        let report = collect_report(root.path(), root.path(), &root.path().join("configuration"), &root.path().join("cache"), None, None, Vec::new());
         assert_eq!(report.categories.iter().find(|category| category.category == "local-servers").unwrap().bytes, 640);
         assert_eq!(clear_log_files(vec![root.path().join("cache")]), 16);
         assert_eq!(std::fs::metadata(root.path().join("local-servers/fixture/world/region/world.mca")).unwrap().len(), 512);
@@ -737,7 +720,7 @@ mod tests {
         file(&external, "worlds/world", 49); file(&external, "logs/log", 6); file(&cache, "file", 23); file(&root, "Luxmc.exe", 47); file(&root, "uninstall.exe", 11);
         let inside = base.join("instances/inside/.minecraft");
         let local=root.join("local-data"); file(&local,"wallpapers/scene.mp4",37);
-        let report = collect_report(&base, &base, &base, &cache, Some(&local), Some(&root.join("Luxmc.exe")), vec![profile("inside", &inside), profile("external", &external), profile("legacy-duplicate", &external)], vec![]);
+        let report = collect_report(&base, &base, &base, &cache, Some(&local), Some(&root.join("Luxmc.exe")), vec![profile("inside", &inside), profile("external", &external), profile("legacy-duplicate", &external)]);
         assert_eq!(report.total_bytes, 299);
         assert_eq!(report.categories.iter().find(|category| category.category == "java").unwrap().bytes, 17);
         assert_eq!(report.categories.iter().find(|category| category.category == "application").unwrap().bytes, 58);
@@ -763,7 +746,7 @@ mod tests {
         assert_eq!(instance_directory_bytes(&root.join("instances/one")).unwrap(), 512);
         std::fs::create_dir_all(root.join("instances/one/.luxmc/mods")).unwrap();
         std::fs::hard_link(root.join("libraries/shared.jar"),root.join("instances/one/.luxmc/mods/shared.jar")).unwrap();
-        let report = collect_report(&root,&root,&root,&root.join("cache"),Some(&root),None,vec![profile("one",&root.join("instances/one"))],vec![]);
+        let report = collect_report(&root,&root,&root,&root.join("cache"),Some(&root),None,vec![profile("one",&root.join("instances/one"))]);
         assert_eq!(report.total_bytes,512);
         assert_eq!(report.instances[0].bytes,512);
         assert!(root.canonicalize().unwrap().starts_with(std::env::temp_dir().canonicalize().unwrap()));
@@ -802,20 +785,6 @@ mod tests {
         assert!(root.path().join("logs/current.log").is_file());
         drop(locked);
         assert_eq!(clear_log_files(vec![root.path().join("logs")]),14);
-    }
-    #[test]
-    fn bedrock_worlds_are_measured_without_merging_them_with_java_profiles() {
-        let root = std::env::temp_dir().join(format!("luxmc-bedrock-storage-{}", uuid::Uuid::new_v4()));
-        let data = root.join("launcher");
-        let bedrock = root.join("bedrock");
-        file(&bedrock, "packageData/games/com.mojang/minecraftWorlds/world/db/data", 789);
-        let report = collect_report(&data, &data, &data, &root.join("cache"), None, None, vec![], vec![InstanceStorageInfo { id: "bedrock-link".into(), name: "My Bedrock".into(), mc_version: "1.20".into(), loader: "bedrock".into(), icon: "grass_block".into(), bytes: 0, path: bedrock.to_string_lossy().into_owned() }]);
-        assert_eq!(report.total_bytes, 789);
-        assert_eq!(report.instances.len(), 1);
-        assert_eq!(report.instances[0].loader, "bedrock");
-        assert_eq!(report.instances[0].bytes, 789);
-        assert!(root.canonicalize().unwrap().starts_with(std::env::temp_dir().canonicalize().unwrap()));
-        std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
     #[ignore]

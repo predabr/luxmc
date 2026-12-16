@@ -1,12 +1,12 @@
 <script lang="ts" generics="Item">
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { onMount, type Snippet } from "svelte";
-    let { items, columns = 1, rowHeight = 440, layout = "grid", children }: { items: Item[]; columns?: number; rowHeight?: number; layout?: "grid" | "rows"; children: Snippet<[Item]> } = $props();
+    let { items, columns = 1, rowHeight = 440, listRowHeight = 100, layout = "grid", children }: { items: Item[]; columns?: number; rowHeight?: number; listRowHeight?: number; layout?: "grid" | "rows"; children: Snippet<[Item]> } = $props();
     let container = $state<HTMLDivElement | null>(null);
     let first = $state(0);
     let visible = $state(4);
     const effectiveColumns = $derived(layout === "rows" ? 1 : Math.max(1, columns));
-    const effectiveRowHeight = $derived(layout === "rows" ? 100 : rowHeight);
+    const effectiveRowHeight = $derived(layout === "rows" ? listRowHeight : rowHeight);
     const rowCount = $derived(Math.ceil(items.length / effectiveColumns));
     const start = $derived(Math.min(first, Math.max(0, rowCount - 1)));
     const end = $derived(Math.min(rowCount, start + visible));
@@ -15,6 +15,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         if (item && typeof item === "object" && "sourceId" in item) {
             const record = item as { source?: string; sourceId?: string | number };
             return `${record.source ?? ""}:${record.sourceId ?? idx}`;
+        }
+        if (item && typeof item === "object" && "id" in item) {
+            const record = item as { id?: string | number };
+            return record.id ?? idx;
         }
         return idx;
     }

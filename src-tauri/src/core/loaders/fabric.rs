@@ -52,7 +52,7 @@ pub async fn fetch_versions(
 pub(super) async fn fetch_versions_from(http: &reqwest::Client, mc_version: &str, meta: &str) -> AppResult<Vec<LoaderVersion>> {
     let cache_key = (meta.to_owned(), mc_version.to_owned());
     if let Some((at, versions)) = LOADER_VERSIONS.lock().ok().and_then(|cache| cache.get(&cache_key).cloned()) {
-        if at.elapsed() < std::time::Duration::from_secs(1800) { return Ok(versions); }
+        if at.elapsed() < std::time::Duration::from_secs(300) { return Ok(versions); }
     }
     if meta != FABRIC_META && !supported_game_versions(http, meta).await?.iter().any(|version| version == mc_version) { return Ok(Vec::new()); }
     let url = format!("{meta}/versions/loader/{mc_version}");

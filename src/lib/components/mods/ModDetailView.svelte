@@ -3,7 +3,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
     import { button as launcherButton } from "$lib/components/ui/button";
 	import { openUrl } from "@tauri-apps/plugin-opener";
 	import {
-		ArrowLeft, CheckCircle2, Download, Loader2, Check, PackagePlus,
+		ArrowLeft, CheckCircle2, Download, Loader2, Check, PackagePlus, RefreshCw,
 		HelpCircle, MessageSquare, Globe, Heart, FileText, ImageIcon, Layers
 	} from "lucide-svelte";
 	import LazyImage from "$lib/components/ui/LazyImage.svelte";
@@ -22,9 +22,12 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		activeTab = $bindable("overview"),
 		isInstalling = false,
 		isInstalled = false,
+		updateAvailable = false,
+		isUpdating = false,
 		contentType = "Mod",
 		onBack,
 		onInstall,
+		onUpdate,
 		onOpenGuide,
 		onInstallVersion,
 		onToggleFavorite,
@@ -37,9 +40,12 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		activeTab?: "overview" | "gallery" | "changelog" | "versions";
 		isInstalling?: boolean;
 		isInstalled?: boolean;
+		updateAvailable?: boolean;
+		isUpdating?: boolean;
 		contentType?: string;
 		onBack: () => void;
 		onInstall: () => void;
+		onUpdate?: () => void;
 		onOpenGuide: () => void;
 		onInstallVersion: (versionId: string) => void;
 		onToggleFavorite?: () => void;
@@ -135,18 +141,27 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 						<span>{isFavorite ? 'Nos favoritos' : 'Favoritar'}</span>
 					</button>
 				{/if}
+				{#if isInstalled && updateAvailable}
+					<button type="button" class={launcherButton({ variant: "secondary", size: "lg", class: "w-full lg:w-auto flex items-center justify-center gap-2.5 shrink-0" })} onclick={onInstall} disabled={isInstalling || isUpdating}>
+						<PackagePlus class="w-4 h-4" />
+						<span>{uiText("contentInstall.chooseAnotherTarget")}</span>
+					</button>
+				{/if}
 				<button
 					type="button"
-					class={launcherButton({ variant: isInstalled ? "secondary" : "primary", size: "lg", class: "w-full lg:w-auto flex items-center justify-center gap-2.5 disabled:opacity-50 shrink-0" })}
-					onclick={onInstall}
-					disabled={isInstalling || isInstalled}
+					class={launcherButton({ variant: updateAvailable ? "primary" : isInstalled ? "secondary" : "primary", size: "lg", class: "w-full lg:w-auto flex items-center justify-center gap-2.5 disabled:opacity-50 shrink-0" })}
+					onclick={updateAvailable ? onUpdate : onInstall}
+					disabled={isInstalling || isUpdating}
 				>
-					{#if isInstalling}
+					{#if isInstalling || isUpdating}
 						<Loader2 class="w-4 h-4 animate-spin text-brand-foreground" />
 						<span>{uiText("ui.b1e8e68efcbda240")}</span>
+					{:else if updateAvailable}
+						<RefreshCw class="w-4 h-4" />
+						<span>{uiText("contentInstall.update")}</span>
 					{:else if isInstalled}
 						<Check class="w-4 h-4 text-success" />
-						<span>{uiText("ui.c885592faeb86f3b")}</span>
+						<span>{uiText("contentInstall.chooseAnotherTarget")}</span>
 					{:else if isModpack}
 						<PackagePlus class="w-4 h-4" />
 						<span>{uiText("ui.5c9690515c95c811")}</span>

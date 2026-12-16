@@ -223,7 +223,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				skinMaterial.toneMapped = false;
 				if (skinMaterial.transparent) {
 					skinMaterial.alphaTest = 0.5;
-					skinMaterial.depthWrite = true;
+					skinMaterial.depthWrite = false;
 				} else {
 					skinMaterial.depthWrite = true;
 				}

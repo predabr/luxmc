@@ -7,7 +7,11 @@ use std::path::Path;
 const NEOFORGE_MAVEN: &str = "https://maven.neoforged.net/releases";
 const NEOFORGE_METADATA: &str =
     "https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml";
-static METADATA_CACHE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, String)>>> = std::sync::LazyLock::new(Default::default);
+const NEOFORGE_LEGACY_METADATA: &str =
+    "https://maven.neoforged.net/releases/net/neoforged/forge/maven-metadata.xml";
+static METADATA_CACHE: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, String)>>,
+> = std::sync::LazyLock::new(Default::default);
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct NeoForgeArtifact {
@@ -49,13 +53,17 @@ pub struct NeoForgeVersionJson {
 }
 
 fn versions_from_metadata(metadata: &str, prefix: &str) -> Vec<LoaderVersion> {
-    let mut versions = metadata.split("<version>").skip(1)
+    let mut versions = metadata
+        .split("<version>")
+        .skip(1)
         .filter_map(|entry| entry.split("</version>").next())
         .map(str::trim)
         .filter(|version| version.starts_with(prefix))
         .map(|version| LoaderVersion {
             id: version.to_string(),
-            stable: !version.contains("beta") && !version.contains("alpha") && !version.contains("rc"),
+            stable: !version.contains("beta")
+                && !version.contains("alpha")
+                && !version.contains("rc"),
         })
         .collect::<Vec<_>>();
     versions.reverse();
@@ -66,19 +74,21 @@ pub async fn fetch_versions(
     http: &reqwest::Client,
     mc_version: &str,
 ) -> AppResult<Vec<LoaderVersion>> {
-    fetch_versions_from(http, mc_version, NEOFORGE_METADATA).await
+    let metadata_url = if mc_version == "1.20.1" {
+        NEOFORGE_LEGACY_METADATA
+    } else {
+        NEOFORGE_METADATA
+    };
+    fetch_versions_from(http, mc_version, metadata_url).await
 }
 
-async fn fetch_versions_from(http: &reqwest::Client, mc_version: &str, metadata_url: &str) -> AppResult<Vec<LoaderVersion>> {
-    let ttl = std::time::Duration::from_secs(1800);
-    let parts: Vec<&str> = mc_version.split('.').collect();
-    let prefix = if parts.len() >= 2 && parts[0] == "1" {
-        let minor = parts[1];
-        let patch = if parts.len() > 2 { parts[2] } else { "0" };
-        format!("{}.{}.", minor, patch)
-    } else {
-        format!("{}.", mc_version)
-    };
+async fn fetch_versions_from(
+    http: &reqwest::Client,
+    mc_version: &str,
+    metadata_url: &str,
+) -> AppResult<Vec<LoaderVersion>> {
+    let ttl = std::time::Duration::from_secs(300);
+    let prefix = metadata_prefix(mc_version, metadata_url);
 
     let cached_text = METADATA_CACHE
         .lock()
@@ -95,22 +105,99 @@ async fn fetch_versions_from(http: &reqwest::Client, mc_version: &str, metadata_
                 .timeout(std::time::Duration::from_secs(12))
                 .header("Accept", "text/xml, application/xml, */*")
                 .send()
-                .await?.error_for_status()?.text().await?;
-            if !text.contains("<metadata") || !(text.contains("</metadata>") || text.contains("<metadata/>") || text.contains("<metadata />")) {
-                return Err(AppError::InvalidState("O serviço do NeoForge retornou metadados inválidos. Tente novamente.".into()));
+                .await?
+                .error_for_status()?
+                .text()
+                .await?;
+            if !text.contains("<metadata")
+                || !(text.contains("</metadata>")
+                    || text.contains("<metadata/>")
+                    || text.contains("<metadata />"))
+            {
+                return Err(AppError::InvalidState(
+                    "O serviço do NeoForge retornou metadados inválidos. Tente novamente.".into(),
+                ));
             }
             if let Ok(mut cache) = METADATA_CACHE.lock() {
                 cache.retain(|_, (at, _)| at.elapsed() < ttl);
                 if cache.len() >= 64 {
                     cache.clear();
                 }
-                cache.insert(metadata_url.to_owned(), (std::time::Instant::now(), text.clone()));
+                cache.insert(
+                    metadata_url.to_owned(),
+                    (std::time::Instant::now(), text.clone()),
+                );
             }
             text
         }
     };
 
     Ok(versions_from_metadata(&resp_text, &prefix))
+}
+
+fn metadata_prefix(mc_version: &str, metadata_url: &str) -> String {
+    if mc_version == "1.20.1" && metadata_url == NEOFORGE_LEGACY_METADATA {
+        return "1.20.1-".to_string();
+    }
+    let parts: Vec<&str> = mc_version.split('.').collect();
+    if parts.len() >= 2 && parts[0] == "1" {
+        let minor = parts[1];
+        let patch = parts.get(2).copied().unwrap_or("0");
+        format!("{minor}.{patch}.")
+    } else {
+        format!("{mc_version}.")
+    }
+}
+
+fn artifact_coordinates(mc_version: &str) -> (&'static str, &'static str) {
+    if mc_version == "1.20.1" {
+        ("net/neoforged/forge", "forge")
+    } else {
+        ("net/neoforged/neoforge", "neoforge")
+    }
+}
+
+fn installer_artifact_paths(mc_version: &str, version: &str) -> (String, String) {
+    let (artifact_path, artifact_name) = artifact_coordinates(mc_version);
+    let relative = format!("{artifact_path}/{version}/{artifact_name}-{version}-installer.jar");
+    let url = format!("{NEOFORGE_MAVEN}/{relative}");
+    (relative, url)
+}
+
+fn normalize_loader_version(mc_version: &str, requested: Option<&str>) -> Option<String> {
+    let mut clean = requested?.trim();
+    if clean.is_empty() {
+        return None;
+    }
+    if clean.to_ascii_lowercase().starts_with("neoforge-") {
+        clean = &clean[9..];
+    } else if clean.to_ascii_lowercase().starts_with("neo-forge-") {
+        clean = &clean[10..];
+    }
+    if mc_version == "1.20.1" {
+        Some(if clean.starts_with("1.20.1-") {
+            clean.to_owned()
+        } else {
+            format!("1.20.1-{clean}")
+        })
+    } else if clean.starts_with(mc_version)
+        && clean.len() > mc_version.len() + 1
+        && clean.as_bytes()[mc_version.len()] == b'-'
+    {
+        Some(clean[mc_version.len() + 1..].to_owned())
+    } else {
+        Some(clean.to_owned())
+    }
+}
+
+fn safe_version_id(id: &str) -> bool {
+    !id.is_empty()
+        && !id.contains("..")
+        && !id.contains('/')
+        && !id.contains('\\')
+        && id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
 }
 
 fn extract_version_json_from_bytes(bytes: &[u8]) -> AppResult<String> {
@@ -133,43 +220,39 @@ pub async fn prepare_neoforge(
     mc_version: &str,
     loader_version: Option<&str>,
 ) -> AppResult<PreparedLoader> {
-    let chosen_version = if let Some(v) = loader_version {
-        if !v.trim().is_empty() {
-            let mut clean = v.trim();
-            if clean.to_ascii_lowercase().starts_with("neoforge-") {
-                clean = &clean[9..];
-            } else if clean.to_ascii_lowercase().starts_with("neo-forge-") {
-                clean = &clean[10..];
-            }
-            if clean.starts_with(mc_version) && clean.len() > mc_version.len() + 1 && clean.as_bytes()[mc_version.len()] == b'-' {
-                clean = &clean[mc_version.len() + 1..];
-            }
-            clean.to_string()
-        } else {
-            get_latest_loader_version(http, mc_version).await?
-        }
-    } else {
-        get_latest_loader_version(http, mc_version).await?
+    let chosen_version = match normalize_loader_version(mc_version, loader_version) {
+        Some(version) => version,
+        None => get_latest_loader_version(http, mc_version).await?,
     };
-
-    let installer_url = format!(
-        "{}/net/neoforged/neoforge/{}/neoforge-{}-installer.jar",
-        NEOFORGE_MAVEN, chosen_version, chosen_version
-    );
-
-    let installer_rel = format!(
-        "net/neoforged/neoforge/{}/neoforge-{}-installer.jar",
-        chosen_version, chosen_version
-    );
+    if !safe_version_id(&chosen_version) {
+        return Err(AppError::InvalidInput(
+            "NeoForge loader version contains invalid characters".into(),
+        ));
+    }
+    let (installer_rel, installer_url) = installer_artifact_paths(mc_version, &chosen_version);
+    let (artifact_path, artifact_name) = artifact_coordinates(mc_version);
     let installer_dest = libraries_dir.join(&installer_rel);
 
     crate::core::downloader::ensure_artifact(http, &installer_dest, &installer_url, 0, "").await?;
 
     let data_dir = libraries_dir.parent().unwrap_or(libraries_dir);
+    let installer_bytes = tokio::fs::read(&installer_dest).await?;
+    let embedded_version_json = extract_version_json_from_bytes(&installer_bytes)?;
+    let embedded_version: NeoForgeVersionJson = serde_json::from_str(&embedded_version_json)
+        .map_err(|e| {
+            AppError::Internal(format!(
+                "Failed to parse NeoForge installer version.json: {e}"
+            ))
+        })?;
+    if !safe_version_id(&embedded_version.id) {
+        return Err(AppError::InvalidInput(
+            "NeoForge installer returned an unsafe version id".into(),
+        ));
+    }
     let installed_json_path = data_dir
         .join("versions")
-        .join(format!("neoforge-{}", chosen_version))
-        .join(format!("neoforge-{}.json", chosen_version));
+        .join(&embedded_version.id)
+        .join(format!("{}.json", embedded_version.id));
 
     if !installed_json_path.exists() || !installer_dest.with_extension("installed").exists() {
         let profiles_file = data_dir.join("launcher_profiles.json");
@@ -181,17 +264,9 @@ pub async fn prepare_neoforge(
     }
 
     let version_json_str = if installed_json_path.exists() {
-        tokio::fs::read_to_string(&installed_json_path)
-            .await
-            .unwrap_or_else(|_| {
-                tokio::task::block_in_place(|| {
-                    let b = std::fs::read(&installer_dest).unwrap_or_default();
-                    extract_version_json_from_bytes(&b).unwrap_or_default()
-                })
-            })
+        tokio::fs::read_to_string(&installed_json_path).await?
     } else {
-        let installer_bytes = tokio::fs::read(&installer_dest).await?;
-        extract_version_json_from_bytes(&installer_bytes)?
+        embedded_version_json
     };
 
     let version_data: NeoForgeVersionJson = serde_json::from_str(&version_json_str)
@@ -214,44 +289,65 @@ pub async fn prepare_neoforge(
                 });
                 (path, url)
             } else {
-                let p = crate::core::launcher::lib_path_from_name(&std::path::PathBuf::new(), &lib.name)
-                    .to_string_lossy()
-                    .replace('\\', "/");
+                let p = crate::core::launcher::lib_path_from_name(
+                    &std::path::PathBuf::new(),
+                    &lib.name,
+                )
+                .to_string_lossy()
+                .replace('\\', "/");
                 let u = format!("{}/{}", NEOFORGE_MAVEN, p.trim_start_matches('/'));
                 (p, u)
             }
         } else {
-            let p = crate::core::launcher::lib_path_from_name(&std::path::PathBuf::new(), &lib.name)
-                .to_string_lossy()
-                .replace('\\', "/");
+            let p =
+                crate::core::launcher::lib_path_from_name(&std::path::PathBuf::new(), &lib.name)
+                    .to_string_lossy()
+                    .replace('\\', "/");
             let u = format!("{}/{}", NEOFORGE_MAVEN, p.trim_start_matches('/'));
             (p, u)
         };
 
         let relative = Path::new(&rel_path_str);
-        if relative.components().any(|part| !matches!(part, std::path::Component::Normal(_))) {
+        if relative
+            .components()
+            .any(|part| !matches!(part, std::path::Component::Normal(_)))
+        {
             return Err(AppError::InvalidInput("Unsafe loader library path".into()));
         }
         let dest = libraries_dir.join(relative);
-        let artifact = lib.downloads.as_ref().and_then(|downloads| downloads.artifact.as_ref());
+        let artifact = lib
+            .downloads
+            .as_ref()
+            .and_then(|downloads| downloads.artifact.as_ref());
         let size = artifact.and_then(|entry| entry.size).unwrap_or(0);
-        let sha1 = artifact.and_then(|entry| entry.sha1.as_deref()).unwrap_or_default();
-        if !classpath_entries.contains(&dest) { downloads.push((dest.clone(), download_url, size, sha1.to_string())); classpath_entries.push(dest); }
+        let sha1 = artifact
+            .and_then(|entry| entry.sha1.as_deref())
+            .unwrap_or_default();
+        if !classpath_entries.contains(&dest) {
+            downloads.push((dest.clone(), download_url, size, sha1.to_string()));
+            classpath_entries.push(dest);
+        }
     }
 
-    futures_util::stream::iter(downloads).map(|(dest,urls,size,sha1)| {
-        let http = http.clone();
-        async move { crate::core::downloader::ensure_artifact(&http, &dest, &urls, size, &sha1).await }
-    }).buffer_unordered(crate::core::downloader::max_concurrent_downloads().min(24)).try_collect::<Vec<_>>().await?;
+    futures_util::stream::iter(downloads)
+        .map(|(dest, urls, size, sha1)| {
+            let http = http.clone();
+            async move {
+                crate::core::downloader::ensure_artifact(&http, &dest, &urls, size, &sha1).await
+            }
+        })
+        .buffer_unordered(crate::core::downloader::max_concurrent_downloads().min(24))
+        .try_collect::<Vec<_>>()
+        .await?;
 
     let client_rel = format!(
-        "net/neoforged/neoforge/{}/neoforge-{}-client.jar",
-        chosen_version, chosen_version
+        "{}/{}/{}-{}-client.jar",
+        artifact_path, chosen_version, artifact_name, chosen_version
     );
     let client_dest = libraries_dir.join(&client_rel);
     let universal_rel = format!(
-        "net/neoforged/neoforge/{}/neoforge-{}-universal.jar",
-        chosen_version, chosen_version
+        "{}/{}/{}-{}-universal.jar",
+        artifact_path, chosen_version, artifact_name, chosen_version
     );
     let universal_dest = libraries_dir.join(&universal_rel);
 
@@ -271,7 +367,7 @@ pub async fn prepare_neoforge(
             }
             classpath_entries.retain(|p| {
                 let s = p.to_string_lossy().replace('\\', "/");
-                !s.contains("net/neoforged/neoforge/") || s.ends_with("-client.jar")
+                !s.contains(&format!("{}/", artifact_path)) || s.ends_with("-client.jar")
             });
         } else if universal_dest.exists() {
             if !classpath_entries.contains(&universal_dest) {
@@ -279,13 +375,13 @@ pub async fn prepare_neoforge(
             }
             classpath_entries.retain(|p| {
                 let s = p.to_string_lossy().replace('\\', "/");
-                !s.contains("net/neoforged/neoforge/") || s.ends_with("-universal.jar")
+                !s.contains(&format!("{}/", artifact_path)) || s.ends_with("-universal.jar")
             });
         }
     } else {
         classpath_entries.retain(|p| {
             let s = p.to_string_lossy().replace('\\', "/");
-            !s.contains("net/neoforged/neoforge/")
+            !s.contains(&format!("{}/", artifact_path))
         });
     }
 
@@ -300,7 +396,7 @@ pub async fn prepare_neoforge(
                     let replaced = s
                         .replace("${library_directory}", &lib_dir_str)
                         .replace("${classpath_separator}", cp_sep)
-                        .replace("${version_name}", &format!("neoforge-{}", chosen_version));
+                        .replace("${version_name}", &version_data.id);
                     if crate::core::launcher::jvm_arg_allowed_on_current_os(&replaced) {
                         jvm_args.push(replaced);
                     }
@@ -317,7 +413,7 @@ pub async fn prepare_neoforge(
                                 let replaced = s
                                     .replace("${library_directory}", &lib_dir_str)
                                     .replace("${classpath_separator}", cp_sep)
-                                    .replace("${version_name}", &format!("neoforge-{}", chosen_version));
+                                    .replace("${version_name}", &version_data.id);
                                 if crate::core::launcher::jvm_arg_allowed_on_current_os(&replaced) {
                                     jvm_args.push(replaced);
                                 }
@@ -327,7 +423,7 @@ pub async fn prepare_neoforge(
                         let replaced = s
                             .replace("${library_directory}", &lib_dir_str)
                             .replace("${classpath_separator}", cp_sep)
-                            .replace("${version_name}", &format!("neoforge-{}", chosen_version));
+                            .replace("${version_name}", &version_data.id);
                         if crate::core::launcher::jvm_arg_allowed_on_current_os(&replaced) {
                             jvm_args.push(replaced);
                         }
@@ -346,14 +442,33 @@ pub async fn prepare_neoforge(
     jvm_args.push("-Dneoforge.earlydisplay=false".to_string());
     jvm_args.retain(|a| !a.starts_with("-Dfml.earlyprogresswindow="));
     jvm_args.push("-Dfml.earlyprogresswindow=false".to_string());
-    if !jvm_args.iter().any(|a| a.starts_with("-Dorg.lwjgl.glfw.checkThread0=")) {
+    if !jvm_args
+        .iter()
+        .any(|a| a.starts_with("-Dorg.lwjgl.glfw.checkThread0="))
+    {
         jvm_args.push("-Dorg.lwjgl.glfw.checkThread0=false".to_string());
     }
 
-    if !jvm_args.iter().any(|a| a.contains("fml.neoForgeVersion") || a.contains("neoForgeVersion")) {
+    if mc_version == "1.20.1" {
+        let legacy_version = chosen_version
+            .strip_prefix("1.20.1-")
+            .unwrap_or(&chosen_version);
+        if !jvm_args
+            .iter()
+            .any(|a| a.contains("fml.forgeVersion") || a.contains("fml.neoForgeVersion"))
+        {
+            jvm_args.push(format!("-Dfml.forgeVersion={legacy_version}"));
+        }
+    } else if !jvm_args
+        .iter()
+        .any(|a| a.contains("fml.neoForgeVersion") || a.contains("neoForgeVersion"))
+    {
         jvm_args.push(format!("-Dfml.neoForgeVersion={}", chosen_version));
     }
-    if !jvm_args.iter().any(|a| a.contains("fml.mcVersion") || a.contains("mcVersion")) {
+    if !jvm_args
+        .iter()
+        .any(|a| a.contains("fml.mcVersion") || a.contains("mcVersion"))
+    {
         jvm_args.push(format!("-Dfml.mcVersion={}", mc_version));
     }
     if !jvm_args.iter().any(|a| a.contains("fml.neoFormVersion")) {
@@ -370,7 +485,10 @@ pub async fn prepare_neoforge(
         }
     }
     if !found_ignore_list {
-        jvm_args.push(format!("-DignoreList=client-extra,{}.jar,{}", mc_version, mc_version));
+        jvm_args.push(format!(
+            "-DignoreList=client-extra,{}.jar,{}",
+            mc_version, mc_version
+        ));
     }
 
     if !jvm_args.iter().any(|a| a.contains("java.base/java.lang")) {
@@ -419,11 +537,17 @@ pub async fn prepare_neoforge(
 
 async fn get_latest_loader_version(http: &reqwest::Client, mc_version: &str) -> AppResult<String> {
     let versions = fetch_versions(http, mc_version).await?;
-    if let Some(chosen) = versions.iter().find(|version| version.stable).or_else(|| versions.first()) {
+    if let Some(chosen) = versions
+        .iter()
+        .find(|version| version.stable)
+        .or_else(|| versions.first())
+    {
         return Ok(chosen.id.clone());
     }
 
-    Err(AppError::NotFound(format!("NeoForge indisponÃ­vel para Minecraft {mc_version}")))
+    Err(AppError::NotFound(format!(
+        "NeoForge indisponÃ­vel para Minecraft {mc_version}"
+    )))
 }
 
 #[cfg(test)]
@@ -434,8 +558,18 @@ mod tests {
         for (status, body, valid, count) in [
             ("503 Unavailable", "unavailable", false, 0),
             ("200 OK", "<html>Temporary error</html>", false, 0),
-            ("200 OK", "<metadata><version>21.4.158</version></metadata>", true, 0),
-            ("200 OK", "<metadata><version>21.1.100</version></metadata>", true, 1),
+            (
+                "200 OK",
+                "<metadata><version>21.4.158</version></metadata>",
+                true,
+                0,
+            ),
+            (
+                "200 OK",
+                "<metadata><version>21.1.100</version></metadata>",
+                true,
+                1,
+            ),
         ] {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
@@ -445,9 +579,16 @@ mod tests {
                 socket.read(&mut request).await.unwrap();
                 socket.write_all(format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
             });
-            let result = super::fetch_versions_from(&reqwest::Client::new(), "1.21.1", &format!("http://{address}/metadata")).await;
+            let result = super::fetch_versions_from(
+                &reqwest::Client::new(),
+                "1.21.1",
+                &format!("http://{address}/metadata"),
+            )
+            .await;
             assert_eq!(result.is_ok(), valid);
-            if valid { assert_eq!(result.unwrap().len(), count); }
+            if valid {
+                assert_eq!(result.unwrap().len(), count);
+            }
             server.await.unwrap();
         }
     }
@@ -456,8 +597,52 @@ mod tests {
     fn reads_compact_maven_metadata() {
         let xml = "<metadata><versions><version>21.4.157</version><version>21.4.158</version><version>21.4.159-beta</version></versions></metadata>";
         let versions = super::versions_from_metadata(xml, "21.4.");
-        assert_eq!(versions.iter().map(|version| version.id.as_str()).collect::<Vec<_>>(), ["21.4.159-beta", "21.4.158", "21.4.157"]);
+        assert_eq!(
+            versions
+                .iter()
+                .map(|version| version.id.as_str())
+                .collect::<Vec<_>>(),
+            ["21.4.159-beta", "21.4.158", "21.4.157"]
+        );
         assert!(!versions[0].stable);
         assert!(versions[1].stable);
+    }
+
+    #[test]
+    fn legacy_1_20_1_uses_forge_catalog_coordinates_and_keeps_full_version_ids() {
+        assert_eq!(
+            super::metadata_prefix("1.20.1", super::NEOFORGE_LEGACY_METADATA),
+            "1.20.1-"
+        );
+        assert_eq!(
+            super::metadata_prefix("1.20.1", super::NEOFORGE_METADATA),
+            "20.1."
+        );
+        let metadata = "<metadata><version>1.20.1-47.1.105</version><version>1.20.1-47.1.106</version><version>1.20.2-48.1.0</version></metadata>";
+        let versions = super::versions_from_metadata(metadata, "1.20.1-");
+        assert_eq!(
+            versions
+                .iter()
+                .map(|version| version.id.as_str())
+                .collect::<Vec<_>>(),
+            ["1.20.1-47.1.106", "1.20.1-47.1.105"]
+        );
+        assert_eq!(
+            super::installer_artifact_paths("1.20.1", "1.20.1-47.1.106"),
+            (
+                "net/neoforged/forge/1.20.1-47.1.106/forge-1.20.1-47.1.106-installer.jar".into(),
+                "https://maven.neoforged.net/releases/net/neoforged/forge/1.20.1-47.1.106/forge-1.20.1-47.1.106-installer.jar".into()
+            )
+        );
+        assert_eq!(
+            super::normalize_loader_version("1.20.1", Some("47.1.106")).as_deref(),
+            Some("1.20.1-47.1.106")
+        );
+        assert_eq!(
+            super::normalize_loader_version("1.20.1", Some("1.20.1-47.1.106")).as_deref(),
+            Some("1.20.1-47.1.106")
+        );
+        assert!(super::safe_version_id("1.20.1-forge-47.1.106"));
+        assert!(!super::safe_version_id("../../outside"));
     }
 }

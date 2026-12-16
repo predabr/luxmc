@@ -27,6 +27,66 @@ const LAUNCHER_NAME: &str = "Luxmc";
 const LAUNCHER_VERSION: &str = env!("CARGO_PKG_VERSION");
 static ACTIVE_CAPE_BYTES: tokio::sync::RwLock<Vec<u8>> = tokio::sync::RwLock::const_new(Vec::new());
 
+fn append_game_option_if_missing(args: &mut Vec<String>, option: &str, value: String) {
+    if !args.iter().any(|argument| argument == option) {
+        args.push(option.to_owned());
+        args.push(value);
+    }
+}
+
+fn dedupe_game_options(args: Vec<String>) -> Vec<String> {
+    const VALUE_OPTIONS: &[&str] = &[
+        "--username",
+        "--version",
+        "--gameDir",
+        "--assetsDir",
+        "--assetIndex",
+        "--uuid",
+        "--accessToken",
+        "--userType",
+        "--userProperties",
+        "--versionType",
+        "--width",
+        "--height",
+        "--server",
+        "--port",
+        "--quickPlayPath",
+        "--quickPlaySingleplayer",
+        "--quickPlayMultiplayer",
+        "--quickPlayRealms",
+    ];
+    const FLAG_OPTIONS: &[&str] = &["--fullscreen", "--demo"];
+
+    let mut result = Vec::with_capacity(args.len());
+    let mut value_positions = std::collections::HashMap::<String, usize>::new();
+    let mut seen_flags = std::collections::HashSet::<String>::new();
+    let mut index = 0;
+    while index < args.len() {
+        let argument = &args[index];
+        if VALUE_OPTIONS.contains(&argument.as_str()) && index + 1 < args.len() {
+            if let Some(position) = value_positions.get(argument) {
+                result[*position + 1] = args[index + 1].clone();
+            } else {
+                value_positions.insert(argument.clone(), result.len());
+                result.push(argument.clone());
+                result.push(args[index + 1].clone());
+            }
+            index += 2;
+            continue;
+        }
+        if FLAG_OPTIONS.contains(&argument.as_str()) {
+            if seen_flags.insert(argument.clone()) {
+                result.push(argument.clone());
+            }
+            index += 1;
+            continue;
+        }
+        result.push(argument.clone());
+        index += 1;
+    }
+    result
+}
+
 static ACTIVE_GAME_PID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 async fn finish_log_reader(mut reader: tokio::task::JoinHandle<()>) {
@@ -787,6 +847,7 @@ impl GameLauncher {
                 self.emit_log(&format!("Quick Play Singleplayer: loading world '{}'", clean_world));
             }
         }
+        game_args = dedupe_game_options(game_args);
 
         self.emit_log(&format!("Main class: {}", main_class));
 
@@ -2332,24 +2393,19 @@ impl GameLauncher {
         }
 
         if !args.contains(&"--username".to_string()) {
-            args.push("--username".to_string());
-            args.push(username.to_string());
-            args.push("--version".to_string());
-            args.push(detail.id.clone());
-            args.push("--gameDir".to_string());
-            args.push(game_dir.to_string_lossy().to_string());
-            args.push("--assetsDir".to_string());
-            args.push(assets_dir.to_string_lossy().to_string());
-            args.push("--assetIndex".to_string());
-            args.push(asset_index_id.to_string());
-            args.push("--uuid".to_string());
-            args.push(uuid.to_string());
-            args.push("--accessToken".to_string());
-            args.push(access_token.to_string());
-            args.push("--userType".to_string());
-            args.push(user_type.to_string());
-            args.push("--userProperties".to_string());
-            args.push("{}".to_string());
+            for (option, value) in [
+                ("--username", username.to_owned()),
+                ("--version", detail.id.clone()),
+                ("--gameDir", game_dir.to_string_lossy().into_owned()),
+                ("--assetsDir", assets_dir.to_string_lossy().into_owned()),
+                ("--assetIndex", asset_index_id.to_owned()),
+                ("--uuid", uuid.to_owned()),
+                ("--accessToken", access_token.to_owned()),
+                ("--userType", user_type.to_owned()),
+                ("--userProperties", "{}".to_owned()),
+            ] {
+                append_game_option_if_missing(&mut args, option, value);
+            }
         }
 
         if let Some(w) = profile.resolution_w {
@@ -2368,7 +2424,7 @@ impl GameLauncher {
             args.push("--fullscreen".to_string());
         }
 
-        args
+        dedupe_game_options(args)
     }
 }
 
@@ -2414,6 +2470,74 @@ async fn ensure_flite_library(natives_dir: &PathBuf) -> AppResult<bool> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn legacy_vanilla_arguments_keep_game_directory_unique_across_loader_merge() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().to_path_buf();
+        let http = reqwest::Client::new();
+        let launcher = super::GameLauncher::new(
+            crate::core::downloader::DownloadManager::new(http.clone(), path.clone()),
+            crate::core::java::JavaRuntimeManager::new(http, path.clone()),
+        );
+        let profile: crate::db::models::ProfileRow = serde_json::from_value(serde_json::json!({
+            "id": "fixture", "name": "Vanilla 1.0", "icon": "grass_block", "mcVersion": "1.0", "loader": "vanilla",
+            "fullscreen": false, "gameDir": path, "createdAt": "2026-10-26T00:00:00Z", "updatedAt": "2026-10-26T00:00:00Z"
+        })).unwrap();
+        let detail: super::VersionDetail = serde_json::from_value(serde_json::json!({
+            "id": "1.0", "type": "release", "mainClass": "net.minecraft.launchwrapper.Launch",
+            "minecraftArguments": "${auth_player_name} ${auth_session} --gameDir ${game_directory} --assetsDir ${game_assets}"
+        })).unwrap();
+        let vanilla_args = launcher.build_game_args(
+            &detail,
+            "Spect3rBW",
+            "fixture-uuid",
+            "fixture-token",
+            "msa",
+            &path,
+            &profile,
+        );
+        let mut combined_args = vec![
+            "--gameDir".to_owned(),
+            "${game_directory}".to_owned(),
+            "--tweakClass".to_owned(),
+            "example.LoaderTweaker".to_owned(),
+            "--tweakClass".to_owned(),
+            "example.PluginTweaker".to_owned(),
+        ];
+        combined_args.extend(vanilla_args);
+        let combined_args = super::dedupe_game_options(combined_args);
+        let game_dir_index = combined_args.iter().position(|arg| arg == "--gameDir").unwrap();
+        let assets_dir_index = combined_args.iter().position(|arg| arg == "--assetsDir").unwrap();
+
+        assert_eq!(
+            combined_args
+                .iter()
+                .filter(|arg| arg.as_str() == "--gameDir")
+                .count(),
+            1
+        );
+        assert_eq!(
+            combined_args
+                .iter()
+                .filter(|arg| arg.as_str() == "--assetsDir")
+                .count(),
+            1
+        );
+        assert_eq!(combined_args[game_dir_index + 1], path.to_string_lossy());
+        assert_eq!(
+            combined_args[assets_dir_index + 1],
+            launcher.downloader.assets_dir().to_string_lossy()
+        );
+        assert_eq!(
+            combined_args
+                .iter()
+                .filter(|arg| arg.as_str() == "--tweakClass")
+                .count(),
+            2
+        );
+        assert!(combined_args.iter().any(|arg| arg == "Spect3rBW"));
+    }
+
     #[test]
     fn inherited_heap_respects_instance_ram_and_custom_paths_reach_java_intact() {
         let root = tempfile::tempdir().unwrap();

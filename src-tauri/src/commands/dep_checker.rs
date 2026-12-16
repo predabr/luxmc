@@ -176,6 +176,7 @@ pub async fn mods_install_missing_deps(
                                     source: "modrinth".into(),
                                     installed_at: chrono::Utc::now().to_rfc3339(),
                                     content_type: "mod".into(),
+                                    world_name: None,
                                 };
                                 let _ = crate::db::schema::mods::upsert(&db, &mod_row).await;
                                 installed += 1;

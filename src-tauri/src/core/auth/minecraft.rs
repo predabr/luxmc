@@ -110,7 +110,7 @@ async fn parse_profile_response(resp: reqwest::Response) -> AppResult<super::Min
             concat!(
                 "A Microsoft autorizou o login, mas esta conta não tem um perfil do Minecraft Java. ",
                 "Confirme se ela possui Minecraft: Java Edition e finalize a criação do perfil em minecraft.net. ",
-                "Contas apenas de Bedrock não podem entrar neste launcher."
+                "Esta conta não tem uma licença do Minecraft para PC."
             )
             .into(),
         ));

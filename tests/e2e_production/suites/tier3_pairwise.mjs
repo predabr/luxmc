@@ -120,36 +120,6 @@ export function buildTier3Tests(contextOptions = {}) {
 			}
 		},
 		{
-			id: 'P4-F8xF9',
-			tier: 3,
-			feature: 'F8',
-			features: ['F8', 'F9'],
-			name: 'Pairwise F8 x F9: Installing Bedrock version surfaces new Bedrock instance in Ctrl+K palette',
-			fn: async (browser) => {
-				const app = await openAppPage(browser, { baseUrl, route: '/instances' });
-				try {
-					await app.page.locator('button').filter({ hasText: /Nova Instância|New Instance/i }).first().click();
-					const dialog = app.page.locator('[role="dialog"]').first();
-					await dialog.waitFor({ state: 'visible' });
-					await dialog.locator('button').filter({ hasText: /Bedrock Edition/i }).first().click();
-					await app.page.waitForTimeout(250);
-					const nameInput = dialog.locator('input[aria-label*="Nome da instância Bedrock"], input[aria-label*="Bedrock instance"]').first();
-					await nameInput.fill('Bedrock Pairwise World');
-					await dialog.locator('button').filter({ hasText: /Instalar versão|Install version/i }).first().click();
-					await app.page.waitForTimeout(300);
-					await app.page.keyboard.press('Escape');
-					await app.page.waitForTimeout(150);
-					await app.page.keyboard.press('Control+k');
-					const palette = app.page.locator('[role="dialog"]').first();
-					await palette.waitFor({ state: 'visible', timeout: 5000 });
-					assert.ok(/Bedrock Pairwise World|Bedrock Survival/i.test(await palette.innerText()));
-					assertZeroRuntimeErrors(app);
-				} finally {
-					await app.close();
-				}
-			}
-		},
-		{
 			id: 'P5-F9xF5',
 			tier: 3,
 			feature: 'F9',
@@ -373,29 +343,6 @@ export function buildTier3Tests(contextOptions = {}) {
 					} finally {
 						await app.close();
 					}
-				}
-			}
-		},
-		{
-			id: 'P14-F8xF3',
-			tier: 3,
-			feature: 'F8',
-			features: ['F8', 'F3'],
-			name: 'Pairwise F8 x F3: Bedrock New Instance shows mandatory MSA notice without Plus/Pro upsell text',
-			fn: async (browser) => {
-				const app = await openAppPage(browser, { baseUrl, route: '/instances' });
-				try {
-					await app.page.locator('button').filter({ hasText: /Nova Instância|New Instance/i }).first().click();
-					const dialog = app.page.locator('[role="dialog"]').first();
-					await dialog.waitFor({ state: 'visible' });
-					await dialog.locator('button').filter({ hasText: /Bedrock Edition/i }).first().click();
-					await app.page.waitForTimeout(250);
-					const text = await dialog.innerText();
-					assert.ok(/(?:conta.*microsoft.*obrigat|official microsoft account.*mandatory|microsoft account.*required|conta oficial da microsoft)/i.test(text));
-					assert.equal(/Luxmc Plus|Plus ou Pro|Plus or Pro/i.test(text), false);
-					assertZeroRuntimeErrors(app);
-				} finally {
-					await app.close();
 				}
 			}
 		},
