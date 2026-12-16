@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
         for (const [tag, display, title] of [
             ['v3.7.0', 'v4.2.4', 'Luxmc 4.2.4'],
             ['v4.0.1', 'v4.2.4', 'Luxmc 4.2.4'],
-            ['v4.2.4-revision.2', 'v4.2.4', 'Luxmc 4.2.4 — revisão 2'],
+            ['v4.2.5-revision.2', 'v4.2.4', 'Luxmc 4.2.4 — revisão 2'],
             ['v4.2.4-build.123456.1', 'v4.2.4', 'Luxmc 4.2.4 — build 123456.1'],
             ['v4.0.0-build.123455.1', 'v4.2.4', 'Luxmc 4.2.4'],
             ['v4.2.4', 'v4.2.4', 'Luxmc 4.2.4'],
