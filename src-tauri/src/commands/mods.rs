@@ -976,7 +976,8 @@ mod compatibility_tests {
             tokio::fs::write(world_dir.join("level.dat"), b"level").await.unwrap();
         }
         let directory = datapack_directory(game_dir.to_str().unwrap(), Some("survival")).await.unwrap();
-        assert_eq!(directory, game_dir.join("saves/survival/datapacks"));
+        let expected = std::fs::canonicalize(game_dir.join("saves").join("survival").join("datapacks")).unwrap();
+        assert_eq!(directory, expected);
         assert!(datapack_directory(game_dir.to_str().unwrap(), Some("../creative")).await.is_err());
         assert!(datapack_directory(game_dir.to_str().unwrap(), None).await.is_err());
     }
