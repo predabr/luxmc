@@ -279,7 +279,7 @@ jobs:
     env:
       LUXMC_BUILD_ID: ${{ needs.create-release.outputs.build_id }}
     if: ${{ inputs.reuse_assets != true }}
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
         with:
