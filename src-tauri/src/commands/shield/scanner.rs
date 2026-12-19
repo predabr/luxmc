@@ -144,17 +144,12 @@ struct Inspection {
     known_malware: bool,
 }
 
-fn inspect_archive<R: Read + Seek>(archive: &mut zip::ZipArchive<R>, evidence: &mut Inspection, depth: usize) -> Result<(), String> {
+fn inspect_archive<R: Read + Seek>(mut archive: zip::ZipArchive<R>, evidence: &mut Inspection, depth: usize) -> Result<(), String> {
     evidence.entries = evidence.entries.saturating_add(archive.len());
     if evidence.entries > MAX_ENTRIES { return Err("O arquivo excede o limite de entradas da verificação.".into()); }
-    let mut names = 0usize;
     let mut executable = Vec::new();
     let mut undecodable_name = false;
-    // zip 9 mantem uma entrada por nome: com nome duplicado, a entrada
-    // anterior fica inacessivel e nao da para garantir o scan completo.
-    evidence.duplicate_names |= archive.has_duplicate_names();
     for name in archive.file_names() {
-        names += 1;
         // zip 9: nomes sao decodificados na leitura; nome indecodificavel
         // forca a varredura por indice abaixo para nao escapar do scan.
         let Ok(name) = name else { undecodable_name = true; continue; };
@@ -182,8 +177,8 @@ fn inspect_archive<R: Read + Seek>(archive: &mut zip::ZipArchive<R>, evidence: &
             let sha256 = format!("{:x}", Sha256::digest(&bytes));
             let sha1 = format!("{:x}", Sha1::digest(&bytes));
             evidence.known_malware |= known_hash(&sha256, &sha1);
-            let mut embedded = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|error| format!("Biblioteca interna inválida ({name}): {error}"))?;
-            inspect_archive(&mut embedded, evidence, depth + 1)?;
+            let embedded = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|error| format!("Biblioteca interna inválida ({name}): {error}"))?;
+            inspect_archive(embedded, evidence, depth + 1)?;
         } else {
             evidence.bytecode_bytes = evidence.bytecode_bytes.saturating_add(bytes.len() as u64);
             evidence.webhook |= hardcoded_discord_webhook(&bytes);
@@ -192,7 +187,31 @@ fn inspect_archive<R: Read + Seek>(archive: &mut zip::ZipArchive<R>, evidence: &
             evidence.skyrage |= contains(&bytes, b"skyrage.de") || contains(&bytes, b"95.214.27.172") || contains(&bytes, b"vmd-gnu") || contains(&bytes, b"microsoft-vm-core") || contains(&bytes, b"MicrosoftEdgeUpdateTaskMachineVM") || contains(&bytes, b"MicrosoftEdgeUpdateTaskMachineCore");
         }
     }
+    // zip 9 mantem uma entrada por nome: com nome duplicado, a entrada
+    // anterior fica inacessivel e nao da para garantir o scan completo.
+    // O 9.0.5 nao expoe isso, entao conta os headers do diretorio
+    // central e compara com o numero de nomes distintos.
+    let distinct = archive.len();
+    let directory_start = archive.central_directory_start();
+    let mut reader = archive.into_inner();
+    evidence.duplicate_names |= count_central_headers(&mut reader, directory_start, distinct + 1) > distinct;
     Ok(())
+}
+
+/// Conta headers do diretorio central (PK\x01\x02) a partir de `start`,
+/// parando em `limit`. Retorna `usize::MAX` se nao conseguir ler.
+fn count_central_headers<R: Read + Seek>(reader: &mut R, start: u64, limit: usize) -> usize {
+    if reader.seek(std::io::SeekFrom::Start(start)).is_err() { return usize::MAX; }
+    let mut count = 0usize;
+    while count < limit {
+        let mut header = [0u8; 46];
+        if reader.read_exact(&mut header).is_err() { break; }
+        if &header[..4] != b"PK\x01\x02" { break; }
+        let variable = [28, 30, 32].iter().map(|offset| u64::from(u16::from_le_bytes([header[*offset], header[*offset + 1]]))).sum::<u64>();
+        if reader.seek(std::io::SeekFrom::Current(variable as i64)).is_err() { return usize::MAX; }
+        count += 1;
+    }
+    count
 }
 
 fn file_stamp(meta: &std::fs::Metadata) -> Option<String> {
@@ -276,9 +295,9 @@ fn scan_file(
         Some(bytes) => Box::new(Cursor::new(bytes)),
         None => Box::new(BufReader::with_capacity(64 * 1024, file.try_clone().map_err(|error| error.to_string())?)),
     };
-    let mut archive = zip::ZipArchive::new(reader).map_err(|error| format!("JAR inválido: {error}"))?;
+    let archive = zip::ZipArchive::new(reader).map_err(|error| format!("JAR inválido: {error}"))?;
     let mut evidence = Inspection::default();
-    inspect_archive(&mut archive, &mut evidence, 0)?;
+    inspect_archive(archive, &mut evidence, 0)?;
     let after = file.metadata().map_err(|error| error.to_string())?;
     if before.len() != after.len() || before.modified().ok() != after.modified().ok() {
         return Err("O arquivo foi alterado durante a verificação. Tente novamente.".into());
