@@ -9,7 +9,7 @@ import { onRequest as accountHandler } from '../website/functions/api/account/[a
 import { authenticate } from '../website/lib/accounts.js';
 import { microsoftNonce } from '../website/lib/microsoft-identity.js';
 
-const origin = 'https://luxmc-r92.pages.dev';
+const origin = 'https://luxmc-official-3.sldz.shop';
 const tenant = '9188040d-6c67-4c5b-b112-36a304b66dad';
 const issuer = 'https://login.microsoftonline.com/' + tenant + '/v2.0';
 const pair = await generateKeyPair('RS256', {extractable:true});

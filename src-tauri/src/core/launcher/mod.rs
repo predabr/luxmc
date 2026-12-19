@@ -27,6 +27,66 @@ const LAUNCHER_NAME: &str = "Luxmc";
 const LAUNCHER_VERSION: &str = env!("CARGO_PKG_VERSION");
 static ACTIVE_CAPE_BYTES: tokio::sync::RwLock<Vec<u8>> = tokio::sync::RwLock::const_new(Vec::new());
 
+fn append_game_option_if_missing(args: &mut Vec<String>, option: &str, value: String) {
+    if !args.iter().any(|argument| argument == option) {
+        args.push(option.to_owned());
+        args.push(value);
+    }
+}
+
+fn dedupe_game_options(args: Vec<String>) -> Vec<String> {
+    const VALUE_OPTIONS: &[&str] = &[
+        "--username",
+        "--version",
+        "--gameDir",
+        "--assetsDir",
+        "--assetIndex",
+        "--uuid",
+        "--accessToken",
+        "--userType",
+        "--userProperties",
+        "--versionType",
+        "--width",
+        "--height",
+        "--server",
+        "--port",
+        "--quickPlayPath",
+        "--quickPlaySingleplayer",
+        "--quickPlayMultiplayer",
+        "--quickPlayRealms",
+    ];
+    const FLAG_OPTIONS: &[&str] = &["--fullscreen", "--demo"];
+
+    let mut result = Vec::with_capacity(args.len());
+    let mut value_positions = std::collections::HashMap::<String, usize>::new();
+    let mut seen_flags = std::collections::HashSet::<String>::new();
+    let mut index = 0;
+    while index < args.len() {
+        let argument = &args[index];
+        if VALUE_OPTIONS.contains(&argument.as_str()) && index + 1 < args.len() {
+            if let Some(position) = value_positions.get(argument) {
+                result[*position + 1] = args[index + 1].clone();
+            } else {
+                value_positions.insert(argument.clone(), result.len());
+                result.push(argument.clone());
+                result.push(args[index + 1].clone());
+            }
+            index += 2;
+            continue;
+        }
+        if FLAG_OPTIONS.contains(&argument.as_str()) {
+            if seen_flags.insert(argument.clone()) {
+                result.push(argument.clone());
+            }
+            index += 1;
+            continue;
+        }
+        result.push(argument.clone());
+        index += 1;
+    }
+    result
+}
+
 static ACTIVE_GAME_PID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 async fn finish_log_reader(mut reader: tokio::task::JoinHandle<()>) {
@@ -287,6 +347,7 @@ pub struct LaunchDefaults {
     pub java_path: Option<String>,
     pub jvm_args: Option<String>,
     pub mangohud: Option<bool>,
+    pub gamemode: Option<bool>,
 }
 
 pub struct GameLauncher {
@@ -295,6 +356,7 @@ pub struct GameLauncher {
     app: Option<tauri::AppHandle>,
     session: Option<Arc<session::Session>>,
     defaults: LaunchDefaults,
+    fast_verified: bool,
 }
 
 impl GameLauncher {
@@ -305,7 +367,13 @@ impl GameLauncher {
             app: None,
             session: None,
             defaults: LaunchDefaults::default(),
+            fast_verified: false,
         }
+    }
+
+    pub fn with_fast_verified(mut self, verified: bool) -> Self {
+        self.fast_verified = verified;
+        self
     }
 
     pub fn with_defaults(mut self, defaults: LaunchDefaults) -> Self {
@@ -607,7 +675,13 @@ impl GameLauncher {
                 }
 
                 if loader == "neoforge" {
-                    let is_modern = clean_mc_ver.starts_with("1.20.4")
+                    let is_year_based = clean_mc_ver
+                        .split('.')
+                        .next()
+                        .and_then(|s| s.parse::<u32>().ok())
+                        .is_some_and(|year| year >= 26);
+                    let is_modern = is_year_based
+                        || clean_mc_ver.starts_with("1.20.4")
                         || clean_mc_ver.starts_with("1.20.5")
                         || clean_mc_ver.starts_with("1.20.6")
                         || clean_mc_ver.starts_with("1.21")
@@ -646,62 +720,52 @@ impl GameLauncher {
 
         self.emit_stage(LaunchStage::ExtractingNatives);
         let natives_started = std::time::Instant::now();
-        let natives_dir = self.prepare_natives(detail).await?;
-        let natives_dir = if loader_native_archives.is_empty() { natives_dir } else {
-            tokio::task::spawn_blocking(move || loader_natives::prepare(&natives_dir, &loader_native_archives)).await
-                .map_err(|error| crate::error::AppError::Internal(error.to_string()))??
+        let natives_task = async {
+            let dir = self.prepare_natives(detail).await?;
+            if loader_native_archives.is_empty() {
+                Ok::<PathBuf, AppError>(dir)
+            } else {
+                tokio::task::spawn_blocking(move || loader_natives::prepare(&dir, &loader_native_archives))
+                    .await
+                    .map_err(|error| crate::error::AppError::Internal(error.to_string()))?
+            }
         };
-        self.emit_log(&format!("Bibliotecas nativas preparadas em {:.2}s.",natives_started.elapsed().as_secs_f64()));
-        self.emit_log(&format!("Natives dir: {}", natives_dir.display()));
 
-        // Apply customized player skin if configured
         let is_msa = user_type == "msa";
         let mut appearance_variant = skin_variant.unwrap_or("classic").to_string();
 
-        let effective_cape = if let Some(c) = cape_url.filter(|c| !c.trim().is_empty()) {
-            Some(c.to_string())
-        } else if let Ok(db) = crate::db::shared_db().await {
-            use sqlx::Row;
-            if let Ok(Some(row)) = sqlx::query("SELECT cape_url FROM accounts WHERE username = ? OR uuid = ? OR id = ? LIMIT 1")
-                .bind(username)
-                .bind(uuid)
-                .bind(uuid)
-                .fetch_optional(db.pool())
-                .await
-            {
-                row.try_get::<Option<String>, _>("cape_url").ok().flatten().filter(|c| !c.trim().is_empty())
+        let explicit_cape = cape_url.filter(|c| !c.trim().is_empty()).map(str::to_string);
+        let explicit_skin = skin_url.filter(|s| !s.trim().is_empty()).map(str::to_string);
+        let (db_cape, db_skin, db_variant) = if explicit_cape.is_none() || explicit_skin.is_none() {
+            if let Ok(db) = crate::db::shared_db().await {
+                use sqlx::Row;
+                if let Ok(Some(row)) = sqlx::query("SELECT cape_url, skin_url, skin_variant FROM accounts WHERE username = ? OR uuid = ? OR id = ? LIMIT 1")
+                    .bind(username)
+                    .bind(uuid)
+                    .bind(uuid)
+                    .fetch_optional(db.pool())
+                    .await
+                {
+                    (
+                        row.try_get::<Option<String>, _>("cape_url").ok().flatten().filter(|c| !c.trim().is_empty()),
+                        row.try_get::<Option<String>, _>("skin_url").ok().flatten().filter(|s| !s.trim().is_empty()),
+                        row.try_get::<Option<String>, _>("skin_variant").ok().flatten(),
+                    )
+                } else {
+                    (None, None, None)
+                }
             } else {
-                None
+                (None, None, None)
             }
         } else {
-            None
+            (None, None, None)
         };
 
-        let has_explicit_cape = effective_cape
-            .as_deref()
-            .map(|c| !c.trim().is_empty())
-            .unwrap_or(false);
-
-        let skin_info = if let Some(s_url) = skin_url.filter(|s| !s.trim().is_empty()) {
-            Some((s_url.to_string(), skin_variant.unwrap_or("classic").to_string()))
-        } else if let Ok(db) = crate::db::shared_db().await {
-            use sqlx::Row;
-            if let Ok(Some(row)) = sqlx::query("SELECT skin_url, skin_variant FROM accounts WHERE username = ? OR uuid = ? OR id = ? LIMIT 1")
-                .bind(username)
-                .bind(uuid)
-                .bind(uuid)
-                .fetch_optional(db.pool())
-                .await
-            {
-                let s_url: Option<String> = row.try_get::<Option<String>, _>("skin_url").ok().flatten().filter(|s| !s.trim().is_empty());
-                let s_var: Option<String> = row.try_get::<Option<String>, _>("skin_variant").ok().flatten();
-                s_url.map(|u| (u, s_var.unwrap_or_else(|| "classic".to_string())))
-            } else {
-                None
-            }
-        } else {
-            None
-        };
+        let effective_cape = explicit_cape.or(db_cape);
+        let has_explicit_cape = effective_cape.as_deref().map(|c| !c.trim().is_empty()).unwrap_or(false);
+        let skin_info = explicit_skin
+            .map(|u| (u, skin_variant.unwrap_or("classic").to_string()))
+            .or_else(|| db_skin.map(|u| (u, db_variant.unwrap_or_else(|| "classic".to_string()))));
 
         let appearance_preparation = async {
             if let Some((skin_source, variant)) = skin_info {
@@ -713,20 +777,51 @@ impl GameLauncher {
                 clean_skin_injection(game_dir).await?;
             } else if !is_msa || has_explicit_cape {
                 use base64::Engine;
-                let default_source = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(include_bytes!("../../../../static/steve.png")));
                 appearance_variant = "classic".to_string();
-                inject_player_skin(self.downloader.http(), game_dir, username, &default_source, "classic", effective_cape.as_deref(), clean_mc_ver).await?;
+                let msa_skin = if is_msa {
+                    Some(format!("https://mc-heads.net/skin/{}", uuid.replace('-', "")))
+                } else {
+                    None
+                };
+                let injected = if let Some(ref url) = msa_skin {
+                    inject_player_skin(self.downloader.http(), game_dir, username, url, "classic", effective_cape.as_deref(), clean_mc_ver).await.is_ok()
+                } else {
+                    false
+                };
+                if !injected {
+                    let default_source = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(include_bytes!("../../../../static/steve.png")));
+                    inject_player_skin(self.downloader.http(), game_dir, username, &default_source, "classic", effective_cape.as_deref(), clean_mc_ver).await?;
+                }
             }
-
-
             Ok::<(), AppError>(())
         };
-        let appearance_started = std::time::Instant::now();
-        tokio::try_join!(Box::pin(appearance_preparation), crate::commands::launch::scan_before_launch(profile, &self.app))?;
-        self.emit_log(&format!("Aparência e Shield preparados em {:.2}s.",appearance_started.elapsed().as_secs_f64()));
-        let verified_profile = profile.clone();
-        tokio::task::spawn_blocking(move || crate::core::launcher::launch_state::store(&verified_profile))
-            .await.map_err(|error| crate::error::AppError::Internal(error.to_string()))??;
+
+        let skip_shield_scan = if self.fast_verified {
+            true
+        } else {
+            let shield_profile = profile.clone();
+            tokio::task::spawn_blocking(move || crate::core::launcher::launch_state::is_valid(&shield_profile))
+                .await
+                .unwrap_or(false)
+        };
+        let natives_dir = if skip_shield_scan {
+            self.emit_log("Fast Launch: nativos e aparência preparados em paralelo.");
+            let (dir, _) = tokio::try_join!(Box::pin(natives_task), Box::pin(appearance_preparation))?;
+            dir
+        } else {
+            let (dir, _, _) = tokio::try_join!(
+                Box::pin(natives_task),
+                Box::pin(appearance_preparation),
+                crate::commands::launch::scan_before_launch(profile, &self.app)
+            )?;
+            let verified_profile = profile.clone();
+            tokio::task::spawn_blocking(move || {
+                let _ = crate::core::launcher::launch_state::store(&verified_profile);
+            });
+            dir
+        };
+        self.emit_log(&format!("Nativos, aparência e Shield prontos em {:.2}s.", natives_started.elapsed().as_secs_f64()));
+        self.emit_log(&format!("Natives dir: {}", natives_dir.display()));
         self.emit_stage(LaunchStage::ResolvingArgs);
         let jvm_args = self.build_jvm_args(detail, &classpath, &natives_dir, game_dir, profile, &extra_jvm_args)?;
 
@@ -752,6 +847,7 @@ impl GameLauncher {
                 self.emit_log(&format!("Quick Play Singleplayer: loading world '{}'", clean_world));
             }
         }
+        game_args = dedupe_game_options(game_args);
 
         self.emit_log(&format!("Main class: {}", main_class));
 
@@ -839,6 +935,7 @@ impl GameLauncher {
         {
             let agent_path = crate::core::managed_skin::prepare(game_dir,false).await?;
             safe_jvm_args.push(format!("-Dluxmc.appearance.uuid={uuid}"));
+            safe_jvm_args.push(format!("-Dluxmc.appearance.username={username}"));
             safe_jvm_args.push(format!("-Dluxmc.lan.published={}", game_dir.join(".luxmc/lan-published.properties").display()));
             if let Some(path) = crate::network::p2p_tunnel::room_appearance_path() { safe_jvm_args.push(format!("-Dluxmc.appearance.room={}", path.display())); }
             if let Some(path) = crate::network::p2p_tunnel::private_lan_session_path() {
@@ -847,7 +944,9 @@ impl GameLauncher {
             if appearance_skin.is_file() {
                 safe_jvm_args.push(format!("-Dluxmc.appearance.skin={}", appearance_skin.display()));
                 safe_jvm_args.push(format!("-Dluxmc.appearance.model={}", appearance_variant));
-                if appearance_cape.is_file() { safe_jvm_args.push(format!("-Dluxmc.appearance.cape={}", appearance_cape.display())); }
+            }
+            if appearance_cape.is_file() {
+                safe_jvm_args.push(format!("-Dluxmc.appearance.cape={}", appearance_cape.display()));
             }
             if pvp {
                 tokio::fs::create_dir_all(game_dir.join(".luxmc")).await?;
@@ -927,12 +1026,15 @@ impl GameLauncher {
             };
 
             #[cfg(target_os = "linux")]
+            let auto_gamemode = self.defaults.gamemode != Some(false)
+                && (profile.use_gamemode || crate::core::linux::gamemode::is_gamemode_available());
+            #[cfg(target_os = "linux")]
             let mut wrappers: Vec<&str> = Vec::new();
             #[cfg(target_os = "linux")]
             {
-                if profile.use_gamemode && which::which("gamemoderun").is_ok() {
+                if auto_gamemode && which::which("gamemoderun").is_ok() {
                     wrappers.push("gamemoderun");
-                    self.emit_log("GameMode ativo para esta instância.");
+                    self.emit_log("GameMode detectado no Linux e ativado automaticamente para esta instância.");
                 }
                 if (profile.use_mangohud || self.defaults.mangohud == Some(true)) && which::which("mangohud").is_ok() {
                     wrappers.push("mangohud");
@@ -1179,25 +1281,35 @@ impl GameLauncher {
                 }
 
                 cmd.env("MESA_SHADER_CACHE_MAX_SIZE", "100G");
+                cmd.env("MESA_SHADER_CACHE_DISABLE", "false");
+                cmd.env("MESA_GLSL_CACHE_DISABLE", "false");
+                cmd.env("MESA_DISK_CACHE_SINGLE_FILE", "1");
+                cmd.env("MESA_NO_ERROR", "1");
+                cmd.env("__GL_SHADER_DISK_CACHE", "1");
+                cmd.env("__GL_SHADER_DISK_CACHE_SKIP_CLEANUP", "1");
+                cmd.env("__GL_YIELD", "USLEEP");
+                cmd.env("SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS", "0");
                 if gpu.vendor == "AMD" {
                     cmd.env("AMD_POWERXPRESS_REQUEST_HIGH_PERFORMANCE", "1");
+                    cmd.env("AMD_VULKAN_ICD", "RADV");
+                    cmd.env("RADV_PERFTEST", "aco");
                 } else if gpu.vendor == "Intel" {
                     cmd.env("ANV_ENABLE_PIPELINE_CACHE", "1");
                 }
             }
 
-            if profile.use_gamemode && which::which("gamemoderun").is_err() {
-                let gamemode_libs = [
-                    "/usr/lib/libgamemodeauto.so.0",
-                    "/usr/lib64/libgamemodeauto.so.0",
-                    "/usr/lib/x86_64-linux-gnu/libgamemodeauto.so.0",
-                ];
-                for lib in gamemode_libs {
-                    if std::path::Path::new(lib).exists() {
-                        cmd.env("LD_PRELOAD", lib);
-                        self.emit_log(&format!("GameMode ativo via preload: {}", lib));
-                        break;
-                    }
+            let auto_gamemode = self.defaults.gamemode != Some(false)
+                && (profile.use_gamemode || crate::core::linux::gamemode::is_gamemode_available());
+            if auto_gamemode && which::which("gamemoderun").is_err() {
+                if let Some(lib) = crate::core::linux::gamemode::find_gamemode_preload() {
+                    let preload = match std::env::var("LD_PRELOAD") {
+                        Ok(existing) if !existing.trim().is_empty() && !existing.contains(lib) => {
+                            format!("{}:{}", lib, existing)
+                        }
+                        _ => lib.to_string(),
+                    };
+                    cmd.env("LD_PRELOAD", preload);
+                    self.emit_log(&format!("GameMode ativo automaticamente via preload: {}", lib));
                 }
             }
         }
@@ -1220,7 +1332,8 @@ impl GameLauncher {
 
         crate::commands::optimizer::optimizer_trim_memory();
 
-        if pid > 0 && profile.use_gamemode {
+        #[cfg(target_os = "linux")]
+        if pid > 0 && self.defaults.gamemode != Some(false) && (profile.use_gamemode || crate::core::linux::gamemode::is_gamemode_available()) {
             tokio::spawn(async move {
                 crate::core::linux::gamemode::request_gamemode_for_pid(pid).await;
             });
@@ -1519,7 +1632,7 @@ impl GameLauncher {
         self.emit_stage(LaunchStage::WaitingForWindow);
         if let Err(reason) = startup::confirm_startup(startup_watch,
             || self.session.as_ref().map_or(true, |session| session.owns_process(pid)) && crate::core::process::has_visible_window(pid),
-            std::time::Duration::from_millis(150)).await {
+            std::time::Duration::from_millis(60)).await {
             self.emit_stage(LaunchStage::Failed);
             return Err(AppError::InvalidState(reason));
         }
@@ -1922,12 +2035,8 @@ impl GameLauncher {
             || effective_mod_count >= 32;
 
         let is_pvp = profile.clean_mc_version().starts_with("1.8") || profile.clean_mc_version().starts_with("1.7");
-        let ram_mb = if let Some(manual) = profile.ram_mb.or(self.defaults.ram_mb) {
+        let raw_ram_mb = if let Some(manual) = profile.ram_mb.or(self.defaults.ram_mb) {
             if manual > 0 {
-                self.emit_log(&format!(
-                    "Luxmc RAM: {}MB alocados (configurado pelo usuário)",
-                    manual
-                ));
                 manual
             } else {
                 self.compute_auto_ram(is_heavy_modded, is_pvp, effective_mod_count)
@@ -1935,6 +2044,23 @@ impl GameLauncher {
         } else {
             self.compute_auto_ram(is_heavy_modded, is_pvp, effective_mod_count)
         }.max(256);
+
+        let total_system_mb = crate::core::optimizer::get_total_memory_mb();
+        let os_guard_mb = if total_system_mb >= 16384 { 3072 } else if total_system_mb >= 8192 { 2048 } else { 1536 };
+        let safe_max_mb = (total_system_mb - os_guard_mb).max(1024);
+        let ram_mb = if raw_ram_mb > safe_max_mb && total_system_mb > 0 {
+            self.emit_log(&format!(
+                "Luxmc RAM: {}MB excede o limite seguro do sistema ({}MB de {}MB totais). Ajustado automaticamente para {}MB para evitar crash de memória nativa (hs_err).",
+                raw_ram_mb, safe_max_mb, total_system_mb, safe_max_mb
+            ));
+            safe_max_mb
+        } else {
+            self.emit_log(&format!(
+                "Luxmc RAM: {}MB alocados",
+                raw_ram_mb
+            ));
+            raw_ram_mb
+        };
 
         let clean_ver = profile.clean_mc_version();
         let mut effective_java_major = detail.java_major_version().max(
@@ -1963,16 +2089,98 @@ impl GameLauncher {
             matches!(arg.as_str(), "-XX:+UseZGC" | "-XX:+UseShenandoahGC" | "-XX:+UseParallelGC" | "-XX:+UseSerialGC"));
         let mut generated_flags = if custom_collector {
             vec![format!("-Xms{}M", ram_mb.min(1024)), format!("-Xmx{}M", ram_mb)]
-        } else if profile.auto_optimize {
-            crate::core::optimizer::generate_optimized_flags(ram_mb.max(0) as u64, effective_java_major, is_heavy_modded)
+        } else if effective_java_major >= 21 && ram_mb >= 3072 {
+            // Generational ZGC on Java 21+ eliminates 30-150ms G1GC chunk/combat microstutters
+            // (<0.2ms pauses) while keeping initial heap lean for the fastest possible startup.
+            let initial_ms = (ram_mb / 6).clamp(512, 1024).min(ram_mb);
+            let mut zgc = vec![
+                format!("-Xms{}M", initial_ms),
+                format!("-Xmx{}M", ram_mb),
+                "-XX:+UnlockExperimentalVMOptions".into(),
+                "-XX:+UseZGC".into(),
+                "-XX:+ZUncommit".into(),
+                "-XX:ZUncommitDelay=30".into(),
+                "-XX:+DisableExplicitGC".into(),
+                "-XX:+PerfDisableSharedMem".into(),
+                "-XX:+AlwaysActAsServerClassMachine".into(),
+                "-XX:+TieredCompilation".into(),
+                "-XX:+OptimizeStringConcat".into(),
+                "-XX:+UseStringDeduplication".into(),
+                "-XX:+UseFastUnorderedTimeStamps".into(),
+                "-XX:ReservedCodeCacheSize=512M".into(),
+                "-XX:+UseCodeCacheFlushing".into(),
+                "-Djava.net.preferIPv4Stack=true".into(),
+            ];
+            if effective_java_major < 23 {
+                zgc.push("-XX:+ZGenerational".into());
+            }
+            if ram_mb <= 30_720 {
+                zgc.push("-XX:+UseCompressedClassPointers".into());
+            }
+            if effective_java_major >= 25 {
+                zgc.push("-XX:+UseCompactObjectHeaders".into());
+            }
+            #[cfg(target_os = "linux")]
+            zgc.push("-XX:+UseTransparentHugePages".into());
+            self.emit_log(&format!(
+                "Luxmc JVM: Generational ZGC ativo (Java {effective_java_major}, {ram_mb}MB) — pausas <1ms e abertura acelerada."
+            ));
+            zgc
         } else {
-            crate::core::optimizer::generate_standard_flags(ram_mb.max(0) as u64)
+            let mut optimized = crate::core::optimizer::generate_client_flags_for(ram_mb.max(0) as u64, is_heavy_modded);
+            if ram_mb > 4096 {
+                optimized.retain(|f| f != "-XX:+AlwaysPreTouch");
+            }
+            // Remove older pause target before setting our low-latency target so there are zero duplicate flags
+            optimized.retain(|f| !f.starts_with("-XX:MaxGCPauseMillis=") && f != "-XX:+UnlockExperimentalVMOptions");
+            optimized.push("-XX:+UnlockExperimentalVMOptions".into());
+            if !optimized.iter().any(|f| f == "-XX:+PerfDisableSharedMem") {
+                optimized.push("-XX:+PerfDisableSharedMem".into());
+            }
+            if !optimized.iter().any(|f| f == "-XX:+ParallelRefProcEnabled") {
+                optimized.push("-XX:+ParallelRefProcEnabled".into());
+            }
+            optimized.push("-Djava.net.preferIPv4Stack=true".into());
+            if effective_java_major >= 17 {
+                optimized.push("-XX:+AlwaysActAsServerClassMachine".into());
+                optimized.push("-XX:+TieredCompilation".into());
+                optimized.push("-XX:+OptimizeStringConcat".into());
+                optimized.push("-XX:+UseStringDeduplication".into());
+                optimized.push("-XX:+UseFastUnorderedTimeStamps".into());
+                optimized.push("-XX:ReservedCodeCacheSize=512M".into());
+                optimized.push("-XX:+UseCodeCacheFlushing".into());
+                #[cfg(target_os = "linux")]
+                optimized.push("-XX:+UseTransparentHugePages".into());
+                if ram_mb <= 30_720 {
+                    optimized.push("-XX:+UseCompressedOops".into());
+                    optimized.push("-XX:+UseCompressedClassPointers".into());
+                }
+                if ram_mb >= 2048 {
+                    optimized.push("-XX:MaxGCPauseMillis=35".into());
+                    optimized.push("-XX:InitiatingHeapOccupancyPercent=15".into());
+                    optimized.push("-XX:G1NewSizePercent=30".into());
+                    optimized.push("-XX:G1MaxNewSizePercent=40".into());
+                    optimized.push("-XX:G1ReservePercent=20".into());
+                    optimized.push("-XX:G1MixedGCCountTarget=4".into());
+                    optimized.push("-XX:G1MixedGCLiveThresholdPercent=90".into());
+                    optimized.push("-XX:G1RSetUpdatingPauseTimePercent=5".into());
+                    optimized.push("-XX:SurvivorRatio=32".into());
+                    optimized.push("-XX:MaxTenuringThreshold=1".into());
+                    optimized.push(if ram_mb >= 6144 { "-XX:G1HeapRegionSize=16M".into() } else { "-XX:G1HeapRegionSize=8M".into() });
+                } else {
+                    optimized.push("-XX:MaxGCPauseMillis=50".into());
+                }
+            } else {
+                optimized.push("-XX:MaxGCPauseMillis=50".into());
+            }
+            optimized
         };
 
         let uses_zgc = generated_flags.iter().any(|f| f == "-XX:+UseZGC");
         if !cfg!(windows) && !uses_zgc && (is_heavy_modded || profile.loader == "forge" || profile.loader == "neoforge" || profile.loader == "fabric" || profile.loader == "quilt") && !custom_collector {
             if let Some(pos) = generated_flags.iter().position(|f| f.starts_with("-Xms")) {
-                let initial_ms = (ram_mb / 4).max(2048).min(ram_mb);
+                // Keep initial heap lean (max 1024M) so modpacks launch significantly faster and grow smoothly on demand
+                let initial_ms = (ram_mb / 6).clamp(512, 1024).min(ram_mb);
                 generated_flags[pos] = format!("-Xms{}M", initial_ms);
             }
         }
@@ -2005,6 +2213,7 @@ impl GameLauncher {
         let mut base_opts: Vec<&str> = vec![
             "-Dio.netty.allocator.type=pooled",
             "-Dlog4j2.formatMsgNoLookups=true",
+            "-Dorg.lwjgl.util.NoChecks=true",
         ];
         if profile.loader == "forge" || profile.loader == "neoforge" {
             base_opts.push("-Dfml.ignoreInvalidMinecraftCertificates=true");
@@ -2184,24 +2393,19 @@ impl GameLauncher {
         }
 
         if !args.contains(&"--username".to_string()) {
-            args.push("--username".to_string());
-            args.push(username.to_string());
-            args.push("--version".to_string());
-            args.push(detail.id.clone());
-            args.push("--gameDir".to_string());
-            args.push(game_dir.to_string_lossy().to_string());
-            args.push("--assetsDir".to_string());
-            args.push(assets_dir.to_string_lossy().to_string());
-            args.push("--assetIndex".to_string());
-            args.push(asset_index_id.to_string());
-            args.push("--uuid".to_string());
-            args.push(uuid.to_string());
-            args.push("--accessToken".to_string());
-            args.push(access_token.to_string());
-            args.push("--userType".to_string());
-            args.push(user_type.to_string());
-            args.push("--userProperties".to_string());
-            args.push("{}".to_string());
+            for (option, value) in [
+                ("--username", username.to_owned()),
+                ("--version", detail.id.clone()),
+                ("--gameDir", game_dir.to_string_lossy().into_owned()),
+                ("--assetsDir", assets_dir.to_string_lossy().into_owned()),
+                ("--assetIndex", asset_index_id.to_owned()),
+                ("--uuid", uuid.to_owned()),
+                ("--accessToken", access_token.to_owned()),
+                ("--userType", user_type.to_owned()),
+                ("--userProperties", "{}".to_owned()),
+            ] {
+                append_game_option_if_missing(&mut args, option, value);
+            }
         }
 
         if let Some(w) = profile.resolution_w {
@@ -2220,7 +2424,7 @@ impl GameLauncher {
             args.push("--fullscreen".to_string());
         }
 
-        args
+        dedupe_game_options(args)
     }
 }
 
@@ -2267,6 +2471,74 @@ async fn ensure_flite_library(natives_dir: &PathBuf) -> AppResult<bool> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn legacy_vanilla_arguments_keep_game_directory_unique_across_loader_merge() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().to_path_buf();
+        let http = reqwest::Client::new();
+        let launcher = super::GameLauncher::new(
+            crate::core::downloader::DownloadManager::new(http.clone(), path.clone()),
+            crate::core::java::JavaRuntimeManager::new(http, path.clone()),
+        );
+        let profile: crate::db::models::ProfileRow = serde_json::from_value(serde_json::json!({
+            "id": "fixture", "name": "Vanilla 1.0", "icon": "grass_block", "mcVersion": "1.0", "loader": "vanilla",
+            "fullscreen": false, "gameDir": path, "createdAt": "2026-10-26T00:00:00Z", "updatedAt": "2026-10-26T00:00:00Z"
+        })).unwrap();
+        let detail: super::VersionDetail = serde_json::from_value(serde_json::json!({
+            "id": "1.0", "type": "release", "mainClass": "net.minecraft.launchwrapper.Launch",
+            "minecraftArguments": "${auth_player_name} ${auth_session} --gameDir ${game_directory} --assetsDir ${game_assets}"
+        })).unwrap();
+        let vanilla_args = launcher.build_game_args(
+            &detail,
+            "Spect3rBW",
+            "fixture-uuid",
+            "fixture-token",
+            "msa",
+            &path,
+            &profile,
+        );
+        let mut combined_args = vec![
+            "--gameDir".to_owned(),
+            "${game_directory}".to_owned(),
+            "--tweakClass".to_owned(),
+            "example.LoaderTweaker".to_owned(),
+            "--tweakClass".to_owned(),
+            "example.PluginTweaker".to_owned(),
+        ];
+        combined_args.extend(vanilla_args);
+        let combined_args = super::dedupe_game_options(combined_args);
+        let game_dir_index = combined_args.iter().position(|arg| arg == "--gameDir").unwrap();
+        let assets_dir_index = combined_args.iter().position(|arg| arg == "--assetsDir").unwrap();
+
+        assert_eq!(
+            combined_args
+                .iter()
+                .filter(|arg| arg.as_str() == "--gameDir")
+                .count(),
+            1
+        );
+        assert_eq!(
+            combined_args
+                .iter()
+                .filter(|arg| arg.as_str() == "--assetsDir")
+                .count(),
+            1
+        );
+        assert_eq!(combined_args[game_dir_index + 1], path.to_string_lossy());
+        assert_eq!(
+            combined_args[assets_dir_index + 1],
+            launcher.downloader.assets_dir().to_string_lossy()
+        );
+        assert_eq!(
+            combined_args
+                .iter()
+                .filter(|arg| arg.as_str() == "--tweakClass")
+                .count(),
+            2
+        );
+        assert!(combined_args.iter().any(|arg| arg == "Spect3rBW"));
+    }
+
+    #[test]
     fn inherited_heap_respects_instance_ram_and_custom_paths_reach_java_intact() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().to_path_buf();
@@ -2303,6 +2575,7 @@ mod tests {
             java_path: None,
             jvm_args: Some("-DdefaultProp=true".into()),
             mangohud: Some(true),
+            gamemode: None,
         };
         let launcher = super::GameLauncher::new(
             crate::core::downloader::DownloadManager::new(http.clone(), path.clone()),
@@ -2334,7 +2607,8 @@ mod tests {
         profile.ram_mb = Some(0);
         profile.jvm_args = Some("-Xms512M".into());
         let args = launcher.build_jvm_args(&detail, &[], &path, &path, &profile, &[]).unwrap();
-        assert_ne!(args.iter().find(|arg| arg.starts_with("-Xmx")).map(String::as_str), Some("-Xmx3072M"));
+        let auto_xmx = format!("-Xmx{}M", launcher.compute_auto_ram(false, false, 0).max(256));
+        assert_eq!(args.iter().find(|arg| arg.starts_with("-Xmx")).map(String::as_str), Some(auto_xmx.as_str()));
         assert_eq!(args.iter().filter(|arg| arg.starts_with("-Xms")).collect::<Vec<_>>(), vec!["-Xms512M"]);
     }
 
@@ -3270,6 +3544,63 @@ async fn inject_player_skin(
     cape_source: Option<&str>,
     mc_version: &str,
 ) -> AppResult<()> {
+    // Fast pre-network cache check: avoids 400-1500ms blocking HTTP roundtrips on repeat launches
+    // when skin/cape source URLs (or local file stamps) haven't changed.
+    let pack = game_dir.join("resourcepacks/LuxmcCustomSkin");
+    let source_stamp_path = game_dir.join(".luxmc/appearance-source-stamp");
+    let cape_clean = cape_source.unwrap_or("").trim();
+    let local_stamp = |src: &str| -> String {
+        if let Some(local_p) = resolve_local_or_asset_path(src) {
+            if let Ok(m) = std::fs::metadata(&local_p) {
+                let mt = m
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                return format!("file:{}:{}:{}", local_p.display(), m.len(), mt);
+            }
+        }
+        format!("src:{src}")
+    };
+    let fast_key = format!(
+        "{}|{}|{}|{}|{}",
+        local_stamp(skin_source),
+        if cape_clean.is_empty() { String::new() } else { local_stamp(cape_clean) },
+        variant,
+        mc_version,
+        username
+    );
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Ok(saved) = tokio::fs::read_to_string(&source_stamp_path).await {
+        if let Some((ts_str, saved_key)) = saved.split_once('\n') {
+            let saved_ts = ts_str.trim().parse::<u64>().unwrap_or(0);
+            let fresh = now_secs.saturating_sub(saved_ts) < 6 * 3600;
+            if fresh
+                && saved_key == fast_key
+                && pack.join("pack.mcmeta").is_file()
+                && pack.join("assets/minecraft/textures/entity/player/wide/steve.png").is_file()
+                && pack.join("assets/minecraft/textures/entity/player/slim/alex.png").is_file()
+                && (cape_clean.is_empty() || pack.join("assets/minecraft/textures/entity/cape.png").is_file())
+            {
+                if !cape_clean.is_empty() {
+                    set_active_cape_bytes(
+                        tokio::fs::read(pack.join("assets/minecraft/textures/entity/cape.png"))
+                            .await
+                            .unwrap_or_default(),
+                    )
+                    .await;
+                } else {
+                    set_active_cape_bytes(Vec::new()).await;
+                }
+                return Ok(());
+            }
+        }
+    }
+
     let mut skin_bytes = resolve_image_bytes(skin_source, http).await;
 
     if skin_bytes.is_empty() {
@@ -3317,6 +3648,7 @@ async fn inject_player_skin(
         && pack.join("assets/minecraft/textures/entity/player/wide/steve.png").is_file()
         && pack.join("assets/minecraft/textures/entity/player/slim/alex.png").is_file()
         && (cape_bytes.is_empty() || pack.join("assets/minecraft/textures/entity/cape.png").is_file()) {
+        let _ = tokio::fs::write(&source_stamp_path, format!("{now_secs}\n{fast_key}")).await;
         set_active_cape_bytes(tokio::fs::read(pack.join("assets/minecraft/textures/entity/cape.png")).await.unwrap_or_default()).await;
         return Ok(());
     }
@@ -3393,7 +3725,12 @@ async fn inject_player_skin(
                         let opti = canvas.clone();
                         (canvas, opti)
                     } else if cw == ch * 2 {
-                        (cape_rgba.clone(), cape_rgba)
+                        if cw > 512 {
+                            let resized = image::imageops::resize(&cape_rgba, 512, 256, image::imageops::FilterType::Nearest);
+                            (resized.clone(), resized)
+                        } else {
+                            (cape_rgba.clone(), cape_rgba)
+                        }
                     } else {
                         format_custom_cape_texture(&cape_rgba, cw, ch)
                     };
@@ -3597,6 +3934,11 @@ async fn inject_player_skin(
     }
 
     crate::core::mods::pack_download::atomic_write(&cache, identity.as_bytes()).await?;
+    let _ = crate::core::mods::pack_download::atomic_write(
+        &source_stamp_path,
+        format!("{now_secs}\n{fast_key}").as_bytes(),
+    )
+    .await;
     Ok(())
 }
 

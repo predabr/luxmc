@@ -5,14 +5,14 @@ const microsoftCookie = (token, age = 600, state = "") => `${microsoftCookieName
 const microsoftBrowser = (request, state = "") => request.headers.get("Cookie")?.split(";").map((value) => value.trim()).find((value) => value.startsWith(`${microsoftCookieName(state)}=`))?.slice(microsoftCookieName(state).length + 1) || "";
 function microsoftConfiguration(env) {
   if (!env.MICROSOFT_CLIENT_ID || !/^[a-f0-9-]{36}$/i.test(env.MICROSOFT_CLIENT_ID) || !env.MICROSOFT_CLIENT_SECRET) return null;
-  const redirect = env.MICROSOFT_REDIRECT_URI || "https://luxmc-official-2.sldz.shop/api/microsoft/callback";
+  const redirect = env.MICROSOFT_REDIRECT_URI || "https://luxmc-official-3.sldz.shop/api/microsoft/callback";
   let url;
   try {
     url = new URL(redirect);
   } catch {
     return null;
   }
-  if (url.protocol !== "https:" || !["luxmc-official-2.sldz.shop", "luxmc-r92.pages.dev", "luxmc.top", "www.luxmc.top"].includes(url.hostname) || url.pathname !== "/api/microsoft/callback" || url.search || url.hash || url.port || url.username || url.password) return null;
+  if (url.protocol !== "https:" || url.hostname !== "luxmc-official-3.sldz.shop" || url.pathname !== "/api/microsoft/callback" || url.search || url.hash || url.port || url.username || url.password) return null;
   return { clientId: env.MICROSOFT_CLIENT_ID.toLowerCase(), secret: env.MICROSOFT_CLIENT_SECRET, redirect };
 }
 async function microsoftJson(url, options) {
@@ -20,7 +20,7 @@ async function microsoftJson(url, options) {
   let response;
   const headers = new Headers(options.headers);
   headers.set("Accept", "application/json");
-  headers.set("User-Agent", "Luxmc-Website/4.1.0 (+https://luxmc-official-2.sldz.shop)");
+  headers.set("User-Agent", "Luxmc-Website/4.1.1 (+https://luxmc-official-3.sldz.shop)");
   try {
     response = await fetch(url, { ...options, headers, redirect: "manual", signal: AbortSignal.timeout(1e4) });
   } catch {

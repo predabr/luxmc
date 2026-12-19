@@ -41,7 +41,14 @@ export async function bootstrapSettings() {
 		themeStore.setAccent(merged.accentTheme, false);
 	}
 	if (merged.theme) {
-		const tId = merged.theme === "default-light" ? "light" : "dark";
+		const tId =
+			merged.theme === "default-light"
+				? "light"
+				: merged.theme === "oled"
+					? "oled"
+					: merged.theme === "system"
+						? "system"
+						: "dark";
 		themeStore.setTheme(tId, false);
 	}
 	if (stored.wallpaperLibrary) themeStore.restoreWallpaperLibrary(stored.wallpaperLibrary);

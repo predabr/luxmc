@@ -3,10 +3,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 
 const execFileAsync = promisify(execFile);
 
-export const ROOT_DIR = 'D:\\Luxmc-official';
+export const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 export const E2E_DIR = path.join(ROOT_DIR, 'tests', 'e2e_production');
 
 export const PROTECTED_BASELINES = {
@@ -247,7 +248,6 @@ export function checkRustBackendContracts() {
 	const stateRs = readRepoFile('src-tauri/src/state.rs');
 	const quiltRs = readRepoFile('src-tauri/src/core/loaders/quilt.rs');
 	const loadersModRs = readRepoFile('src-tauri/src/core/loaders/mod.rs');
-	const bedrockCatRs = readRepoFile('src-tauri/src/commands/bedrock_catalog.rs');
 	const contentIconsRs = readRepoFile('src-tauri/src/commands/content_icons.rs');
 	const systemRs = readRepoFile('src-tauri/src/commands/system.rs');
 	const launcherRs = readRepoFile('src-tauri/src/core/launcher/mod.rs');
@@ -255,7 +255,6 @@ export function checkRustBackendContracts() {
 	const hasSharedHttpClient = /reqwest::Client/.test(stateRs);
 	const quiltHasSupportedVersions = /supported_game_versions|supportedGameVersions/.test(quiltRs) || /quilt/.test(loadersModRs);
 	const loadersHaveCache = /ttl|Duration|Instant|HashMap|RwLock|Mutex/i.test(loadersModRs);
-	const bedrockHasCache = /Duration|Instant|cache|TTL/i.test(bedrockCatRs);
 	const contentIconsBatched = /WHERE.*IN|HashMap|batch|chunk/i.test(contentIconsRs);
 	const systemUsesSpawnBlocking = /spawn_blocking/.test(systemRs);
 	const launcherUsesAppSettingsFallback = /app_settings/.test(launcherRs);
@@ -264,7 +263,6 @@ export function checkRustBackendContracts() {
 		hasSharedHttpClient,
 		quiltHasSupportedVersions,
 		loadersHaveCache,
-		bedrockHasCache,
 		contentIconsBatched,
 		systemUsesSpawnBlocking,
 		launcherUsesAppSettingsFallback

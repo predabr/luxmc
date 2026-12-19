@@ -1,90 +1,126 @@
 <script lang="ts">
-import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
-    import { button as launcherButton } from "$lib/components/ui/button";
-    import type { Snippet } from "svelte";
-    import { Play, Square, Loader2, Settings2, Share2, ImagePlus } from "lucide-svelte";
-    import type { Profile } from "$lib/stores/profiles.svelte";
-    import { button } from "$lib/components/ui/button";
+	import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
+	import { button as launcherButton } from "$lib/components/ui/button";
+	import type { Snippet } from "svelte";
+	import { Play, Square, Loader2, Settings, Clock } from "lucide-svelte";
+	import type { Profile } from "$lib/stores/profiles.svelte";
+	import { getIconSrc } from "$lib/utils/icons";
 
-    import { getIconSrc } from "$lib/utils/icons";
-    import { scenery } from "$lib/visuals/scenery";
-    import { settings } from "$lib/stores/settings.svelte";
-    import { appState } from "$lib/stores/app.svelte";
-    import LaunchProgress from "./LaunchProgress.svelte";
-    let { profile, banner, launching = false, running = false, stopping = false, status = "", progress = 0, javaLabel = uiText("ui.b803f24d52edd7bc"), onPlay, onStop, onSettings, onHost, actions }: {
-        profile: Profile | null; banner: string; launching?: boolean; running?: boolean; stopping?: boolean; status?: string; progress?: number;
-        javaLabel?: string; onPlay: () => void; onStop?: () => void; onSettings: () => void; onHost: () => void; actions?: Snippet;
-    } = $props();
-    const icon = $derived(getIconSrc(profile?.icon));
-    const pixelatedIcon = $derived(
-        icon === "/grass_block.png" ||
-            icon === "/bedrock_block.png" ||
-            icon === "/branding/loaders/fabric.png" ||
-            icon === "/branding/loaders/neoforge.png"
-    );
+	type Props = {
+		profile: Profile | null; banner?: string; launching?: boolean; running?: boolean; stopping?: boolean; status?: string; progress?: number;
+		javaLabel?: string; onPlay: () => void; onStop?: () => void; onSettings: () => void; actions?: Snippet;
+	};
+
+	let { profile, launching = false, running = false, stopping = false, status = "", progress = 0, onPlay, onStop, onSettings, actions }: Props = $props();
+
+	const icon = $derived(getIconSrc(profile?.icon));
+	const pixelatedIcon = $derived(
+		icon === "/grass_block.png" ||
+			icon === "/branding/loaders/fabric.png" ||
+			icon === "/branding/loaders/neoforge.png"
+	);
+	const loaderLabel = $derived.by(() => {
+		const loader = (profile?.loader || "vanilla").toLowerCase();
+		if (loader === "neoforge") return "NeoForge";
+		if (loader === "legacyfabric") return "Legacy Fabric";
+		return loader.charAt(0).toUpperCase() + loader.slice(1);
+	});
+	const lastPlayedLabel = $derived.by(() => {
+		const timestamp = profile?.lastPlayed;
+		if (!timestamp) return uiText("ui.307a3b6fb9276530");
+		const minutes = Math.floor((Date.now() - timestamp) / 60000);
+		if (minutes < 1) return uiText("instances.justNow");
+		if (minutes < 60) return uiText("ui.203ff49e070cca53", { arg0: minutes });
+		const hours = Math.floor(minutes / 60);
+		if (hours < 24) return uiText("ui.aea1c7314c6793d9", { arg0: hours });
+		return uiText("ui.48a43c7197b246ae", { arg0: Math.floor(hours / 24) });
+	});
 </script>
 
-<section class="instance-hero surface-glass relative overflow-hidden" use:scenery={settings.value.animations !== false && !appState.performanceMode && !running && !launching}>
-    <div class="instance-photo relative h-44 overflow-hidden sm:h-52" class:logo-cover={banner === icon}>
-        <img loading="eager" decoding="async"
-            src={banner}
-            alt=""
-            class="h-full w-full {banner === icon ? 'bg-bg-subtle/80 object-contain p-4' : 'object-cover'}"
-            style:opacity={1}
-            onerror={(e) => { const image = e.currentTarget as HTMLImageElement; if (!image.src.endsWith('/cinema/forest.webp')) image.src = '/cinema/forest.webp'; }}
-        />
-        <div class="absolute inset-0 bg-gradient-to-t from-bg-elevated via-bg-elevated/30 to-bg-overlay/10"></div>
-        <div class="absolute left-6 top-5 flex items-center gap-2"><span class="rounded-full border border-fg/10 bg-bg-overlay/60 px-3 py-1 text-xs text-fg">Minecraft {profile?.mcVersion || '—'}</span></div>
-        <button type="button" class={button({ variant: 'secondary', size: 'sm', class: 'absolute right-5 top-5 bg-bg-overlay/50' })} onclick={onSettings}><ImagePlus class="h-3.5 w-3.5" />{uiText("ui.af283098bccceacd")}</button>
-    </div>
-    <div class="relative -mt-12 px-6 pb-6 sm:px-7">
-        <div class="flex flex-wrap items-end justify-between gap-5">
-            <div class="flex min-w-0 items-end gap-4">
-                <img loading="eager" decoding="async"
-                    src={icon}
-                    alt={profile?.name || uiText("ui.e76907efa549eca8")}
-                    class="h-24 w-24 shrink-0 rounded-[22px] border border-fg/15 bg-bg-elevated shadow-elevated {pixelatedIcon ? 'p-2 object-contain [image-rendering:pixelated]' : 'object-cover'}"
-                    onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; }}
-                />
-                <div class="min-w-0 pb-1"><p class="page-eyebrow mb-2">{uiText("ui.f1f48d358ae21b3c")}</p><h1 class="text-3xl font-bold tracking-tight text-fg sm:text-4xl">{profile?.name || 'Minecraft'}</h1></div>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-                <button type="button" class={button({ variant: 'secondary', size: 'icon' })} onclick={onSettings} aria-label={uiText("ui.6c5b8d86c6726795")}><Settings2 class="h-4 w-4" /></button>
-                <button type="button" class={button({ variant: 'secondary' })} onclick={onHost}><Share2 class="h-4 w-4" />{uiText('serverPanel.lan')}</button>
-                <a class={button({ variant: 'primary' })} href={`/hosting/server?profile=${encodeURIComponent(profile?.id || '')}`}><Share2 class="h-4 w-4" />{uiText('localServer.open')}</a>
-                {#if running}
-                    <button type="button" disabled={stopping} class={launcherButton({ variant: "danger", size: "lg", class: "inline-flex items-center justify-center gap-2 uppercase disabled:opacity-50" })} onclick={onStop}>
-                        {#if stopping}
-                            <Loader2 class="h-4 w-4 animate-spin" />
-                            {uiText("ui.504e804c01b6e701")}
-                        {:else}
-                            <Square class="h-4 w-4 fill-current" />
-                            {uiText("ui.2a9c2c7bf7ba2c24")}
-                        {/if}
-                    </button>
-                {:else}
-                    <button type="button" class={button({ variant: 'play', size: 'hero' })} onclick={onPlay} disabled={launching} aria-busy={launching}>
-                        {#if launching}<Loader2 class="h-5 w-5 animate-spin" />{uiText("ui.c3ddc7f44e9a8267")}{:else}<Play class="h-5 w-5 fill-current" />{uiText("ui.d49c33d021ecb149")}{/if}
-                    </button>
-                {/if}
-            </div>
-        </div>
-        {#if launching}
-            <LaunchProgress {status} />
-        {/if}
-        {#if actions}<div class="mt-5 flex flex-wrap items-center gap-2 border-t border-fg/5 pt-4">{@render actions()}</div>{/if}
-    </div>
-</section>
+<header class="lux-hero flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
+	<div class="flex min-w-0 items-center gap-4">
+		<div class="relative h-16 w-16 shrink-0 overflow-hidden rounded-2xl shadow-elevated border border-border bg-bg-subtle">
+			<img
+				loading="eager"
+				decoding="async"
+				src={icon}
+				alt={profile?.name || uiText("ui.e76907efa549eca8")}
+				class="h-full w-full {pixelatedIcon ? 'p-1.5 object-contain [image-rendering:pixelated]' : 'object-cover'}"
+				onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; }}
+			/>
+			{#if running}
+				<span class="absolute bottom-1 right-1 h-2.5 w-2.5 rounded-full border-2 border-bg-elevated bg-success"></span>
+			{/if}
+		</div>
 
-<style>
-    .instance-hero { border-radius:28px; border:1px solid rgb(var(--border-strong)); background:rgb(var(--bg-elevated)/.96); box-shadow:0 16px 48px rgb(var(--shadow-color)/.12); }
-    .instance-hero h1 { line-height:1.08; text-wrap:balance; overflow-wrap:anywhere; }
-    .instance-photo { border-bottom:1px solid rgb(var(--border)/.35); }
-    .instance-hero :global(button) { border-radius:10px; }
-	.instance-hero :global(.launcher-button--secondary), .instance-hero :global(.launcher-button--primary) { border-width:1px; }
-	.instance-hero :global(.launcher-button--secondary):not(:hover) { background-color: rgb(var(--fg) / .07); color: rgb(var(--fg)); }
-	.instance-hero :global(.launcher-button--secondary):hover { background-color: rgb(var(--fg) / .12); }
-    .instance-photo > img { transform: scale(1.06) translate3d(calc(var(--scene-x, 0) * -14px),calc(var(--scene-y, 0) * -10px),0); transition: transform 650ms cubic-bezier(.2,.7,.2,1); }
-    .instance-photo.logo-cover > img { transform:none; transition:none; }
-    @media (prefers-reduced-motion: reduce) { .instance-photo > img { transform: none; transition: none; } }
-</style>
+		<div class="min-w-0">
+			<h1 class="truncate text-2xl font-bold tracking-tight text-fg">{profile?.name || 'Minecraft'}</h1>
+			<div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[13px] text-fg-muted">
+				<span class="font-medium text-fg">{loaderLabel} {profile?.mcVersion || '—'}</span>
+				<span aria-hidden="true" class="text-fg-subtle">·</span>
+				<span class="inline-flex items-center gap-1.5"><Clock class="h-3.5 w-3.5 shrink-0" />{lastPlayedLabel}</span>
+				{#if launching && status}
+					<span class="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-brand-400">
+						<Loader2 class="h-3 w-3 shrink-0 animate-spin" />
+						<span class="truncate">{status}{#if progress > 0} ({Math.round(progress)}%){/if}</span>
+					</span>
+				{:else if running}
+					<span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-success">
+						<span class="h-1.5 w-1.5 rounded-full bg-success"></span>
+						{uiText("sidebarQuick.running")}
+					</span>
+				{/if}
+			</div>
+		</div>
+	</div>
+
+	<div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
+		{#if running}
+			<button
+				type="button"
+				disabled={stopping}
+				class={launcherButton({ variant: "danger", size: "xl", class: "h-12 rounded-xl px-7 text-[15px] transition-transform duration-200 hover:-translate-y-px active:translate-y-0 active:scale-[0.97] motion-reduce:transition-none motion-reduce:hover:translate-y-0" })}
+				onclick={onStop}
+			>
+				{#if stopping}
+					<Loader2 class="h-4 w-4 animate-spin" />
+					{uiText("ui.504e804c01b6e701")}
+				{:else}
+					<Square class="h-3.5 w-3.5 fill-current" />
+					{uiText("ui.2a9c2c7bf7ba2c24")}
+				{/if}
+			</button>
+		{:else}
+			<button
+				type="button"
+				data-solid-cta
+				onclick={onPlay}
+				disabled={launching}
+				aria-busy={launching}
+				class={launcherButton({ variant: "primary", size: "xl", class: "h-12 rounded-xl px-7 text-[15px] transition-transform duration-200 hover:-translate-y-px active:translate-y-0 active:scale-[0.97] motion-reduce:transition-none motion-reduce:hover:translate-y-0" })}
+			>
+				{#if launching}
+					<Loader2 class="h-4 w-4 animate-spin" />
+					<span>{uiText("ui.c3ddc7f44e9a8267")}</span>
+				{:else}
+					<Play class="h-5 w-5 fill-current" />
+					<span>{uiText("instances.play")}</span>
+				{/if}
+			</button>
+		{/if}
+
+		<button
+			type="button"
+			onclick={onSettings}
+			aria-label={uiText("ui.6c5b8d86c6726795")}
+			title={uiText("ui.6c5b8d86c6726795")}
+			class={launcherButton({ variant: "secondary", size: "icon", class: "h-12 w-12 rounded-full transition-transform duration-300 hover:rotate-45 active:scale-95 motion-reduce:transition-none motion-reduce:hover:rotate-0" })}
+		>
+			<Settings class="h-5 w-5" />
+		</button>
+
+		{#if actions}
+			{@render actions()}
+		{/if}
+	</div>
+</header>

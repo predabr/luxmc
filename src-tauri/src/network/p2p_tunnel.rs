@@ -268,45 +268,120 @@ impl TunnelSession {
     }
 }
 
-async fn endpoint() -> AppResult<Endpoint> {
+fn build_transport_config() -> iroh::endpoint::QuicTransportConfig {
     let mut transport = iroh::endpoint::QuicTransportConfig::builder()
-        .keep_alive_interval(Duration::from_secs(4))
-        .initial_rtt(Duration::from_millis(40))
+        .keep_alive_interval(Duration::from_millis(1000))
+        .initial_rtt(Duration::from_millis(15))
+        .max_concurrent_bidi_streams(128u32.into())
         .stream_receive_window((4 * 1024 * 1024u32).into())
         .receive_window((16 * 1024 * 1024u32).into())
         .send_window(8 * 1024 * 1024)
+        .datagram_receive_buffer_size(Some(2 * 1024 * 1024))
         .send_fairness(false);
     if let Ok(idle) = Duration::from_secs(120).try_into() {
         transport = transport.max_idle_timeout(Some(idle));
     }
-    Endpoint::builder(presets::N0)
-        .transport_config(transport.build())
+    transport.build()
+}
+
+/// Best-effort background UPnP/IGD UDP port mapping so peers on home routers establish
+/// direct low-latency P2P QUIC (~15-40ms) instead of falling back to distant public relays.
+fn spawn_upnp_udp_mapping(port: u16) {
+    if port == 0 || cfg!(test) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let Ok(gateway) = igd_next::search_gateway(igd_next::SearchOptions {
+            timeout: Some(Duration::from_secs(3)),
+            ..Default::default()
+        }) else {
+            return;
+        };
+        let local_ip = super::lan_advertiser::interfaces()
+            .into_iter()
+            .find(|ip| !ip.is_loopback());
+        let Some(ip) = local_ip else { return; };
+        let local_addr = std::net::SocketAddr::new(std::net::IpAddr::V4(ip), port);
+        let _ = gateway.add_port(
+            igd_next::PortMappingProtocol::UDP,
+            port,
+            local_addr,
+            3600,
+            "Luxmc P2P LAN",
+        );
+    });
+}
+
+async fn endpoint() -> AppResult<Endpoint> {
+    let ep = Endpoint::builder(presets::N0)
+        .transport_config(build_transport_config())
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await
-        .map_err(failure)
+        .map_err(failure)?;
+    for sock in ep.bound_sockets() {
+        if sock.is_ipv4() {
+            spawn_upnp_udp_mapping(sock.port());
+            break;
+        }
+    }
+    Ok(ep)
+}
+
+async fn pump_stream<R, W>(mut reader: R, mut writer: W) -> std::io::Result<()>
+where
+    R: tokio::io::AsyncRead + Unpin,
+    W: tokio::io::AsyncWrite + Unpin,
+{
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut buf = vec![0u8; 16 * 1024];
+    loop {
+        let n = reader.read(&mut buf).await?;
+        if n == 0 {
+            break;
+        }
+        writer.write_all(&buf[..n]).await?;
+    }
+    let _ = writer.shutdown().await;
+    Ok(())
 }
 
 async fn bridge(
-    mut tcp: TcpStream,
+    tcp: TcpStream,
     send: iroh::endpoint::SendStream,
     recv: iroh::endpoint::RecvStream,
 ) -> AppResult<()> {
     tcp.set_nodelay(true)?;
+    let sock = socket2::SockRef::from(&tcp);
+    let _ = sock.set_recv_buffer_size(512 * 1024);
+    let _ = sock.set_send_buffer_size(512 * 1024);
+    let _ = sock.set_keepalive(true);
     let _ = send.set_priority(10);
-    let mut quic = tokio::io::join(recv, send);
-    tokio::io::copy_bidirectional_with_sizes(&mut tcp, &mut quic, 64 * 1024, 64 * 1024).await?;
+    let (tcp_read, tcp_write) = tcp.into_split();
+    let mut up = tokio::spawn(pump_stream(tcp_read, send));
+    let mut down = tokio::spawn(pump_stream(recv, tcp_write));
+    tokio::select! {
+        res = &mut up => {
+            down.abort();
+            let _ = res.map_err(failure)?;
+        }
+        res = &mut down => {
+            up.abort();
+            let _ = res.map_err(failure)?;
+        }
+    }
     Ok(())
 }
 
 fn start_lan_broadcast(local_port: u16, room: Arc<Mutex<RoomSnapshot>>) -> JoinHandle<()> {
     tokio::spawn(async move {
         let advertiser = super::lan_advertiser::Advertiser::new();
-        let mut interval = tokio::time::interval(Duration::from_millis(1500));
+        let mut interval = tokio::time::interval(Duration::from_millis(750));
         loop {
             interval.tick().await;
-            if !room.lock().await.world_ready { continue; }
-            let title = room.lock().await.worlds.iter().find(|world| !world.owner_username.is_empty()).map(|world| format!("{} · {}", world.owner_username, world.motd));
+            let snapshot = room.lock().await.clone();
+            if !snapshot.world_ready && snapshot.worlds.is_empty() { continue; }
+            let title = snapshot.worlds.iter().find(|world| !world.owner_username.is_empty()).map(|world| format!("{} · {}", world.owner_username, world.motd));
             advertiser.announce(local_port, title.as_deref().unwrap_or("Mundo de amigo")).await;
         }
     })
@@ -789,7 +864,13 @@ pub async fn join_world(invitation: String, identity: Option<RoomIdentity>) -> A
         let linked = url::Url::parse(input).ok().filter(|url| url.scheme() == "luxmc" && url.host_str() == Some("join") && url.path() == "/world").and_then(|url| url.query_pairs().find(|(key,_)| key == "invitation").map(|(_,value)| value.into_owned()));
         let code = linked.as_deref().unwrap_or(input).to_uppercase();
         let resolved_invite = if crate::core::share_codes::is_short_code(&code) { crate::core::share_codes::resolve(&code, "room").await? } else { invitation };
-        let ep = Endpoint::builder(presets::N0).secret_key(CLIENT_KEY.clone()).alpns(vec![ALPN.to_vec()]).bind().await.map_err(failure)?;
+        let ep = Endpoint::builder(presets::N0)
+            .secret_key(CLIENT_KEY.clone())
+            .transport_config(build_transport_config())
+            .alpns(vec![ALPN.to_vec()])
+            .bind()
+            .await
+            .map_err(failure)?;
         start_client_as(parse_invitation(&resolved_invite)?, ep, identity.unwrap_or_default()).await
     };
     let session = tokio::select! {
@@ -987,6 +1068,8 @@ mod tests {
     use super::*;
     use tokio::net::UdpSocket;
 
+    static LAN_PORT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     #[tokio::test]
     async fn dedicated_resource_pack_is_delivered_to_a_separate_guest_process_over_quic() {
         let temporary=tempfile::tempdir().unwrap();let path=temporary.path().join("pack.zip");tokio::fs::write(&path,b"encrypted-resource-pack-fixture").await.unwrap();
@@ -1053,6 +1136,7 @@ mod tests {
 
     #[tokio::test]
     async fn lan_discovery_on_physical_interface_connects_to_encrypted_proxy() {
+        let _lan_port_guard = LAN_PORT_LOCK.lock().await;
         let interfaces = super::super::lan_advertiser::interfaces();
         let physical = interfaces.iter().any(|ip| !ip.is_loopback());
         let socket = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::DGRAM, Some(socket2::Protocol::UDP)).unwrap();
@@ -1152,7 +1236,16 @@ mod tests {
 
     #[tokio::test]
     async fn automatic_room_follows_world_changes_without_rejoining() {
-        async fn world() -> (u16, JoinHandle<()>, JoinHandle<()>) {
+        let _lan_port_guard = LAN_PORT_LOCK.lock().await;
+        struct TestPorts;
+        impl TestPorts {
+            fn set(&self, ports: Vec<u16>) { super::super::lan_discovery::set_test_ports(ports); }
+        }
+        impl Drop for TestPorts {
+            fn drop(&mut self) { super::super::lan_discovery::set_test_ports(Vec::new()); }
+        }
+        let test_ports = TestPorts;
+        async fn world() -> (u16, JoinHandle<()>) {
             let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
             let port = listener.local_addr().unwrap().port();
             let server = tokio::spawn(async move {
@@ -1162,15 +1255,7 @@ mod tests {
                     jobs.spawn(async move { let (mut r, mut w) = socket.split(); let _ = tokio::io::copy(&mut r, &mut w).await; });
                 }
             });
-            let beacon = tokio::spawn(async move {
-                let socket = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
-                let payload = format!("[MOTD]Test world[/MOTD][AD]{port}[/AD]");
-                loop {
-                    let _ = socket.send_to(payload.as_bytes(), "127.0.0.1:4445").await;
-                    tokio::time::sleep(Duration::from_millis(150)).await;
-                }
-            });
-            (port, server, beacon)
+            (port, server)
         }
         async fn wait_world(host: &TunnelSession, port: u16) {
             tokio::time::timeout(Duration::from_secs(10), async {
@@ -1192,19 +1277,27 @@ mod tests {
         let secret = invitation.secret;
         let client = start_client_with(invitation, endpoint().await.unwrap()).await.unwrap();
         let address = client.status.local_address.as_ref().unwrap();
-        let (first, first_server, first_beacon) = world().await;
+        let (first, first_server) = world().await;
+        test_ports.set(vec![first]);
         wait_world(&host, first).await;
         transfer(address, b"first world").await;
-        first_beacon.abort(); first_server.abort();
-        let (second, second_server, second_beacon) = world().await;
+        first_server.abort();
+        let (second, second_server) = world().await;
+        test_ports.set(vec![second]);
         wait_world(&host, second).await;
         transfer(address, b"second world with same guest").await;
         let snapshot = read_room_snapshot(client.connection.as_ref().unwrap(), secret).await.unwrap();
         assert!(snapshot.world_ready);
         assert_eq!(snapshot.members.len(), 2);
-        second_beacon.abort(); second_server.abort();
+        second_server.abort();
+        test_ports.set(Vec::new());
         wait_world(&host, 0).await;
-        assert!(!read_room_snapshot(client.connection.as_ref().unwrap(), secret).await.unwrap().world_ready);
+        tokio::time::timeout(Duration::from_secs(8), async {
+            loop {
+                if !read_room_snapshot(client.connection.as_ref().unwrap(), secret).await.unwrap().world_ready { break; }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }).await.unwrap();
         client.stop().await;
         host.stop().await;
     }

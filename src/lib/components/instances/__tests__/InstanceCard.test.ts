@@ -91,7 +91,7 @@ beforeEach(() => {
 });
 
 describe("InstanceCard", () => {
-	it("renders crisp eager artwork at full opacity and removes loader watermarks in grid view", () => {
+	it("renders crisp lazy artwork at full opacity and removes loader watermarks in grid view", () => {
 		const { container } = render(InstanceCard, {
 			profile: sampleProfile,
 			viewMode: "grid",
@@ -106,7 +106,7 @@ describe("InstanceCard", () => {
 		const images = Array.from(container.querySelectorAll("img"));
 		expect(images.length).toBeGreaterThan(0);
 		for (const img of images) {
-			expect(img.getAttribute("loading")).toBe("eager");
+			expect(img.getAttribute("loading")).toBe("lazy");
 			expect(img.getAttribute("decoding")).toBe("async");
 			expect(img.className).not.toContain("[image-rendering:pixelated]");
 		}
@@ -118,10 +118,11 @@ describe("InstanceCard", () => {
 		const badgeTexts = Array.from(container.querySelectorAll("span")).map((el) =>
 			el.textContent?.trim().toLowerCase()
 		);
+		expect(badgeTexts).not.toContain("1.21.1");
 		expect(badgeTexts).not.toContain("fabric");
 	});
 
-	it("renders upgraded h-9 action buttons and dispatches click handlers in grid and list views", async () => {
+	it("renders large action buttons and dispatches click handlers in grid and list views", async () => {
 		const onSelect = vi.fn();
 		const onQuickPlay = vi.fn();
 		const onEdit = vi.fn();
@@ -139,21 +140,21 @@ describe("InstanceCard", () => {
 		});
 
 		const deleteBtn = screen.getByRole("button", { name: "Remover Survival Fabric" });
-		const manageBtn = screen.getByRole("button", { name: "Gerenciar Survival Fabric" });
-		const editBtn = screen.getByRole("button", { name: "Configurar Survival Fabric" });
+		const manageBtn = screen.getByRole("button", { name: /Abrir painel da instância: Survival Fabric/ });
+		const editBtn = screen.getByRole("button", { name: /Editar versão \/ nome: Survival Fabric/ });
 		const playBtn = screen.getByRole("button", { name: /Jogar Survival Fabric/i });
 		const menuTrigger = container.querySelector("[data-dropdown-menu-trigger]") as HTMLButtonElement | null;
 
-		expect(deleteBtn.className).toContain("h-9");
-		expect(deleteBtn.className).toContain("w-9");
-		expect(manageBtn.className).toContain("h-9");
-		expect(manageBtn.className).toContain("w-9");
-		expect(editBtn.className).toContain("h-9");
-		expect(editBtn.className).toContain("w-9");
-		expect(playBtn.className).toContain("h-9");
+		expect(deleteBtn.className).toContain("h-10");
+		expect(deleteBtn.className).toContain("w-10");
+		expect(manageBtn.className).toContain("h-10");
+		expect(manageBtn.className).toContain("w-10");
+		expect(editBtn.className).toContain("h-10");
+		expect(editBtn.className).toContain("w-10");
+		expect(playBtn.className).toContain("h-[52px]");
 		if (menuTrigger) {
-			expect(menuTrigger.className).toContain("h-9");
-			expect(menuTrigger.className).toContain("w-9");
+			expect(menuTrigger.className).toContain("h-10");
+			expect(menuTrigger.className).toContain("w-10");
 		}
 
 		await fireEvent.click(deleteBtn);

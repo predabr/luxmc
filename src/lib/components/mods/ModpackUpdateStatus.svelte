@@ -9,13 +9,13 @@
 </script>
 
 {#if task && !modpackInstallation.state.busy}
-    <aside aria-label={t('packFollowup.updating')} data-modpack-update-status class="fixed bottom-5 right-5 z-[149] w-[min(420px,calc(100vw-40px))] overflow-hidden rounded-3xl border border-border bg-bg-elevated text-fg shadow-elevated">
-        <div class="flex items-start gap-3 p-4">
-            {#if task.busy}<LoaderCircle class="mt-1 h-5 w-5 shrink-0 animate-spin text-brand-400" />{:else if task.error}<AlertCircle class="mt-1 h-5 w-5 shrink-0 text-danger" />{:else}<CheckCircle2 class="mt-1 h-5 w-5 shrink-0 text-success" />{/if}
-            <div class="min-w-0 flex-1"><p class="text-[10px] uppercase tracking-wider text-fg-muted">{task.busy ? t('packFollowup.updating') : task.complete ? t('packFollowup.updated') : t('downloadsDesign.failed')}</p><p class="mt-1 truncate text-sm font-semibold">{task.name}</p><p role="status" class="mt-2 text-xs leading-relaxed text-fg-muted">{task.error || task.text}</p>{#if task.busy}<p class="mt-2 text-[11px] text-fg-subtle">{t('downloadsDesign.navigate')}</p>{/if}</div>
-            {#if !task.busy}<button type="button" class={button({variant:'ghost',size:'icon'})} aria-label={t('common.close')} onclick={() => modpackUpdates.dismiss()}><X class="h-4 w-4" /></button>{/if}
+    <aside aria-label={t('packFollowup.updating')} data-modpack-update-status class="animate-slide-up fixed bottom-5 right-5 z-[149] w-[min(440px,calc(100vw-40px))] overflow-hidden rounded-3xl border border-border bg-bg-elevated text-fg shadow-elevated">
+        <div class="flex items-start gap-3.5 p-5">
+            {#if task.busy}<LoaderCircle class="mt-0.5 h-6 w-6 shrink-0 animate-spin text-brand-400 motion-reduce:animate-none" />{:else if task.error}<AlertCircle class="mt-0.5 h-6 w-6 shrink-0 text-danger" />{:else}<CheckCircle2 class="mt-0.5 h-6 w-6 shrink-0 text-success" />{/if}
+            <div class="min-w-0 flex-1"><p class="text-[11px] font-bold uppercase tracking-wider text-fg-muted">{task.busy ? t('packFollowup.updating') : task.complete ? t('packFollowup.updated') : t('downloadsDesign.failed')}</p><p class="mt-1 truncate text-[15px] font-semibold" title={task.name}>{task.name}</p><p role="status" class="mt-2 text-[13px] leading-relaxed text-fg-muted break-words">{task.error || task.text}</p>{#if task.busy}<p class="mt-2 text-xs text-fg-subtle">{t('downloadsDesign.navigate')}</p>{/if}</div>
+            {#if !task.busy}<button type="button" class={button({variant:'ghost',size:'icon',class:'h-11 w-11 shrink-0'})} aria-label={t('common.close')} onclick={() => modpackUpdates.dismiss()}><X class="h-5 w-5" /></button>{/if}
         </div>
-        <div class="flex items-center justify-between gap-3 border-t border-border px-4 py-3"><button type="button" class={button({variant:'ghostBrand',size:'sm'})} onclick={() => goto(`/instances/${task.profileId}`)}>{t('downloadsDesign.open')}<ArrowUpRight class="h-4 w-4" /></button><span class="text-xs tabular-nums text-fg-muted">{task.percent}%</span></div>
-        <div role="progressbar" aria-label={t('packFollowup.updating')} aria-valuemin="0" aria-valuemax="100" aria-valuenow={task.percent} aria-valuetext={task.text} class="h-1.5 overflow-hidden bg-bg-subtle"><div class="h-full bg-brand-400 transition-[width] duration-200" style:width={`${task.percent}%`}></div></div>
+        <div class="flex items-center justify-between gap-3 border-t border-border px-5 py-3.5"><button type="button" class={button({variant:'ghostBrand',size:'md',class:'h-11 px-4 text-sm'})} onclick={() => goto(`/instances/${task.profileId}`)}>{t('downloadsDesign.open')}<ArrowUpRight class="h-[18px] w-[18px]" /></button><span class="text-sm font-bold tabular-nums text-brand-400">{Math.round(task.percent)}%</span></div>
+        <div role="progressbar" aria-label={t('packFollowup.updating')} aria-valuemin="0" aria-valuemax="100" aria-valuenow={task.percent} aria-valuetext={task.text} class="h-2.5 overflow-hidden bg-bg-subtle"><div class="h-full rounded-r-full bg-brand-400 transition-[width] duration-500 ease-out motion-reduce:transition-none" style:width={`${task.percent}%`}></div></div>
     </aside>
 {/if}

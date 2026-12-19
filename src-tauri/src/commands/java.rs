@@ -30,13 +30,12 @@ pub async fn java_scan(state: State<'_, AppState>, _app: tauri::AppHandle) -> Ap
 pub async fn java_scan_core(state: &AppState) -> AppResult<JavaScanResult> {
     let http = state.http.clone();
     tokio::task::spawn_blocking(move || -> AppResult<JavaScanResult> {
-        let base_dir = directories::ProjectDirs::from("io", "github", "Luxmc")
-            .ok_or_else(|| crate::error::AppError::InvalidState("could not determine data dir".into()))?;
-        let mgr = JavaRuntimeManager::new(http, base_dir.data_dir().to_path_buf());
+        let data_dir = crate::core::download_root::data_root();
+        let mgr = JavaRuntimeManager::new(http, data_dir.clone());
 
         let mut runtimes = Vec::new();
         for &major in MANAGED_VERSIONS {
-            let bin = base_dir.data_dir().join("java").join(major.to_string()).join("bin")
+            let bin = data_dir.join("java").join(major.to_string()).join("bin")
                 .join(if cfg!(windows) { "java.exe" } else { "java" });
             let verified = bin.exists() && (mgr.cached_fingerprint_matches(&bin, major) || {
                 let verified = mgr.verify_binary(&bin, major);
@@ -87,9 +86,8 @@ pub async fn java_install_core(state: &AppState, app: Option<tauri::AppHandle>, 
         return Err(crate::error::AppError::InvalidState(format!("unsupported Java major version: {major}")));
     }
 
-    let base_dir = directories::ProjectDirs::from("io", "github", "Luxmc")
-        .ok_or_else(|| crate::error::AppError::InvalidState("could not determine data dir".into()))?;
-    let mut mgr = JavaRuntimeManager::new(state.http.clone(), base_dir.data_dir().to_path_buf());
+    let data_dir = crate::core::download_root::data_root();
+    let mut mgr = JavaRuntimeManager::new(state.http.clone(), data_dir.clone());
     if let Some(app) = app { mgr = mgr.with_app(app); }
 
     let path = mgr.ensure_java(major).await?;
@@ -100,7 +98,7 @@ pub async fn java_install_core(state: &AppState, app: Option<tauri::AppHandle>, 
         installed: true,
         path: Some(path.to_string_lossy().to_string()),
         version_string,
-        is_system: !path.starts_with(base_dir.data_dir().join("java").join(major.to_string())),
+        is_system: !path.starts_with(data_dir.join("java").join(major.to_string())),
     })
 }
 
@@ -109,16 +107,15 @@ pub async fn java_uninstall(major: u32) -> AppResult<()> {
     if !MANAGED_VERSIONS.contains(&major) {
         return Err(crate::error::AppError::InvalidState(format!("unsupported Java major version: {major}")));
     }
-    let base_dir = directories::ProjectDirs::from("io", "github", "Luxmc")
-        .ok_or_else(|| crate::error::AppError::InvalidState("could not determine data dir".into()))?;
+    let data_dir = crate::core::download_root::data_root();
     if crate::core::launcher::get_active_game_pid() != 0 {
         return Err(crate::error::AppError::InvalidState("Feche o Minecraft antes de remover um runtime Java.".into()));
     }
-    let java_dir = base_dir.data_dir().join("java").join(major.to_string());
+    let java_dir = data_dir.join("java").join(major.to_string());
     if java_dir.exists() {
         tokio::fs::remove_dir_all(&java_dir).await?;
     }
-    JavaRuntimeManager::new(crate::state::shared_http().clone(), base_dir.data_dir().to_path_buf()).forget_verification(major);
+    JavaRuntimeManager::new(crate::state::shared_http().clone(), data_dir).forget_verification(major);
     Ok(())
 }
 

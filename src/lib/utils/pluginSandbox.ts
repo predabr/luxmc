@@ -77,6 +77,7 @@ export function buildSandboxDocument(manifest: SandboxManifest, script: string) 
 		"  plugin: meta,",
 		'  ui: { mount(html){ root.innerHTML = String(html ?? ""); }, append(html){ root.insertAdjacentHTML("beforeend", String(html ?? "")); }, toast(message){ send("toast", String(message)); }, resize(){ send("resize", { height: document.documentElement.scrollHeight }); } },',
 		'  storage: { get(key){ return new Promise((resolve) => { pending.set(String(key), resolve); send("storage:get", String(key)); }); }, set(key, value){ send("storage:set", { key: String(key), value: String(value) }); return Promise.resolve(true); } },',
+		'  navigate(route){ send("navigate", String(route)); },',
 		'  log(...args){ send("log", args.map(String).join(" ")); }',
 		"};",
 		'window.addEventListener("message", (event) => {',

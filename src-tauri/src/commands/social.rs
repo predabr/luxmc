@@ -10,10 +10,23 @@ pub enum SocialRequest {
     Sync { status: String, instance_name: Option<String>, mc_version: Option<String>, loader: Option<String>, server_host: Option<String>, server_port: Option<u16>, #[serde(skip_serializing_if = "Option::is_none")] avatar_url: Option<String> },
     #[serde(rename = "search")]
     Search { query: String },
+    #[serde(rename = "community")]
+    Community { query: Option<String>, offset: Option<u32> },
     #[serde(rename = "owner_users")]
     OwnerUsers { query: Option<String>, offset: Option<u32> },
     #[serde(rename = "owner_tags", rename_all = "camelCase")]
     OwnerTags { target_id: String, tags: Vec<String> },
+    #[serde(rename = "owner_plan", rename_all = "camelCase")]
+    OwnerPlan {
+        target_id: String,
+        plan: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        days: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hours: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        extend: Option<bool>,
+    },
     #[serde(rename = "owner_delete", rename_all = "camelCase")]
     OwnerDelete { target_id: String, confirmation: String },
     #[serde(rename = "invite", rename_all = "camelCase")]
@@ -46,6 +59,19 @@ pub enum SocialRequest {
     VoicePoll { #[serde(default, skip_serializing_if="Option::is_none")] room_id: Option<String> },
     #[serde(rename = "voice_leave", rename_all = "camelCase")]
     VoiceLeave { room_id: String },
+    #[serde(rename = "voice_ice")]
+    VoiceIce,
+    #[serde(rename = "voice_relay", rename_all = "camelCase")]
+    VoiceRelay {
+        room_id: String,
+        seq: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        audio: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        screen: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        screen_stop: Option<bool>,
+    },
 }
 
 static IDENTITY_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());

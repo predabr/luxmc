@@ -116,15 +116,14 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	});
 </script>
 
-<section>
-	<div class="flex items-center justify-between mb-3">
-		<h2 class="text-xs font-bold text-fg uppercase tracking-wider flex items-center gap-2">
-			<Newspaper class="w-3.5 h-3.5 text-emerald-400" />
+<section class="space-y-3">
+	<div class="flex items-center justify-between gap-2">
+		<h2 class="text-xs font-semibold uppercase tracking-wide text-fg-subtle">
 			{uiText("ui.27c583af31e6c157")}
 		</h2>
 		<a
 			href="/news"
-			class="text-xs text-emerald-400 hover:text-emerald-300 hover:underline font-bold flex items-center gap-1"
+			class="inline-flex items-center gap-1 text-[11px] font-medium text-fg-muted transition-colors hover:text-fg"
 		>
 			{uiText("ui.0e5eca22a3ced66b")} <ArrowRight class="w-3 h-3" />
 		</a>
@@ -133,44 +132,44 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	{#if loading}
 		<div class="space-y-2">
 			{#each [1, 2, 3] as _}
-				<div class="h-16 rounded-2xl bg-bg-elevated border border-fg/5 animate-pulse"></div>
+				<div class="h-16 rounded-md border border-border bg-bg-subtle"></div>
 			{/each}
 		</div>
 	{:else if error}
-		<div class="rounded-2xl bg-bg-elevated border border-fg/5 p-5 text-center">
-			<p class="text-xs text-fg/40">{uiText("ui.0c3ed25494067a4f")}</p>
+		<div class="rounded-lg border border-border bg-bg-elevated p-5 text-center">
+			<p class="text-xs text-fg-muted">{uiText("ui.0c3ed25494067a4f")}</p>
 			<a
 				href="https://github.com/predabr/luxmc/releases"
 				target="_blank"
 				rel="noopener noreferrer"
-				class="text-[10px] text-emerald-400 hover:underline font-bold mt-1 inline-block"
+				class="mt-1 inline-block text-[11px] font-medium text-brand-400 transition-colors hover:text-brand-300"
 			>
 				{uiText("ui.5c3f24bca8de14ee")}
 			</a>
 		</div>
 	{:else}
-		<div class="flex flex-col gap-2">
+		<div class="divide-y divide-border overflow-hidden rounded-lg border border-border bg-bg-elevated">
 			{#each releases as release (release.id)}
 				<a
 					href={release.url}
 					target="_blank"
 					rel="noopener noreferrer"
-					class="group rounded-2xl bg-bg-elevated border border-fg/5 hover:border-emerald-500/30 p-3.5 transition-[color,background-color,border-color,box-shadow,transform,opacity] hover:bg-bg-subtle cursor-pointer"
+					class="group block cursor-pointer px-4 py-3 transition-colors hover:bg-fg/[0.03]"
 				>
 					<div class="flex items-center justify-between gap-2">
-						<div class="flex items-center gap-2 min-w-0">
-							<span class="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shrink-0 font-mono">
+						<div class="flex min-w-0 items-center gap-2">
+							<span class="shrink-0 rounded-full border border-border bg-bg-subtle px-2 py-0.5 font-mono text-[10px] font-medium text-fg-muted">
 								{release.tag}
 							</span>
-							<span class="text-[10px] text-fg/30 shrink-0">{release.publishedAt}</span>
+							<span class="shrink-0 text-[11px] text-fg-subtle">{release.publishedAt}</span>
 						</div>
-						<ArrowRight class="w-3 h-3 text-fg/20 group-hover:text-emerald-400 -rotate-45 transition-[color,background-color,border-color,box-shadow,transform,opacity] shrink-0" />
+						<ArrowRight class="h-3 w-3 shrink-0 text-fg-subtle transition-colors group-hover:text-fg" />
 					</div>
-					<h3 class="text-xs font-bold text-fg mt-1.5 group-hover:text-emerald-400 transition-colors truncate">
+					<h3 class="mt-1.5 truncate text-[13px] font-semibold text-fg transition-colors group-hover:text-brand-400">
 						{release.title}
 					</h3>
 					{#if release.body}
-						<p class="text-[10px] text-fg/40 mt-0.5 line-clamp-2 leading-relaxed">
+						<p class="mt-0.5 line-clamp-2 text-xs leading-relaxed text-fg-muted">
 							{release.body}
 						</p>
 					{/if}

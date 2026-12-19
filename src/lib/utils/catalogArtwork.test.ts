@@ -14,10 +14,10 @@ describe('catalog artwork identity',()=>{
     });
     it('recovers the FO landscape by project identity instead of guessing a similar name',()=>{
         const icon='https://cdn.modrinth.com/data/1KVo5zza/icon.webp';
-        expect(catalogBannerCandidates({title:'Renamed',slug:'renamed',source:'modrinth',sourceId:'1KVo5zza',iconUrl:icon,bannerUrl:icon})[0]).toBe('/modpack_fo.webp');
-        expect(catalogBannerCandidates({title:'Fabulously Optimized',slug:'fabulously-optimized',source:'curseforge',sourceId:'396246',iconUrl:'https://media.forgecdn.net/avatars/fo.png'})[0]).toBe('/modpack_fo.webp');
+        expect(catalogBannerCandidates({title:'Renamed',slug:'renamed',source:'modrinth',sourceId:'1KVo5zza',iconUrl:icon,bannerUrl:icon})[0]).toBe('https://cdn.modrinth.com/data/1KVo5zza/images/044a5b9cb85394be95656a1ebcfe135466420da9.png');
+        expect(catalogBannerCandidates({title:'Fabulously Optimized',slug:'fabulously-optimized',source:'curseforge',sourceId:'396246',iconUrl:'https://media.forgecdn.net/avatars/fo.png'})[0]).toBe('https://cdn.modrinth.com/data/1KVo5zza/images/044a5b9cb85394be95656a1ebcfe135466420da9.png');
         expect(catalogBannerCandidates({title:'Fabulously Optimized',slug:'fabulously-optimized',source:'modrinth',sourceId:'unrelated',iconUrl:'https://example.com/fo.png'})).toEqual(['https://example.com/fo.png']);
-        expect(resolveProfileBanner({name:'Renamed FO',icon,banner:icon,loader:'fabric'})).toBe('/modpack_fo.webp');
+        expect(resolveProfileBanner({name:'Renamed FO',icon,banner:icon,loader:'fabric'})).toBe('https://cdn.modrinth.com/data/1KVo5zza/images/044a5b9cb85394be95656a1ebcfe135466420da9.png');
         expect(resolveProfileBanner({name:'Renamed FO',icon,banner:'https://example.com/chosen.png'})).toBe('https://example.com/chosen.png');
     });
     it('deduplicates gallery candidates and rejects executable image URLs',()=>{

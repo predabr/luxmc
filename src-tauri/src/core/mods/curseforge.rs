@@ -240,12 +240,16 @@ pub async fn search_mods(
         format!("&gameVersion={}", urlencoding::encode(mc_version))
     };
 
-    let loader_param = match loader.map(|s| s.to_lowercase()).as_deref() {
-        Some("forge") => "&modLoaderType=1",
-        Some("fabric" | "legacyfabric" | "babric") => "&modLoaderType=4",
-        Some("quilt") => "&modLoaderType=5",
-        Some("neoforge") => "&modLoaderType=6",
-        _ => "",
+    let loader_param = if matches!(class_id, 6 | 4471) {
+        match loader.map(|s| s.to_lowercase()).as_deref() {
+            Some("forge") => "&modLoaderType=1",
+            Some("fabric" | "legacyfabric" | "babric") => "&modLoaderType=4",
+            Some("quilt") => "&modLoaderType=5",
+            Some("neoforge") => "&modLoaderType=6",
+            _ => "",
+        }
+    } else {
+        ""
     };
 
     let sort_field = match sort_by.unwrap_or("downloads") {
@@ -352,7 +356,7 @@ pub async fn search_mods(
                 .and_then(|n| n.as_str())
                 .map(|s| s.to_string());
 
-            let categories: Vec<String> = m
+            let mut categories: Vec<String> = m
                 .get("categories")
                 .and_then(|c| c.as_array())
                 .map(|arr| {
@@ -365,27 +369,37 @@ pub async fn search_mods(
                         .collect()
                 })
                 .unwrap_or_default();
+            if let Some(files) = m.get("latestFiles").and_then(|f| f.as_array()) {
+                for file in files {
+                    if let Some(tags) = file.get("gameVersions").and_then(|gv| gv.as_array()) {
+                        categories.extend(tags.iter().filter_map(|v| v.as_str()).map(str::to_lowercase).filter(|v| matches!(v.as_str(), "forge" | "fabric" | "quilt" | "neoforge")));
+                    }
+                }
+            }
+            if let Some(indexes) = m.get("latestFilesIndexes").and_then(|i| i.as_array()) {
+                for idx in indexes {
+                    let loader_name = match idx.get("modLoader").and_then(|l| l.as_u64()) {
+                        Some(1) => "forge",
+                        Some(4) => "fabric",
+                        Some(5) => "quilt",
+                        Some(6) => "neoforge",
+                        _ => "",
+                    };
+                    if !loader_name.is_empty() {
+                        categories.push(loader_name.to_string());
+                    }
+                }
+            }
+            categories.sort();
+            categories.dedup();
 
-            let versions: Vec<String> = m
+            let mut versions: Vec<String> = m
                 .get("latestFiles")
                 .and_then(|f| f.as_array())
-                .map(|arr| {
-                    arr.iter()
-                        .flat_map(|f| {
-                            f.get("gameVersions")
-                                .and_then(|gv| gv.as_array())
-                                .map(|varr| {
-                                    varr.iter()
-                                        .filter_map(|v| v.as_str().map(|s| s.to_string()))
-                                        .collect::<Vec<_>>()
-                                })
-                                .unwrap_or_default()
-                        })
-                        .collect::<std::collections::HashSet<_>>()
-                        .into_iter()
-                        .collect()
-                })
+                .map(|arr| arr.iter().flat_map(file_game_versions).collect())
                 .unwrap_or_default();
+            versions.sort();
+            versions.dedup();
 
             ModSearchResult {
                 slug,
@@ -399,6 +413,13 @@ pub async fn search_mods(
                 versions,
                 source: "curseforge".into(),
                 source_id: cf_id.to_string(),
+                followers: None,
+                updated_at: m
+                    .get("dateModified")
+                    .and_then(|d| d.as_str())
+                    .map(|s| s.to_string()),
+                client_side: match class_id { 4471 | 12 | 6552 | 6945 | 17 => Some("optional".into()), _ => None },
+                server_side: match class_id { 4471 | 6945 | 17 => Some("optional".into()), 12 | 6552 => Some("unsupported".into()), _ => None },
             }
         })
         .collect();

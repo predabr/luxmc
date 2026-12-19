@@ -8,10 +8,12 @@ describe("contentSourceLabel", () => {
 		expect(contentSourceLabel("curseforge")).toBe("CurseForge");
 		expect(contentSourceLabel("ftb")).toBe("Feed The Beast");
 		expect(contentSourceLabel("FTB")).toBe("Feed The Beast");
+		expect(contentSourceLabel("atlauncher")).toBe("ATLauncher");
+		expect(contentSourceLabel("technic")).toBe("Technic");
 	});
 
 	it("keeps unknown providers readable instead of guessing", () => {
-		expect(contentSourceLabel("technic")).toBe("technic");
+		expect(contentSourceLabel("custom-hub")).toBe("custom-hub");
 		expect(contentSourceLabel(null)).toBe("");
 		expect(contentSourceLabel(undefined)).toBe("");
 	});

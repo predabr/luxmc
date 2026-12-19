@@ -11,7 +11,7 @@ use std::fs::OpenOptions;
 
 const MINECRAFT_CLIENT_ID: &str = "450485984333660181";
 const LUXMC_ICON_URL: &str =
-    "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png";
+    "https://luxmc-official-3.sldz.shop/assets/logo.png?v=4.1.8";
 const LUXMC_VERSION: &str = env!("CARGO_PKG_VERSION");
 const MINECRAFT_GRASS_ASSET: &str = "grass";
 
@@ -117,10 +117,18 @@ fn activity_text(value: &str, maximum: usize) -> String {
 }
 
 fn activity_buttons(buttons: Vec<DiscordButton>) -> Vec<DiscordButton> {
+    let mut seen_labels = std::collections::HashSet::new();
+    let mut seen_urls = std::collections::HashSet::new();
     buttons.into_iter().filter_map(|button| {
         let url = url::Url::parse(&button.url).ok()?;
         if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() || button.url.len() > 512 || button.label.trim().is_empty() { return None; }
-        Some(DiscordButton {label:activity_text(&button.label, 32), url:button.url})
+        let label = activity_text(&button.label, 32);
+        let label_key = label.to_lowercase();
+        let url_key = button.url.trim().to_lowercase();
+        if !seen_labels.insert(label_key) || !seen_urls.insert(url_key) {
+            return None;
+        }
+        Some(DiscordButton { label, url: button.url })
     }).take(2).collect()
 }
 
@@ -328,12 +336,20 @@ pub async fn discord_set_activity(
         });
 
         let s_img = match smallImage.as_deref() {
-            Some("") | None => MINECRAFT_GRASS_ASSET.to_string(),
+            Some("") | None => {
+                if is_game {
+                    Some(MINECRAFT_GRASS_ASSET.to_string())
+                } else {
+                    None
+                }
+            }
             Some(val) => {
                 if val.starts_with("http://") || val.starts_with("https://") || val == "grass" {
-                    val.to_string()
+                    Some(val.to_string())
+                } else if is_game {
+                    Some(MINECRAFT_GRASS_ASSET.to_string())
                 } else {
-                    MINECRAFT_GRASS_ASSET.to_string()
+                    None
                 }
             }
         };
@@ -346,16 +362,20 @@ pub async fn discord_set_activity(
             }
         });
 
+        let mut assets_obj = serde_json::json!({
+            "large_image": img,
+            "large_text": activity_text(&txt, 128)
+        });
+        if let Some(small_key) = s_img {
+            assets_obj["small_image"] = serde_json::json!(small_key);
+            assets_obj["small_text"] = serde_json::json!(activity_text(&s_txt, 128));
+        }
+
         let mut activity_obj = serde_json::json!({
             "details": activity_text(&det, 128),
             "state": activity_text(&st, 128),
             "timestamps": { "start": now },
-            "assets": {
-                "large_image": img,
-                "large_text": activity_text(&txt, 128),
-                "small_image": s_img,
-                "small_text": activity_text(&s_txt, 128)
-            }
+            "assets": assets_obj
         });
 
         if let Some(btns) = buttons {
@@ -365,7 +385,8 @@ pub async fn discord_set_activity(
             }
         } else {
             activity_obj["buttons"] = serde_json::json!([
-                { "label": "Baixar Luxmc", "url": "https://luxmc-official-2.sldz.shop" }
+                { "label": "Baixar Luxmc", "url": "https://luxmc-official-3.sldz.shop" },
+                { "label": "Discord Oficial", "url": "https://discord.gg/MYd7HspVYv" }
             ]);
         }
 
@@ -434,7 +455,7 @@ mod tests {
         assert_eq!(activity_text("Playing\nMinecraft",128), "Playing Minecraft");
         let buttons = activity_buttons(vec![
             DiscordButton {label:"Invalid".into(),url:"https://user:secret@example.com".into()},
-            DiscordButton {label:"Download".into(),url:"https://luxmc-official-2.sldz.shop".into()},
+            DiscordButton {label:"Download".into(),url:"https://luxmc-official-3.sldz.shop".into()},
             DiscordButton {label:"Project".into(),url:"https://modrinth.com".into()},
             DiscordButton {label:"Extra".into(),url:"https://example.com".into()},
         ]);

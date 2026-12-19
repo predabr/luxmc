@@ -5,6 +5,7 @@
 	import { account } from '$lib/stores/account.svelte';
 	import { toast } from '$lib/stores/toasts.svelte';
 	import { button } from '$lib/components/ui/button';
+	import { translateUi as uiText } from '$lib/i18n/useTranslation.svelte';
 
 	interface Props {
 		open: boolean;
@@ -28,9 +29,9 @@
 			const status = await joinTunnel(resolved.inviteCode);
 			connectedServer = resolved.server;
 			tunnel = status;
-			toast(`Conectado ao túnel de ${resolved.server.name}! Abra o Minecraft em Multijogador.`, 'success');
+			toast(uiText('dedicatedHosting.toastTunnelConnected', { name: resolved.server.name }), 'success');
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Não foi possível conectar ao servidor.';
+			error = err instanceof Error ? err.message : uiText('dedicatedHosting.errConnect');
 		} finally {
 			connecting = false;
 		}
@@ -39,28 +40,28 @@
 	function copyLocal() {
 		if (!tunnel?.localAddress) return;
 		void navigator.clipboard.writeText(tunnel.localAddress);
-		toast('Endereço local copiado!', 'success');
+		toast(uiText('dedicatedHosting.toastLocalCopied'), 'success');
 	}
 </script>
 
 {#if open}
-	<div class="fixed inset-0 z-[9000] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
-		<div class="w-full max-w-md overflow-hidden rounded-[12px] border border-border-strong bg-[rgb(var(--bg-elevated))] shadow-elevated">
-			<div class="flex items-center justify-between border-b border-border px-6 py-4">
+	<div class="fixed inset-0 z-[9000] flex animate-fade-in items-center justify-center bg-bg-overlay/85 p-4" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose(); }} onkeydown={(e) => { if (e.key === 'Escape') onClose(); }}>
+		<div class="flex max-h-[92vh] w-full max-w-md animate-slide-up flex-col overflow-hidden rounded-2xl border border-border bg-bg-elevated shadow-elevated" role="dialog" aria-modal="true">
+			<div class="flex shrink-0 items-center justify-between gap-3 border-b border-border px-6 py-5">
 				<div class="flex items-center gap-2.5">
-					<div class="flex h-8 w-8 items-center justify-center rounded-[8px] border border-brand-500/30 bg-brand-500/15 text-brand-400">
-						<Globe class="h-4 w-4" />
+					<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-brand-500/30 bg-brand-500/15 text-brand-400">
+						<Globe class="h-5 w-5" />
 					</div>
-					<h2 class="text-sm font-bold text-fg">Conectar por Endereço LuxMC</h2>
+					<h2 class="text-base font-bold text-fg">{uiText('dedicatedHosting.connectModalTitle')}</h2>
 				</div>
-				<button type="button" onclick={onClose} class={button({ variant: 'ghost', size: 'iconSm' })} aria-label="Fechar">
+				<button type="button" onclick={onClose} class={button({ variant: 'ghost', size: 'icon' })} aria-label={uiText('common.close')}>
 					<X class="h-4 w-4" />
 				</button>
 			</div>
 
-			<div class="space-y-4 p-6">
-				<p class="text-xs leading-relaxed text-fg-muted">
-					Digite o endereço exclusivo do servidor (ex.: <code class="rounded bg-bg-subtle px-1.5 py-0.5 text-fg">cobble-pedro.luxmc.play</code>). O túnel LuxMC conecta direto sem precisar abrir portas no roteador.
+			<div class="space-y-4 overflow-y-auto p-6">
+				<p class="text-sm leading-relaxed text-fg-muted">
+					{uiText('dedicatedHosting.connectModalBody', { example: 'cobble-pedro.luxmc.play' })}
 				</p>
 
 				<form
@@ -74,47 +75,47 @@
 						type="text"
 						bind:value={address}
 						placeholder="meu-mundo.luxmc.play"
-						class="w-full rounded-[8px] border border-border-strong bg-[rgb(var(--bg))] px-3.5 py-2.5 text-sm text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none"
+						class="h-[42px] w-full rounded-lg border border-border-strong bg-surface-input px-4 text-sm text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none"
 					/>
 					<button
 						type="submit"
 						disabled={connecting || !address.trim()}
-						class={button({ variant: 'primary', size: 'md', block: true })}
+						class={button({ variant: 'primary', size: 'lg', block: true })}
 					>
 						{#if connecting}
 							<Loader2 class="h-4 w-4 animate-spin" />
-							Estabelecendo túnel...
+							{uiText('dedicatedHosting.connectingTunnel')}
 						{:else}
-							Conectar ao Servidor
+							{uiText('dedicatedHosting.connectToServer')}
 						{/if}
 					</button>
 				</form>
 
 				{#if error}
-					<div class="rounded-[8px] border border-danger/40 bg-danger/10 p-3 text-xs text-danger">
+					<div class="rounded-lg border border-danger/40 bg-danger/10 p-4 text-sm text-danger" role="alert">
 						{error}
 					</div>
 				{/if}
 
 				{#if connectedServer && tunnel}
-					<div class="space-y-2.5 rounded-[8px] border border-success/40 bg-success/10 p-4">
-						<div class="flex items-center gap-2 text-xs font-semibold text-success">
+					<div class="space-y-3 rounded-lg border border-success/40 bg-success/10 p-5" role="status">
+						<div class="flex items-center gap-2 text-sm font-semibold text-success">
 							<CheckCircle2 class="h-4 w-4" />
-							<span>Túnel conectado: {connectedServer.name}</span>
+							<span>{uiText('dedicatedHosting.tunnelConnected', { name: connectedServer.name })}</span>
 						</div>
-						<p class="text-xs text-fg-muted">
-							MC {connectedServer.mcVersion} ({connectedServer.loader}) · Host: {connectedServer.ownerUsername}
+						<p class="text-sm leading-relaxed text-fg-muted">
+							{uiText('dedicatedHosting.tunnelMeta', { version: connectedServer.mcVersion, loader: connectedServer.loader, host: connectedServer.ownerUsername })}
 						</p>
 						{#if tunnel.localAddress}
-							<div class="flex items-center justify-between rounded-[6px] border border-border bg-[rgb(var(--bg))] px-3 py-2 text-xs">
+							<div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-bg px-4 py-2 text-sm">
 								<code class="font-mono text-fg">{tunnel.localAddress}</code>
-								<button type="button" onclick={copyLocal} class={button({ variant: 'ghostBrand', size: 'sm' })}>
-									<Copy class="h-3.5 w-3.5" /> Copiar
+								<button type="button" onclick={copyLocal} class={button({ variant: 'ghostBrand', size: 'md' })}>
+									<Copy class="h-5 w-5" /> {uiText('common.copy')}
 								</button>
 							</div>
 						{/if}
-						<p class="text-[11px] text-fg-muted">
-							O servidor já aparece automaticamente na lista <strong>Multijogador / LAN</strong> do seu Minecraft.
+						<p class="text-sm leading-relaxed text-fg-muted">
+							{uiText('dedicatedHosting.lanHint')}
 						</p>
 					</div>
 				{/if}

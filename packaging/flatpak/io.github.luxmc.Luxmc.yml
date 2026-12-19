@@ -1,0 +1,66 @@
+app-id: io.github.luxmc.Luxmc
+runtime: org.gnome.Platform
+runtime-version: '47'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.node20
+command: luxmc
+finish-args:
+  # GUI (Tauri/WebKitGTK) on Wayland, X11 fallback also covers the
+  # Minecraft (GLFW) window spawned by the launcher.
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  # GPU for Minecraft rendering, audio for the game.
+  - --device=dri
+  - --socket=pulseaudio
+  # Downloads: Minecraft versions/assets, Java runtimes, mods/modpacks,
+  # Microsoft auth and multiplayer rooms.
+  - --share=network
+  # The launcher imports existing installs/instances from the user's home
+  # (~/.minecraft, other launchers, ~/.sdkman Java) and lets users pick
+  # instance folders anywhere. Its own data still lives in the per-app
+  # dir (~/.var/app/io.github.luxmc.Luxmc). Flathub reviewers may ask to
+  # narrow this; see README.md.
+  - --filesystem=home
+  # Discord Rich Presence IPC socket (src-tauri/src/commands/discord.rs).
+  - --filesystem=xdg-run/app/com.discordapp.Discord:create
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node20/bin
+  env:
+    CARGO_HOME: /run/build/luxmc/cargo
+    npm_config_cache: /run/build/luxmc/npm-cache
+modules:
+  - name: luxmc
+    buildsystem: simple
+    build-commands:
+      # Frontend (SvelteKit) then the Tauri binary without bundling.
+      # NOTE for Flathub: the build sandbox has no network, so cargo and
+      # pnpm dependencies must be vendored as extra sources first
+      # (cargo vendor + flatpak-node-generator). See README.md.
+      - corepack enable && corepack prepare pnpm@latest --activate
+      - pnpm install --frozen-lockfile
+      - pnpm build
+      - cargo build --release --locked --manifest-path src-tauri/Cargo.toml
+      - install -Dm755 src-tauri/target/release/luxmc /app/bin/luxmc
+      - install -Dm644 packaging/flatpak/io.github.luxmc.Luxmc.desktop
+          /app/share/applications/io.github.luxmc.Luxmc.desktop
+      - install -Dm644 packaging/flatpak/io.github.luxmc.Luxmc.metainfo.xml
+          /app/share/metainfo/io.github.luxmc.Luxmc.metainfo.xml
+      - install -Dm644 packaging/flatpak/icons/512x512/io.github.luxmc.Luxmc.png
+          /app/share/icons/hicolor/512x512/apps/io.github.luxmc.Luxmc.png
+      - install -Dm644 packaging/flatpak/icons/256x256/io.github.luxmc.Luxmc.png
+          /app/share/icons/hicolor/256x256/apps/io.github.luxmc.Luxmc.png
+      - install -Dm644 packaging/flatpak/icons/128x128/io.github.luxmc.Luxmc.png
+          /app/share/icons/hicolor/128x128/apps/io.github.luxmc.Luxmc.png
+      - install -Dm644 packaging/flatpak/icons/64x64/io.github.luxmc.Luxmc.png
+          /app/share/icons/hicolor/64x64/apps/io.github.luxmc.Luxmc.png
+      - install -Dm644 packaging/flatpak/icons/32x32/io.github.luxmc.Luxmc.png
+          /app/share/icons/hicolor/32x32/apps/io.github.luxmc.Luxmc.png
+    sources:
+      # Local build from this checkout. For the Flathub submission this
+      # must become a pinned git source (url + tag + commit) of the
+      # public repository; see README.md.
+      - type: dir
+        path: ../..

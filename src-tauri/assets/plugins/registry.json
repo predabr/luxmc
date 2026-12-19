@@ -1,32 +1,37 @@
 {
   "plugins": [
     {
-      "id": "pomodoro-luxmc",
-      "name": "Pomodoro Luxmc",
+      "id": "painel-luxmc",
+      "name": "Painel Rápido Luxmc",
       "version": "1.0.0",
       "author": "Luxmc",
-      "description": "Cronometro pomodoro com contador de sessoes salvo no launcher.",
-      "downloadUrl": "luxmc://bundled/pomodoro-luxmc",
+      "description": "Atalhos oficiais para instâncias, mods, plugins e perfil, com registro do tempo de sessão.",
+      "downloadUrl": "luxmc://bundled/painel-luxmc",
       "sha256": null,
       "iconUrl": null,
-      "tags": [
-        "produtividade",
-        "oficial"
-      ]
+      "tags": ["oficial", "navegação", "painel"]
     },
     {
-      "id": "notas-rapidas",
-      "name": "Notas rapidas",
+      "id": "checklist-modpack",
+      "name": "Checklist do Modpack",
       "version": "1.0.0",
       "author": "Luxmc",
-      "description": "Bloco de anotacoes que fica salvo dentro do Luxmc.",
-      "downloadUrl": "luxmc://bundled/notas-rapidas",
+      "description": "Lista oficial de verificação antes de jogar: versão, loader, memória, backup e servidores.",
+      "downloadUrl": "luxmc://bundled/checklist-modpack",
       "sha256": null,
       "iconUrl": null,
-      "tags": [
-        "utilidades",
-        "oficial"
-      ]
+      "tags": ["oficial", "modpack", "utilidade"]
+    },
+    {
+      "id": "painel-servidor",
+      "name": "Painel do Servidor",
+      "version": "1.0.0",
+      "author": "Luxmc",
+      "description": "Cartão oficial com endereço, porta, versão e notas do servidor, salvo localmente no launcher.",
+      "downloadUrl": "luxmc://bundled/painel-servidor",
+      "sha256": null,
+      "iconUrl": null,
+      "tags": ["oficial", "servidor", "utilidade"]
     }
   ]
 }

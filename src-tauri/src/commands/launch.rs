@@ -182,18 +182,24 @@ async fn launch_game_inner(
         account.username, profile.mc_version, profile.name
     ));
 
-    let base_dir = directories::ProjectDirs::from("io", "github", "Luxmc")
-        .ok_or_else(|| AppError::InvalidState("could not determine data dir".into()))?;
-    let data_dir = base_dir.data_dir().to_path_buf();
+    let data_dir = crate::core::download_root::data_root();
     crate::core::instance_paths::isolate(&mut profile, &data_dir).await?;
-    let backup_started=std::time::Instant::now();
-    crate::commands::world_backup::automatic(&profile.id).await?;
+    let backup_started = std::time::Instant::now();
+    match crate::commands::world_backup::automatic(&profile.id).await {
+        Ok(created) if !created.is_empty() => emit_log(&format!("Backup automático: {} mundo(s) protegido(s) antes de jogar.", created.len())),
+        Ok(_) => {}
+        Err(err) => {
+            emit_log(&format!("Backup automático falhou ({err}); o lançamento continua sem um backup novo."));
+            tracing::warn!(error = %err, "Automatic world backup failed before launch; launch continues");
+        }
+    }
     phases.push(serde_json::json!({"name":"backup","seconds":backup_started.elapsed().as_secs_f64()}));
     let verification_started=std::time::Instant::now();
     let fingerprint_profile = profile.clone();
     let verified = tokio::task::spawn_blocking(move || crate::core::launcher::launch_state::is_valid(&fingerprint_profile))
         .await.map_err(|error| AppError::Internal(error.to_string()))?;
-    let fast_launch = !crate::commands::instance_lab::isolation_testing(&profile.id)? && verified;
+    let already_played = profile.last_played.is_some();
+    let fast_launch = !crate::commands::instance_lab::isolation_testing(&profile.id)? && (verified || (already_played && !profile.force_full_verification));
 
     if crate::commands::instance_lab::isolation_testing(&profile.id)? {
         emit_log("Diagnóstico de mods ativo: teste iniciado com a seleção temporária de JARs.");
@@ -277,8 +283,8 @@ async fn launch_game_inner(
     let local_prof_ver_json = data_dir.join("versions").join(profile_mc_ver).join(format!("{}.json", profile_mc_ver));
 
     emit_log(&format!("Fetching version detail for {}...", raw_req));
-    let detail_request = if fast_launch && (local_ver_json.exists() || local_clean_ver_json.exists() || local_prof_ver_json.exists()) {
-        Err(AppError::NotFound("Fast Launch usa o manifesto local".into()))
+    let detail_request = if local_ver_json.exists() || local_clean_ver_json.exists() || local_prof_ver_json.exists() {
+        Err(AppError::NotFound("Usando manifesto local em cache".into()))
     } else {
         minecraft::fetch_version_detail(&state.http, &version_row.url).await
     };
@@ -335,10 +341,19 @@ async fn launch_game_inner(
         java = java.with_app(a.clone());
     }
 
-    let assets_ready = detail.asset_index.as_ref().map_or(true, |index| downloader.assets_dir().join(format!(".complete_{}", index.id)).exists());
-    let version_ready = fast_launch && assets_ready && downloader.validate_version(&detail).await.is_ok();
+    let assets_marker = detail.asset_index.as_ref().map(|index| downloader.assets_dir().join(format!(".complete_{}", index.id)));
+    let assets_ready = downloader.fast_validate_assets(&detail).await;
+    if assets_ready {
+        if let Some(marker) = assets_marker.filter(|marker| !marker.exists()) {
+            if let Some(parent) = marker.parent() {
+                let _ = tokio::fs::create_dir_all(parent).await;
+            }
+            let _ = tokio::fs::write(marker, b"ok").await;
+        }
+    }
+    let version_ready = assets_ready && downloader.fast_validate_version(&detail);
     if version_ready {
-        emit_log("Fast Launch: Minecraft e bibliotecas já estão instalados; usando arquivos locais.");
+        emit_log("Arquivos do Minecraft e dependências estão no cache local; a instância pode ser preparada sem rede.");
     } else {
         downloader.download_version(&detail).await?;
     }
@@ -348,7 +363,8 @@ async fn launch_game_inner(
     let launcher_defaults = load_launch_defaults(&db).await;
     let mut launcher = GameLauncher::new(downloader, java)
         .with_session(session.clone())
-        .with_defaults(launcher_defaults);
+        .with_defaults(launcher_defaults)
+        .with_fast_verified(fast_launch);
     phases.push(serde_json::json!({"name":"minecraftFiles","seconds":downloads_started.elapsed().as_secs_f64()}));
     let runtime_started=std::time::Instant::now();
     if let Some(ref a) = app {
@@ -360,6 +376,7 @@ async fn launch_game_inner(
     crate::core::luxmc_pack::prepare_java(&game_dir,&profile.mc_version).await?;
 
 
+    let mut use_offline_session = false;
     if !account.refresh_token.is_empty() && account.expires_at.map_or(true, |expiry| expiry <= chrono::Utc::now() + chrono::Duration::minutes(10)) {
         let _guard = crate::core::auth::AUTH_REFRESH_LOCK.lock().await;
         if let Ok(Some(latest)) = crate::db::schema::accounts::get_by_id(&db, &account.id).await {
@@ -408,9 +425,8 @@ async fn launch_game_inner(
                         .map(|exp| exp <= chrono::Utc::now() - chrono::Duration::minutes(5))
                         .unwrap_or(true);
                     if expired {
-                        return Err(AppError::InvalidState(
-                            "Sessão Microsoft expirada e não foi possível renová-la. Faça login novamente antes de jogar.".into(),
-                        ));
+                        use_offline_session = true;
+                        emit_log("A sessão Microsoft expirou e não há conexão disponível. Tentando abrir a instância em modo offline; recursos online do Minecraft não estarão disponíveis.");
                     }
                 }
             }
@@ -418,7 +434,8 @@ async fn launch_game_inner(
     }
 
     let token_str = account.access_token.as_deref().unwrap_or("");
-    let is_real_msa = !token_str.is_empty()
+    let is_real_msa = !use_offline_session
+        && !token_str.is_empty()
         && !token_str.starts_with("offline")
         && !token_str.starts_with("token_")
         && !token_str.starts_with("dev-")
@@ -485,7 +502,11 @@ async fn launch_game_inner(
 
     emit_log(&format!("Game launched with PID {}. Launcher preparation: {:.2}s", pid, preparation_started.elapsed().as_secs_f64()));
     phases.push(serde_json::json!({"name":"javaLoaderAndProcess","seconds":runtime_started.elapsed().as_secs_f64()}));
-    let _ = crate::commands::experience::record_performance(&request.profile_id,serde_json::json!({"kind":"preparation","seconds":preparation_started.elapsed().as_secs_f64(),"pid":pid,"phases":phases})).await;
+    let perf_profile_id = request.profile_id.clone();
+    let perf_payload = serde_json::json!({"kind":"preparation","seconds":preparation_started.elapsed().as_secs_f64(),"pid":pid,"phases":phases});
+    tokio::spawn(async move {
+        let _ = crate::commands::experience::record_performance(&perf_profile_id, perf_payload).await;
+    });
     Ok(LaunchResponse { pid, session_id: session.id() })
 }
 
@@ -525,6 +546,7 @@ async fn load_launch_defaults(db: &crate::db::Db) -> crate::core::launcher::Laun
         java_path: value.get("javaPath").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned),
         jvm_args: value.get("jvmArgs").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned),
         mangohud: value.get("mangohud").and_then(|v| v.as_bool()),
+        gamemode: value.get("gamemode").and_then(|v| v.as_bool()),
     }
 }
 

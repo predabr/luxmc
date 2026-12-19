@@ -3,6 +3,8 @@ let performanceMode = $state(false);
 let isScrolling = $state(false);
 let showCutscene = $state(false);
 let showProfileModal = $state(false);
+let showSettingsModal = $state(false);
+let settingsModalTab = $state<string>("general");
 let isGameRunning = $state(false);
 let isStopping = $state(false);
 let isLaunching = $state(false);
@@ -37,6 +39,17 @@ export const appState = {
 	set showCutscene(v: boolean) { showCutscene = v; },
 	get showProfileModal() { return showProfileModal; },
 	set showProfileModal(v: boolean) { showProfileModal = v; },
+	get showSettingsModal() { return showSettingsModal; },
+	set showSettingsModal(v: boolean) { showSettingsModal = v; },
+	get settingsModalTab() { return settingsModalTab; },
+	set settingsModalTab(v: string) { settingsModalTab = v; },
+	openSettings(tab?: string) {
+		if (tab) settingsModalTab = tab;
+		showSettingsModal = true;
+	},
+	closeSettings() {
+		showSettingsModal = false;
+	},
 	get isGameRunning() { return isGameRunning; },
 	set isGameRunning(v: boolean) { isGameRunning = v; },
 	get isStopping() { return isStopping; },

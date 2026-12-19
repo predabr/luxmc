@@ -184,64 +184,20 @@ async fn dispatch_command(
         },
         "minecraft_news" => crate::commands::news::minecraft_news_core(&state).await.map_err(|error| error.to_string()),
         "ping" => Ok(Value::String("pong".into())),
+        "app_restart" => {
+            let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+            std::process::Command::new(exe)
+                .args(std::env::args_os().skip(1))
+                .spawn()
+                .map_err(|error| error.to_string())?;
+            Ok(Value::Null)
+        },
         "app_data_directory" => Ok(Value::String(crate::commands::system::app_data_directory().map_err(|error| error.to_string())?)),
         "app_open_data_directory" => {
             crate::commands::system::app_open_data_directory().map_err(|error| error.to_string())?;
             Ok(Value::Null)
         },
         "app_info" => Ok(serde_json::to_value(crate::commands::system::app_info()).map_err(|e| e.to_string())?),
-        "bedrock_versions" => Ok(serde_json::to_value(crate::commands::bedrock_catalog::bedrock_versions().await.map_err(|error|error.to_string())?).map_err(|error|error.to_string())?),
-        "bedrock_state" => Ok(serde_json::to_value(crate::commands::bedrock::bedrock_state().await.map_err(|error|error.to_string())?).map_err(|error|error.to_string())?),
-        "bedrock_install" => {
-            let id=args.get("versionId").and_then(|value|value.as_str()).ok_or("Missing version")?.to_string();
-            let name=args.get("name").and_then(|value|value.as_str()).unwrap_or("Bedrock").to_string();
-            crate::commands::bedrock_catalog::bedrock_install_core(None,id,name).await.map_err(|error|error.to_string())?;
-            Ok(Value::Null)
-        },
-        "bedrock_open" => {
-            let id=args.get("instanceId").and_then(|value|value.as_str()).map(str::to_owned);
-            Ok(serde_json::to_value(crate::commands::bedrock::bedrock_open(id).await.map_err(|error|error.to_string())?).map_err(|error|error.to_string())?)
-        },
-        "bedrock_remove" => {
-            let id = args.get("id").and_then(Value::as_str).ok_or("Missing instance")?.to_owned();
-            crate::commands::bedrock::bedrock_remove(id).await.map_err(|error| error.to_string())?;
-            Ok(Value::Null)
-        },
-        "bedrock_instance_content" => {
-            let id = args.get("id").and_then(Value::as_str).ok_or("Missing instance")?.to_owned();
-            Ok(serde_json::to_value(crate::commands::bedrock_content::bedrock_instance_content(id).await.map_err(|error| error.to_string())?).map_err(|error| error.to_string())?)
-        },
-        "bedrock_import_content" => {
-            let id = args.get("id").and_then(Value::as_str).ok_or("Missing instance")?.to_owned();
-            let kind = args.get("kind").and_then(Value::as_str).ok_or("Missing kind")?.to_owned();
-            let path = args.get("path").and_then(Value::as_str).ok_or("Missing path")?.to_owned();
-            crate::commands::bedrock_content::bedrock_import_content(id, kind, path).await.map_err(|error| error.to_string())?;
-            Ok(Value::Null)
-        },
-        "bedrock_delete_content" => {
-            let id = args.get("id").and_then(Value::as_str).ok_or("Missing instance")?.to_owned();
-            let kind = args.get("kind").and_then(Value::as_str).ok_or("Missing kind")?.to_owned();
-            let name = args.get("name").and_then(Value::as_str).ok_or("Missing name")?.to_owned();
-            crate::commands::bedrock_content::bedrock_delete_content(id, kind, name).await.map_err(|error| error.to_string())?;
-            Ok(Value::Null)
-        },
-        "bedrock_open_folder" => {
-            let id = args.get("id").and_then(Value::as_str).ok_or("Missing instance")?.to_owned();
-            crate::commands::bedrock_content::bedrock_open_folder(id).await.map_err(|error| error.to_string())?;
-            Ok(Value::Null)
-        },
-        "bedrock_select_world_account" => {
-            let id = args.get("id").and_then(Value::as_str).ok_or("Missing instance")?.to_owned();
-            let account = args.get("account").and_then(Value::as_str).ok_or("Missing account")?.to_owned();
-            crate::commands::bedrock_content::bedrock_select_world_account(id, account).await.map_err(|error| error.to_string())?;
-            Ok(Value::Null)
-        },
-        "bedrock_rename" => {
-            let id = args.get("id").and_then(Value::as_str).ok_or("Missing instance")?.to_owned();
-            let name = args.get("name").and_then(Value::as_str).ok_or("Missing name")?.to_owned();
-            crate::commands::bedrock::bedrock_rename(id, name).await.map_err(|error| error.to_string())?;
-            Ok(Value::Null)
-        },
         "optimizer_trim_memory" => {
             let res = crate::core::native_rust::trim_memory_native();
             Ok(Value::Bool(res))
@@ -373,6 +329,11 @@ async fn dispatch_command(
             let sub_path = args.get("subPath").or_else(|| args.get("sub_path")).and_then(|v| v.as_str()).map(|s| s.to_string());
             let res = crate::commands::instances::instance_file_tree(profile_id, sub_path).await.map_err(|e| e.to_string())?;
             Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)
+        },
+        "instance_sync_mod_count" => {
+            let profile_id = args.get("profileId").or_else(|| args.get("profile_id")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let count = crate::commands::instances::instance_sync_mod_count_core(profile_id).await.map_err(|error| error.to_string())?;
+            Ok(Value::Number(count.into()))
         },
         "instance_export" => {
             let profile_id = args.get("profileId").or_else(|| args.get("profile_id")).and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -658,6 +619,17 @@ async fn dispatch_command(
             let res = crate::commands::mods::mods_search_core(&state, query, game_version, limit, offset, content_type, sort_by, loader, category, source).await.map_err(|e| e.to_string())?;
             Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)
         },
+        "catalog_servers_search" => {
+            let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let game_version = args.get("gameVersion").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let server_type = args.get("serverType").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let categories = args.get("categories").and_then(|v| v.as_array()).map(|entries| entries.iter().filter_map(|entry| entry.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+            let limit = args.get("limit").and_then(|v| v.as_u64()).map(|n| n as u32);
+            let offset = args.get("offset").and_then(|v| v.as_u64()).map(|n| n as u32);
+            let sort_by = args.get("sortBy").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let res = crate::commands::mods::catalog_servers_search_core(&state, query, game_version, server_type, categories, limit, offset, sort_by).await.map_err(|e| e.to_string())?;
+            Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)
+        },
         "mods_open_catalog" => {
             let provider = args.get("provider").and_then(|value| value.as_str()).unwrap_or_default();
             crate::commands::mods::mods_open_catalog_core(provider).map_err(|error| error.to_string())?;
@@ -730,7 +702,9 @@ async fn dispatch_command(
             let profile_id = args.get("profileId").or_else(|| args.get("profile_id")).and_then(|v| v.as_str()).unwrap_or("").to_string();
             let project_id = args.get("projectId").or_else(|| args.get("project_id")).and_then(|v| v.as_str()).unwrap_or("").to_string();
             let version_id = args.get("versionId").or_else(|| args.get("version_id")).and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let res = crate::commands::mods::mods_update_core(&state, project_id, version_id, profile_id).await.map_err(|e| e.to_string())?;
+            let content_type = args.get("contentType").or_else(|| args.get("content_type")).and_then(Value::as_str).map(str::to_owned);
+            let world_name = args.get("worldName").or_else(|| args.get("world_name")).and_then(Value::as_str).map(str::to_owned);
+            let res = crate::commands::mods::mods_update_core(&state, project_id, version_id, profile_id, content_type, world_name).await.map_err(|e| e.to_string())?;
             Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)
         },
         "mods_download_to_temp" => {
@@ -833,6 +807,23 @@ async fn dispatch_command(
             Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)
         },
 
+        "storage_list_drives" => {
+            let res = crate::commands::storage::storage_list_drives();
+            Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)
+        },
+        "storage_download_root" => {
+            let res = crate::commands::storage::storage_download_root();
+            Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)
+        },
+        "storage_set_download_root" => {
+            let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let res = crate::commands::storage::storage_set_download_root(path).await.map_err(|e| e.to_string())?;
+            Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)
+        },
+        "storage_reset_download_root" => {
+            let res = crate::commands::storage::storage_reset_download_root().await.map_err(|e| e.to_string())?;
+            Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)
+        },
         "storage_breakdown" => {
             let res = crate::commands::storage::storage_breakdown().await.map_err(|e| e.to_string())?;
             Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)

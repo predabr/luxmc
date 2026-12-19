@@ -7,8 +7,14 @@
 	let canvasEl: HTMLCanvasElement | null = $state(null);
     let stopAnimation: (() => void) | null = null;
     let activeFps = 0;
-	let isActive = $state(true);
+	let isActive = false;
 	let focused = $state(true);
+	let reducedMotion = $state(false);
+	let idle = false;
+	let idleTimer: ReturnType<typeof setTimeout> | null = null;
+	let lastIdleArm = 0;
+	let elapsed = 0;
+	let lastFrame = 0;
 	const wallpaperFps = $derived(Math.max(5, Math.min(60, settings.value.wallpaperFps || 60)));
 
 	const MAX_PIXELS = 200000;
@@ -37,11 +43,30 @@
 	let mouseY = 0;
 
 	let mouseMoveFrame: number | null = null;
+	function armIdleTimer() {
+		const now = Date.now();
+		if (idleTimer && now - lastIdleArm < 1000) return;
+		lastIdleArm = now;
+		if (idleTimer) clearTimeout(idleTimer);
+		idleTimer = setTimeout(() => {
+			idleTimer = null;
+			idle = true;
+			if (stopAnimation) startLoop();
+		}, 4000);
+	}
 	function handleMouseMove(e: MouseEvent) {
+		if (!stopAnimation) return;
+		if (idle) {
+			idle = false;
+			startLoop();
+		}
+		armIdleTimer();
 		if (mouseMoveFrame !== null) return;
+		const clientX = e.clientX;
+		const clientY = e.clientY;
 		mouseMoveFrame = requestAnimationFrame(() => {
-			mouseX = (e.clientX / (window.innerWidth || 1) - 0.5) * 40;
-			mouseY = (e.clientY / (window.innerHeight || 1) - 0.5) * 40;
+			mouseX = (clientX / (window.innerWidth || 1) - 0.5) * 40;
+			mouseY = (clientY / (window.innerHeight || 1) - 0.5) * 40;
 			mouseMoveFrame = null;
 		});
 	}
@@ -52,6 +77,7 @@
 			!appState.isLaunching &&
 			!appState.isGameRunning &&
 			settings.value.liveWallpaper !== false &&
+			!(settings.value.respectReducedMotion !== false && reducedMotion) &&
 			(settings.value.pauseWallpaperOnBlur === false || focused) &&
 			!document.hidden
 		);
@@ -70,18 +96,25 @@
 	function stopLoop() {
         stopAnimation?.();
         stopAnimation = null;
+        activeFps = 0;
+	}
+
+	function targetFps() {
+		return idle ? Math.min(wallpaperFps, 15) : wallpaperFps;
 	}
 
 	function startLoop() {
-        if (stopAnimation && activeFps === wallpaperFps) return;
+        if (stopAnimation && activeFps === targetFps()) return;
         stopLoop();
 		const canvas = canvasEl;
 		if (!canvas) return;
 		const ctx = canvas.getContext("2d");
-		if (!ctx) return;
+		if (!ctx) {
+			isActive = false;
+			return;
+		}
 
-		let time = 0;
-		let lastFrame = 0;
+		lastFrame = 0;
 
 		const render = (now = performance.now()) => {
 			if (!shouldRun()) {
@@ -90,12 +123,12 @@
 				return;
 			}
 
-			const speed = Math.min((now - lastFrame) / 1000, 0.1) * 60;
+			const speed = lastFrame === 0 ? 1 : Math.min((now - lastFrame) / 1000, 0.1) * 60;
 			lastFrame = now;
 			const width = canvas.width;
 			const height = canvas.height;
 
-			time += 0.02 * speed;
+			elapsed += 0.02 * speed;
 			ctx.clearRect(0, 0, width, height);
 
 			for (const p of particles) {
@@ -108,16 +141,15 @@
 				if (p.y > height + 20) p.y = -20;
 			}
 
-			ctx.fillStyle = "rgb(215, 175, 120)";
 			for (const p of particles) {
-				ctx.globalAlpha = p.alpha * (0.6 + 0.4 * Math.sin(time * 2 + p.pulseSpeed * 100)) * 0.25;
+				const pulse = p.alpha * (0.6 + 0.4 * Math.sin(elapsed * 2 + p.pulseSpeed * 100));
+				ctx.fillStyle = "rgb(215, 175, 120)";
+				ctx.globalAlpha = pulse * 0.25;
 				ctx.beginPath();
 				ctx.arc(p.x, p.y, p.size * p.z, 0, Math.PI * 2);
 				ctx.fill();
-			}
-			ctx.fillStyle = "rgb(240, 205, 150)";
-			for (const p of particles) {
-				ctx.globalAlpha = p.alpha * (0.6 + 0.4 * Math.sin(time * 2 + p.pulseSpeed * 100)) * 0.6;
+				ctx.fillStyle = "rgb(240, 205, 150)";
+				ctx.globalAlpha = pulse * 0.6;
 				ctx.beginPath();
 				ctx.arc(p.x, p.y, p.size * 0.5 * p.z, 0, Math.PI * 2);
 				ctx.fill();
@@ -127,13 +159,15 @@
 		};
 
 		isActive = true;
-        activeFps = wallpaperFps;
+        activeFps = targetFps();
         stopAnimation = frameLoop(render, activeFps);
+		if (!idle && !idleTimer) armIdleTimer();
 	}
 
 	function checkAndToggle() {
 		if (appState.isScrolling) {
 			stopLoop();
+			isActive = false;
 			return;
 		}
 		applyCanvasSize();
@@ -142,6 +176,7 @@
 		} else {
 			if (isActive) stopLoop();
 			isActive = false;
+			if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
 		}
 	}
 
@@ -160,7 +195,20 @@
 		applyCanvasSize();
 
 		let blurTimer: ReturnType<typeof setTimeout> | null = null;
-		const handleResize = () => checkAndToggle();
+		let resizeFrame: number | null = null;
+		const handleResize = () => {
+			if (resizeFrame !== null) return;
+			resizeFrame = requestAnimationFrame(() => {
+				resizeFrame = null;
+				checkAndToggle();
+			});
+		};
+		const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+		reducedMotion = motionQuery.matches;
+		const handleMotionChange = () => {
+			reducedMotion = motionQuery.matches;
+		};
+		motionQuery.addEventListener("change", handleMotionChange);
 		const handleFocus = () => {
 			if (blurTimer) clearTimeout(blurTimer);
 			blurTimer = null;
@@ -197,12 +245,18 @@
 
 		return () => {
 			if (blurTimer) clearTimeout(blurTimer);
+			if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+			if (resizeFrame !== null) cancelAnimationFrame(resizeFrame);
+			if (mouseMoveFrame !== null) { cancelAnimationFrame(mouseMoveFrame); mouseMoveFrame = null; }
 			stopLoop();
+			isActive = false;
+			particles = [];
 			window.removeEventListener("resize", handleResize);
 			window.removeEventListener("mousemove", handleMouseMove);
 			window.removeEventListener("focus", handleFocus);
 			window.removeEventListener("blur", handleBlur);
 			document.removeEventListener("visibilitychange", handleVisibilityChange);
+			motionQuery.removeEventListener("change", handleMotionChange);
 		};
 	});
 
@@ -215,13 +269,21 @@
 		void settings.value.wallpaperFps;
 		void settings.value.wallpaperWidth;
 		void settings.value.pauseWallpaperOnBlur;
+		void settings.value.respectReducedMotion;
 		void focused;
+		void reducedMotion;
 		if (canvasEl) checkAndToggle();
 	});
 
 	onDestroy(() => {
 		if (mouseMoveFrame !== null) cancelAnimationFrame(mouseMoveFrame);
+		if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
 		stopLoop();
+		particles = [];
+		if (canvasEl) {
+			canvasEl.width = 0;
+			canvasEl.height = 0;
+		}
 	});
 </script>
 

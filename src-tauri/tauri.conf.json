@@ -1,10 +1,10 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Luxmc",
-  "version": "4.1.1",
+  "version": "4.2.4",
   "identifier": "io.github.luxmc.Luxmc",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "npx pnpm dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "pnpm build",
     "frontendDist": "../build"
@@ -27,12 +27,12 @@
         "decorations": false,
         "resizable": true,
         "fullscreen": false,
-        "maximized": true,
+        "maximized": false,
         "dragDropEnabled": false
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' asset: http://asset.localhost https: data: blob:; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' wss: http://127.0.0.1:* ipc: http://ipc.localhost https: asset: http://asset.localhost; media-src 'self' http://127.0.0.1:* asset: http://asset.localhost https: blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://luxmc-official-2.sldz.shop https://luxmc-r92.pages.dev",
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' asset: http://asset.localhost https: data: blob:; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' wss: http://127.0.0.1:* ipc: http://ipc.localhost https: asset: http://asset.localhost; media-src 'self' http://127.0.0.1:* asset: http://asset.localhost https: blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://luxmc-official-3.sldz.shop",
       "assetProtocol": {
         "enable": true,
         "scope": {
@@ -69,7 +69,7 @@
     ],
     "category": "Game",
     "publisher": "Luxmc",
-    "homepage": "https://luxmc-official-2.sldz.shop",
+    "homepage": "https://luxmc-official-3.sldz.shop",
     "copyright": "Luxmc",
     "shortDescription": "Minecraft launcher for Windows and Linux.",
     "longDescription": "Luxmc manages Minecraft versions, modpacks, player appearance and multiplayer rooms on Windows and Linux.",
@@ -90,7 +90,10 @@
           "libayatana-appindicator3-1",
           "librsvg2-2",
           "hicolor-icon-theme",
-          "xdg-utils"
+          "xdg-utils",
+          "gstreamer1.0-plugins-base",
+          "gstreamer1.0-plugins-good",
+          "gstreamer1.0-plugins-bad"
         ],
         "desktopTemplate": "../packaging/arch/luxmc.desktop"
       },
@@ -101,7 +104,10 @@
           "libayatana-appindicator-gtk3",
           "librsvg2",
           "hicolor-icon-theme",
-          "xdg-utils"
+          "xdg-utils",
+          "gstreamer1-plugins-base",
+          "gstreamer1-plugins-good",
+          "gstreamer1-plugins-bad-free"
         ],
         "desktopTemplate": "../packaging/arch/luxmc.desktop"
       },

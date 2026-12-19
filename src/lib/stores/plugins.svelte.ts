@@ -57,6 +57,14 @@ class PluginsStore {
 
 	async init() {
 		await Promise.all([this.refresh(), this.loadRegistry()]);
+		await this.ensureOfficialPlugins();
+	}
+
+	async ensureOfficialPlugins() {
+		if (this.records.length > 0) return;
+		const official = this.registry?.plugins.find(plugin => plugin.id === "painel-luxmc" && plugin.downloadUrl);
+		if (!official || this.installedId(official.id)) return;
+		await this.install(official);
 	}
 
 	installedId(id: string) {

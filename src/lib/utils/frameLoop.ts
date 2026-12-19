@@ -12,10 +12,16 @@ function schedule() {
 
 function tick(now: number) {
 	frame = 0;
+	if (typeof document !== "undefined" && document.hidden) {
+		if (animations.size) {
+			document.addEventListener("visibilitychange", onVisible, { once: true });
+		}
+		return;
+	}
 	ticking = true;
 	try {
-		for (const animation of [...animations]) {
-			if (!animations.has(animation) || (animation.next !== undefined && now < animation.next - 0.5)) continue;
+		for (const animation of animations) {
+			if (animation.interval > 0 && animation.next !== undefined && now + 0.5 < animation.next) continue;
 			try {
 				animation.render(now);
 			} catch (error) {
@@ -25,7 +31,7 @@ function tick(now: number) {
 				});
 				continue;
 			}
-			if (!animations.has(animation)) continue;
+			if (!animations.has(animation) || animation.interval <= 0) continue;
 			animation.next = (animation.next ?? now) + animation.interval;
 			if (animation.next <= now) animation.next = now + animation.interval;
 		}
@@ -35,8 +41,16 @@ function tick(now: number) {
 	}
 }
 
+function onVisible() {
+	if (!document.hidden && animations.size && !ticking && !frame) {
+		schedule();
+	}
+}
+
 export function frameLoop(render: (now: number) => void, fps: number): () => void {
-	const animation: Animation = { render, interval: 1000 / Math.max(1, Math.min(120, fps)) };
+	const clampedFps = Math.max(1, Math.min(120, fps));
+	const interval = 1000 / clampedFps;
+	const animation: Animation = { render, interval };
 	animations.add(animation);
 	if (!ticking && !frame) schedule();
 	return () => {

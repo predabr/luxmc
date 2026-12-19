@@ -35,7 +35,15 @@ fn main() {
         if std::env::var("G_PRGNAME").is_err() {
             std::env::set_var("G_PRGNAME", "luxmc");
         }
-        std::env::set_var("GDK_BACKEND", "wayland,x11");
+        if std::env::var_os("GDK_BACKEND").is_none() {
+            if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty()) {
+                std::env::set_var("GDK_BACKEND", "wayland,x11");
+            } else if std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty()) {
+                std::env::set_var("GDK_BACKEND", "x11");
+            } else {
+                std::env::set_var("GDK_BACKEND", "wayland,x11");
+            }
+        }
 
         if let Ok(appdir) = std::env::var("APPDIR") {
             let usr_dir = std::path::Path::new(&appdir).join("usr");
@@ -114,6 +122,9 @@ fn main() {
         {
             std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
             std::env::set_var("LIBGL_ALWAYS_SOFTWARE", "1");
+        } else if std::env::var("WEBKIT_FORCE_COMPOSITING_MODE").is_err() {
+            // Force hardware GPU compositing in WebKitGTK on Wayland/Hyprland so UI transitions & scrolling stay at full refresh rate
+            std::env::set_var("WEBKIT_FORCE_COMPOSITING_MODE", "1");
         }
         if std::env::var("__NV_DISABLE_EXPLICIT_SYNC").is_err() {
             std::env::set_var("__NV_DISABLE_EXPLICIT_SYNC", "1");
@@ -135,9 +146,12 @@ fn main() {
         .thread_name("luxmc-worker")
         .enable_all();
     if !is_worker {
+        let workers = std::thread::available_parallelism()
+            .map(|n| n.get().clamp(4, 8))
+            .unwrap_or(4);
         rt_builder
-            .worker_threads(3)
-            .max_blocking_threads(3)
+            .worker_threads(workers)
+            .max_blocking_threads(64)
             .on_thread_start(|| {
                 #[cfg(target_os = "windows")]
                 {

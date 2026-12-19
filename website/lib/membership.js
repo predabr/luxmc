@@ -24,9 +24,30 @@ async function commerceIdentity(request, db) {
   return null;
 }
 async function membership(db, id) {
+  const now = nowSeconds();
   const row = await db.prepare("SELECT plan, expires_at, revision FROM lux_memberships WHERE social_id = ?").bind(id).first();
-  const plan = row && row.expires_at > nowSeconds() ? row.plan : "free";
-  return { plan, expiresAt: row ? row.expires_at : null, revision: row?.revision || 0, collections: plan === "free" ? 6 : catalog[plan].collections, presets: plan === "free" ? 0 : catalog[plan].presets };
+  let plan = row && row.expires_at > now ? row.plan : "free";
+  let expiresAt = row ? row.expires_at : null;
+  if (plan === "free") {
+    const tagRow = await db.prepare("SELECT tags FROM social_user_tags WHERE user_id = ?").bind(id).first();
+    if (tagRow?.tags) {
+      try {
+        const tags = JSON.parse(String(tagRow.tags));
+        if (Array.isArray(tags)) {
+          const lower = tags.map((tag) => String(tag).trim().toLowerCase());
+          if (lower.includes("pro") || lower.includes("luxmc pro")) {
+            plan = "pro";
+            expiresAt = now + 30 * 86400;
+          } else if (lower.includes("plus") || lower.includes("luxmc plus")) {
+            plan = "plus";
+            expiresAt = now + 30 * 86400;
+          }
+        }
+      } catch {
+      }
+    }
+  }
+  return { plan, expiresAt, revision: row?.revision || 0, collections: plan === "free" ? 6 : catalog[plan].collections, presets: plan === "free" ? 0 : catalog[plan].presets };
 }
 function appearancePreferences(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return fail("Prefer\xEAncias inv\xE1lidas.");

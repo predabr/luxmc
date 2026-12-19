@@ -147,94 +147,79 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 </script>
 
-<div class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-bg-elevated via-bg-elevated to-bg-elevated border border-fg/10 p-5 shadow-xl transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-300 hover:border-fg/20 group">
-	<!-- Background subtle ambient glow based on status -->
-	<div class="absolute -right-12 -top-12 w-44 h-44 rounded-full pointer-events-none transition-colors duration-500 {status?.online ? 'bg-[radial-gradient(circle_at_center,rgb(16_185_129/0.15),transparent_70%)]' : 'bg-[radial-gradient(circle_at_center,rgb(244_63_94/0.15),transparent_70%)]'}"></div>
-
-	<div class="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-		<!-- Left: Icon & Server Info -->
-		<div class="flex items-center gap-3.5 min-w-0">
-			<div class="relative w-12 h-12 rounded-2xl overflow-hidden bg-bg-overlay/40 border border-fg/15 flex items-center justify-center shrink-0 shadow-md">
+<div class="rounded-lg border border-border bg-bg-elevated p-4 transition-colors hover:border-border-strong">
+	<div class="flex flex-wrap items-center justify-between gap-4">
+		<div class="flex min-w-0 items-center gap-3">
+			<div class="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-bg-subtle">
 				{#if status?.favicon}
-					<img loading="lazy" decoding="async" src={status.favicon} alt={selectedServer.name} class="w-full h-full object-cover [image-rendering:pixelated]" />
+					<img loading="lazy" decoding="async" src={status.favicon} alt={selectedServer.name} class="h-full w-full object-cover [image-rendering:pixelated]" />
 				{:else}
-					<div class="w-full h-full flex items-center justify-center bg-gradient-to-br from-emerald-600/30 to-teal-800/40 text-emerald-400 font-black">
-						<Server class="w-6 h-6" />
-					</div>
+					<Server class="h-5 w-5 text-fg-subtle" />
 				{/if}
-
-				<!-- Status Dot Indicator -->
-				<span class="absolute bottom-1 right-1 flex h-3 w-3 items-center justify-center">
-					{#if status?.online}
-						<span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400 border border-emerald-300 shadow-[0_0_8px_rgba(52,211,153,0.7)]"></span>
-					{:else}
-						<span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500 border border-rose-400"></span>
-					{/if}
-				</span>
 			</div>
 
-			<div class="min-w-0 space-y-0.5">
-				<div class="flex items-center gap-2 flex-wrap">
-					<h3 class="text-xs font-black text-fg truncate max-w-[200px] tracking-tight">{selectedServer.name}</h3>
-					<span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider {status?.online ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'}">
+			<div class="min-w-0">
+				<div class="flex flex-wrap items-center gap-2">
+					<h3 class="max-w-[200px] truncate text-[13px] font-semibold text-fg">{selectedServer.name}</h3>
+					<span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium {status?.online ? 'border-success/35 bg-success/10 text-success' : 'border-border bg-bg-subtle text-fg-muted'}">
+						<span class="h-1.5 w-1.5 rounded-full {status?.online ? 'bg-success' : 'bg-fg-subtle'}"></span>
 						{status?.online ? 'Online' : 'Offline'}
 					</span>
 
 					{#if status?.online && status?.latencyMs != null}
-						<span class="flex items-center gap-1 font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-fg/5 border border-fg/10 {status.latencyMs < 80 ? 'text-emerald-400' : status.latencyMs < 150 ? 'text-amber-400' : 'text-rose-400'}">
-							<Signal class="w-3 h-3" />
+						<span class="inline-flex items-center gap-1 rounded-full border border-border bg-bg-subtle px-2 py-0.5 font-mono text-[11px] font-medium text-fg-muted">
+							<Signal class="h-3 w-3" />
 							{status.latencyMs}ms
 						</span>
 					{/if}
 				</div>
 
-				<div class="flex items-center gap-2 text-[11px] text-fg/50 font-mono">
-					<span class="text-fg/70 font-semibold">{selectedServer.host}:{selectedServer.port}</span>
+				<div class="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[11px] text-fg-muted">
+					<span class="font-medium">{selectedServer.host}:{selectedServer.port}</span>
 					{#if status?.online && status?.playersMax}
-						<span>·</span>
-						<span class="flex items-center gap-1 text-fg/80 font-bold">
-							<Users class="w-3 h-3 text-emerald-400" />
+						<span aria-hidden="true">·</span>
+						<span class="inline-flex items-center gap-1 font-medium">
+							<Users class="h-3 w-3" />
 							{status.playersOnline.toLocaleString()} / {status.playersMax.toLocaleString()}
 						</span>
 					{/if}
 				</div>
 
-				<p class="text-[10px] text-fg/40 truncate max-w-[360px] italic">
+				<p class="mt-0.5 max-w-[360px] truncate text-[11px] italic text-fg-subtle">
 					{cleanMotd(status?.motd)}
 				</p>
 			</div>
 		</div>
 
-		<!-- Right: Action Buttons -->
-		<div class="flex items-center gap-2.5 w-full md:w-auto shrink-0 justify-end pt-2 md:pt-0 border-t md:border-t-0 border-fg/5">
+		<div class="flex shrink-0 items-center gap-2">
 			<button
 				type="button"
-				class={launcherButton({ variant: "secondary", size: "icon", class: "" })}
+				class={launcherButton({ variant: "ghost", size: "iconSm" })}
 				onclick={pingServer}
 				title={uiText("ui.363617910a89f3ef")}
 				disabled={isPinging}
 			>
-				<RefreshCw class="w-4 h-4 {isPinging ? 'animate-spin text-brand-400' : ''}" />
+				<RefreshCw class="h-4 w-4 {isPinging ? 'animate-spin' : ''}" />
 			</button>
 
 			<button
 				type="button"
-				class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-1.5" })}
+				class={launcherButton({ variant: "secondary", size: "sm" })}
 				onclick={() => showEditModal = true}
 				title={uiText("ui.997bccf129529f0e")}
 			>
-				<Edit2 class="w-3.5 h-3.5 text-brand-400" />
-				<span class="hidden sm:inline">{uiText("ui.a5575a1a9fa7978f")}</span>
+				<Edit2 class="h-3.5 w-3.5" />
+				<span>{uiText("ui.a5575a1a9fa7978f")}</span>
 			</button>
 
 			<button
 				type="button"
-				class="px-5 py-2.5 rounded-2xl font-black text-xs uppercase tracking-wider flex items-center gap-2 transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer shadow-lg active:scale-[0.98] {status?.online ? 'bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-brand-foreground shadow-emerald-500/20' : 'bg-fg/10 text-fg/40 cursor-not-allowed'}"
+				class={launcherButton({ variant: "primary", size: "sm" })}
 				onclick={handleConnect}
 				disabled={!status?.online}
 				title={status?.online ? uiText("ui.a716da6b2932de5e") : uiText("ui.4685a6fc5a37f9c5")}
 			>
-				<Play class="w-3.5 h-3.5 fill-current" />
+				<Play class="h-3.5 w-3.5 fill-current" />
 				<span>{uiText("home.connect")}</span>
 			</button>
 		</div>
@@ -243,54 +228,52 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 <!-- Modal: Selecionar ou Inserir Servidor -->
 {#if showEditModal}
-	<div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-bg-overlay/80 backdrop-blur-sm" in:fade={{ easing: quintOut, duration: 220 }}>
-		<div class="w-full max-w-md rounded-3xl bg-bg-elevated border border-fg/15 p-6 shadow-2xl space-y-5">
-			<div class="flex items-center justify-between border-b border-fg/10 pb-4">
+	<div class="fixed inset-0 z-50 flex items-center justify-center bg-bg-overlay/80 p-4" in:fade={{ easing: quintOut, duration: 220 }}>
+		<div class="w-full max-w-md space-y-5 rounded-lg border border-border bg-bg-elevated p-6 shadow-elevated">
+			<div class="flex items-center justify-between border-b border-border pb-4">
 				<div class="flex items-center gap-2.5">
-					<div class="w-8 h-8 rounded-xl bg-brand-500/10 border border-brand-500/30 flex items-center justify-center text-brand-400">
-						<Server class="w-4 h-4" />
+					<div class="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-bg-subtle text-fg-muted">
+						<Server class="h-4 w-4" />
 					</div>
 					<div>
-						<h3 class="text-sm font-black text-fg">{uiText("ui.deeefc89c2d49a2b")}</h3>
-						<p class="text-[11px] text-fg/50">{uiText("ui.571f8dd958b62695")}</p>
+						<h3 class="text-[13px] font-semibold text-fg">{uiText("ui.deeefc89c2d49a2b")}</h3>
+						<p class="text-[11px] text-fg-muted">{uiText("ui.571f8dd958b62695")}</p>
 					</div>
 				</div>
 				<button
 					type="button"
-					class={launcherButton({ variant: "ghost", size: "sm", class: "" })}
+					class={launcherButton({ variant: "ghost", size: "sm" })}
 					onclick={() => showEditModal = false}
 				>
 					✕
 				</button>
 			</div>
 
-			<!-- Presets -->
 			<div class="space-y-2">
-				<span class="text-[11px] font-bold text-fg/60 uppercase tracking-wider block">{uiText("ui.a01363c13ca70960")}</span>
+				<span class="block text-[11px] font-semibold uppercase tracking-wide text-fg-subtle">{uiText("ui.a01363c13ca70960")}</span>
 				<div class="grid grid-cols-2 gap-2">
 					{#each presetServers as srv (srv.name)}
 						<button
 							type="button"
-							class="p-3 rounded-2xl border text-left transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer flex flex-col justify-between {selectedServer.host === srv.host && !isCustomServer ? 'bg-brand-500/15 border-brand-500/40 shadow-sm' : 'bg-bg-subtle hover:bg-bg-subtle border-fg/5'}"
+							class="flex cursor-pointer flex-col justify-between rounded-md border p-3 text-left transition-colors {selectedServer.host === srv.host && !isCustomServer ? 'border-brand-500/50 bg-brand-500/10' : 'border-border bg-bg-subtle hover:border-border-strong'}"
 							onclick={() => { selectedServer = srv; isCustomServer = false; }}
 						>
 							<div class="flex items-center justify-between">
-								<span class="text-xs font-black text-fg">{srv.name}</span>
+								<span class="text-xs font-semibold text-fg">{srv.name}</span>
 								{#if selectedServer.host === srv.host && !isCustomServer}
-									<Check class="w-3.5 h-3.5 text-brand-400" />
+									<Check class="h-3.5 w-3.5 text-brand-400" />
 								{/if}
 							</div>
-							<span class="text-[10px] text-fg/40 font-mono mt-1">{srv.host}</span>
+							<span class="mt-1 font-mono text-[10px] text-fg-muted">{srv.host}</span>
 						</button>
 					{/each}
 				</div>
 			</div>
 
-			<!-- Custom IP Option -->
-			<div class="space-y-2 pt-2 border-t border-fg/5">
-				<label class="flex items-center gap-2 cursor-pointer">
+			<div class="space-y-2 border-t border-border pt-3">
+				<label class="flex cursor-pointer items-center gap-2">
 					<input type="checkbox" bind:checked={isCustomServer} class="accent-brand-500 rounded" />
-					<span class="text-xs font-bold text-fg">{uiText("ui.408b86eea08552f2")}</span>
+					<span class="text-xs font-semibold text-fg">{uiText("ui.408b86eea08552f2")}</span>
 				</label>
 
 				{#if isCustomServer}
@@ -299,30 +282,29 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							type="text"
 							bind:value={customHost}
 							placeholder={uiText("ui.1448383d6aea5a7e")}
-							class="flex-1 px-4 py-2.5 rounded-xl bg-bg-overlay/40 border border-fg/10 text-xs text-fg focus:outline-none focus:border-brand-500 font-mono"
+							class="flex-1 rounded-md border border-border bg-bg-subtle px-3 py-2 font-mono text-xs text-fg placeholder:text-fg-subtle outline-none transition-colors focus:border-brand-500"
 						/>
 						<input
 							type="text"
 							bind:value={customPort}
 							placeholder="25565"
-							class="w-20 px-3 py-2.5 rounded-xl bg-bg-overlay/40 border border-fg/10 text-xs text-fg focus:outline-none focus:border-brand-500 font-mono text-center"
+							class="w-20 rounded-md border border-border bg-bg-subtle px-3 py-2 text-center font-mono text-xs text-fg placeholder:text-fg-subtle outline-none transition-colors focus:border-brand-500"
 						/>
 					</div>
 				{/if}
 			</div>
 
-			<!-- Actions -->
-			<div class="flex items-center justify-end gap-2.5 pt-2">
+			<div class="flex items-center justify-end gap-2 pt-1">
 				<button
 					type="button"
-					class={launcherButton({ variant: "secondary", size: "sm", class: "" })}
+					class={launcherButton({ variant: "secondary", size: "sm" })}
 					onclick={() => showEditModal = false}
 				>
 					{uiText("common.cancel")}
 				</button>
 				<button
 					type="button"
-					class={launcherButton({ variant: "primary", size: "sm", class: "" })}
+					class={launcherButton({ variant: "primary", size: "sm" })}
 					onclick={handleSaveServer}
 				>
 					{uiText("ui.2bf7003afaa2e5da")}

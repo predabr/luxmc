@@ -3,7 +3,6 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
     import AccountBadges from "$lib/components/ui/AccountBadges.svelte";
     import { friendDisplayName } from '$lib/api/social';
     import { button as launcherButton } from "$lib/components/ui/button";
-	import { quintOut } from "svelte/easing";
 	import { 
 		Users, 
 		UserPlus, 
@@ -20,12 +19,14 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		Sliders,
 		Check,
 		X,
-		PhoneCall
+		PhoneCall,
+		Gamepad2,
+		Circle,
+		MailOpen
 	} from "lucide-svelte";
 	import { onMount } from "svelte";
     import { newsState } from "$lib/stores/news.svelte";
     onMount(() => { void newsState.load(); });
-	import { fly, fade } from "svelte/transition";
 	import { toast } from "$lib/stores/toasts.svelte";
 	import { settings } from "$lib/stores/settings.svelte";
 	import { profiles } from "$lib/stores/profiles.svelte";
@@ -44,7 +45,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	let pendingExpanded = $state(false);
 
 	import MinecraftAvatar from "$lib/components/ui/MinecraftAvatar.svelte";
-	import { isOwnerRole, resolveRole } from "$lib/utils/owner";
+	import { resolveRole } from "$lib/utils/owner";
 	import { friendsState } from "$lib/stores/friends.svelte";
 	import { voiceChat } from "$lib/stores/voiceChat.svelte";
 	import { publicProfile } from "$lib/stores/publicProfile.svelte";
@@ -70,6 +71,53 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		const target = friend.serverIp?.includes(":") ? friend.serverIp : `${friend.serverIp}:${friend.serverPort || 25565}`;
 		try { await joinWorld(target, friend); } catch (error) { toast(String(error), "error"); }
 	}
+	function getFriendGameName(friend: Friend): string {
+		const activity = friend.activity?.trim();
+		if (activity) return activity;
+		if (friend.mcVersion) {
+			return friend.loader ? `${friend.loader} ${friend.mcVersion}` : `Minecraft ${friend.mcVersion}`;
+		}
+		return "";
+	}
+	function isFriendPlaying(friend: Friend): boolean {
+		return friend.status === "in_game" || Boolean(friend.activity?.trim());
+	}
+	function playWithFriend(friend: Friend, event?: Event) {
+		event?.stopPropagation();
+		const gameName = getFriendGameName(friend);
+		const friendName = friend.displayName?.trim() || friend.username;
+		const needle = gameName.toLowerCase();
+
+		const match = needle
+			? (profiles.list.find((p) => {
+				const pName = p.name.trim().toLowerCase();
+				return pName === needle || pName.includes(needle) || (pName.length >= 3 && needle.includes(pName));
+			}) ??
+				(friend.mcVersion
+					? profiles.list.find(
+						(p) =>
+							p.mcVersion === friend.mcVersion &&
+							(!friend.loader || p.loader.toLowerCase() === friend.loader.toLowerCase())
+					)
+					: undefined))
+			: (profiles.active ?? profiles.list[0]);
+
+		if (match) {
+			profiles.activeId = match.id;
+			toast(uiText("rightSidebar.launchingWithFriend", { instance: match.name, friend: friendName }), "info");
+			void goto(`/instances/${match.id}?autoplay=1`);
+			return;
+		}
+
+		if (gameName) {
+			toast(uiText("rightSidebar.searchingGameCatalog", { game: gameName }), "info");
+			void goto(`/mods?q=${encodeURIComponent(gameName)}&search=${encodeURIComponent(gameName)}`);
+			return;
+		}
+
+		toast(uiText("rightSidebar.searchingModpacksCatalog"), "info");
+		void goto("/mods");
+	}
 	const filteredFriends = $derived(
 		friends.filter((f) => {
 			if (friendsState.me && f.id === friendsState.me.id) return false;
@@ -84,12 +132,14 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
     $effect(() => { if (pendingFriends.length) pendingExpanded = true; });
 
 	async function handleLogout() {
-		if (account.value?.id.startsWith("luxmc:")) {
-			try { await luxAccountLogout(account.value.id); } catch (cause) { toast(String(cause), "error"); return; }
+		const id = account.value?.id;
+		showAccountMenu = false;
+		if (id?.startsWith("luxmc:")) {
+			try { await luxAccountLogout(id); } catch {}
 		}
+		void voiceChat.leaveCall().catch(() => {});
 		friendsState.disconnect();
 		account.clear();
-		showAccountMenu = false;
 	}
 
 	const isMicrosoft = $derived(
@@ -101,164 +151,325 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	);
 </script>
 
-<aside style:width={collapsed ? "64px" : `${settings.value.rightSidebarWidth || 320}px`} class="launcher-right-sidebar shrink-0 sticky top-0 self-start flex flex-col gap-3.5 select-none h-[calc(100dvh-3.25rem)] min-h-0 mt-10 mb-3 mr-3 rounded-2xl overflow-y-auto custom-scrollbar border border-fg/10 bg-bg-elevated/92 shadow-elevated backdrop-blur-2xl transition-[width,padding] duration-200 {collapsed ? 'w-16 px-2 py-3' : 'px-3.5 py-3.5'}">
-	<div class="flex items-center justify-between gap-2">
-		<button type="button" class="flex-1 inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-xl border border-fg/10 bg-fg/[0.04] px-3 text-xs font-semibold text-fg transition-colors hover:border-fg/20 hover:bg-fg/[0.08]" onclick={() => collapsed = !collapsed} aria-label={collapsed ? uiText("ui.7a6bd25d922200a5") : uiText("ui.64ea1d5c74a216b5")} aria-expanded={!collapsed}>
-			<Users class="h-4 w-4 text-brand-400" />
+<aside
+	style:width={collapsed ? "54px" : `${settings.value.rightSidebarWidth || 320}px`}
+	style="background-color: rgb(var(--bg-elevated));"
+	class="launcher-right-sidebar sticky top-0 flex h-full max-h-[calc(100dvh-3.75rem)] min-h-0 shrink-0 select-none flex-col overflow-hidden border-l border-border bg-bg-elevated transition-[width] duration-200 ease-out"
+>
+	<div class="flex min-h-[52px] shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
+		<button
+			type="button"
+			onclick={() => collapsed = !collapsed}
+			aria-label={collapsed ? uiText("rightSidebar.expandFriends") : uiText("rightSidebar.collapseFriends")}
+			aria-expanded={!collapsed}
+			class="flex min-w-0 cursor-pointer items-center gap-2 text-left text-fg-muted transition-colors hover:text-fg"
+		>
+			<Users class="h-[18px] w-[18px] shrink-0" />
 			{#if !collapsed}
-				<span>{uiText("nav.friends")}</span>
+				<span class="truncate text-[13px] font-semibold">{uiText("rightSidebar.friends")}</span>
+				<span class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-success/30 bg-success/10 px-2 py-0.5 text-[11px] font-semibold text-success">
+					<span class="h-1.5 w-1.5 rounded-full bg-success"></span>
+					{onlineFriends.length}
+				</span>
 			{/if}
 		</button>
-	</div>
-	{#if !collapsed}
-
-	{#if account.value}
-		<div class="space-y-1.5 shrink-0 relative">
-			<div 
-				role="button"
-				tabindex="0"
-				onclick={() => showAccountMenu = !showAccountMenu}
-				onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") showAccountMenu = !showAccountMenu; }}
-				class="w-full rounded-xl border border-fg/10 bg-fg/[0.035] p-3 transition-colors hover:border-fg/20 hover:bg-fg/[0.06] cursor-pointer group"
-			>
-				<div class="flex items-center justify-between gap-2.5">
-					<div class="flex items-center gap-2.5 min-w-0">
-						<div class="relative w-10 h-10 rounded-xl overflow-hidden bg-fg/[0.05] border border-fg/12 shrink-0">
-							<img loading="lazy" decoding="async" 
-								src={friendsState.ownProfile?.portrait || activeSkinStore.current.avatarUrl || account.value.avatarUrl || `https://mc-heads.net/avatar/${account.value.username}/64`}
-								alt={uiText("ui.ca8e826d9c2ec401")} 
-								class="w-full h-full object-cover" 
-								onerror={(e) => {
-									const img = e.currentTarget as HTMLImageElement;
-									const fallback = account.value?.username ? `https://mc-heads.net/avatar/${account.value.username}/64` : "/grass_block.png";
-									if (img.src !== fallback) img.src = fallback;
-									else img.src = "/grass_block.png";
-								}}
-							/>
-							<span class="absolute bottom-0.5 right-0.5 h-2.5 w-2.5 rounded-full border-2 border-bg-elevated {friendsState.connected ? 'bg-success' : 'bg-fg-subtle'}"></span>
-						</div>
-						<div class="min-w-0 text-left">
-							<div class="text-[13px] font-bold text-fg truncate leading-tight group-hover:text-brand-300 transition-colors">
-								{friendsState.ownProfile?.displayName || account.value.username}
-							</div>
-							<div class="text-[10.5px] text-fg-muted truncate flex items-center gap-1.5 mt-0.5">
-								{#if isMicrosoft}
-									<MicrosoftLogo size={10} />
-									<span class="text-success font-medium">{uiText("ui.7142cc12e4218a5a")}</span>
-								{:else}
-									<span>{uiText(account.value.id.startsWith('luxmc:') ? 'socialPresence.luxmcAccount' : 'socialPresence.localAccount')}</span>
-								{/if}
-							</div>
-						</div>
-					</div>
-					<ChevronDown class="w-4 h-4 shrink-0 text-fg-subtle group-hover:text-fg transition-transform {showAccountMenu ? 'rotate-180' : ''}" />
-				</div>
-				<div class="mt-2.5 flex flex-wrap gap-1 border-t border-fg/[0.07] pt-2">
-					<AccountBadges role={resolveRole(friendsState.ownProfile?.role ?? friendsState.me?.role)} plan={friendsState.ownProfile?.membership?.plan} tags={friendsState.ownProfile?.tags} />
-				</div>
-			</div>
-
-			{#if showAccountMenu}
-				<div 
-					class="absolute top-full left-0 right-0 mt-1 bg-bg/92 backdrop-blur-xl border border-fg/10 rounded-xl shadow-2xl py-1 z-30 space-y-0.5"
-					transition:fly={{ y: -6, easing: quintOut, duration: 150 }}
+		{#if !collapsed}
+			<div class="flex shrink-0 items-center gap-1">
+				<button
+					type="button"
+					onclick={addFriend}
+					class={launcherButton({ variant: "ghost", size: "icon" })}
+					title={uiText("rightSidebar.addFriend")}
+					aria-label={uiText("rightSidebar.addFriend")}
 				>
-                    {#if isOwnerRole(friendsState.ownProfile?.role ?? friendsState.me?.role)}<a href="/owner-tools" class={launcherButton({variant:'ghost',size:'sm',class:'w-full justify-start'})} onclick={() => showAccountMenu = false}><Sliders class="h-3.5 w-3.5" />{uiText('ownerTools.title')}</a>{/if}
-                    <button type="button" disabled={!friendsState.me} onclick={() => { showAccountMenu = false; publicProfile.edit(); }} class={launcherButton({variant:'ghost',size:'sm',class:'w-full justify-start'})}><Sliders class="h-3.5 w-3.5" />{uiText('publicProfile.edit')}</button>
+					<UserPlus class="h-[18px] w-[18px]" />
+				</button>
+				<div class="relative">
 					<button
 						type="button"
-						onclick={handleLogout}
-						class={launcherButton({ variant: "danger", size: "sm", class: "w-full text-left flex items-center gap-2" })}
+						onclick={() => showPendingDropdown = !showPendingDropdown}
+						class={launcherButton({ variant: showPendingDropdown ? "primary" : "ghost", size: "icon" })}
+						title={uiText("rightSidebar.friendRequests")}
+						aria-label={uiText("rightSidebar.friendRequests")}
+						aria-expanded={showPendingDropdown}
 					>
-						<LogOut class="w-3.5 h-3.5" /> {uiText("ui.1655b0af148c8929")}
+						<Mail class="h-[18px] w-[18px]" />
 					</button>
+					{#if pendingFriends.length > 0}
+						<span class="pointer-events-none absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-brand-500 px-1 text-[9px] font-bold text-brand-foreground">
+							{pendingFriends.length}
+						</span>
+					{/if}
+					{#if showPendingDropdown}
+						<div data-solid-popover class="rail-pop absolute right-0 top-full z-50 mt-2 w-72 space-y-2 rounded-xl border border-border bg-bg-elevated p-3 shadow-elevated" style="background-color: rgb(var(--bg-elevated));">
+							<div class="flex items-center justify-between border-b border-border pb-2">
+								<span class="text-[13px] font-semibold text-fg">{uiText("rightSidebar.requestsCount", { count: pendingFriends.length })}</span>
+								<button type="button" onclick={() => showPendingDropdown = false} class={launcherButton({ variant: "ghost", size: "icon" })}>
+									<X class="h-3.5 w-3.5" />
+								</button>
+							</div>
+							{#if pendingFriends.length === 0}
+								<p class="py-3 text-center text-xs text-fg-muted">{uiText("rightSidebar.noPendingRequests")}</p>
+							{:else}
+								<div class="max-h-48 space-y-1 overflow-y-auto custom-scrollbar pr-0.5">
+									{#each pendingFriends as friend (friend.id)}
+										<div class="rail-lift flex items-center justify-between gap-2 rounded-lg border border-transparent bg-bg-subtle p-2.5 hover:border-border">
+											<div class="flex min-w-0 items-center gap-2.5">
+												<button type="button" class="shrink-0 rounded-md" aria-label={`${uiText('publicProfile.view')}: ${friend.username}`} onclick={() => publicProfile.show(friend)}><MinecraftAvatar onVisibility={visible => friendsState.profileVisibility(friend.id,visible)} username={friend.username} avatarUrl={friend.avatarUrl} profileStyle={friend.profileStyle} status={friend.status} activity={friend.activity} lastSeen={friend.lastSeen} class="h-9 w-9" /></button>
+												<span class="min-w-0"><span class="block truncate text-[13px] font-semibold text-fg">{friendDisplayName(friend)}</span><span class="block truncate text-[11px] text-fg-muted">{uiText("rightSidebar.pendingRequest")}</span></span>
+											</div>
+											<div class="flex shrink-0 items-center gap-1">
+												<button type="button" onclick={() => acceptFriend(friend)} class={launcherButton({ variant: "primary", size: "icon" })} title={uiText("rightSidebar.acceptInvite")} aria-label={uiText("rightSidebar.acceptInvite")}><Check class="h-3.5 w-3.5" /></button>
+												<button type="button" onclick={() => declineFriend(friend)} class={launcherButton({ variant: "danger", size: "icon" })} title={uiText("rightSidebar.declineInvite")} aria-label={uiText("rightSidebar.declineInvite")}><X class="h-3.5 w-3.5" /></button>
+											</div>
+										</div>
+									{/each}
+								</div>
+							{/if}
+						</div>
+					{/if}
 				</div>
-			{/if}
-		</div>
-	{/if}
+			</div>
+		{/if}
+	</div>
 
-	<div class="space-y-2.5 shrink-0">
-		<div class="flex items-center gap-1.5">
-			<button
-				type="button"
-				onclick={addFriend}
-				class={launcherButton({ variant: "secondary", size: "icon", class: "" })}
-				title={uiText("ui.fcaaf1906cc6c7a6")}
-			>
-				<UserPlus class="w-3.5 h-3.5" />
-			</button>
+	{#if !collapsed}
+		{#if account.value}
+			<div class="relative shrink-0 border-b border-border bg-bg-elevated">
+				{#if friendsState.ownProfile?.banner}
+					<img
+						src={friendsState.ownProfile.banner}
+						alt=""
+						aria-hidden="true"
+						loading="lazy"
+						decoding="async"
+						class="block h-28 w-full object-cover object-center"
+					/>
+				{:else}
+					<div aria-hidden="true" class="h-16 w-full border-b border-brand-500/20 bg-brand-500/10"></div>
+				{/if}
 
-			<div class="relative flex-1">
-				<Search class="w-3 h-3 absolute left-2.5 top-1/2 -translate-y-1/2 text-fg/30" />
+				<div class="relative bg-bg-elevated px-4 pb-4">
+					<button
+						type="button"
+						onclick={() => showAccountMenu = !showAccountMenu}
+						aria-expanded={showAccountMenu}
+						class="group flex w-full cursor-pointer items-end justify-between gap-2.5 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
+					>
+						<div class="flex min-w-0 flex-1 items-center gap-2.5">
+							<div class="relative -mt-9 h-16 w-16 shrink-0">
+								<div class="h-full w-full overflow-hidden rounded-xl border-[3px] border-bg-elevated bg-bg-subtle shadow-elevated">
+									<img loading="lazy" decoding="async"
+										src={friendsState.ownProfile?.portrait || activeSkinStore.current.avatarUrl || account.value.avatarUrl || `https://mc-heads.net/avatar/${account.value.username}/64`}
+										alt={uiText("rightSidebar.avatarAlt")}
+										class="h-full w-full object-cover"
+										onerror={(e) => {
+											const img = e.currentTarget as HTMLImageElement;
+											const fallback = account.value?.username ? `https://mc-heads.net/avatar/${account.value.username}/64` : "/grass_block.png";
+											if (img.src !== fallback) img.src = fallback;
+											else img.src = "/grass_block.png";
+										}}
+									/>
+								</div>
+								<span aria-hidden="true" class="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-[3px] border-bg-elevated {friendsState.connected ? 'bg-success' : 'bg-bg-elevated ring-2 ring-inset ring-fg-subtle'}"></span>
+							</div>
+							<div class="min-w-0 flex-1 text-left">
+								<div class="flex items-center gap-1.5">
+									<span class="truncate text-base font-semibold leading-tight text-fg transition-colors group-hover:text-brand-400">
+										{friendsState.ownProfile?.displayName || account.value.username}
+									</span>
+									{#if isMicrosoft}
+										<MicrosoftLogo size={10} />
+									{/if}
+								</div>
+								<p class="mt-1 flex min-w-0 items-center gap-1.5 text-xs leading-tight text-fg-muted">
+									{#if friendsState.connected}
+										<span aria-hidden="true" class="h-1.5 w-1.5 shrink-0 rounded-full bg-success"></span>
+										<span class="shrink-0 font-medium text-success">{uiText("rightSidebar.online")}</span>
+									{:else}
+										<Circle aria-hidden="true" class="h-2 w-2 shrink-0 text-fg-subtle" />
+										<span class="shrink-0 font-medium">{uiText("rightSidebar.offline")}</span>
+									{/if}
+									<span class="truncate">· {friendsState.ownProfile?.status || `@${account.value.username}`}</span>
+								</p>
+							</div>
+						</div>
+						<span class="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-fg-subtle transition-colors group-hover:bg-fg/[0.06] group-hover:text-fg">
+							<ChevronDown class="h-[18px] w-[18px] transition-transform {showAccountMenu ? 'rotate-180' : ''}" />
+						</span>
+					</button>
+
+					<div class="mt-3 flex flex-wrap items-center gap-1.5">
+						<AccountBadges role={resolveRole(friendsState.ownProfile?.role ?? friendsState.me?.role, friendsState.ownProfile ?? friendsState.me ?? account.value)} plan={friendsState.ownProfile?.membership?.plan} tags={friendsState.ownProfile?.tags} />
+					</div>
+
+					<div class="mt-3 grid grid-cols-2 gap-2">
+						<button
+							type="button"
+							onclick={() => publicProfile.edit()}
+							disabled={!friendsState.me}
+							title={uiText("rightSidebar.publicProfile")}
+							class={launcherButton({ variant: "secondary", size: "lg", class: "min-w-0 px-3" })}
+						>
+							<Sliders class="h-4 w-4 shrink-0 text-fg-muted" />
+							<span class="truncate whitespace-nowrap">{uiText("rightSidebar.publicProfile")}</span>
+						</button>
+						<button
+							type="button"
+							onclick={() => goto('/hosting')}
+							title={uiText("rightSidebar.openLan")}
+							class={launcherButton({ variant: "brandOutline", size: "lg", class: "min-w-0 px-3" })}
+						>
+							<Play class="h-4 w-4 shrink-0 fill-current" />
+							<span class="truncate whitespace-nowrap">{uiText("rightSidebar.openLanShort")}</span>
+						</button>
+					</div>
+				</div>
+
+				{#if showAccountMenu}
+					<div data-solid-popover class="rail-pop absolute left-3 right-3 top-full z-50 mt-1 space-y-0.5 rounded-xl border border-border bg-bg-elevated p-1.5 shadow-elevated" style="background-color: rgb(var(--bg-elevated));">
+						<button type="button" disabled={!friendsState.me} onclick={() => { showAccountMenu = false; publicProfile.edit(); }} class={launcherButton({variant:'ghost',size:'lg',class:'w-full justify-start px-3'})}><Sliders class="h-3.5 w-3.5" />{uiText('publicProfile.edit')}</button>
+						<button type="button" onclick={handleLogout} class={launcherButton({ variant: "ghostDanger", size: "lg", class: "w-full justify-start px-3" })}><LogOut class="h-3.5 w-3.5" />{uiText("rightSidebar.switchAccountSignOut")}</button>
+					</div>
+				{/if}
+			</div>
+		{/if}
+
+	<div class="custom-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto">
+		<div class="space-y-3 border-b border-border px-3 py-3">
+			<div class="relative">
+				<Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-subtle" />
 				<input
 					type="text"
 					bind:value={friendSearchQuery}
-					placeholder={uiText("ui.d9c5db7620e00677")}
-					class="w-full bg-bg-elevated border border-fg/5 rounded-xl pl-7 pr-2.5 py-1.5 text-xs text-fg placeholder:text-fg/25 outline-none focus:border-fg/20 transition-[border-color] duration-150"
+					placeholder={uiText("rightSidebar.searchPlaceholder")}
+					class="h-10 w-full rounded-lg border border-border bg-bg-subtle pl-9 pr-3 text-[13px] text-fg placeholder:text-fg-subtle outline-none transition-colors focus:border-brand-500"
 				/>
 			</div>
 
-			<div class="relative">
-				<button
-					type="button"
-					onclick={() => showPendingDropdown = !showPendingDropdown}
-					class="p-1.5 rounded-xl {showPendingDropdown ? 'bg-blue-600 text-fg shadow-md' : 'bg-bg-elevated hover:bg-bg-subtle text-fg/60 hover:text-fg'} border border-fg/5 transition-colors cursor-pointer"
-					title={uiText("ui.431a4a4d99085d78")}
-				>
-					<Mail class="w-3.5 h-3.5" />
-				</button>
-				{#if pendingFriends.length > 0}
-					<span class="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-blue-500 text-fg text-[9px] font-black flex items-center justify-center pointer-events-none">
-						{pendingFriends.length}
-					</span>
-				{/if}
-
-				{#if showPendingDropdown}
-					<div 
-						class="absolute right-0 top-full mt-2 w-64 bg-bg-elevated border border-fg/10 rounded-2xl shadow-2xl p-3 z-50 space-y-2.5 backdrop-blur-xl"
-						transition:fly={{ y: -6, easing: quintOut, duration: 150 }}
+			<div class="text-xs">
+				<div>
+					<button
+						type="button"
+						onclick={() => onlineExpanded = !onlineExpanded}
+						class="flex min-h-10 w-full cursor-pointer items-center justify-between rounded-lg px-2 py-2 text-xs font-semibold uppercase tracking-wide text-fg-subtle transition-colors hover:bg-fg/[0.04] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 					>
-						<div class="flex items-center justify-between border-b border-fg/5 pb-2">
-							<span class="text-xs font-black text-fg">{uiText("ui.e6b4ea6a9403d1d2")}{pendingFriends.length})</span>
-							<button 
-								type="button" 
-								onclick={() => showPendingDropdown = false}
-								class={launcherButton({ variant: "ghost", size: "sm", class: "" })}
-							>
-								✕
-							</button>
-						</div>
+						<span class="inline-flex items-center gap-1.5">
+							<span class="h-1.5 w-1.5 rounded-full bg-success"></span>
+							<span>{uiText("rightSidebar.onlineCount", { count: onlineFriends.length })}</span>
+						</span>
+						<ChevronDown class="h-3.5 w-3.5 transition-transform {onlineExpanded ? 'rotate-180' : ''}" />
+					</button>
 
-						{#if pendingFriends.length === 0}
-							<div class="text-center py-4 text-fg/40 text-xs">
-								{uiText("ui.5d5e8132384ed1f0")}
-							</div>
-						{:else}
-							<div class="space-y-2 max-h-48 overflow-y-auto custom-scrollbar pr-1">
-								{#each pendingFriends as friend (friend.id)}
-									<div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-bg-elevated border border-fg/5">
-										<div class="flex items-center gap-2 min-w-0">
-											<button type="button" class="shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-brand-400" aria-label={`${uiText('publicProfile.view')}: ${friend.username}`} onclick={() => publicProfile.show(friend)}><MinecraftAvatar onVisibility={visible => friendsState.profileVisibility(friend.id,visible)} username={friend.username} avatarUrl={friend.avatarUrl} profileStyle={friend.profileStyle} status={friend.status} activity={friend.activity} lastSeen={friend.lastSeen} class="h-7 w-7" /></button>
-											<span class="text-xs font-bold text-fg truncate max-w-[90px]">{friendDisplayName(friend)}</span><AccountBadges plan={friend.membership?.plan} role={friend.role} tags={friend.tags} />
+					{#if onlineExpanded}
+						<div class="space-y-0.5">
+							{#if onlineFriends.length === 0}
+								<p class="px-2 py-3 text-xs text-fg-muted">{uiText("rightSidebar.noFriendsOnline")}</p>
+							{:else}
+								{#each onlineFriends as friend, idx (friend.id)}
+									{@const playing = isFriendPlaying(friend)}
+									{@const gameLabel = getFriendGameName(friend)}
+									<div class="rail-item rail-lift group flex items-center justify-between gap-2 rounded-lg border border-transparent px-2 py-2.5 hover:border-border hover:bg-fg/[0.03]" style="--rail-i:{Math.min(idx, 8)}">
+										<div class="flex min-w-0 flex-1 items-center gap-2.5">
+											<button type="button" class="relative h-10 w-10 shrink-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70" aria-label={`${uiText('publicProfile.view')}: ${friend.username}`} onclick={() => publicProfile.show(friend)}>
+												<img loading="lazy" decoding="async" src={friend.avatarUrl || `https://mc-heads.net/avatar/${friend.username}/64`} alt={friend.username} class="h-full w-full rounded-md border border-border bg-bg-subtle object-cover" />
+												<span aria-hidden="true" class="absolute -bottom-0.5 -right-0.5 h-3 w-3 border-2 border-bg-elevated {playing ? 'rotate-45 rounded-[3px] bg-brand-400' : 'rounded-full bg-success'}"></span>
+											</button>
+											<div class="min-w-0 flex-1">
+												<button type="button" onclick={() => publicProfile.show(friend)} class="block max-w-full cursor-pointer truncate text-left text-[13px] font-semibold leading-tight text-fg transition-colors hover:text-brand-400">{friendDisplayName(friend)}</button>
+												<p class="mt-1 flex min-w-0 items-center gap-1.5 text-xs leading-tight {playing ? 'font-medium text-brand-400' : 'text-success'}">
+													{#if playing}<Gamepad2 aria-hidden="true" class="h-3.5 w-3.5 shrink-0" />{:else}<span aria-hidden="true" class="h-1.5 w-1.5 shrink-0 rounded-full bg-success"></span>{/if}
+													<span class="truncate">{playing ? (gameLabel ? uiText("rightSidebar.playingGame", { game: gameLabel }) : uiText("rightSidebar.playing")) : uiText("rightSidebar.online")}</span>
+												</p>
+												{#if friend.serverIp && friend.status === "in_game"}
+													<button type="button" onclick={(e) => { e.stopPropagation(); void joinFriend(friend); }} class="mt-2 inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-brand-500/40 bg-brand-500/10 px-3 text-xs font-semibold text-brand-400 transition-colors hover:bg-brand-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70">{uiText("rightSidebar.joinWorld")}</button>
+												{/if}
+											</div>
 										</div>
+										<div class="flex shrink-0 items-center gap-1">
+											{#if playing}
+												<button
+													type="button"
+													onclick={(e) => playWithFriend(friend, e)}
+													title={gameLabel ? uiText("rightSidebar.playGameWithFriend", { game: gameLabel, friend: friendDisplayName(friend) }) : uiText("rightSidebar.playTogetherWithFriend", { friend: friendDisplayName(friend) })}
+													aria-label={uiText("rightSidebar.playWithFriendAria", { friend: friendDisplayName(friend) })}
+													class={launcherButton({ variant: "brandOutline", size: "icon",  })}
+												>
+													<Play class="h-4 w-4 shrink-0 fill-current" />
+												</button>
+											{/if}
+											<div class="hidden items-center gap-0.5 group-hover:flex group-focus-within:flex">
+												<button type="button" class={launcherButton({ variant: "ghost", size: "icon",  })} title={uiText("rightSidebar.voiceCallFriend", { name: friend.username })} aria-label={uiText("rightSidebar.voiceCallFriend", { name: friend.username })} onclick={(e) => { e.stopPropagation(); void voiceChat.inviteFriend(friend); void goto("/friends"); }}>
+													<PhoneCall class="h-[18px] w-[18px]" />
+												</button>
+												<button type="button" class={launcherButton({ variant: "ghostDanger", size: "icon",  })} title={uiText("mods.remove")} aria-label={`${uiText("mods.remove")} ${friend.username}`} onclick={(e) => { e.stopPropagation(); pendingRemoval = friend; }}>
+													<Trash2 class="h-[18px] w-[18px]" />
+												</button>
+											</div>
+										</div>
+									</div>
+								{/each}
+							{/if}
+						</div>
+					{/if}
+				</div>
 
-										<div class="flex items-center gap-1 shrink-0">
-											<button
-												type="button"
-												onclick={() => acceptFriend(friend)}
-												class={launcherButton({ variant: "primary", size: "icon", class: "" })}
-												title={uiText("ui.3d72d4eb181a7ae6")}
-											>
-												<Check class="w-3 h-3 stroke-[3]" />
+				<div>
+					<button
+						type="button"
+						onclick={() => offlineExpanded = !offlineExpanded}
+						class="flex min-h-10 w-full cursor-pointer items-center justify-between rounded-lg px-2 py-2 text-xs font-semibold uppercase tracking-wide text-fg-subtle transition-colors hover:bg-fg/[0.04] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
+					>
+						<span class="inline-flex items-center gap-1.5"><Circle aria-hidden="true" class="h-2.5 w-2.5" /><span>{uiText("rightSidebar.offlineCount", { count: offlineFriends.length })}</span></span>
+						<ChevronDown class="h-3.5 w-3.5 transition-transform {offlineExpanded ? 'rotate-180' : ''}" />
+					</button>
+
+					{#if offlineExpanded}
+						<div class="space-y-0.5">
+							{#each offlineFriends as friend, idx (friend.id)}
+								<div class="rail-item rail-lift group flex items-center justify-between gap-2 rounded-lg border border-transparent px-2 py-2.5 hover:border-border hover:bg-fg/[0.03]" style="--rail-i:{Math.min(idx, 8)}">
+									<div class="flex min-w-0 items-center gap-2.5">
+										<button type="button" class="relative h-10 w-10 shrink-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70" aria-label={`${uiText('publicProfile.view')}: ${friend.username}`} onclick={() => publicProfile.show(friend)}>
+											<img loading="lazy" decoding="async" src={friend.avatarUrl || `https://mc-heads.net/avatar/${friend.username}/64`} alt={friend.username} class="h-full w-full rounded-md border border-border bg-bg-subtle object-cover" />
+											<span aria-hidden="true" class="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-bg-elevated bg-bg-elevated ring-2 ring-inset ring-fg-subtle"></span>
+										</button>
+										<div class="min-w-0">
+											<button type="button" onclick={() => publicProfile.show(friend)} class="block max-w-full cursor-pointer truncate text-left text-[13px] font-medium text-fg">{friendDisplayName(friend)}</button>
+											<p class="mt-1 flex items-center gap-1.5 text-xs text-fg-muted"><Circle aria-hidden="true" class="h-2 w-2 shrink-0" /><span>{uiText("rightSidebar.offline")}</span></p>
+										</div>
+									</div>
+									<button type="button" class={launcherButton({ variant: "ghostDanger", size: "icon", class: "opacity-0 group-hover:opacity-100 focus-visible:opacity-100" })} title={uiText("mods.remove")} aria-label={`${uiText("mods.remove")} ${friend.username}`} onclick={() => (pendingRemoval = friend)}>
+										<Trash2 class="h-[18px] w-[18px]" />
+									</button>
+								</div>
+							{/each}
+						</div>
+					{/if}
+				</div>
+
+				{#if pendingFriends.length > 0}
+					<div>
+						<button
+							type="button"
+							onclick={() => pendingExpanded = !pendingExpanded}
+							class="flex min-h-10 w-full cursor-pointer items-center justify-between rounded-lg px-2 py-2 text-xs font-semibold uppercase tracking-wide text-fg-subtle transition-colors hover:bg-fg/[0.04] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
+						>
+							<span class="inline-flex items-center gap-1.5"><MailOpen aria-hidden="true" class="h-3.5 w-3.5 text-brand-400" /><span>{uiText("rightSidebar.requestsHeader", { count: pendingFriends.length })}</span></span>
+							<ChevronDown class="h-3.5 w-3.5 transition-transform {pendingExpanded ? 'rotate-180' : ''}" />
+						</button>
+						{#if pendingExpanded}
+							<div class="space-y-0.5">
+								{#each pendingFriends as friend, idx (friend.id)}
+									<div class="rail-item rail-lift flex items-center justify-between gap-2 rounded-lg border border-transparent px-2 py-2.5 hover:border-border hover:bg-fg/[0.03]" style="--rail-i:{Math.min(idx, 8)}">
+										<div class="flex min-w-0 items-center gap-2">
+											<button type="button" class="shrink-0 rounded-md" aria-label={`${uiText('publicProfile.view')}: ${friend.username}`} onclick={() => publicProfile.show(friend)}>
+												<MinecraftAvatar onVisibility={visible => friendsState.profileVisibility(friend.id,visible)} username={friend.username} avatarUrl={friend.avatarUrl} profileStyle={friend.profileStyle} status={friend.status} activity={friend.activity} lastSeen={friend.lastSeen} class="h-10 w-10" />
 											</button>
-											<button
-												type="button"
-												onclick={() => declineFriend(friend)}
-												class={launcherButton({ variant: "danger", size: "icon", class: "" })}
-												title={uiText("ui.0a5237265ae1a5f5")}
-											>
-												<X class="w-3 h-3 stroke-[3]" />
-											</button>
+											<span class="min-w-0"><span class="block truncate text-[13px] font-semibold text-fg">{friendDisplayName(friend)}</span><span class="block truncate text-xs text-fg-muted">{uiText("rightSidebar.pendingRequest")}</span></span>
+										</div>
+										<div class="flex shrink-0 items-center gap-1">
+											<button type="button" onclick={() => acceptFriend(friend)} class={launcherButton({ variant: "primary", size: "icon" })} title={uiText("rightSidebar.acceptInvite")} aria-label={uiText("rightSidebar.acceptInvite")}><Check class="h-[18px] w-[18px]" /></button>
+											<button type="button" onclick={() => declineFriend(friend)} class={launcherButton({ variant: "danger", size: "icon" })} title={uiText("rightSidebar.declineInvite")} aria-label={uiText("rightSidebar.declineInvite")}><X class="h-[18px] w-[18px]" /></button>
 										</div>
 									</div>
 								{/each}
@@ -269,206 +480,110 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 			</div>
 		</div>
 
-
-		<div class="grid grid-cols-2 gap-2 border-t border-border pt-3"><button type="button" class={launcherButton({variant:'ghost',size:'sm',class:'text-[11px]'})} onclick={() => publicProfile.edit()} disabled={!friendsState.me}><Sliders class="h-3.5 w-3.5" />{uiText('publicProfile.title')}</button><button type="button" class={launcherButton({variant:'ghost',size:'sm',class:'text-[11px]'})} onclick={() => goto('/hosting')}><Play class="h-3.5 w-3.5" />{uiText('friendsDesign.openRoom')}</button></div>
-<div class="space-y-1 text-xs">
-			<div>
-				<button
-					type="button"
-					onclick={() => onlineExpanded = !onlineExpanded}
-					class={launcherButton({ variant: "ghost", size: "sm", class: "w-full flex items-center justify-between" })}
-				>
-					<span>{uiText("ui.1ab2263ab504e587")} {onlineFriends.length}</span>
-					<ChevronDown class="w-3.5 h-3.5 text-fg/40 transition-transform {onlineExpanded ? 'rotate-180' : ''}" />
-				</button>
-
-				{#if onlineExpanded}
-					<div class="space-y-1 pt-0.5 pb-1" in:fade={{ duration: 140 }}>
-						{#if onlineFriends.length === 0}
-							<p class="text-[11px] text-fg/30 py-1">{uiText("ui.23b0d29e118aeccb")}</p>
-						{:else}
-							{#each onlineFriends as friend (friend.id)}
-								<div class="flex items-center justify-between gap-2 rounded-xl border border-transparent px-2 py-2 transition-colors hover:border-fg/10 hover:bg-fg/[0.04] group">
-									<div class="flex items-center gap-2.5 min-w-0">
-										<button type="button" class="shrink-0 cursor-pointer rounded-full focus-visible:ring-2 focus-visible:ring-brand-400" aria-label={`${uiText('publicProfile.view')}: ${friend.username}`} onclick={() => publicProfile.show(friend)}><MinecraftAvatar onVisibility={visible => friendsState.profileVisibility(friend.id,visible)} username={friend.username} avatarUrl={friend.avatarUrl} profileStyle={friend.profileStyle} status={friend.status} activity={friend.activity} lastSeen={friend.lastSeen} class="h-8 w-8" /></button>
-										<div class="min-w-0">
-											<button type="button" onclick={() => publicProfile.show(friend)} class="block max-w-full cursor-pointer truncate text-left text-xs font-semibold text-fg transition-colors hover:text-brand-300" title={uiText("publicProfile.view")}>{friendDisplayName(friend)}</button>
-											<p class="truncate text-[10.5px] {friend.status === 'in_game' ? 'text-brand-300' : 'text-success'}">
-												{friend.status === "in_game" ? (friend.activity || "Jogando") : "Online"}
-											</p>
-											{#if friend.serverIp && friend.status === "in_game"}<button type="button" onclick={() => joinFriend(friend)} class="mt-1 inline-flex cursor-pointer items-center gap-1 rounded-md border border-brand-400/35 bg-brand-500/12 px-2 py-0.5 text-[10px] font-semibold text-brand-300 hover:bg-brand-500/20">{uiText("ui.e551687514b0b026")}</button>{/if}
-										</div>
-									</div>
-
-									<div class="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-										<button
-											type="button"
-											class={launcherButton({ variant: "ghost", size: "iconSm", class: "text-success hover:bg-success/15" })}
-											title={`Chamar ${friend.username} por voz`}
-											aria-label={`Chamar ${friend.username} por voz`}
-											onclick={() => { void voiceChat.inviteFriend(friend); void goto("/friends"); }}
-										>
-											<PhoneCall class="w-3.5 h-3.5" />
-										</button>
-										<button
-											type="button"
-											class={launcherButton({ variant: "danger", size: "iconSm" })}
-											title={uiText("mods.remove")}
-											aria-label={`${uiText("mods.remove")} ${friend.username}`}
-											onclick={() => (pendingRemoval = friend)}
-										>
-											<Trash2 class="w-3.5 h-3.5" />
-										</button>
-									</div>
-								</div>
-							{/each}
-						{/if}
-					</div>
-				{/if}
-			</div>
-
-			<div>
-				<button
-					type="button"
-					onclick={() => offlineExpanded = !offlineExpanded}
-					class={launcherButton({ variant: "ghost", size: "sm", class: "w-full flex items-center justify-between" })}
-				>
-					<span>{uiText("ui.fd13abb10d3f7ea7")} {offlineFriends.length}</span>
-					<ChevronDown class="w-3.5 h-3.5 text-fg/40 transition-transform {offlineExpanded ? 'rotate-180' : ''}" />
-				</button>
-
-				{#if offlineExpanded}
-					<div class="space-y-1 pt-0.5 pb-1" in:fade={{ duration: 140 }}>
-						{#each offlineFriends as friend (friend.id)}
-							<div class="flex items-center justify-between gap-2 rounded-xl border border-transparent px-2 py-2 transition-colors hover:border-fg/10 hover:bg-fg/[0.04] group opacity-65 hover:opacity-100">
-								<div class="flex items-center gap-2.5 min-w-0">
-									<button type="button" class="shrink-0 cursor-pointer rounded-full focus-visible:ring-2 focus-visible:ring-brand-400" aria-label={`${uiText('publicProfile.view')}: ${friend.username}`} onclick={() => publicProfile.show(friend)}><MinecraftAvatar onVisibility={visible => friendsState.profileVisibility(friend.id,visible)} username={friend.username} avatarUrl={friend.avatarUrl} profileStyle={friend.profileStyle} status={friend.status} activity={friend.activity} lastSeen={friend.lastSeen} class="h-8 w-8" /></button>
-									<div class="min-w-0">
-										<button type="button" onclick={() => publicProfile.show(friend)} class="block max-w-full cursor-pointer truncate text-left text-xs font-semibold text-fg transition-colors hover:text-brand-300" title={uiText("publicProfile.view")}>{friendDisplayName(friend)}</button>
-										<p class="truncate text-[10px] text-fg-subtle">Offline</p>
-									</div>
-								</div>
-
-								<button
-									type="button"
-									class={launcherButton({ variant: "danger", size: "iconSm", class: "opacity-0 group-hover:opacity-100 focus-visible:opacity-100" })}
-									title={uiText("mods.remove")}
-									aria-label={`${uiText("mods.remove")} ${friend.username}`}
-									onclick={() => (pendingRemoval = friend)}
-								>
-									<Trash2 class="w-3.5 h-3.5" />
-								</button>
-							</div>
-						{/each}
-					</div>
-				{/if}
-			</div>
-
-			<div>
-				<button
-					type="button"
-					onclick={() => pendingExpanded = !pendingExpanded}
-					class={launcherButton({ variant: "ghost", size: "sm", class: "w-full flex items-center justify-between" })}
-				>
-					<span>{uiText("ui.a014831dc18dac9d")} {pendingFriends.length}</span>
-					<ChevronDown class="w-3.5 h-3.5 text-fg/40 transition-transform {pendingExpanded ? 'rotate-180' : ''}" />
-				</button>
-
-				{#if pendingExpanded}
-					<div class="space-y-1.5 pt-1 pb-1" in:fade={{ duration: 140 }}>
-						{#if pendingFriends.length === 0}
-							<p class="text-[11px] text-fg/30 py-1">{uiText("ui.b734de335f008912")}</p>
-						{:else}
-							{#each pendingFriends as friend (friend.id)}
-								<div class="flex items-center justify-between p-2 rounded-xl bg-fg/[0.04] border border-fg/10 hover:border-fg/20 transition-colors">
-									<div class="flex items-center gap-2 min-w-0">
-										<button type="button" class="shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-brand-400" aria-label={`${uiText('publicProfile.view')}: ${friend.username}`} onclick={() => publicProfile.show(friend)}><MinecraftAvatar onVisibility={visible => friendsState.profileVisibility(friend.id,visible)} username={friend.username} avatarUrl={friend.avatarUrl} profileStyle={friend.profileStyle} status={friend.status} activity={friend.activity} lastSeen={friend.lastSeen} class="h-7 w-7" /></button>
-										<div class="min-w-0">
-											<span class="text-xs font-bold text-fg truncate block">{friendDisplayName(friend)}</span><AccountBadges plan={friend.membership?.plan} role={friend.role} tags={friend.tags} />
-											<span class="text-[10px] text-amber-400 font-medium block">{uiText("ui.0b52c68ee6ed1831")}</span>
-										</div>
-									</div>
-
-									<div class="flex items-center gap-1.5 shrink-0">
-										<button
-											type="button"
-											onclick={() => acceptFriend(friend)}
-											class={launcherButton({ variant: "secondary", size: "icon", class: "" })}
-											title={uiText("ui.3d72d4eb181a7ae6")}
-										>
-											<Check class="w-3 h-3" />
-										</button>
-										<button
-											type="button"
-											onclick={() => declineFriend(friend)}
-											class={launcherButton({ variant: "danger", size: "icon", class: "" })}
-											title={uiText("ui.0a5237265ae1a5f5")}
-										>
-											<X class="w-3 h-3" />
-										</button>
-									</div>
-								</div>
-							{/each}
-						{/if}
-					</div>
-				{/if}
-			</div>
-		</div>
-	</div>
-
-	<div class="flex flex-col gap-2.5 flex-1 min-h-0 border-t border-fg/[0.08] pt-3">
-		<div class="flex items-center justify-between shrink-0 px-0.5">
-			<span class="text-[11px] font-bold uppercase tracking-wider text-fg-muted">{uiText("ui.100608abed5cd87f")}</span>
-			<a href="/news" class="text-[11px] font-semibold text-brand-400 transition-colors hover:text-brand-300">{uiText("ui.6240cde90c92ce1c")}</a>
-		</div>
-
-		<div class="space-y-2 flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5 pb-1">
-			{#each newsState.items.slice(0, 6) as item (item.id)}
-				<a
-					href="/news"
-					class="group flex items-center gap-3 rounded-xl border border-fg/[0.08] bg-fg/[0.03] p-2.5 transition-colors hover:border-brand-400/40 hover:bg-fg/[0.06] cursor-pointer"
-				>
-					<div class="h-12 w-14 shrink-0 overflow-hidden rounded-lg border border-fg/10 bg-bg-subtle">
-						<img loading="lazy" decoding="async" src={item.image} alt={item.title} class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
-					</div>
-					<div class="min-w-0 flex-1 space-y-0.5">
-						<div class="flex items-center justify-between gap-2">
-							<span class="truncate text-[9.5px] font-bold uppercase tracking-wider text-brand-400">{item.category}</span>
-							<span class="shrink-0 font-mono text-[9.5px] text-fg-subtle">{new Date(`${item.date}T12:00:00Z`).toLocaleDateString(currentUiLocale(), { timeZone: "UTC" })}</span>
-						</div>
-						<p class="truncate text-xs font-bold text-fg transition-colors group-hover:text-brand-300">{item.title}</p>
-						<p class="truncate text-[10.5px] text-fg-muted">{item.summary}</p>
-					</div>
+		<div class="flex min-h-0 flex-1 flex-col gap-3 border-t border-border px-3 py-4">
+			<div class="flex shrink-0 items-center justify-between px-0.5">
+				<span class="text-[13px] font-semibold text-fg">{uiText("rightSidebar.newsTitle")}</span>
+				<a href="/news" class="-mr-2 inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-fg-muted transition-colors hover:bg-fg/[0.05] hover:text-brand-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70">
+					<span>{uiText("rightSidebar.viewAll")}</span>
+					<ExternalLink class="h-3 w-3" />
 				</a>
-			{/each}
+			</div>
+
+			<div class="space-y-1 pb-2">
+				{#if newsState.items.length === 0}
+					<p class="px-2 py-3 text-xs leading-relaxed text-fg-muted">{uiText("news.noFeedsError")}</p>
+				{/if}
+				{#each newsState.items.slice(0, 10) as item, idx (item.id)}
+					{#if idx === 0}
+						<a href="/news" class="rail-item rail-lift group block overflow-hidden rounded-xl border border-border bg-bg hover:border-brand-500/40" style="--rail-i:0">
+							<div class="relative h-36 w-full overflow-hidden border-b border-border bg-bg-subtle">
+								<img loading="lazy" decoding="async" src={item.image} alt={item.title} class="rail-news-img h-full w-full object-cover" />
+								<span class="absolute right-2 top-2 rounded-full bg-bg-overlay/85 px-2 py-0.5 font-mono text-[10px] font-medium text-fg">
+									{new Date(`${item.date}T12:00:00Z`).toLocaleDateString(currentUiLocale(), { timeZone: "UTC" })}
+								</span>
+							</div>
+							<div class="space-y-1.5 px-3.5 pb-3.5 pt-3">
+								<p class="line-clamp-2 text-sm font-semibold leading-snug text-fg transition-colors group-hover:text-brand-400">{item.title}</p>
+								<p class="line-clamp-2 text-xs leading-relaxed text-fg-muted">{item.summary}</p>
+							</div>
+						</a>
+					{:else}
+						<a href="/news" class="rail-item rail-lift group flex items-center gap-3 rounded-xl border border-transparent p-2 hover:border-border hover:bg-fg/[0.03]" style="--rail-i:{Math.min(idx, 8)}">
+							<div class="h-14 w-20 shrink-0 overflow-hidden rounded-lg border border-border bg-bg-subtle">
+								<img loading="lazy" decoding="async" src={item.image} alt={item.title} class="rail-news-img h-full w-full object-cover" />
+							</div>
+							<div class="min-w-0 flex-1 space-y-0.5">
+								<p class="line-clamp-2 text-[13px] font-medium leading-snug text-fg transition-colors group-hover:text-brand-400">{item.title}</p>
+								<span class="block font-mono text-[10px] text-fg-subtle">
+									{new Date(`${item.date}T12:00:00Z`).toLocaleDateString(currentUiLocale(), { timeZone: "UTC" })}
+								</span>
+							</div>
+						</a>
+					{/if}
+				{/each}
+			</div>
 		</div>
 	</div>
-
 	{/if}
 </aside>
 
-<Modal isOpen={!!pendingRemoval} onClose={() => (pendingRemoval = null)} title="Remover amigo">
+<Modal isOpen={!!pendingRemoval} onClose={() => (pendingRemoval = null)} title={uiText("rightSidebar.removeFriendTitle")}>
 	{#if pendingRemoval}
 		<div class="space-y-4">
-			<p class="text-xs leading-relaxed text-fg-muted">
-				Tem certeza que deseja remover <strong class="text-fg">{pendingRemoval.username}</strong> da sua lista de amigos?
+			<p class="text-[13px] leading-relaxed text-fg-muted">
+				{uiText("rightSidebar.removeFriendConfirmBefore")}<strong class="text-fg">{pendingRemoval.username}</strong>{uiText("rightSidebar.removeFriendConfirmAfter")}
 			</p>
 			<div class="flex justify-end gap-2">
-				<button type="button" class={launcherButton({ variant: "secondary", size: "sm" })} onclick={() => (pendingRemoval = null)}>
+				<button type="button" class={launcherButton({ variant: "secondary", size: "lg" })} onclick={() => (pendingRemoval = null)}>
 					{uiText("common.cancel")}
 				</button>
 				<button
 					type="button"
-					class={launcherButton({ variant: "danger", size: "sm" })}
+					class={launcherButton({ variant: "danger", size: "lg" })}
 					onclick={async () => {
 						const target = pendingRemoval;
 						pendingRemoval = null;
 						if (target) await removeFriend(target.id, target.username);
 					}}
 				>
-					Remover
+					{uiText("rightSidebar.remove")}
 				</button>
 			</div>
 		</div>
 	{/if}
 </Modal>
+
+<style>
+	.rail-item {
+		animation: rail-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+		animation-delay: calc(var(--rail-i, 0) * 28ms);
+	}
+	@keyframes rail-in {
+		from { opacity: 0; translate: 0 6px; }
+		to { opacity: 1; translate: 0 0; }
+	}
+	.rail-lift {
+		transition: background-color 160ms ease, border-color 160ms ease, box-shadow 200ms ease, translate 200ms cubic-bezier(0.16, 1, 0.3, 1);
+	}
+	.rail-lift:hover {
+		translate: 0 -1px;
+		box-shadow: 0 10px 24px -14px rgb(0 0 0 / 0.55);
+	}
+	.rail-news-img { transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1); }
+	:global(.group:hover) .rail-news-img { transform: scale(1.04); }
+	.rail-pop { animation: rail-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+	:global(html.no-ui-motion) .rail-item,
+	:global(html.no-anim) .rail-item,
+	:global(html.no-ui-motion) .rail-pop,
+	:global(html.no-anim) .rail-pop { animation: none; }
+	:global(html.no-ui-motion) .rail-lift,
+	:global(html.no-anim) .rail-lift,
+	:global(html.no-ui-motion) .rail-news-img,
+	:global(html.no-anim) .rail-news-img { transition: none; translate: none; transform: none; }
+	@media (prefers-reduced-motion: reduce) {
+		:global(html:not(.force-ui-motion)) .rail-item,
+		:global(html:not(.force-ui-motion)) .rail-pop { animation: none; }
+		:global(html:not(.force-ui-motion)) .rail-lift,
+		:global(html:not(.force-ui-motion)) .rail-news-img { transition: none; translate: none; transform: none; }
+	}
+</style>

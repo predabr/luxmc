@@ -62,14 +62,15 @@ fn benign_markers_exercise_critical_launch_gate() {
 }
 
 #[test]
-fn invalid_and_oversized_classes_cannot_pass_as_clean() {
+fn invalid_and_oversized_classes_are_reported_without_blocking_launch() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("invalid.jar"), b"not an archive").unwrap();
     jar(&root.path().join("oversized.jar"), "Example.class", &vec![b'x'; MAX_CLASS_BYTES as usize + 1]);
     let result = scan_mods_directory(root.path());
     assert_eq!(result.threats.len(), 2);
-    assert!(enforce_scan(&result).is_err());
-    assert!(result.threats.iter().all(|threat| threat.threat_type == "Verificação incompleta"));
+    assert!(enforce_scan(&result).is_ok());
+    assert!(result.threats.iter().all(|threat| threat.code == "scan_incomplete"));
+    assert!(result.threats.iter().all(|threat| threat.severity == "warning"));
 }
 
 #[test]

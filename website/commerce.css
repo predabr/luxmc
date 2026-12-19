@@ -78,3 +78,5 @@ body[data-commerce=plans] :focus-visible { outline:2px solid rgb(var(--brand-400
 .service-receipt > p { font-size:12px; line-height:1.7; }
 @media(max-width:540px) { .pix-payment-grid { grid-template-columns:1fr; gap:14px; } .pix-qr-frame { width:min(240px,100%); justify-self:center; } .pix-total { font-size:28px; } .payment-steps { gap:7px; } .payment-steps li { flex-direction:column; text-align:center; font-size:9px; } .checkout-dialog .order-card { padding:16px; } .service-receipt { margin:20px auto; padding:24px; } }
 @media print { body { background:White; color:Black; } .service-receipt { width:100%; margin:0; padding:20px; border:0; background:White; color:Black; } .service-receipt :is(dt,.receipt-total,.eyebrow,p) { color:Black; } .service-receipt a,.receipt-print { display:none; } }
+body[data-commerce="owner"] { -webkit-user-select:none; user-select:none; }
+@media print { body[data-commerce="owner"] { display:none; } }

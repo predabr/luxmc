@@ -1,14 +1,70 @@
 import type { SkinViewer } from "skinview3d";
 import type { Mesh, MeshStandardMaterial, Texture } from "three";
-import { authResolveTexture } from "$lib/api/auth";
+import { get as idbGet, set as idbSet, del as idbDel, keys as idbKeys } from "idb-keyval";
+import { authResolveTexture, invalidateTextureCache } from "$lib/api/auth";
 import { loadTextureImage, textureCanvas, inferSkinModelType, classifyTexture } from "$lib/utils/textureImage";
 
-const PORTAL_APPEARANCE_BASE = "https://luxmc-r92.pages.dev/api/appearance";
+const PORTAL_APPEARANCE_BASE = "https://luxmc-official-3.sldz.shop/api/appearance";
+const IDB_RENDER_PREFIX = "luxmc_c3d_v8:";
+const IDB_RENDER_TTL_MS = 5 * 60 * 1000;
 
-const renderCache = new Map<string, string>();
+const renderCache = new Map<string, { at: number; dataUrl: string }>();
 const inFlight = new Map<string, Promise<string>>();
-const skinDataCache = new Map<string, { at: number; dataUrl: string; slim?: boolean }>();
-const skinDataInFlight = new Map<string, Promise<{ dataUrl: string; slim?: boolean }>>();
+const skinDataCache = new Map<string, { at: number; dataUrl: string; slim?: boolean; headDataUrl?: string; capeUrl?: string }>();
+const skinDataInFlight = new Map<string, Promise<{ dataUrl: string; slim?: boolean; headDataUrl?: string; capeUrl?: string }>>();
+
+export function invalidatePlayerSkinCache(username?: string): void {
+	if (!username) {
+		renderCache.clear();
+		skinDataCache.clear();
+		invalidateTextureCache();
+		void idbKeys()
+			.then((allKeys) => {
+				for (const k of allKeys) {
+					if (typeof k === "string" && k.startsWith(IDB_RENDER_PREFIX)) void idbDel(k).catch(() => {});
+				}
+			})
+			.catch(() => {});
+	} else {
+		const target = username.trim().toLowerCase();
+		for (const key of renderCache.keys()) {
+			if (key.includes(`|${target}|`)) renderCache.delete(key);
+		}
+		for (const key of skinDataCache.keys()) {
+			if (key.startsWith(`${target}|`)) skinDataCache.delete(key);
+		}
+		void idbKeys()
+			.then((allKeys) => {
+				for (const k of allKeys) {
+					if (typeof k === "string" && k.startsWith(IDB_RENDER_PREFIX) && k.includes(`|${target}|`)) {
+						void idbDel(k).catch(() => {});
+					}
+				}
+			})
+			.catch(() => {});
+		invalidateTextureCache(target);
+	}
+	if (typeof window !== "undefined") {
+		window.dispatchEvent(new CustomEvent("luxmc-skin-updated", { detail: { username: username?.trim() || "" } }));
+	}
+}
+
+function extractSkinHeadDataUrl(skinCanvas: HTMLCanvasElement): string | undefined {
+	try {
+		const scale = skinCanvas.width / 64;
+		const head = document.createElement("canvas");
+		head.width = 64;
+		head.height = 64;
+		const ctx = head.getContext("2d");
+		if (!ctx) return undefined;
+		ctx.imageSmoothingEnabled = false;
+		ctx.drawImage(skinCanvas, 8 * scale, 8 * scale, 8 * scale, 8 * scale, 0, 0, 64, 64);
+		ctx.drawImage(skinCanvas, 40 * scale, 8 * scale, 8 * scale, 8 * scale, 0, 0, 64, 64);
+		return head.toDataURL("image/png");
+	} catch {
+		return undefined;
+	}
+}
 let sharedViewer: SkinViewer | null = null;
 let sharedCanvas: HTMLCanvasElement | null = null;
 let queue: Promise<unknown> = Promise.resolve();
@@ -17,6 +73,11 @@ let defaultSteveSignature = "";
 function applyStudioSkinMaterial(objectRoot: SkinViewer["playerObject"]["skin"]) {
 	const texture = objectRoot.map as unknown as Texture | null;
 	if (!texture) return;
+	// NearestFilter (1003) keeps Minecraft pixels razor-sharp at any avatar size.
+	(texture as unknown as { magFilter: number; minFilter: number }).magFilter = 1003;
+	(texture as unknown as { magFilter: number; minFilter: number }).minFilter = 1003;
+	texture.generateMipmaps = false;
+	texture.anisotropy = 1;
 	texture.colorSpace = "srgb";
 	texture.needsUpdate = true;
 	objectRoot.traverse((object) => {
@@ -25,41 +86,124 @@ function applyStudioSkinMaterial(objectRoot: SkinViewer["playerObject"]["skin"])
 		for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
 			const skinMaterial = material as MeshStandardMaterial;
 			if (skinMaterial.type !== "MeshStandardMaterial" || skinMaterial.map !== texture) continue;
-			skinMaterial.color.setRGB(0.26, 0.28, 0.34);
+			// Linux WebKitGTK renders MeshStandardMaterial black without emissiveMap;
+			// balanced emissiveMap + muted diffuse keeps colors true on both Linux and Windows.
+			skinMaterial.color.setRGB(0.22, 0.24, 0.28);
 			skinMaterial.emissive.setRGB(1, 1, 1);
 			skinMaterial.emissiveMap = texture;
-			skinMaterial.emissiveIntensity = 0.96;
-			skinMaterial.roughness = 0.82;
-			skinMaterial.metalness = 0.08;
+			skinMaterial.emissiveIntensity = 0.88;
+			skinMaterial.roughness = 0.92;
+			skinMaterial.metalness = 0.0;
 			skinMaterial.toneMapped = false;
-			skinMaterial.depthWrite = !skinMaterial.transparent;
-			if (skinMaterial.transparent) skinMaterial.alphaTest = 0.01;
+			if (skinMaterial.transparent) {
+				skinMaterial.alphaTest = 0.5;
+				skinMaterial.depthWrite = true;
+			} else {
+				skinMaterial.depthWrite = true;
+			}
 			skinMaterial.needsUpdate = true;
 		}
 	});
 }
 
-async function ensureSharedViewer(): Promise<SkinViewer> {
-	if (sharedViewer && !sharedViewer.disposed) return sharedViewer;
-	const mod = await import("skinview3d");
-	if (!sharedCanvas) {
-		sharedCanvas = document.createElement("canvas");
-		sharedCanvas.width = 180;
-		sharedCanvas.height = 240;
+function hasVisiblePixels(source: HTMLCanvasElement): boolean {
+	try {
+		const probe = document.createElement("canvas");
+		probe.width = 24;
+		probe.height = 32;
+		const ctx = probe.getContext("2d", { willReadFrequently: true });
+		if (!ctx) return true;
+		ctx.drawImage(source, 0, 0, 24, 32);
+		const data = ctx.getImageData(0, 0, 24, 32).data;
+		for (let i = 3; i < data.length; i += 4) {
+			if (data[i] > 16) return true;
+		}
+		return false;
+	} catch {
+		return true;
 	}
+}
+
+function renderFallbackBody2D(img: HTMLImageElement, slim: boolean): string {
+	const canvas = document.createElement("canvas");
+	const px = 8;
+	canvas.width = 16 * px;
+	canvas.height = 32 * px;
+	const ctx = canvas.getContext("2d");
+	if (!ctx) return "";
+	ctx.imageSmoothingEnabled = false;
+	const armWidth = slim ? 3 : 4;
+	const isModern = img.naturalHeight === img.naturalWidth;
+	const scale = img.naturalWidth / 64;
+	const draw = (sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number) =>
+		ctx.drawImage(img, sx * scale, sy * scale, sw * scale, sh * scale, dx * px, dy * px, dw * px, dh * px);
+	draw(8, 8, 8, 8, 4, 0, 8, 8);
+	draw(40, 8, 8, 8, 4, 0, 8, 8);
+	draw(20, 20, 8, 12, 4, 8, 8, 12);
+	if (isModern) draw(20, 36, 8, 12, 4, 8, 8, 12);
+	const rightArmX = slim ? 1 : 0;
+	draw(44, 20, 4, 12, rightArmX, 8, armWidth, 12);
+	if (isModern) draw(44, 36, 4, 12, rightArmX, 8, armWidth, 12);
+	const leftArmX = 12;
+	if (isModern) {
+		draw(36, 52, 4, 12, leftArmX, 8, armWidth, 12);
+		draw(52, 52, 4, 12, leftArmX, 8, armWidth, 12);
+	} else {
+		ctx.save();
+		ctx.scale(-1, 1);
+		draw(44, 20, 4, 12, -(leftArmX + armWidth), 8, armWidth, 12);
+		ctx.restore();
+	}
+	draw(4, 20, 4, 12, 4, 20, 4, 12);
+	if (isModern) {
+		draw(4, 36, 4, 12, 4, 20, 4, 12);
+		draw(20, 52, 4, 12, 8, 20, 4, 12);
+		draw(4, 52, 4, 12, 8, 20, 4, 12);
+	} else {
+		ctx.save();
+		ctx.scale(-1, 1);
+		draw(4, 20, 4, 12, -12, 20, 4, 12);
+		ctx.restore();
+	}
+	return canvas.toDataURL("image/png");
+}
+
+function resetSharedViewer() {
+	if (sharedViewer) {
+		try { sharedViewer.dispose(); } catch {}
+		sharedViewer = null;
+	}
+	sharedCanvas = null;
+}
+
+async function ensureSharedViewer(): Promise<SkinViewer> {
+	if (sharedViewer && !sharedViewer.disposed) {
+		try {
+			if (!sharedViewer.renderer.getContext().isContextLost()) {
+				return sharedViewer;
+			}
+		} catch {}
+		resetSharedViewer();
+	}
+	const mod = await import("skinview3d");
+	sharedCanvas = document.createElement("canvas");
+	sharedCanvas.width = 240;
+	sharedCanvas.height = 320;
 	const viewer = new mod.SkinViewer({
 		canvas: sharedCanvas,
-		width: 180,
-		height: 240,
+		width: 240,
+		height: 320,
 		renderPaused: true,
 		preserveDrawingBuffer: true,
 		pixelRatio: 2,
 		enableControls: false
 	});
-	viewer.controls.dispose();
+	try { viewer.controls?.dispose(); } catch {}
+	try { viewer.composer?.dispose(); } catch {}
 	viewer.renderer.setClearColor(0, 0);
-	viewer.cameraLight.intensity = 1.25;
-	viewer.globalLight.intensity = 1.5;
+	viewer.renderer.shadowMap.enabled = false;
+	viewer.cameraLight.intensity = 0.45;
+	viewer.globalLight.intensity = 0.75;
 	viewer.fov = 40;
 	viewer.zoom = 1;
 	viewer.camera.position.set(0, 0.5, 47);
@@ -109,7 +253,7 @@ function shortKey(value?: string | null): string {
 	return `${value.length}:${(hash >>> 0).toString(16)}`;
 }
 
-function storeSkinCache(key: string, entry: { dataUrl: string; slim?: boolean }) {
+function storeSkinCache(key: string, entry: { dataUrl: string; slim?: boolean; headDataUrl?: string; capeUrl?: string }) {
 	if (skinDataCache.size >= 160) {
 		const oldest = skinDataCache.keys().next().value;
 		if (oldest) skinDataCache.delete(oldest);
@@ -117,37 +261,83 @@ function storeSkinCache(key: string, entry: { dataUrl: string; slim?: boolean })
 	skinDataCache.set(key, { at: Date.now(), ...entry });
 }
 
+async function fetchPortalCape(username: string, parentSignal: AbortSignal): Promise<string | undefined> {
+	const bucket = Math.floor(Date.now() / 15000);
+	const url = `${PORTAL_APPEARANCE_BASE}/${encodeURIComponent(username)}?asset=cape&_t=${bucket}`;
+	const timeoutCtrl = new AbortController();
+	const onParentAbort = () => timeoutCtrl.abort();
+	parentSignal.addEventListener("abort", onParentAbort, { once: true });
+	const timer = setTimeout(() => timeoutCtrl.abort(), 3500);
+	try {
+		const res = await fetch(url, { method: "GET", mode: "cors", cache: "no-store", signal: timeoutCtrl.signal });
+		if (res.ok) {
+			const buffer = await res.arrayBuffer();
+			if (buffer.byteLength && buffer.byteLength <= 1024 * 1024) {
+				const bytes = new Uint8Array(buffer);
+				if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50) {
+					return bytesToBase64DataUrl(bytes);
+				}
+			}
+		}
+	} catch {
+	} finally {
+		clearTimeout(timer);
+		parentSignal.removeEventListener("abort", onParentAbort);
+	}
+	return undefined;
+}
+
 async function fetchPortalAppearance(
 	username: string,
 	parentSignal: AbortSignal
-): Promise<{ dataUrl: string; slim?: boolean } | null> {
+): Promise<{ dataUrl: string; slim?: boolean; headDataUrl?: string; capeUrl?: string } | null> {
+	const bucket = Math.floor(Date.now() / 15000);
+	const url = `${PORTAL_APPEARANCE_BASE}/${encodeURIComponent(username)}?asset=skin&_t=${bucket}`;
 	const timeoutCtrl = new AbortController();
 	const onParentAbort = () => timeoutCtrl.abort();
 	parentSignal.addEventListener("abort", onParentAbort, { once: true });
 	const timer = setTimeout(() => timeoutCtrl.abort(), 4500);
 	try {
-		const res = await fetch(`${PORTAL_APPEARANCE_BASE}/${encodeURIComponent(username)}?asset=skin`, {
+		const res = await fetch(url, {
 			method: "GET",
 			mode: "cors",
+			cache: "no-store",
 			signal: timeoutCtrl.signal
 		});
-		if (!res.ok) return null;
-		const modelHeader = res.headers.get("X-Luxmc-Model");
-		const buffer = await res.arrayBuffer();
-		if (!buffer.byteLength || buffer.byteLength > 2 * 1024 * 1024) return null;
-		const bytes = new Uint8Array(buffer);
-		if (bytes.length < 8 || bytes[0] !== 0x89 || bytes[1] !== 0x50) return null;
-		const dataUrl = bytesToBase64DataUrl(bytes);
-		const img = await loadTextureImage(dataUrl, timeoutCtrl.signal, 3500);
-		if (classifyTexture(textureCanvas(img)) !== "skin") return null;
-		const slim = modelHeader === "slim" ? true : modelHeader === "classic" ? false : undefined;
-		return { dataUrl, slim };
+		if (res.ok) {
+			const modelHeader = res.headers.get("X-Luxmc-Model");
+			const buffer = await res.arrayBuffer();
+			if (buffer.byteLength && buffer.byteLength <= 2 * 1024 * 1024) {
+				const bytes = new Uint8Array(buffer);
+				if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50) {
+					const dataUrl = bytesToBase64DataUrl(bytes);
+					const img = await loadTextureImage(dataUrl, timeoutCtrl.signal, 3500);
+					const canvas = textureCanvas(img);
+					if (classifyTexture(canvas) === "skin") {
+						const slim = modelHeader === "slim" ? true : modelHeader === "classic" ? false : inferSkinModelType(canvas) === "alex";
+						return { dataUrl, slim, headDataUrl: extractSkinHeadDataUrl(canvas) };
+					}
+				}
+			}
+		}
 	} catch {
-		return null;
 	} finally {
 		clearTimeout(timer);
 		parentSignal.removeEventListener("abort", onParentAbort);
 	}
+
+	try {
+		const resolved = await authResolveTexture(url);
+		if (resolved) {
+			const img = await loadTextureImage(resolved, parentSignal, 4000);
+			const canvas = textureCanvas(img);
+			if (classifyTexture(canvas) === "skin") {
+				const slim = inferSkinModelType(canvas) === "alex";
+				return { dataUrl: canvas.toDataURL("image/png"), slim, headDataUrl: extractSkinHeadDataUrl(canvas) };
+			}
+		}
+	} catch {}
+	return null;
 }
 
 async function buildAvatarCompositedSkin(
@@ -222,19 +412,19 @@ export async function resolveRemotePlayerSkin(
 	username: string,
 	explicitSkinUrl?: string | null,
 	avatarUrl?: string | null
-): Promise<{ dataUrl: string; slim?: boolean }> {
+): Promise<{ dataUrl: string; slim?: boolean; headDataUrl?: string; capeUrl?: string }> {
 	const avatarKey = shortKey(avatarUrl);
 	const skinKey = shortKey(explicitSkinUrl);
 	const cacheKey = `${username.toLowerCase()}|${skinKey}|${avatarKey}`;
 	const cached = skinDataCache.get(cacheKey);
-	const ttl = cached?.dataUrl === "/steve.png" ? 90000 : 180000;
+	const ttl = cached?.dataUrl === "/steve.png" ? 20000 : 30000;
 	if (cached && Date.now() - cached.at < ttl) {
-		return { dataUrl: cached.dataUrl, slim: cached.slim };
+		return { dataUrl: cached.dataUrl, slim: cached.slim, headDataUrl: cached.headDataUrl, capeUrl: cached.capeUrl };
 	}
 	const inflight = skinDataInFlight.get(cacheKey);
 	if (inflight) return inflight;
 
-	const task = (async (): Promise<{ dataUrl: string; slim?: boolean }> => {
+	const task = (async (): Promise<{ dataUrl: string; slim?: boolean; headDataUrl?: string; capeUrl?: string }> => {
 		const controller = new AbortController();
 		if (explicitSkinUrl) {
 			try {
@@ -245,7 +435,7 @@ export async function resolveRemotePlayerSkin(
 				const canvas = textureCanvas(img);
 				if (classifyTexture(canvas) === "skin") {
 					const slim = inferSkinModelType(canvas) === "alex";
-					const result = { dataUrl: canvas.toDataURL("image/png"), slim };
+					const result = { dataUrl: canvas.toDataURL("image/png"), slim, headDataUrl: extractSkinHeadDataUrl(canvas) };
 					storeSkinCache(cacheKey, result);
 					return result;
 				}
@@ -253,15 +443,20 @@ export async function resolveRemotePlayerSkin(
 		}
 
 		if (username && /^[A-Za-z0-9_]{3,16}$/.test(username)) {
-			const portalSkin = await fetchPortalAppearance(username, controller.signal);
+			const [portalSkin, portalCape] = await Promise.all([
+				fetchPortalAppearance(username, controller.signal),
+				fetchPortalCape(username, controller.signal)
+			]);
 			if (portalSkin) {
-				storeSkinCache(cacheKey, portalSkin);
-				return portalSkin;
+				const withCape = portalCape ? { ...portalSkin, capeUrl: portalCape } : portalSkin;
+				storeSkinCache(cacheKey, withCape);
+				return withCape;
 			}
 
 			const encoded = encodeURIComponent(username);
 			const steveSig = avatarUrl ? await getSteveFaceSignature(controller.signal) : "";
 			for (const remoteUrl of [
+				`https://mc-heads.net/skin/${encoded}`,
 				`https://mineskin.eu/skin/${encoded}`,
 				`https://minotar.net/skin/${encoded}`
 			]) {
@@ -274,13 +469,13 @@ export async function resolveRemotePlayerSkin(
 						if (avatarUrl && steveSig && sig === steveSig) {
 							const composited = await buildAvatarCompositedSkin(avatarUrl, img, controller.signal);
 							if (composited) {
-								const result = { dataUrl: composited, slim: false };
+								const result = { dataUrl: composited, slim: false, capeUrl: portalCape };
 								storeSkinCache(cacheKey, result);
 								return result;
 							}
 						}
 						const slim = inferSkinModelType(canvas) === "alex";
-						const result = { dataUrl: canvas.toDataURL("image/png"), slim };
+						const result = { dataUrl: canvas.toDataURL("image/png"), slim, headDataUrl: extractSkinHeadDataUrl(canvas), capeUrl: portalCape };
 						storeSkinCache(cacheKey, result);
 						return result;
 					}
@@ -320,13 +515,20 @@ export function renderCharacter3D(
 ): Promise<string> {
 	const avatarKey = shortKey(avatarUrl);
 	const skinKey = shortKey(explicitSkinUrl);
-	const key = `v9|${username.toLowerCase()}|${skinKey}|${slim === undefined ? "auto" : slim ? "slim" : "classic"}|${avatarKey}`;
+	const key = `v15|${username.toLowerCase()}|${skinKey}|${slim === undefined ? "auto" : slim ? "slim" : "classic"}|${avatarKey}`;
 	const cached = renderCache.get(key);
-	if (cached) return Promise.resolve(cached);
+	if (cached && Date.now() - cached.at < 30000) return Promise.resolve(cached.dataUrl);
 	const existing = inFlight.get(key);
 	if (existing) return existing;
 
 	const task: Promise<string> = (async (): Promise<string> => {
+		try {
+			const persisted = await idbGet<{ at: number; dataUrl: string }>(`${IDB_RENDER_PREFIX}${key}`);
+			if (persisted?.dataUrl && Date.now() - persisted.at < IDB_RENDER_TTL_MS) {
+				renderCache.set(key, persisted);
+				return persisted.dataUrl;
+			}
+		} catch {}
 		const controller = new AbortController();
 		const resolved = await resolveRemotePlayerSkin(username, explicitSkinUrl, avatarUrl);
 		const img = await loadTextureImage(resolved.dataUrl, controller.signal, 4000);
@@ -335,26 +537,57 @@ export function renderCharacter3D(
 		const renderStep = queue
 			.catch(() => {})
 			.then(async (): Promise<string> => {
-				const viewer = await ensureSharedViewer();
-				await viewer.loadSkin(img, { model: useSlim ? "slim" : "default" });
-				viewer.playerObject.skin.visible = true;
-				viewer.playerObject.skin.setOuterLayerVisible(true);
-				applyStudioSkinMaterial(viewer.playerObject.skin);
-				viewer.playerWrapper.rotation.set(0, 0.34, 0);
-				viewer.playerObject.rotation.set(0.05, 0, 0);
-				viewer.playerObject.skin.head.rotation.set(-0.04, -0.14, 0);
-				viewer.playerObject.skin.leftArm.rotation.set(0.32, 0, 0.08);
-				viewer.playerObject.skin.rightArm.rotation.set(-0.28, 0, -0.08);
-				viewer.playerObject.skin.leftLeg.rotation.set(-0.24, 0, 0);
-				viewer.playerObject.skin.rightLeg.rotation.set(0.24, 0, 0);
-				viewer.renderer.setRenderTarget(null);
-				viewer.renderer.render(viewer.scene, viewer.camera);
-				const dataUrl = sharedCanvas!.toDataURL("image/png");
-				if (renderCache.size >= 140) {
-					const firstKey = renderCache.keys().next().value;
-					if (firstKey) renderCache.delete(firstKey);
+				const attemptRender = async (): Promise<string> => {
+					const viewer = await ensureSharedViewer();
+					viewer.resetCape();
+					await viewer.loadSkin(img, { model: useSlim ? "slim" : "default" });
+					viewer.playerObject.visible = true;
+					viewer.playerObject.skin.visible = true;
+					viewer.playerObject.skin.setOuterLayerVisible(true);
+					applyStudioSkinMaterial(viewer.playerObject.skin);
+					viewer.playerWrapper.rotation.set(0, 0.34, 0);
+					viewer.playerObject.rotation.set(0.05, 0, 0);
+					viewer.playerObject.skin.head.rotation.set(-0.04, -0.14, 0);
+					viewer.playerObject.skin.leftArm.rotation.set(0.32, 0, 0.08);
+					viewer.playerObject.skin.rightArm.rotation.set(-0.28, 0, -0.08);
+					viewer.playerObject.skin.leftLeg.rotation.set(-0.24, 0, 0);
+					viewer.playerObject.skin.rightLeg.rotation.set(0.24, 0, 0);
+					viewer.camera.updateMatrixWorld();
+					viewer.scene.updateMatrixWorld(true);
+					viewer.renderer.setRenderTarget(null);
+					viewer.renderer.render(viewer.scene, viewer.camera);
+					if (!sharedCanvas || !hasVisiblePixels(sharedCanvas)) {
+						return "";
+					}
+					return sharedCanvas.toDataURL("image/png");
+				};
+
+				let dataUrl = "";
+				try {
+					dataUrl = await attemptRender();
+					if (!dataUrl) {
+						resetSharedViewer();
+						dataUrl = await attemptRender();
+					}
+				} catch {
+					resetSharedViewer();
+					try {
+						dataUrl = await attemptRender();
+					} catch {}
 				}
-				renderCache.set(key, dataUrl);
+
+				if (!dataUrl) {
+					dataUrl = renderFallbackBody2D(img, useSlim);
+				}
+				if (dataUrl) {
+					if (renderCache.size >= 140) {
+						const firstKey = renderCache.keys().next().value;
+						if (firstKey) renderCache.delete(firstKey);
+					}
+					const entry = { at: Date.now(), dataUrl };
+					renderCache.set(key, entry);
+					void idbSet(`${IDB_RENDER_PREFIX}${key}`, entry).catch(() => {});
+				}
 				return dataUrl;
 			});
 		queue = renderStep;

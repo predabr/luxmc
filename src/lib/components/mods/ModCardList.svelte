@@ -1,10 +1,10 @@
 <script lang="ts">
-import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
-	import { Download, Loader2, Check, PackagePlus, Heart, Info } from "lucide-svelte";
+import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation.svelte";
+	import { Download, Loader2, Check, PackagePlus, Heart, Info, RefreshCw, Plus, ExternalLink, Clock, Globe, Monitor, Server } from "lucide-svelte";
 	import LazyImage from "$lib/components/ui/LazyImage.svelte";
 	import { button } from "$lib/components/ui/button";
 	import SourceBadge from "./SourceBadge.svelte";
-	import LoaderBadge from "$lib/components/instances/LoaderBadge.svelte";
+	import LoaderLogo from "./LoaderLogo.svelte";
 	import type { ModSearchResultItem } from "$lib/api";
 	import { catalogReveal } from '$lib/actions/catalogReveal';
 	import { favorites } from '$lib/stores/favorites.svelte';
@@ -14,10 +14,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		item,
 		isInstalling = false,
 		isInstalled = false,
+		updateAvailable = false,
+		isUpdating = false,
 		contentType = "Mod",
 		cardSize = "grid",
+		featured = false,
 		onOpenDetails,
 		onInstall,
+		onUpdate,
 		interactive = false,
 		isDragging = false,
 		onCatalogDragStart,
@@ -29,10 +33,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		item: ModSearchResultItem;
 		isInstalling?: boolean;
 		isInstalled?: boolean;
+		updateAvailable?: boolean;
+		isUpdating?: boolean;
 		contentType?: string;
 		cardSize?: "grid" | "compact" | "large" | "interactive";
+		featured?: boolean;
 		onOpenDetails: (item: ModSearchResultItem) => void;
 		onInstall: (item: ModSearchResultItem) => void;
+		onUpdate?: (item: ModSearchResultItem) => void;
 		interactive?: boolean;
 		isDragging?: boolean;
 		onCatalogDragStart?: (event: DragEvent) => void;
@@ -42,16 +50,66 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		onCatalogReorderKeydown?: (event: KeyboardEvent) => void;
 	} = $props();
 
-	function formatDownloads(n: number): string {
-		if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-		if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-		return n.toString();
+	function formatCount(n: number): string {
+		if (n >= 100_000) return new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 2 }).format(n);
+		return new Intl.NumberFormat(currentUiLocale()).format(n);
 	}
 
-	const loaders = $derived(item.categories.filter(category => ["fabric", "forge", "neoforge", "quilt"].includes(category.toLowerCase())));
+	function formatFollowers(n: number): string {
+		return new Intl.NumberFormat(currentUiLocale()).format(n);
+	}
+
+	const LOADER_IDS = ["fabric", "forge", "neoforge", "quilt"];
+	const LOADER_LABELS: Record<string, string> = { fabric: "Fabric", forge: "Forge", neoforge: "NeoForge", quilt: "Quilt" };
+	const GENERIC_TAGS = ["modpack", "mod", "resourcepack", "resource-pack", "datapack", "data-pack", "shader", "world"];
+	function tagLabel(category: string): string {
+		const translated = uiText(`catalogFilters.categories.${category}`);
+		return translated.startsWith("catalogFilters.") ? category : translated;
+	}
+	const loaders = $derived([...new Set(item.categories.filter(category => LOADER_IDS.includes(category.toLowerCase())))]);
+	const allTagCategories = $derived([...new Set(item.categories.filter(category => !LOADER_IDS.includes(category.toLowerCase()) && !GENERIC_TAGS.includes(category.toLowerCase())))]);
+	const tagCategories = $derived(allTagCategories.slice(0, 3));
+	const hiddenTagCount = $derived(Math.max(0, allTagCategories.length - tagCategories.length) + Math.max(0, loaders.length - 1));
 	const isModpack = $derived(contentType === "Modpack");
 	const isFavorite = $derived(favorites.has(item.source, item.sourceId));
 	const latest = $derived(latestMinecraftVersion(item.versions));
+
+	const envLabel = $derived.by(() => {
+		const client = item.clientSide === "required" || item.clientSide === "optional";
+		const server = item.serverSide === "required" || item.serverSide === "optional";
+		if (client && server) return uiText("catalogFilters.environment.clientAndServer");
+		if (client) return uiText("catalogFilters.environment.client");
+		if (server) return uiText("catalogFilters.environment.server");
+		return null;
+	});
+
+	const envIcon = $derived(item.clientSide && item.serverSide && envLabel === uiText("catalogFilters.environment.clientAndServer") ? Globe : envLabel === uiText("catalogFilters.environment.server") ? Server : Monitor);
+
+	const sourceUrl = $derived.by(() => {
+		if (!item.slug) return null;
+		if (item.source === "modrinth") {
+			const kind: Record<string, string> = { "Modpack": "modpack", "Mod": "mod", "Resource Pack": "resourcepack", "Data Pack": "datapack", "Shader": "shader" };
+			return kind[contentType] ? `https://modrinth.com/${kind[contentType]}/${item.slug}` : null;
+		}
+		if (item.source === "curseforge") {
+			const kind: Record<string, string> = { "Modpack": "modpacks", "Mod": "mc-mods", "Resource Pack": "texture-packs", "Data Pack": "data-packs", "Shader": "shaders", "World": "worlds" };
+			return kind[contentType] ? `https://www.curseforge.com/minecraft/${kind[contentType]}/${item.slug}` : null;
+		}
+		return null;
+	});
+
+	const updatedAgo = $derived.by(() => {
+		if (!item.updatedAt) return null;
+		const then = new Date(item.updatedAt).getTime();
+		if (!Number.isFinite(then)) return null;
+		const seconds = Math.max(0, Math.floor((Date.now() - then) / 1000));
+		const units: Array<[Intl.RelativeTimeFormatUnit, number]> = [["year", 31_536_000], ["month", 2_592_000], ["week", 604_800], ["day", 86_400], ["hour", 3_600], ["minute", 60]];
+		const format = new Intl.RelativeTimeFormat(currentUiLocale(), { numeric: "auto", style: "narrow" });
+		for (const [unit, size] of units) {
+			if (seconds >= size) return format.format(-Math.floor(seconds / size), unit);
+		}
+		return format.format(0, "minute");
+	});
 </script>
 
 <div
@@ -69,75 +127,128 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	ondrop={onCatalogDrop}
 	ondragend={onCatalogDragEnd}
     aria-label={item.title}
-    class="catalog-card catalog-list-card group relative flex h-full items-center gap-3.5 overflow-hidden rounded-md border border-border bg-bg-elevated px-4 {cardSize === 'compact' ? 'py-2.5' : 'py-3'} cursor-pointer transition-[border-color,box-shadow,background-color] duration-150 hover:border-brand-400/40 hover:shadow-elevated {interactive ? 'cursor-grab active:cursor-grabbing' : ''}"
+    data-solid-surface
+	class="catalog-card catalog-list-card group relative flex h-full items-start gap-4 overflow-hidden rounded-xl border border-border bg-bg-elevated px-4 {cardSize === 'compact' ? 'py-2.5' : 'py-3.5'} cursor-pointer transition-[border-color,transform] duration-150 hover:-translate-y-px hover:border-border-strong {interactive ? 'cursor-grab active:cursor-grabbing' : ''}"
 	class:catalog-item-dragging={isDragging}
+	class:catalog-list-featured={featured}
 >
-	<div class="flex shrink-0 items-center gap-2.5">
-		<button
-			type="button"
-			class="relative z-10 grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-sm border border-fg/20 bg-bg-elevated/85 text-fg-muted transition-colors hover:border-danger/45 hover:text-danger"
-			aria-pressed={isFavorite}
-			aria-label={isFavorite ? `Remover dos favoritos: ${item.title}` : `Favoritar: ${item.title}`}
-			onclick={(e) => { e.stopPropagation(); favorites.toggle(item, contentType); }}
-		>
-			<Heart class="h-4 w-4 {isFavorite ? 'fill-danger text-danger' : ''}" />
-		</button>
-		<div class="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-sm border border-fg/12 bg-bg-subtle p-1">
-			{#if item.iconUrl}
-				<LazyImage src={item.iconUrl} alt={item.title} loading="eager" class="h-full w-full object-contain" fallback="/grass_block.png" />
-			{:else}
-				<PackagePlus class="h-6 w-6 text-brand-400" />
+	<div class="relative z-10 flex {cardSize === 'compact' ? 'h-16 w-16' : 'h-24 w-24'} shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-border bg-bg-subtle">
+		{#if item.iconUrl}
+			<LazyImage src={item.iconUrl} alt={item.title} loading="eager" class="h-full w-full object-cover" fallback="/grass_block.png" />
+		{:else}
+			<PackagePlus class="h-7 w-7 text-brand-400" />
+		{/if}
+	</div>
+
+	<div class="relative z-10 min-w-0 flex-1">
+		<div class="flex min-w-0 items-center gap-2">
+			<h3 title={item.title} class="min-w-0 truncate text-base font-semibold tracking-tight text-fg">
+				<span>{item.title}</span>
+			</h3>
+			{#if item.author}<span class="shrink-0 truncate text-xs text-fg-muted">{uiText("catalogDesign.byAuthor", { author: item.author })}</span>{/if}
+			<SourceBadge source={item.source} />
+			{#if sourceUrl}
+				<button
+					type="button"
+					class="relative z-10 grid h-6 w-6 shrink-0 cursor-pointer place-items-center rounded-sm text-fg-subtle transition-colors hover:text-fg"
+					aria-label={`${item.title} — ${item.source}`}
+					title={sourceUrl}
+					onclick={(e) => { e.stopPropagation(); if (sourceUrl) void import("@tauri-apps/plugin-opener").then(m => m.openUrl(sourceUrl!)); }}
+				>
+					<ExternalLink class="h-3.5 w-3.5" />
+				</button>
+			{/if}
+		</div>
+		<p class="mt-0.5 line-clamp-2 text-xs leading-relaxed text-fg-muted">{item.description}</p>
+		{#if envLabel || loaders.length || tagCategories.length || latest}
+			<div class="mt-2.5 flex max-h-[24px] flex-wrap gap-1.5 overflow-hidden">
+				{#if envLabel}
+					{@const EnvIcon = envIcon}
+					<span class="catalog-tag"><EnvIcon class="h-3 w-3 shrink-0" />{envLabel}</span>
+				{/if}
+				{#each tagCategories as category (category)}
+					<span class="catalog-tag">{tagLabel(category)}</span>
+				{/each}
+				{#each loaders.slice(0, 1) as loader (loader)}
+					<span class="catalog-tag"><LoaderLogo {loader} size={12} />{LOADER_LABELS[loader.toLowerCase()] ?? loader}</span>
+				{/each}
+				{#if latest && !loaders.length}
+					<span class="catalog-tag">MC {latest}</span>
+				{/if}
+				{#if hiddenTagCount > 0}
+					<span class="catalog-tag" title={[...allTagCategories.slice(3), ...loaders.slice(1)].join(", ")}>+{hiddenTagCount}</span>
+				{/if}
+			</div>
+		{/if}
+	</div>
+
+	<div class="relative z-10 flex shrink-0 flex-col items-end justify-between gap-2 self-stretch">
+		<div class="flex items-center gap-1.5">
+			<button
+				type="button"
+				class="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-95 text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-danger"
+				aria-pressed={isFavorite}
+				aria-label={isFavorite ? uiText("catalogDesign.unfavorite", { title: item.title }) : uiText("catalogDesign.favorite", { title: item.title })}
+				onclick={(e) => { e.stopPropagation(); favorites.toggle(item, contentType); }}
+			>
+				<Heart class="h-4 w-4 {isFavorite ? 'fill-danger text-danger' : ''}" />
+			</button>
+			<button
+				type="button"
+				class="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-95 text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-fg"
+				onclick={(e) => { e.stopPropagation(); onOpenDetails(item); }}
+				aria-label={uiText("catalogDesign.details", { title: item.title })}
+			>
+				<Info class="h-4 w-4" />
+			</button>
+			{#if updateAvailable && isInstalled}
+				<button type="button" class="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-95 text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-fg" title={uiText("contentInstall.chooseAnotherTarget")} aria-label={uiText("contentInstall.chooseAnotherTarget")} onclick={(e) => { e.stopPropagation(); onInstall(item); }}>
+					<Plus class="h-4 w-4" />
+				</button>
+			{/if}
+			<button
+				type="button"
+				class={button({ variant: updateAvailable ? "primary" : isInstalled ? "secondary" : "brandOutline", size: "xl", class: "catalog-install relative z-10 shrink-0 px-6 text-[15px]" })}
+				onclick={(e) => { e.stopPropagation(); updateAvailable ? onUpdate?.(item) : onInstall(item); }}
+				disabled={isInstalling || isUpdating}
+				aria-busy={isInstalling}
+				aria-label={`${updateAvailable ? uiText("contentInstall.update") : isInstalled ? uiText("contentInstall.chooseAnotherTarget") : uiText("mods.install")}: ${item.title}`}
+			>
+				{#if isInstalling || isUpdating}<Loader2 class="h-5 w-5 animate-spin" />{uiText("ui.f4200333ccfd750e")}{:else if updateAvailable}<RefreshCw class="h-5 w-5" />{uiText("contentInstall.update")}{:else if isInstalled}<Check class="h-5 w-5 text-success" />{uiText("contentInstall.chooseAnotherTarget")}{:else if isModpack}<Plus class="h-5 w-5" />{uiText("catalogDesign.installPack")}{:else}<Plus class="h-5 w-5" />{uiText("mods.install")}{/if}
+			</button>
+		</div>
+		<div class="flex flex-col items-end gap-1 text-xs text-fg-muted">
+			<div class="flex items-center justify-end gap-3">
+				{#if item.downloads > 0}
+					<span class="inline-flex items-center gap-1 tabular-nums" title={uiText("mods.downloads")}><Download class="h-3.5 w-3.5" />{formatCount(item.downloads)}</span>
+				{/if}
+				{#if item.followers != null}
+					<span class="inline-flex items-center gap-1 tabular-nums"><Heart class="h-3.5 w-3.5" />{formatFollowers(item.followers)}</span>
+				{/if}
+			</div>
+			{#if updatedAgo}
+				<span class="inline-flex items-center gap-1" title={item.updatedAt ? new Date(item.updatedAt).toLocaleDateString(currentUiLocale()) : undefined}><Clock class="h-3.5 w-3.5" />{updatedAgo}</span>
 			{/if}
 		</div>
 	</div>
-
-	<div class="min-w-0 flex-1">
-		<div class="flex min-w-0 items-center gap-2">
-			<h3 title={item.title} class="min-w-0 truncate text-[15px] font-bold tracking-tight text-fg group-hover:text-brand-400">
-				<span>{item.title}</span>
-			</h3>
-			<SourceBadge source={item.source} />
-		</div>
-		<p class="mt-0.5 truncate text-xs text-fg-muted">{item.description}</p>
-	</div>
-
-	<div class="relative z-10 flex shrink-0 items-center gap-2.5">
-		<div class="hidden flex-col items-end text-right text-xs md:flex">
-			<span class="inline-flex items-center gap-1 rounded-xs border border-brand-400/25 bg-brand-500/10 px-2 py-0.5 font-mono text-xs font-bold text-brand-300">
-				<Download class="h-3 w-3 text-brand-400" />
-				{formatDownloads(item.downloads)}
-			</span>
-			<span class="mt-1 max-w-44 truncate text-[10px] text-fg-subtle">
-				{item.author || item.slug}{#if latest} · MC {latest}{/if}
-			</span>
-		</div>
-
-		{#if !isModpack && loaders.length}
-			<div class="hidden items-center gap-1 xl:flex">
-				{#each loaders.slice(0, 2) as loader}
-					<LoaderBadge {loader} />
-				{/each}
-			</div>
-		{/if}
-
-		<button
-			type="button"
-			class="grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-sm border border-fg/20 bg-fg/[0.08] text-fg/85 transition-colors hover:border-fg/35 hover:bg-fg/[0.14] hover:text-fg"
-			onclick={(e) => { e.stopPropagation(); onOpenDetails(item); }}
-			aria-label={`Detalhes: ${item.title}`}
-		>
-			<Info class="h-4 w-4" />
-		</button>
-
-		<button
-			type="button"
-			class={button({ variant: isInstalled ? "secondary" : "primary", size: "sm", class: "catalog-install relative z-10 shrink-0" })}
-			onclick={(e) => { e.stopPropagation(); onInstall(item); }}
-			disabled={isInstalling || isInstalled}
-			aria-busy={isInstalling}
-			aria-label={`${isInstalled ? uiText("mods.installed") : uiText("mods.install")}: ${item.title}`}
-		>
-			{#if isInstalling}<Loader2 class="h-3.5 w-3.5 animate-spin" />{uiText("ui.f4200333ccfd750e")}{:else if isInstalled}<Check class="h-3.5 w-3.5 text-success" />{uiText("mods.installed")}{:else if isModpack}<PackagePlus class="h-3.5 w-3.5" />{uiText("catalogDesign.installPack")}{:else}<Download class="h-3.5 w-3.5" />{uiText("mods.install")}{/if}
-		</button>
-	</div>
 </div>
+
+<style>
+	.catalog-tag {
+		display: inline-flex; align-items: center; gap: 5px;
+		padding: 3px 9px; border: 1px solid rgb(var(--border)); border-radius: 999px;
+		background: rgb(var(--bg-subtle)); color: rgb(var(--fg-muted));
+		font-size: 11px; font-weight: 500; line-height: 1.35; white-space: nowrap;
+	}
+	.catalog-list-card { background-color: rgb(var(--bg-elevated)); backdrop-filter: none; }
+	:global(html.has-custom-wallpaper) .catalog-list-card { background-color: rgb(var(--bg-elevated)) !important; backdrop-filter: none !important; }
+	.catalog-list-card :global(.catalog-install.launcher-button--brand-outline) { background-color: color-mix(in srgb, rgb(var(--brand-500)) 12%, rgb(var(--bg-elevated))); }
+	.catalog-list-card :global(.catalog-install.launcher-button--brand-outline:hover) { background-color: color-mix(in srgb, rgb(var(--brand-500)) 20%, rgb(var(--bg-elevated))); }
+	.catalog-list-card :global(.catalog-install.launcher-button--secondary) { background-color: rgb(var(--bg-subtle)); }
+	.catalog-list-card :global(.catalog-install.launcher-button--secondary:hover) { background-color: color-mix(in srgb, rgb(var(--fg)) 8%, rgb(var(--bg-subtle))); }
+	.catalog-list-featured { border-color: rgb(var(--brand-500) / .28); }
+	@media (prefers-reduced-motion: reduce) {
+		.catalog-list-card { transition: none; }
+		.catalog-list-card:hover { transform: none; }
+	}
+</style>

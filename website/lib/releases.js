@@ -19,8 +19,9 @@ function safeAssetUrl(value) {
   }
 }
 async function latestRelease() {
+  const token = globalThis.process?.env?.GITHUB_TOKEN;
   const response = await fetch(`https://api.github.com/repos/${repository}/releases/latest`, {
-    headers: { "User-Agent": "Luxmc-Cloudflare-Pages/4.0.1", Accept: "application/vnd.github+json" },
+    headers: { "User-Agent": "Luxmc-Site/4.1.1", Accept: "application/vnd.github+json", ...token ? { Authorization: `Bearer ${token}` } : {} },
     signal: AbortSignal.timeout(1e4),
     cf: { cacheTtl: 60, cacheEverything: true }
   });

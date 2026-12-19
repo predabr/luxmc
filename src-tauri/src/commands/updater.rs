@@ -1,11 +1,88 @@
 #[cfg(target_os = "linux")]
-use std::path::Path;
-#[cfg(target_os = "linux")]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::Emitter;
 use url::Url;
 
 use crate::error::{AppError, AppResult};
+
+fn schedule_clean_exit(app: tauri::AppHandle) {
+    crate::set_close_to_tray(false);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        app.exit(0);
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        std::process::exit(0);
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn spawn_relaunch_after_exit(target_exe: &Path) -> std::io::Result<()> {
+    use std::process::Stdio;
+    let current_pid = std::process::id().to_string();
+    let target = target_exe.to_string_lossy().into_owned();
+    std::process::Command::new("/bin/sh")
+        .args([
+            "-c",
+            "pid=\"$1\"; bin=\"$2\"; i=0; while kill -0 \"$pid\" 2>/dev/null && [ \"$i\" -lt 150 ]; do sleep 0.1; i=$((i+1)); done; sleep 0.15; exec \"$bin\"",
+            "_",
+            &current_pid,
+            &target,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn resolve_linux_relaunch_exe() -> PathBuf {
+    if let Ok(path) = std::env::current_exe() {
+        let raw = path.to_string_lossy();
+        if let Some(stripped) = raw.strip_suffix(" (deleted)") {
+            return PathBuf::from(stripped);
+        }
+        return path;
+    }
+    PathBuf::from("/usr/bin/luxmc")
+}
+
+#[cfg(target_os = "linux")]
+fn stage_package_for_root_installer(source: &Path) -> AppResult<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let lower = source
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let suffix = if lower.ends_with(".pkg.tar.zst") {
+        ".pkg.tar.zst"
+    } else if lower.ends_with(".deb") {
+        ".deb"
+    } else if lower.ends_with(".rpm") {
+        ".rpm"
+    } else {
+        ""
+    };
+    let staged = std::env::temp_dir().join(format!("luxmc-update-{}{}", uuid::Uuid::new_v4(), suffix));
+    std::fs::copy(source, &staged)?;
+    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o644))?;
+    Ok(staged)
+}
+
+#[cfg(target_os = "linux")]
+fn summarize_installer_output(output: &std::process::Output) -> String {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let raw = if !stderr.trim().is_empty() { stderr } else { stdout };
+    let line = raw
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
+    line.chars().take(220).collect()
+}
 
 pub(super) const MAX_UPDATE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
@@ -200,13 +277,13 @@ fn linux_package_installer(
     match environment {
         "pacman" if package_path.to_ascii_lowercase().ends_with(".pkg.tar.zst") => Ok((
             "pacman",
-            vec!["-U".into(), "--needed".into(), package_path],
-            format!("sudo pacman -U --needed -- {quoted}"),
+            vec!["-U".into(), "--noconfirm".into(), package_path],
+            format!("sudo pacman -U --noconfirm -- {quoted}"),
         )),
         "debian" if package_path.to_ascii_lowercase().ends_with(".deb") => Ok((
             "apt-get",
-            vec!["install".into(), "-y".into(), package_path],
-            format!("sudo apt-get install -y {quoted}"),
+            vec!["install".into(), "-y".into(), "--reinstall".into(), package_path],
+            format!("sudo apt-get install -y --reinstall {quoted}"),
         )),
         "rpm" if package_path.to_ascii_lowercase().ends_with(".rpm") => {
             if Path::new("/usr/bin/dnf").is_file() {
@@ -297,10 +374,19 @@ pub async fn app_perform_update(
             let _ = app.emit("update-progress", UpdateProgress {
                 percent: if total > 0 { ((downloaded as f64 / total as f64) * 100.0).min(99.0) as u32 } else { 0 },
                 transferred: downloaded, total,
-                status: "Baixando e verificando atualização...".into(),
+                status: "Baixando atualização...".into(),
             });
         }
     }).await?;
+    let _ = app.emit(
+        "update-progress",
+        UpdateProgress {
+            percent: 99,
+            transferred: downloaded,
+            total: total_bytes,
+            status: "Verificando assinatura e integridade...".to_string(),
+        },
+    );
     let sums_url = source_url.join("SHA256SUMS").map_err(|e| AppError::InvalidInput(e.to_string()))?;
     let response = client.get(sums_url).send().await?.error_for_status()?;
     if !is_allowed_redirect_url(response.url()) || response.content_length().is_some_and(|n| n > 256 * 1024) { return Err(AppError::InvalidInput("Manifesto de integridade inválido".into())); }
@@ -333,14 +419,15 @@ pub async fn app_perform_update(
             percent: 100,
             transferred: downloaded,
             total: total_bytes,
-            status: "Download verificado. Abrindo instalador...".to_string(),
+            status: "Download verificado. Preparando instalação...".to_string(),
         },
     );
 
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
 
     #[cfg(target_os = "linux")]
     {
+        let app_handle = app.clone();
         let outcome = tokio::task::spawn_blocking(move || -> AppResult<UpdateOutcome> {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(&temp_file_path, std::fs::Permissions::from_mode(0o755));
@@ -348,6 +435,15 @@ pub async fn app_perform_update(
             if let Ok(appimage_path) = std::env::var("APPIMAGE") {
                 let appimage_target = PathBuf::from(&appimage_path);
                 if temp_file_path.to_string_lossy().ends_with(".AppImage") {
+                    let _ = app_handle.emit(
+                        "update-progress",
+                        UpdateProgress {
+                            percent: 100,
+                            transferred: downloaded,
+                            total: total_bytes,
+                            status: "Aplicando atualização e reiniciando Luxmc...".to_string(),
+                        },
+                    );
                     let parent = appimage_target
                         .parent()
                         .ok_or_else(|| AppError::InvalidState("Caminho do AppImage inválido".into()))?;
@@ -369,9 +465,9 @@ pub async fn app_perform_update(
                         target.sync_all()?;
                         std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))?;
                         let old = replace_appimage(&staged, &appimage_target)?;
-                        let launched = std::process::Command::new(&appimage_target).spawn();
+                        let launched = spawn_relaunch_after_exit(&appimage_target);
                         match launched {
-                            Ok(_) => {
+                            Ok(()) => {
                                 if let Some(old) = old {
                                     let _ = std::fs::remove_file(old);
                                 }
@@ -393,7 +489,7 @@ pub async fn app_perform_update(
                         return Err(error);
                     }
                     let _ = std::fs::remove_file(&temp_file_path);
-                    app.exit(0);
+                    schedule_clean_exit(app_handle);
                     return Ok(UpdateOutcome {
                         action: "restarting".into(),
                         terminal_command: None,
@@ -401,29 +497,81 @@ pub async fn app_perform_update(
                 }
             }
 
+            let relaunch_exe = resolve_linux_relaunch_exe();
             let environment = app_update_environment().mode;
-            let (program, arguments, terminal_command) =
-                linux_package_installer(&environment, &temp_file_path)?;
-            match std::process::Command::new("pkexec")
-                .arg(program)
-                .args(&arguments)
-                .spawn()
-            {
-                Ok(mut child) => {
-                    std::thread::spawn(move || {
-                        let _ = child.wait();
-                    });
-                    return Ok(UpdateOutcome {
-                        action: "system-installer".into(),
-                        terminal_command: Some(terminal_command),
+            let (_, _, terminal_command) = linux_package_installer(&environment, &temp_file_path)?;
+            let staged_package = stage_package_for_root_installer(&temp_file_path)?;
+            let (program, arguments, _) = match linux_package_installer(&environment, &staged_package) {
+                Ok(values) => values,
+                Err(error) => {
+                    let _ = std::fs::remove_file(&staged_package);
+                    return Err(error);
+                }
+            };
+
+            let _ = app_handle.emit(
+                "update-progress",
+                UpdateProgress {
+                    percent: 100,
+                    transferred: downloaded,
+                    total: total_bytes,
+                    status: "Solicitando permissão do sistema...".to_string(),
+                },
+            );
+
+            let mut command = std::process::Command::new("pkexec");
+            if program == "apt-get" {
+                command.args(["env", "DEBIAN_FRONTEND=noninteractive", "apt-get"]);
+            } else {
+                command.arg(program);
+            }
+            command.args(&arguments);
+
+            let exec_result = command.output();
+            let _ = std::fs::remove_file(&staged_package);
+
+            match exec_result {
+                Ok(output) if output.status.success() => {
+                    let _ = std::fs::remove_file(&temp_file_path);
+                    let _ = app_handle.emit(
+                        "update-progress",
+                        UpdateProgress {
+                            percent: 100,
+                            transferred: downloaded,
+                            total: total_bytes,
+                            status: "Atualização instalada! Reiniciando Luxmc...".to_string(),
+                        },
+                    );
+                    if let Err(error) = spawn_relaunch_after_exit(&relaunch_exe) {
+                        tracing::warn!(%error, "Falha ao agendar reinício automático do Luxmc");
+                    }
+                    schedule_clean_exit(app_handle);
+                    Ok(UpdateOutcome {
+                        action: "restarting".into(),
+                        terminal_command: None,
                     })
                 }
-                Err(_) => {
-                    return Ok(UpdateOutcome {
-                        action: "terminal".into(),
-                        terminal_command: Some(terminal_command),
-                    })
+                Ok(output) if matches!(output.status.code(), Some(126 | 127)) => Err(
+                    AppError::InvalidState("Autorização cancelada. A atualização não foi aplicada.".into()),
+                ),
+                Ok(output) => {
+                    let code = output.status.code().unwrap_or(-1);
+                    let detail = summarize_installer_output(&output);
+                    Err(AppError::InvalidState(if detail.is_empty() {
+                        format!(
+                            "O instalador do sistema falhou (código {code}). A atualização não foi aplicada."
+                        )
+                    } else {
+                        format!("O instalador do sistema falhou (código {code}): {detail}")
+                    }))
                 }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(UpdateOutcome {
+                    action: "terminal".into(),
+                    terminal_command: Some(terminal_command),
+                }),
+                Err(error) => Err(AppError::Internal(format!(
+                    "Falha ao executar instalador do sistema: {error}"
+                ))),
             }
         })
         .await
@@ -433,17 +581,71 @@ pub async fn app_perform_update(
 
     #[cfg(target_os = "windows")]
     {
+        let _ = app.emit(
+            "update-progress",
+            UpdateProgress {
+                percent: 100,
+                transferred: downloaded,
+                total: total_bytes,
+                status: "Iniciando instalador do Windows...".to_string(),
+            },
+        );
         if temp_file_path
             .to_string_lossy()
             .to_ascii_lowercase()
             .ends_with(".exe")
         {
-            let mut cmd = crate::core::process::tokio_command(&temp_file_path);
-            cmd.args(["/P", "/UPDATE", "/R"]);
-            let mut child = cmd.spawn().map_err(windows_installer_error)?;
-            confirm_windows_installer(&mut child).await?;
+            use std::process::Stdio;
+            const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+            // Launch the GUI NSIS installer without CREATE_NO_WINDOW and detached from our
+            // process group so its progress window renders and closing Luxmc cannot kill it.
+            let mut cmd = tokio::process::Command::new(&temp_file_path);
+            cmd.args(["/P", "/UPDATE", "/R"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NEW_PROCESS_GROUP);
+            let spawn_res = cmd.spawn();
+            match spawn_res {
+                Ok(mut child) => {
+                    confirm_windows_installer(&mut child).await?;
+                }
+                Err(err) if err.raw_os_error() == Some(740) => {
+                    // ERROR_ELEVATION_REQUIRED: trigger UAC cleanly via ShellExecute/Start-Process
+                    let mut elev = crate::core::process::tokio_command("powershell.exe");
+                    elev.env("LUXMC_INSTALLER_EXE", &temp_file_path)
+                        .args([
+                            "-NoProfile",
+                            "-NonInteractive",
+                            "-WindowStyle",
+                            "Hidden",
+                            "-Command",
+                            "Start-Process -FilePath $env:LUXMC_INSTALLER_EXE -ArgumentList '/P','/UPDATE','/R' -Verb RunAs",
+                        ])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null());
+                    let status = elev.status().await.map_err(windows_installer_error)?;
+                    if !status.success() {
+                        return Err(AppError::InvalidState(
+                            "A autorização do administrador foi cancelada ou bloqueada. O Luxmc continua aberto.".into(),
+                        ));
+                    }
+                }
+                Err(err) => return Err(windows_installer_error(err)),
+            }
+            let _ = app.emit(
+                "update-progress",
+                UpdateProgress {
+                    percent: 100,
+                    transferred: downloaded,
+                    total: total_bytes,
+                    status: "Instalador iniciado. Fechando Luxmc para concluir...".to_string(),
+                },
+            );
+            schedule_clean_exit(app.clone());
             return Ok(UpdateOutcome {
-                action: "downloaded".into(),
+                action: "restarting".into(),
                 terminal_command: None,
             });
         }
@@ -452,13 +654,28 @@ pub async fn app_perform_update(
             .to_ascii_lowercase()
             .ends_with(".msi")
         {
-            let mut child = crate::core::process::tokio_command("msiexec.exe")
-                .args(["/i", &temp_file_path.to_string_lossy()])
-                .spawn()
-                .map_err(windows_installer_error)?;
+            use std::process::Stdio;
+            const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+            let mut cmd = tokio::process::Command::new("msiexec.exe");
+            cmd.args(["/i", &temp_file_path.to_string_lossy()])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NEW_PROCESS_GROUP);
+            let mut child = cmd.spawn().map_err(windows_installer_error)?;
             confirm_windows_installer(&mut child).await?;
+            let _ = app.emit(
+                "update-progress",
+                UpdateProgress {
+                    percent: 100,
+                    transferred: downloaded,
+                    total: total_bytes,
+                    status: "Instalador iniciado. Fechando Luxmc para concluir...".to_string(),
+                },
+            );
+            schedule_clean_exit(app.clone());
             return Ok(UpdateOutcome {
-                action: "downloaded".into(),
+                action: "restarting".into(),
                 terminal_command: None,
             });
         }
@@ -468,7 +685,11 @@ pub async fn app_perform_update(
     {
         open::that(&temp_file_path)
             .map_err(|e| AppError::Internal(format!("Não foi possível abrir o instalador macOS: {e}")))?;
-        app.exit(0);
+        schedule_clean_exit(app.clone());
+        return Ok(UpdateOutcome {
+            action: "restarting".into(),
+            terminal_command: None,
+        });
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -493,7 +714,9 @@ fn windows_installer_error(error: std::io::Error) -> AppError {
 
 #[cfg(any(target_os = "windows", test))]
 async fn confirm_windows_installer(child: &mut tokio::process::Child) -> AppResult<()> {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    // 500ms catches immediate launch/AV/SmartScreen exits while allowing Luxmc to exit
+    // cleanly well before the NSIS passive updater begins replacing the main executable.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
     loop {
         if let Some(status) = child.try_wait().map_err(windows_installer_error)? {
             return Err(AppError::InvalidState(format!(
@@ -501,7 +724,7 @@ async fn confirm_windows_installer(child: &mut tokio::process::Child) -> AppResu
             )));
         }
         if std::time::Instant::now() >= deadline { return Ok(()); }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
 }
 

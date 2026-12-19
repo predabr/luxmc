@@ -14,8 +14,11 @@ static RE_OPTIFINE_SODIUM: LazyLock<Regex> = LazyLock::new(|| {
 static RE_EMBEDDIUM_RUBIDIUM: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(\brubidium\b[^\n\r]*\bembeddium\b|\bembeddium\b[^\n\r]*\brubidium\b)").unwrap()
 });
+static RE_NATIVE_OOM: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(insufficient memory for the Java Runtime|os::commit_memory|Native memory allocation|paging file is too small|Failed to reserve shared memory)").unwrap()
+});
 static RE_OOM: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(java\.lang\.OutOfMemoryError|GC overhead limit exceeded|insufficient memory for the Java Runtime)").unwrap()
+    Regex::new(r"(?i)(java\.lang\.OutOfMemoryError|GC overhead limit exceeded)").unwrap()
 });
 static RE_JVM_OPT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)Unrecognized VM option '([^']+)'").unwrap()
@@ -142,6 +145,19 @@ pub fn analyze_crash_text(log: &str) -> CrashDiagnosis {
             offending_mod: Some("Rubidium".to_string()),
             recommended_action: Some("disable_mod".to_string()),
             log_snippet: extract_snippet(trimmed, "rubidium"),
+        };
+    }
+
+    if RE_NATIVE_OOM.is_match(trimmed) {
+        return CrashDiagnosis {
+            has_error: true,
+            title: "Memória do Sistema / Paginação Insuficiente (hs_err)".to_string(),
+            message: "O sistema operacional não conseguiu reservar a memória pedida pelo Java. Aumentar a RAM alocada (ex: 10–13 GB) PIORA este erro quando há pouca RAM livre ou quando o arquivo de paginação (swap) do Windows está desativado ou pequeno.".to_string(),
+            solution: "Reduza a RAM da instância para 4 GB–6 GB (ou use o ajuste seguro abaixo), feche navegadores/programas pesados e ative 'Gerenciar automaticamente o tamanho do arquivo de paginação' na Memória Virtual do Windows.".to_string(),
+            category: "native_memory".to_string(),
+            offending_mod: None,
+            recommended_action: Some("reduce_ram".to_string()),
+            log_snippet: extract_snippet(trimmed, "insufficient memory"),
         };
     }
 

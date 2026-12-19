@@ -97,10 +97,14 @@ fn to_search_result(pack: &serde_json::Value) -> ModSearchResult {
         icon_url: icon(pack),
         banner_url: banner(pack),
         author: author(pack).map(|author| author.name),
-        categories: categories(pack),
+        categories: { let mut values = categories(pack); values.extend(loaders(pack)); values.sort(); values.dedup(); values },
         versions: game_versions(pack),
         source: "ftb".into(),
         source_id: pack["id"].as_u64().map(|id| id.to_string()).unwrap_or_default(),
+        followers: None,
+        updated_at: { let value = published(pack); (!value.is_empty()).then_some(value) },
+        client_side: Some("optional".into()),
+        server_side: Some("optional".into()),
     }
 }
 

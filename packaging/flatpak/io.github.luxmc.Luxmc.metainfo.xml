@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.luxmc.Luxmc</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Luxmc</name>
+  <summary>Minecraft launcher with instances, mods and multiplayer rooms</summary>
+  <developer id="io.github.luxmc">
+    <name>Luxmc</name>
+  </developer>
+  <description>
+    <p>
+      Luxmc is a Linux-first Minecraft launcher. It manages Minecraft
+      versions, instances and modpacks, player appearance and multiplayer
+      rooms from a single, fast interface built with Rust and Tauri.
+    </p>
+    <p>Features include:</p>
+    <ul>
+      <li>Instance management for vanilla and modded Minecraft</li>
+      <li>Mod and modpack browsing and installation</li>
+      <li>Automatic Java runtime management</li>
+      <li>Import of existing installs from other launchers</li>
+      <li>Player appearance (skins and capes) management</li>
+      <li>Multiplayer rooms to play with friends</li>
+    </ul>
+    <p>
+      Luxmc is an unofficial, community-made launcher and is not affiliated
+      with Mojang or Microsoft. A legitimate Minecraft account is required
+      to play.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.luxmc.Luxmc.desktop</launchable>
+  <url type="homepage">https://luxmc-official-3.sldz.shop</url>
+  <!-- TODO before Flathub submission: add bugtracker/vcs-browser URLs of the
+       public repository and at least one screenshot hosted at a stable URL,
+       e.g.
+  <screenshots>
+    <screenshot type="default">
+      <image>https://…/screenshot-home.png</image>
+      <caption>Home screen</caption>
+    </screenshot>
+  </screenshots>
+  -->
+  <provides>
+    <binary>luxmc</binary>
+  </provides>
+  <categories>
+    <category>Game</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="4.2.4" date="2026-12-19">
+      <description>
+        <p>Current release. Replace with the real changelog entry before submitting.</p>
+      </description>
+    </release>
+  </releases>
+</component>

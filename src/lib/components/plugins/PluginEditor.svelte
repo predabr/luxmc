@@ -4,6 +4,7 @@
 	import { page } from "$app/state";
 	import {
 		ArrowLeft,
+		Check,
 		Code2,
 		Eye,
 		Loader2,
@@ -46,6 +47,8 @@
 		{ id: "storage", label: () => t("plugins.permissionStorage") },
 		{ id: "network", label: () => t("plugins.permissionNetwork") },
 		{ id: "profiles", label: () => t("plugins.permissionProfiles") },
+		{ id: "ui", label: () => t("plugins.permissionUi") },
+		{ id: "navigation", label: () => t("plugins.permissionNavigation") },
 	];
 
 	const idValid = $derived(/^[a-z0-9][a-z0-9._-]*$/.test(pluginId));
@@ -79,9 +82,9 @@
 			event.preventDefault();
 			void save();
 		}
-		if (event.key === "Tab") {
+		if (event.key === "Tab" && event.target instanceof HTMLTextAreaElement && event.target.classList.contains("plugin-code")) {
 			event.preventDefault();
-			const target = event.target as HTMLTextAreaElement;
+			const target = event.target;
 			const start = target.selectionStart;
 			source = `${source.slice(0, start)}\t${source.slice(target.selectionEnd)}`;
 			requestAnimationFrame(() => target.setSelectionRange(start + 1, start + 1));
@@ -153,24 +156,24 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<section class="plugin-editor flex flex-col gap-4">
-	<header class="flex flex-wrap items-center gap-3">
-		<button type="button" class={launcherButton({ variant: "ghost", size: "sm", class: "gap-2" })} onclick={() => goto("/plugins")}>
-			<ArrowLeft class="h-3.5 w-3.5" /> {t("plugins.title")}
+<section class="plugin-editor flex flex-col gap-5">
+	<header class="flex flex-wrap items-center gap-x-4 gap-y-3">
+		<button type="button" class={launcherButton({ variant: "ghost", size: "md", class: "gap-2" })} onclick={() => goto("/plugins")}>
+			<ArrowLeft class="h-[18px] w-[18px]" /> {t("plugins.title")}
 		</button>
 		<div class="min-w-0">
-			<h1 class="truncate text-lg font-semibold tracking-tight text-fg">{editingId ? t("plugins.edit") : t("plugins.create")}</h1>
-			<p class="text-[11.5px] text-fg-muted">{t("plugins.editorSubtitle")}</p>
+			<h1 class="truncate text-2xl font-semibold tracking-tight text-fg">{editingId ? t("plugins.edit") : t("plugins.create")}</h1>
+			<p class="mt-0.5 text-[13px] text-fg-muted">{t("plugins.editorSubtitle")}</p>
 		</div>
-		<div class="flex items-center gap-2 ml-auto">
-			{#if dirty}<span class="plugin-unsaved">{t("plugins.unsaved")}</span>{/if}
-			<button type="button" class={launcherButton({ variant: "primary", size: "sm", class: "gap-2" })} disabled={!canSave} onclick={() => save()}>
-				{#if saving}<Loader2 class="h-3.5 w-3.5 animate-spin" />{:else}<Save class="h-3.5 w-3.5" />{/if}
+		<div class="ml-auto flex flex-wrap items-center gap-2.5">
+			{#if dirty}<span class="plugin-unsaved"><span class="plugin-unsaved-dot"></span>{t("plugins.unsaved")}</span>{/if}
+			<button type="button" class={launcherButton({ variant: "primary", size: "md", class: "gap-2" })} disabled={!canSave} title={!canSave && !saving ? (!idValid ? t("plugins.badId") : t("plugins.required")) : undefined} onclick={() => save()}>
+				{#if saving}<Loader2 class="h-[18px] w-[18px] animate-spin" />{:else}<Save class="h-[18px] w-[18px]" />{/if}
 				{saving ? t("plugins.saving") : t("plugins.save")}
 			</button>
 			{#if editingId}
-				<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "gap-2" })} onclick={() => goto(`/plugins/${editingId}`)}>
-					<Play class="h-3.5 w-3.5" /> {t("plugins.runNow")}
+				<button type="button" class={launcherButton({ variant: "secondary", size: "md", class: "gap-2" })} onclick={() => goto(`/plugins/${editingId}`)}>
+					<Play class="h-[18px] w-[18px]" /> {t("plugins.runNow")}
 				</button>
 			{/if}
 		</div>
@@ -182,30 +185,30 @@
 				<div class="plugin-panel-grid">
 					<label class="plugin-field">
 						<span>{t("plugins.name")}</span>
-						<input class="luxmc-control" bind:value={name} placeholder="Minha Ferramenta" oninput={() => { if (!editingId) pluginId = slugifyPluginId(name); dirty = true; }} />
+						<input class="luxmc-control" bind:value={name} placeholder={t("plugins.namePlaceholder")} oninput={() => { if (!editingId) pluginId = slugifyPluginId(name); dirty = true; }} />
 					</label>
 					<label class="plugin-field">
 						<span>{t("plugins.id")}</span>
-						<input class="luxmc-control" bind:value={pluginId} readonly={Boolean(editingId)} placeholder="minha-ferramenta" />
-						{#if !idValid}<small class="plugin-error">{t("plugins.badId")}</small>{/if}
+						<input class="luxmc-control" bind:value={pluginId} readonly={Boolean(editingId)} placeholder={t("plugins.idPlaceholder")} aria-invalid={!idValid} aria-describedby={!idValid ? "plugin-id-error" : undefined} oninput={() => (dirty = true)} />
+						{#if !idValid}<small id="plugin-id-error" class="plugin-error" role="alert">{t("plugins.badId")}</small>{/if}
 					</label>
 					<label class="plugin-field">
 						<span>{t("plugins.author")}</span>
-						<input class="luxmc-control" bind:value={author} placeholder="voce" oninput={() => (dirty = true)} />
+						<input class="luxmc-control" bind:value={author} placeholder={t("plugins.authorPlaceholder")} oninput={() => (dirty = true)} />
 					</label>
-					<label class="plugin-field">
-						<span>{t("plugins.permissions")}</span>
-						<div class="plugin-permissions">
+					<div class="plugin-field">
+						<span id="plugin-permissions-label">{t("plugins.permissions")}</span>
+						<div class="plugin-permissions" role="group" aria-labelledby="plugin-permissions-label">
 							{#each permissionOptions as permission (permission.id)}
 								<button type="button" class="plugin-chip" aria-pressed={permissions.includes(permission.id)} onclick={() => { togglePermission(permission.id); dirty = true; }}>
-									{permission.label()}
+									{#if permissions.includes(permission.id)}<Check class="h-4 w-4" />{/if}{permission.label()}
 								</button>
 							{/each}
 						</div>
-					</label>
+					</div>
 					<label class="plugin-field plugin-field-wide">
 						<span>{t("plugins.description")}</span>
-						<input class="luxmc-control" bind:value={description} placeholder="O que esse plugin faz?" oninput={() => (dirty = true)} />
+						<input class="luxmc-control" bind:value={description} placeholder={t("plugins.descriptionPlaceholder")} oninput={() => (dirty = true)} />
 					</label>
 				</div>
 				<p class="plugin-hint">{t("plugins.permHint")}</p>
@@ -213,16 +216,16 @@
 
 			<div class="plugin-panel plugin-code-panel">
 				<div class="plugin-panel-head">
-					<p class="plugin-panel-title"><Code2 class="h-3.5 w-3.5" /> main.js</p>
+					<p class="plugin-panel-title"><Code2 class="h-[18px] w-[18px]" /> main.js</p>
 					<div class="plugin-template-row">
-						<span class="plugin-template-label"><Sparkles class="h-3 w-3" /> {t("plugins.template")}</span>
+						<span class="plugin-template-label"><Sparkles class="h-4 w-4" /> {t("plugins.template")}</span>
 						<button type="button" class="plugin-chip" onclick={() => applyTemplate("panel")}>{t("plugins.templatePanel")}</button>
 						<button type="button" class="plugin-chip" onclick={() => applyTemplate("html")}>{t("plugins.templateHtml")}</button>
 						<button type="button" class="plugin-chip" onclick={() => applyTemplate("blank")}>{t("plugins.templateBlank")}</button>
 					</div>
 				</div>
 				{#if loading}
-					<p class="plugin-hint inline-flex items-center gap-2"><Loader2 class="h-3.5 w-3.5 animate-spin" /> {t("plugins.notLoaded")}</p>
+					<p class="plugin-loading" role="status"><Loader2 class="h-5 w-5 animate-spin text-brand-400" /> {t("plugins.notLoaded")}</p>
 				{:else}
 					<textarea class="plugin-code" spellcheck="false" bind:value={source} oninput={() => { dirty = true; schedulePreview(); }} aria-label="main.js"></textarea>
 				{/if}
@@ -231,15 +234,15 @@
 
 		<div class="plugin-panel plugin-preview-panel">
 			<div class="plugin-panel-head">
-				<p class="plugin-panel-title"><Eye class="h-3.5 w-3.5" /> {t("plugins.preview")}</p>
-				<button type="button" class={launcherButton({ variant: "ghost", size: "iconSm" })} title={t("plugins.refreshPreview")} aria-label={t("plugins.refreshPreview")} onclick={() => renderPreview()}>
-					<RefreshCw class="h-3.5 w-3.5" />
+				<p class="plugin-panel-title"><Eye class="h-[18px] w-[18px]" /> {t("plugins.preview")}</p>
+				<button type="button" class={launcherButton({ variant: "ghost", size: "icon" })} title={t("plugins.refreshPreview")} aria-label={t("plugins.refreshPreview")} onclick={() => renderPreview()}>
+					<RefreshCw class="h-[18px] w-[18px]" />
 				</button>
 			</div>
 			<iframe bind:this={previewFrame} title={t("plugins.preview")} class="plugin-preview-frame" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
-			<p class="plugin-shield-note"><ShieldCheck class="h-3.5 w-3.5" /> {t("plugins.shieldNote")}</p>
+			<p class="plugin-shield-note"><ShieldCheck class="h-[18px] w-[18px]" /> {t("plugins.shieldNote")}</p>
 			{#if plugins.blocked.length}
-				<p class="plugin-shield-note is-danger"><ShieldX class="h-3.5 w-3.5" /> {t("plugins.blockedNote")}</p>
+				<p class="plugin-shield-note is-danger"><ShieldX class="h-[18px] w-[18px]" /> {t("plugins.blockedNote")}</p>
 			{/if}
 		</div>
 	</div>
@@ -250,81 +253,110 @@
 
 	.plugin-editor-grid {
 		display: grid;
-		gap: 12px;
-		grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+		gap: 16px;
+		grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
 		align-items: start;
 	}
 
-	.plugin-editor-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+	.plugin-editor-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 
 	.plugin-panel {
 		display: flex;
 		flex-direction: column;
-		gap: 10px;
-		padding: 12px;
-		border-radius: 16px;
-		border: 1px solid rgb(var(--fg) / 0.1);
-		background: rgb(var(--bg-elevated) / 0.6);
+		gap: 14px;
+		padding: 20px;
+		border-radius: 18px;
+		border: 1px solid rgb(var(--border));
+		background: rgb(var(--surface-card));
 		min-width: 0;
 	}
+	.plugin-preview-panel { position: sticky; top: 16px; }
 
-	.plugin-panel-head { display: flex; align-items: center; gap: 8px; }
-	.plugin-panel-title { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; font-weight: 700; color: rgb(var(--fg)); }
+	.plugin-panel-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+	.plugin-panel-title { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 700; color: rgb(var(--fg)); }
 
-	.plugin-panel-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
-	.plugin-field { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; font-weight: 600; color: rgb(var(--fg) / 0.6); }
+	.plugin-panel-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+	.plugin-field { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; font-weight: 600; color: rgb(var(--fg-muted)); min-width: 0; }
 	.plugin-field-wide { grid-column: 1 / -1; }
-	.plugin-field input { height: 34px; border-radius: 10px; padding: 0 10px; font-size: 12.5px; }
-	.plugin-error { color: rgb(var(--danger)); font-weight: 600; }
+	.plugin-editor .plugin-field input { height: 42px; border-radius: 11px; padding: 0 14px; font-size: 14px; background: rgb(var(--surface-input)); border: 1px solid rgb(var(--border)); color: rgb(var(--fg)); min-width: 0; }
+	.plugin-field input::placeholder { color: rgb(var(--fg-subtle)); }
+	.plugin-field input:hover { border-color: rgb(var(--border-strong)); }
+	.plugin-field input:focus-visible { outline: 2px solid rgb(var(--brand-400) / 0.75); outline-offset: 1px; border-color: rgb(var(--brand-500) / 0.6); }
+	.plugin-editor .plugin-field input[readonly] { background: rgb(var(--surface-raised)); color: rgb(var(--fg-subtle)); cursor: not-allowed; }
+	.plugin-field input[aria-invalid="true"] { border-color: rgb(var(--danger) / 0.65); }
+	.plugin-error { color: rgb(var(--danger)); font-size: 12px; font-weight: 600; line-height: 1.45; }
 
-	.plugin-permissions { display: flex; flex-wrap: wrap; gap: 5px; }
+	.plugin-permissions { display: flex; flex-wrap: wrap; gap: 8px; }
 	.plugin-chip {
-		height: 26px;
-		padding: 0 9px;
-		border-radius: 8px;
-		border: 1px solid rgb(var(--fg) / 0.12);
-		background: rgb(var(--fg) / 0.05);
-		font-size: 11px;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-height: 34px;
+		padding: 0 14px;
+		border-radius: 10px;
+		border: 1px solid rgb(var(--border));
+		background: rgb(var(--surface-raised));
+		font-size: 13px;
 		font-weight: 600;
-		color: rgb(var(--fg) / 0.65);
+		color: rgb(var(--fg-muted));
 		cursor: pointer;
 	}
-	.plugin-chip:hover { color: rgb(var(--fg)); background: rgb(var(--fg) / 0.09); }
-	.plugin-chip[aria-pressed="true"] { border-color: rgb(var(--brand-500) / 0.4); background: rgb(var(--brand-500) / 0.16); color: rgb(var(--brand-400)); }
+	.plugin-chip:hover { color: rgb(var(--fg)); border-color: rgb(var(--border-strong)); background: rgb(var(--surface-hover)); }
+	.plugin-chip:active { transform: scale(0.98); }
+	.plugin-chip:focus-visible { outline: 2px solid rgb(var(--brand-400) / 0.75); outline-offset: 2px; }
+	.plugin-chip[aria-pressed="true"] { border-color: rgb(var(--brand-500) / 0.55); background: rgb(var(--surface-input)); color: rgb(var(--brand-400)); }
 
-	.plugin-template-row { display: flex; align-items: center; gap: 5px; margin-left: auto; flex-wrap: wrap; }
-	.plugin-template-label { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: rgb(var(--fg) / 0.4); }
+	.plugin-template-row { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+	.plugin-template-label { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: rgb(var(--fg-subtle)); }
 
 	.plugin-code {
 		width: 100%;
-		min-height: 340px;
+		min-height: 420px;
 		resize: vertical;
-		border-radius: 12px;
-		border: 1px solid rgb(var(--fg) / 0.12);
-		background: rgb(0 0 0 / 0.35);
-		padding: 12px;
+		border-radius: 14px;
+		border: 1px solid rgb(var(--border));
+		background: rgb(var(--bg-canvas));
+		padding: 16px;
 		font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
-		font-size: 12px;
-		line-height: 1.55;
-		color: rgb(var(--fg) / 0.9);
+		font-size: 13px;
+		line-height: 1.6;
+		color: rgb(var(--fg) / 0.92);
 		tab-size: 2;
 	}
-	.plugin-code:focus-visible { outline: 2px solid rgb(var(--brand-400) / 0.6); outline-offset: 1px; }
+	.plugin-code:hover { border-color: rgb(var(--border-strong)); }
+	.plugin-code:focus-visible { outline: 2px solid rgb(var(--brand-400) / 0.75); outline-offset: 1px; border-color: rgb(var(--brand-500) / 0.6); }
+	.plugin-loading { display: flex; align-items: center; gap: 10px; margin: 0; min-height: 420px; justify-content: center; border-radius: 14px; border: 1px solid rgb(var(--border)); background: rgb(var(--bg-canvas)); font-size: 13.5px; color: rgb(var(--fg-muted)); }
 
 	.plugin-preview-frame {
 		width: 100%;
-		min-height: 300px;
-		border: 1px solid rgb(var(--fg) / 0.12);
-		border-radius: 12px;
-		background: rgb(0 0 0 / 0.22);
+		min-height: 380px;
+		border: 1px solid rgb(var(--border));
+		border-radius: 14px;
+		background: rgb(var(--bg-canvas));
 	}
 
-	.plugin-hint { margin: 0; font-size: 11px; line-height: 1.45; color: rgb(var(--fg) / 0.45); }
-	.plugin-shield-note { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 11px; color: rgb(var(--fg) / 0.5); }
+	.plugin-hint { margin: 0; font-size: 12.5px; line-height: 1.55; color: rgb(var(--fg-subtle)); }
+	.plugin-shield-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 12.5px; line-height: 1.55; color: rgb(var(--fg-muted)); }
+	.plugin-shield-note :global(svg) { flex-shrink: 0; margin-top: 1px; }
 	.plugin-shield-note.is-danger { color: rgb(var(--danger)); }
-	.plugin-unsaved { font-size: 11px; font-weight: 600; color: rgb(234 179 8); }
+	.plugin-unsaved { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid rgb(var(--warning) / 0.45); background: rgb(var(--surface-card)); font-size: 12px; font-weight: 700; color: rgb(var(--warning)); }
+	.plugin-unsaved-dot { width: 7px; height: 7px; border-radius: 999px; background: rgb(var(--warning)); flex-shrink: 0; }
 
-	@container (max-width: 900px) {
+	:global(html:not(.no-ui-motion):not(.no-anim)) .plugin-panel { animation: plugin-editor-enter var(--motion-base) var(--ease-out) both; }
+	:global(html:not(.no-ui-motion):not(.no-anim)) .plugin-chip { transition: background-color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out); }
+	@keyframes plugin-editor-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+	@media (prefers-reduced-motion: reduce) {
+		.plugin-panel, .plugin-chip { animation: none; transition: none; }
+	}
+
+	@container (max-width: 960px) {
 		.plugin-editor-grid { grid-template-columns: minmax(0, 1fr); }
+		.plugin-preview-panel { position: static; }
+		.plugin-template-row { margin-left: 0; }
+	}
+	@container (max-width: 560px) {
+		.plugin-panel { padding: 16px; }
+		.plugin-code, .plugin-loading { min-height: 320px; }
+		.plugin-preview-frame { min-height: 300px; }
 	}
 </style>

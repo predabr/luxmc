@@ -700,6 +700,19 @@ pub async fn auth_save_appearance(uuid: String, skin_url: String, variant: Strin
         super::lux_account::publish_appearance(&row.id, &skin_url, &variant, cape_url.as_deref()).await?;
     } else if let Some(linked) = super::social::linked_portal_account(&row.id).await {
         let _ = super::lux_account::publish_appearance(&linked, &skin_url, &variant, cape_url.as_deref()).await;
+        let _ = super::lux_account::publish_social_appearance(&row.id, &skin_url, &variant, cape_url.as_deref()).await;
+    } else {
+        let _ = super::lux_account::publish_social_appearance(&row.id, &skin_url, &variant, cape_url.as_deref()).await;
+    }
+    if cape_url.is_none() && !row.id.starts_with("luxmc:") {
+        if let Some(token) = row.access_token.as_deref().filter(|t| t.len() > 40) {
+            let _ = crate::state::shared_http()
+                .delete("https://api.minecraftservices.com/minecraft/profile/capes/active")
+                .bearer_auth(token)
+                .timeout(std::time::Duration::from_secs(6))
+                .send()
+                .await;
+        }
     }
     let result = sqlx::query("UPDATE accounts SET skin_url = ?, skin_variant = ?, cape_url = ?, updated_at = ? WHERE id = ?")
         .bind(skin_url).bind(variant).bind(cape_url).bind(chrono::Utc::now()).bind(&row.id)
@@ -720,7 +733,7 @@ pub async fn auth_resolve_texture(url: String) -> AppResult<String> {
     let http = crate::state::shared_no_redirect_http();
     let mut target = url::Url::parse(&url).map_err(|_| AppError::InvalidInput("URL de textura inválida".into()))?;
     for _ in 0..4 {
-        if target.scheme() != "https" || !target.username().is_empty() || target.password().is_some() || !matches!(target.host_str(), Some("mineskin.eu" | "mc-heads.net" | "minotar.net" | "crafatar.com" | "textures.minecraft.net" | "s.namemc.com" | "luxmc-r92.pages.dev" | "luxmc-official-2.sldz.shop")) {
+        if target.scheme() != "https" || !target.username().is_empty() || target.password().is_some() || !matches!(target.host_str(), Some("mineskin.eu" | "mc-heads.net" | "minotar.net" | "crafatar.com" | "textures.minecraft.net" | "s.namemc.com" | "luxmc-official-3.sldz.shop")) {
             return Err(AppError::InvalidInput("Provedor de textura não permitido".into()));
         }
         let response = http.get(target.clone()).timeout(std::time::Duration::from_secs(6)).send().await?;

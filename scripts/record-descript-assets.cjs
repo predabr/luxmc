@@ -66,12 +66,7 @@ const shots = [
         await pause(2200);
         await page.mouse.wheel(0, 260);
     } },
-    { id: 'bedrock', route: '/bedrock/bedrock-fixture', seconds: 9, action: async page => {
-        await page.getByRole('heading', { name: 'Bedrock 1.26.52', exact: true }).waitFor();
-        await page.getByRole('button', { name: /Pacotes de recursos/ }).click();
-        await pause(1900);
-        await page.getByRole('button', { name: /Mundos/ }).click();
-    } }
+
 ];
 
 (async () => {
@@ -105,8 +100,6 @@ const shots = [
                 localStorage.setItem('luxmc_accent', 'gold');
                 const original = window.electronAPI.invoke;
                 const invoke = async (command, args) => {
-                    if (command === 'bedrock_state') return { supported: true, provider: null, warning: null, instances: [{ id: 'bedrock-fixture', name: 'Bedrock 1.26.52', profileId: 'managed', installationId: 'package' }], installations: [{ id: 'package', profileId: 'managed', profileName: 'Luxmc', name: 'Bedrock', version: '1.26.52.3', directory: 'C:/Luxmc/Demonstracao/bedrock' }] };
-                    if (command === 'bedrock_instance_content') return { directory: 'C:/Luxmc/Demonstracao/bedrock', isolated: true, worldAccounts: [], worldAccount: null, entries: [{ name: 'shared/resource', title: 'Meu pacote de recursos', kind: 'resources', icon: '/grass_block.png' }, { name: 'shared/world', title: 'Meu mundo', kind: 'worlds', icon: '/grass_block.png' }] };
                     return original(command, args);
                 };
                 window.electronAPI.invoke = invoke;

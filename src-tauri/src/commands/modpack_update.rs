@@ -98,7 +98,7 @@ pub async fn modpack_version_diff_core(
         if let Some(relative)=name.strip_prefix("overrides/").or_else(|| name.strip_prefix("client-overrides/")) {
             if entry.is_dir() || !relative.starts_with("config/") {continue;}
             crate::core::mods::pack_download::relative_path(relative)?;
-            if configuration.len()>=5000{return Err(AppError::InvalidInput("O pack tem configuraÃ§Ãµes demais para planejar".into()));}
+            if configuration.len()>=5000{return Err(AppError::InvalidInput("O pack tem configurações demais para planejar".into()));}
             let local=root.join(relative);
             let changed=if entry.size()<=2*1024*1024 && local.is_file() && std::fs::metadata(&local)?.len()<=2*1024*1024 && std::fs::canonicalize(&local)?.starts_with(std::fs::canonicalize(&root)?) {
                 let mut bytes=Vec::new();entry.by_ref().take(2*1024*1024).read_to_end(&mut bytes)?;
@@ -107,7 +107,7 @@ pub async fn modpack_version_diff_core(
             if changed{configuration.push(relative.into());}
         }
     }
-    let remote=remote.ok_or_else(|| AppError::NotFound("Manifesto remoto nÃ£o encontrado".into()))?;
+    let remote=remote.ok_or_else(|| AppError::NotFound("Manifesto remoto não encontrado".into()))?;
     let entries=|value:&serde_json::Value| if source=="modrinth" {modpack_entries(value)} else {value["files"].as_array().into_iter().flatten().filter_map(|file|Some((format!("CurseForge #{}",file["projectID"].as_u64()?),file["fileID"].as_u64()?.to_string()))).collect()};
     let old=entries(&current);let new=entries(&remote);
     let mut added:Vec<_>=new.keys().filter(|path| !old.contains_key(*path)).map(|path|display_mod_path(path)).collect();
@@ -118,10 +118,10 @@ pub async fn modpack_version_diff_core(
     let target_loader=if source=="modrinth" {[("fabric-loader","fabric"),("quilt-loader","quilt"),("forge","forge"),("neoforge","neoforge")].into_iter().find(|(key,_)|remote["dependencies"].get(*key).is_some()).map(|(_,name)|name.to_owned()).or_else(||Some("vanilla".into()))} else {remote.pointer("/minecraft/modLoaders").and_then(|value|value.as_array()).and_then(|items|items.first()).and_then(|item|item["id"].as_str()).map(|id|id.split('-').next().unwrap_or("vanilla").to_owned())};
     let worlds=std::fs::read_dir(root.join("saves")).map(|entries|entries.flatten().filter(|entry|entry.path().join("level.dat").is_file()).count()).unwrap_or(0);
     let mut risks=Vec::new();
-    if target_minecraft.as_deref().is_some_and(|target|target!=row.mc_version){risks.push("A versÃ£o do Minecraft muda. FaÃ§a uma cÃ³pia antes de abrir mundos existentes; voltar de versÃ£o pode perder blocos e dados.".into());}
-    if target_loader.as_deref().is_some_and(|target|target!=row.loader){risks.push("O loader muda. Mods extras da instÃ¢ncia precisam ser revistos.".into());}
-    if !removed.is_empty(){risks.push("Arquivos sÃ£o removidos. ConteÃºdo salvo por esses mods pode deixar de existir nos mundos.".into());}
-    if !configuration.is_empty(){risks.push("O pack altera configuraÃ§Ãµes. Revise ajustes pessoais depois de atualizar.".into());}
+    if target_minecraft.as_deref().is_some_and(|target|target!=row.mc_version){risks.push("A versão do Minecraft muda. Faça uma cópia antes de abrir mundos existentes; voltar de versão pode perder blocos e dados.".into());}
+    if target_loader.as_deref().is_some_and(|target|target!=row.loader){risks.push("O loader muda. Mods extras da instância precisam ser revistos.".into());}
+    if !removed.is_empty(){risks.push("Arquivos são removidos. Conteúdo salvo por esses mods pode deixar de existir nos mundos.".into());}
+    if !configuration.is_empty(){risks.push("O pack altera configurações. Revise ajustes pessoais depois de atualizar.".into());}
     let graph=super::studio::dependency_graph(profile_id).await?;
     let mut dependencies:Vec<String>=graph.iter().filter(|node|removed.contains(&node.file)).flat_map(|node|node.required_by.iter().map(move |dependent|format!("{dependent} depende de {}",node.name))).collect();
     dependencies.extend(graph.iter().filter(|node|!node.missing.is_empty()).map(|node|format!("{}: revisar {}",node.name,node.missing.join(", "))));
@@ -163,9 +163,9 @@ async fn linked_project(directory:&str,source:&str) -> AppResult<String> {
         let value:serde_json::Value=serde_json::from_slice(&tokio::fs::read(std::path::Path::new(directory).join(".luxmc/ftb-pack.json")).await?)?;
         return value["projectId"].as_str().map(str::to_owned).or_else(||value["projectId"].as_u64().map(|id|id.to_string())).ok_or_else(||AppError::InvalidInput("Vincule a instância ao projeto antes de planejar".into()));
     }
-    let file=if source=="modrinth" {"modrinth.index.json"} else if source=="curseforge" {"manifest.json"} else {return Err(AppError::InvalidInput("Provedor invÃ¡lido".into()));};
+    let file=if source=="modrinth" {"modrinth.index.json"} else if source=="curseforge" {"manifest.json"} else {return Err(AppError::InvalidInput("Provedor inválido".into()));};
     let value:serde_json::Value=serde_json::from_slice(&tokio::fs::read(std::path::Path::new(directory).join(file)).await?)?;
-    value[if source=="modrinth" {"projectId"} else {"projectID"}].as_str().map(str::to_owned).or_else(||value["projectID"].as_u64().map(|id|id.to_string())).ok_or_else(||AppError::InvalidInput("Vincule a instÃ¢ncia ao projeto antes de planejar".into()))
+    value[if source=="modrinth" {"projectId"} else {"projectID"}].as_str().map(str::to_owned).or_else(||value["projectID"].as_u64().map(|id|id.to_string())).ok_or_else(||AppError::InvalidInput("Vincule a instância ao projeto antes de planejar".into()))
 }
 
 #[tauri::command]
@@ -586,7 +586,7 @@ fn preserve_user_files(old: &std::path::Path, new: &std::path::Path, managed: &s
             let path = entry.path();
             let relative = path.strip_prefix(old).map_err(|error| AppError::Internal(error.to_string()))?.to_string_lossy().replace('\\', "/");
             if relative == ".luxmc" || ["manifest.json", "modrinth.index.json"].contains(&relative.as_str()) { continue; }
-            if pack::metadata_is_link(&std::fs::symlink_metadata(&path)?) { return Err(AppError::InvalidInput(format!("NÃ£o Ã© possÃ­vel copiar link simbÃ³lico: {relative}"))); }
+            if pack::metadata_is_link(&std::fs::symlink_metadata(&path)?) { return Err(AppError::InvalidInput(format!("Não é possível copiar link simbólico: {relative}"))); }
             let target = pack::destination(new, &relative)?;
             if entry.file_type()?.is_dir() { std::fs::create_dir_all(&target)?; pending.push(path); continue; }
             let first = relative.split('/').next().unwrap_or_default();

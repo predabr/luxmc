@@ -9,7 +9,7 @@ import { account } from "./account.svelte";
 import { appState } from "./app.svelte";
 
 import { activeProfileImage } from '$lib/utils/profileStyle';
-import { resolveRole } from '$lib/utils/owner';
+import { isOwnerRole, resolveRole } from '$lib/utils/owner';
 
 let list = $state<Friend[]>([]);
 let me = $state<SocialIdentity | null>(null);
@@ -33,11 +33,36 @@ const visibleProfiles = new Map<string,number>();
 const profileAttempts = new Map<string,number>();
 let profileRefreshedAt = 0;
 let refreshingProfile: { run: number; promise: Promise<void> } | null = null;
+let consecutiveFailures = 0;
+let lastSyncSuccessAt = 0;
+
+function isFatalAuthError(message: string): boolean {
+    const lower = message.toLowerCase();
+    return lower.includes("sessão expirou") || lower.includes("entre novamente") || lower.includes("removido") || lower.includes("não registrado");
+}
+
+function recordSyncError(message: string) {
+    if (isFatalAuthError(message)) {
+        consecutiveFailures = 3;
+        error = message;
+        return;
+    }
+    consecutiveFailures += 1;
+    if (consecutiveFailures >= 3 || !me) {
+        error = message;
+    }
+}
+
+function clearSyncError() {
+    consecutiveFailures = 0;
+    lastSyncSuccessAt = Date.now();
+    error = "";
+}
 
 function withProfile(friend: Friend): Friend {
     const profile = profileCache.get(friend.id)?.profile;
-    const role = resolveRole(friend.role ?? profile?.role);
-    return profile && friend.status !== 'pending' ? { ...friend, displayName: friend.displayName ?? profile.displayName, avatarUrl: activeProfileImage(profile.portrait, friend.membership?.plan || profile.membership?.plan || 'free') || friend.avatarUrl, role, tags: friend.tags ?? profile.tags, profileStatus: friend.profileStatus ?? profile.status, profileStyle: friend.profileStyle ?? profile.profileStyle, cardBackground: profile.profileStyle.cardBackground === 'cover' ? profile.banner : undefined } : { ...friend, role };
+    const role = resolveRole(friend.role ?? profile?.role, friend);
+    return profile && friend.status !== 'pending' ? { ...friend, displayName: friend.displayName ?? profile.displayName, avatarUrl: activeProfileImage(profile.portrait, friend.membership?.plan || profile.membership?.plan || 'free') || friend.avatarUrl, role, tags: friend.tags ?? profile.tags, profileStatus: friend.profileStatus ?? profile.status, profileStyle: friend.profileStyle ?? profile.profileStyle, cardBackground: profile.banner || friend.cardBackground || undefined } : { ...friend, role };
 }
 
 async function loadFriendProfiles() {
@@ -45,14 +70,23 @@ async function loadFriendProfiles() {
     profileLoading = true;
     const run = generation;
     const accountId = identity;
-    const queue = list.filter(friend => friend.status !== 'pending' && (visibleProfiles.get(friend.id) || 0) > 0 && Date.now() - (profileCache.get(friend.id)?.at || 0) > 60000 && Date.now() - (profileAttempts.get(friend.id) || 0) > 30000);
+    const now = Date.now();
+    const queue = list
+        .filter(friend => friend.status !== 'pending' && now - (profileCache.get(friend.id)?.at || 0) > 180000 && now - (profileAttempts.get(friend.id) || 0) > 30000)
+        .sort((a, b) => {
+            const visA = (visibleProfiles.get(a.id) || 0) > 0 ? 0 : 1;
+            const visB = (visibleProfiles.get(b.id) || 0) > 0 ? 0 : 1;
+            const onA = a.status === 'in_game' ? 0 : a.status === 'online' ? 1 : 2;
+            const onB = b.status === 'in_game' ? 0 : b.status === 'online' ? 1 : 2;
+            return visA - visB || onA - onB;
+        })
+        .slice(0, 40);
     if (!queue.length) { profileLoading = false; return; }
     try {
-        await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
+        await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
             while (queue.length && run === generation) {
                 const friend = queue.shift()!;
-                if (!(visibleProfiles.get(friend.id) || 0)) continue;
-                profileAttempts.set(friend.id,Date.now());
+                profileAttempts.set(friend.id, Date.now());
                 try {
                     const profile = await socialPublicProfile(accountId, friend.id);
                     if (run !== generation || accountId !== identity) return;
@@ -62,7 +96,7 @@ async function loadFriendProfiles() {
                 } catch { }
             }
         }));
-    } finally { if (run === generation) { profileLoading = false; void loadFriendProfiles(); } }
+    } finally { if (run === generation) { profileLoading = false; } }
 }
 
 function applyFriends(next: Friend[]) {
@@ -101,32 +135,37 @@ async function connectStream(run: number, attempt = 0) {
         connection.onopen = () => { attempt = 0; void refresh(run); };
         connection.onclose = () => {
             if (socket === connection) socket = null;
-            if (run === generation) reconnect = setTimeout(() => void connectStream(run, attempt + 1), Math.min(60000, 2000 * 2 ** Math.min(attempt, 5)));
+            if (run === generation) reconnect = setTimeout(() => void connectStream(run, attempt + 1), Math.min(30000, 2000 * 2 ** Math.min(attempt, 4)));
         };
-    } catch { if (run === generation) reconnect = setTimeout(() => void connectStream(run, attempt + 1), 60000); }
+    } catch { if (run === generation) reconnect = setTimeout(() => void connectStream(run, attempt + 1), Math.min(30000, 2500 * 2 ** Math.min(attempt, 4))); }
 }
 
 async function refreshNow(run: number) {
 	if (!identity || run !== generation) return;
 	try {
 		const game = appState.activeGameDetails;
+		const ownPlan = isOwnerRole(ownProfile?.role ?? me?.role) ? "pro" : (ownProfile?.membership?.plan || me?.membership?.plan || "free");
+		const ownPortrait = activeProfileImage(ownProfile?.portrait || "", ownPlan);
 		const result = await socialSync(identity, {
 			status: appState.isGameRunning && settings.value.publishGameActivity !== false ? "in_game" : "online",
-            avatarUrl: settings.value.shareCustomAvatar === false ? "" : activeSkinStore.current.avatarUrl || account.value?.avatarUrl || undefined,
+            avatarUrl: settings.value.shareCustomAvatar === false ? "" : ownPortrait || activeSkinStore.current.avatarUrl || account.value?.avatarUrl || undefined,
 			instanceName: settings.value.publishGameActivity === false ? undefined : game?.name, mcVersion: settings.value.publishGameActivity === false ? undefined : game?.version, loader: settings.value.publishGameActivity === false ? undefined : game?.loader,
 			serverHost: appState.isGameRunning && settings.value.publishGameActivity !== false ? sharedWorld?.host : undefined,
 			serverPort: appState.isGameRunning && settings.value.publishGameActivity !== false ? sharedWorld?.port : undefined
 		}, presenceSession);
 		if (run !== generation) return;
         applyFriends(result.friends);
-        const normalizedMe: SocialIdentity = { ...result.me, role: resolveRole(result.me.role) };
+        const resolvedRole = resolveRole(result.me.role ?? ownProfile?.role ?? me?.role, result.me);
+        const syncedPlan = isOwnerRole(resolvedRole) ? "pro" : (result.me.membership?.plan || ownProfile?.membership?.plan || "free");
+        const syncedPortrait = activeProfileImage(ownProfile?.portrait || "", syncedPlan);
+        const normalizedMe: SocialIdentity = { ...result.me, role: resolvedRole, avatarUrl: syncedPortrait || result.me.avatarUrl };
         me = normalizedMe;
         if (!ownProfile || Date.now() - profileRefreshedAt > 60000) void refreshProfile().catch(() => {});
-        if (ownProfile) ownProfile = {...ownProfile,profileStyle:normalizedMe.profileStyle ?? ownProfile.profileStyle,membership:normalizedMe.membership ?? ownProfile.membership,role:resolveRole(normalizedMe.role ?? ownProfile.role),tags:normalizedMe.tags ?? ownProfile.tags};
-		error = "";
+        if (ownProfile) ownProfile = {...ownProfile,profileStyle:normalizedMe.profileStyle ?? ownProfile.profileStyle,membership:normalizedMe.membership ?? ownProfile.membership,role:resolvedRole === "owner" || ownProfile.role === "owner" ? "owner" : resolvedRole,tags:normalizedMe.tags ?? ownProfile.tags};
+		clearSyncError();
 	} catch (cause) {
 		if (run !== generation) return;
-		error = String(cause);
+		recordSyncError(String(cause));
 	}
 }
 
@@ -150,7 +189,16 @@ function refreshProfile(): Promise<void> {
     if (!accountId) return Promise.resolve();
     if (refreshingProfile?.run === run) return refreshingProfile.promise;
     const promise = socialPublicProfile(accountId).then(profile => {
-        if (run === generation && accountId === identity) { ownProfile = { ...profile, role: resolveRole(profile.role) }; profileRefreshedAt = Date.now(); }
+        if (run === generation && accountId === identity) {
+            const resolvedRole = resolveRole(profile.role, profile);
+            ownProfile = { ...profile, role: resolvedRole };
+            profileRefreshedAt = Date.now();
+            const plan = isOwnerRole(resolvedRole) ? "pro" : (profile.membership?.plan || me?.membership?.plan || "free");
+            const portrait = activeProfileImage(profile.portrait || "", plan);
+            if (me && portrait && me.avatarUrl !== portrait) {
+                me = { ...me, avatarUrl: portrait };
+            }
+        }
     });
     refreshingProfile = { run, promise };
     void promise.then(() => { if (refreshingProfile?.promise === promise) refreshingProfile = null; }, () => { if (refreshingProfile?.promise === promise) refreshingProfile = null; });
@@ -187,7 +235,7 @@ export const friendsState = {
 		try {
 			const result = await socialRegister(identity, current.username);
 			if (run !== generation) return;
-			me = { ...result, role: resolveRole(result.role) };
+			me = { ...result, role: resolveRole(result.role, result) };
             const accountId = identity;
             const sessionId = crypto.randomUUID();
             let stop: (() => void) | undefined;
@@ -196,10 +244,13 @@ export const friendsState = {
                     if (run !== generation || event.sessionId !== presenceSession) return;
                     if (event.snapshot) {
                         applyFriends(event.snapshot.friends);
-                        me = { ...event.snapshot.me, role: resolveRole(event.snapshot.me.role) };
-                        if (ownProfile) ownProfile = { ...ownProfile, profileStyle:me.profileStyle ?? ownProfile.profileStyle,membership:me.membership ?? ownProfile.membership,role: resolveRole(me.role ?? ownProfile.role), tags: me.tags ?? ownProfile.tags };
-                        error = "";
-                    } else if (event.error) error = event.error;
+                        const nextRole = resolveRole(event.snapshot.me.role ?? ownProfile?.role ?? me?.role, event.snapshot.me);
+                        const nextPlan = isOwnerRole(nextRole) ? "pro" : (event.snapshot.me.membership?.plan || ownProfile?.membership?.plan || "free");
+                        const nextPortrait = activeProfileImage(ownProfile?.portrait || "", nextPlan);
+                        me = { ...event.snapshot.me, role: nextRole, avatarUrl: nextPortrait || event.snapshot.me.avatarUrl };
+                        if (ownProfile) ownProfile = { ...ownProfile, profileStyle:me.profileStyle ?? ownProfile.profileStyle,membership:me.membership ?? ownProfile.membership,role: nextRole === "owner" || ownProfile.role === "owner" ? "owner" : nextRole, tags: me.tags ?? ownProfile.tags };
+                        clearSyncError();
+                    } else if (event.error) recordSyncError(event.error);
                 });
                 const started = await socialPresenceStart(accountId, sessionId);
                 if (run !== generation) {
@@ -214,19 +265,30 @@ export const friendsState = {
             void refreshProfile().catch(() => {});
 			try { const saved: unknown = JSON.parse(localStorage.getItem(`luxmc_social_favourites_${identity}`) || "[]"); favourites = Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string") : []; } catch { favourites = []; }
 			void connectStream(run);
-            wake = () => { if (!document.hidden && run === generation) { clearTimeout(timer); void poll(run); } };
+            wake = () => {
+                if (!document.hidden && run === generation) {
+                    if (!socket || socket.readyState === WebSocket.CLOSED) {
+                        clearTimeout(reconnect);
+                        void connectStream(run, 0);
+                    }
+                    if (Date.now() - lastSyncSuccessAt > 10000) { clearTimeout(timer); void poll(run); }
+                }
+            };
             window.addEventListener("focus", wake);
+            window.addEventListener("online", wake);
             document.addEventListener("visibilitychange", wake);
 			await poll(run);
-		} catch (cause) { if (run === generation) { error = String(cause); timer = setTimeout(() => void friendsState.connect(), 15000); } }
+		} catch (cause) { if (run === generation) { recordSyncError(String(cause)); timer = setTimeout(() => void friendsState.connect(), 15000); } }
 		finally { if (run === generation) busy = false; }
 	},
 	disconnect() {
 		generation += 1;
+        consecutiveFailures = 0;
+        lastSyncSuccessAt = 0;
         if (presenceSession && identity) void socialPresenceStop(identity, presenceSession).catch(() => {});
         presenceSession = undefined;
         stopPresenceListener?.(); stopPresenceListener = undefined;
-        if (wake) { window.removeEventListener("focus", wake); document.removeEventListener("visibilitychange", wake); wake = undefined; }
+        if (wake) { window.removeEventListener("focus", wake); window.removeEventListener("online", wake); document.removeEventListener("visibilitychange", wake); wake = undefined; }
         refreshing = null;
         clearTimeout(reconnect);
         if (socket) { socket.onclose = null; socket.onmessage = null; socket.close(); socket = null; }

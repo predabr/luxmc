@@ -87,9 +87,14 @@ pub(super) async fn control(op: u8, id: &str, mut send: iroh::endpoint::SendStre
         let Some((target, target_secret)) = target else { let _ = send.write_all(&[0]).await; return; };
         if let Ok(Ok((target_send, target_recv))) = tokio::time::timeout(Duration::from_secs(8), request(&target, target_secret, None)).await {
             if send.write_all(&[1]).await.is_err() { return; }
-            let mut source = tokio::io::join(recv, send);
-            let mut destination = tokio::io::join(target_recv, target_send);
-            let _ = tokio::io::copy_bidirectional(&mut source, &mut destination).await;
+            let _ = send.set_priority(10);
+            let _ = target_send.set_priority(10);
+            let mut a = tokio::spawn(pump_stream(recv, target_send));
+            let mut b = tokio::spawn(pump_stream(target_recv, send));
+            tokio::select! {
+                _ = &mut a => b.abort(),
+                _ = &mut b => a.abort(),
+            }
         } else { let _ = send.write_all(&[0]).await; }
     }
 }

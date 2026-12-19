@@ -314,6 +314,8 @@ async fn serve_single_screen_frame(socket: &mut tokio::net::TcpStream, msg: &str
     let mut token_str = String::new();
     let mut w: u32 = 1920;
     let mut h: u32 = 1080;
+    let mut fps: u32 = 60;
+    let mut last_seq: u64 = 0;
     for param in query_line.split('&') {
         if let Some(val) = param.strip_prefix("id=") {
             if let Ok(decoded) = urlencoding::decode(val) {
@@ -325,6 +327,10 @@ async fn serve_single_screen_frame(socket: &mut tokio::net::TcpStream, msg: &str
             if let Ok(parsed) = val.parse::<u32>() { w = parsed; }
         } else if let Some(val) = param.strip_prefix("h=") {
             if let Ok(parsed) = val.parse::<u32>() { h = parsed; }
+        } else if let Some(val) = param.strip_prefix("fps=") {
+            if let Ok(parsed) = val.parse::<u32>() { fps = parsed.clamp(15, 120); }
+        } else if let Some(val) = param.strip_prefix("seq=") {
+            if let Ok(parsed) = val.parse::<u64>() { last_seq = parsed; }
         }
     }
     if token_str != MEDIA_SERVER_TOKEN.as_str() {
@@ -337,7 +343,7 @@ async fn serve_single_screen_frame(socket: &mut tokio::net::TcpStream, msg: &str
     }
 
     let origin_for_capture = cors_origin.clone();
-    match tokio::task::spawn_blocking(move || commands::screen_capture::capture_bmp_http_response_with_origin(&source_id, w, h, keep_alive, &origin_for_capture)).await {
+    match tokio::task::spawn_blocking(move || commands::screen_capture::capture_bmp_http_response_with_origin(&source_id, w, h, fps, last_seq, keep_alive, &origin_for_capture)).await {
         Ok(Ok(packet)) => {
             if socket.write_all(&packet).await.is_err() {
                 return false;
@@ -399,6 +405,329 @@ async fn handle_screen_frame_request(mut socket: tokio::net::TcpStream, first_ms
             break;
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+async fn handle_screen_mjpeg_request(mut socket: tokio::net::TcpStream, msg: &str) {
+    use tokio::io::AsyncWriteExt;
+
+    let cors_origin = validate_local_webview_origin(msg).unwrap_or_else(|_| "*".to_string());
+    let query_start = match msg.find("/screen-mjpeg?") {
+        Some(pos) => pos + 14,
+        None => {
+            let _ = socket
+                .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await;
+            return;
+        }
+    };
+    let query_line = msg[query_start..].split_whitespace().next().unwrap_or("");
+    let mut source_id = String::new();
+    let mut token_str = String::new();
+    let mut w: u32 = 1280;
+    let mut h: u32 = 720;
+    let mut fps: u32 = 60;
+    for param in query_line.split('&') {
+        if let Some(val) = param.strip_prefix("id=") {
+            if let Ok(decoded) = urlencoding::decode(val) {
+                source_id = decoded.into_owned();
+            }
+        } else if let Some(val) = param.strip_prefix("token=") {
+            token_str = val.to_string();
+        } else if let Some(val) = param.strip_prefix("w=") {
+            if let Ok(parsed) = val.parse::<u32>() { w = parsed; }
+        } else if let Some(val) = param.strip_prefix("h=") {
+            if let Ok(parsed) = val.parse::<u32>() { h = parsed; }
+        } else if let Some(val) = param.strip_prefix("fps=") {
+            if let Ok(parsed) = val.parse::<u32>() { fps = parsed.clamp(15, 120); }
+        }
+    }
+    if token_str != MEDIA_SERVER_TOKEN.as_str() || source_id.is_empty() {
+        let _ = socket
+            .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .await;
+        return;
+    }
+
+    let header = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=luxmcframe\r\nAccess-Control-Allow-Origin: {cors_origin}\r\nCache-Control: no-store, no-cache\r\nConnection: close\r\n\r\n"
+    );
+    if socket.write_all(header.as_bytes()).await.is_err() {
+        return;
+    }
+
+    let mut last_seq = 0u64;
+    let preview_min_gap = std::time::Duration::from_micros(1_000_000 / fps.clamp(15, 60) as u64);
+    let mut last_sent = std::time::Instant::now() - preview_min_gap;
+    loop {
+        let src_clone = source_id.clone();
+        let next = tokio::task::spawn_blocking(move || {
+            commands::screen_capture::linux::wait_next_frame(&src_clone, w, h, fps, last_seq)
+        })
+        .await;
+        let Ok(Ok((bytes, mime, _engine, _fast, seq, _bfps))) = next else {
+            break;
+        };
+        if seq == last_seq {
+            continue;
+        }
+        last_seq = seq;
+        // Keep local <img> preview smooth at up to 60 FPS so WebKitGTK paint never fights 120 FPS capture
+        if last_sent.elapsed() < preview_min_gap {
+            continue;
+        }
+        last_sent = std::time::Instant::now();
+        let part_hdr = format!(
+            "--luxmcframe\r\nContent-Type: {mime}\r\nContent-Length: {}\r\n\r\n",
+            bytes.len()
+        );
+        if socket.write_all(part_hdr.as_bytes()).await.is_err()
+            || socket.write_all(&bytes).await.is_err()
+            || socket.write_all(b"\r\n").await.is_err()
+        {
+            break;
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn handle_screen_stream_request(mut socket: tokio::net::TcpStream, msg: &str) {
+    use tokio::io::AsyncWriteExt;
+
+    let cors_origin = match validate_local_webview_origin(msg) {
+        Ok(origin) => origin,
+        Err(()) => {
+            let _ = socket
+                .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await;
+            return;
+        }
+    };
+    let query_start = match msg.find("/screen-stream?") {
+        Some(pos) => pos + 15,
+        None => {
+            let _ = socket
+                .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await;
+            return;
+        }
+    };
+    let query_line = msg[query_start..].split_whitespace().next().unwrap_or("");
+    let mut source_id = String::new();
+    let mut token_str = String::new();
+    let mut w: u32 = 1280;
+    let mut h: u32 = 720;
+    let mut fps: u32 = 60;
+    for param in query_line.split('&') {
+        if let Some(val) = param.strip_prefix("id=") {
+            if let Ok(decoded) = urlencoding::decode(val) {
+                source_id = decoded.into_owned();
+            }
+        } else if let Some(val) = param.strip_prefix("token=") {
+            token_str = val.to_string();
+        } else if let Some(val) = param.strip_prefix("w=") {
+            if let Ok(parsed) = val.parse::<u32>() { w = parsed; }
+        } else if let Some(val) = param.strip_prefix("h=") {
+            if let Ok(parsed) = val.parse::<u32>() { h = parsed; }
+        } else if let Some(val) = param.strip_prefix("fps=") {
+            if let Ok(parsed) = val.parse::<u32>() { fps = parsed.clamp(15, 120); }
+        }
+    }
+    if token_str != MEDIA_SERVER_TOKEN.as_str() || source_id.is_empty() {
+        let _ = socket
+            .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .await;
+        return;
+    }
+
+    let header = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nAccess-Control-Allow-Origin: {cors_origin}\r\nVary: Origin\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+    );
+    if socket.write_all(header.as_bytes()).await.is_err() {
+        return;
+    }
+
+    // Persistent binary push stream (zero per-frame HTTP request/header/libsoup overhead!):
+    // Frame packet = [u32 payload_len_le, u32 seq_le, u16 backend_fps_le, u16 engine_code_le] + payload
+    let mut last_seq = 0u64;
+    loop {
+        let src_clone = source_id.clone();
+        let next = tokio::task::spawn_blocking(move || {
+            commands::screen_capture::linux::wait_next_frame(&src_clone, w, h, fps, last_seq)
+        })
+        .await;
+        let Ok(Ok((bytes, _mime, engine, _fast, seq, backend_fps))) = next else {
+            break;
+        };
+        if seq == last_seq {
+            continue;
+        }
+        last_seq = seq;
+        let engine_code: u16 = match engine {
+            "hyprland-toplevel" => 1,
+            "wayland-shm" => 2,
+            "x11-ffmpeg" => 3,
+            "grim" => 4,
+            _ => 0,
+        };
+        let mut frame_hdr = [0u8; 12];
+        frame_hdr[0..4].copy_from_slice(&(bytes.len() as u32).to_le_bytes());
+        frame_hdr[4..8].copy_from_slice(&(seq as u32).to_le_bytes());
+        frame_hdr[8..10].copy_from_slice(&backend_fps.to_le_bytes());
+        frame_hdr[10..12].copy_from_slice(&engine_code.to_le_bytes());
+        let chunk_len = 12 + bytes.len();
+        let prefix = format!("{chunk_len:x}\r\n");
+        if socket.write_all(prefix.as_bytes()).await.is_err()
+            || socket.write_all(&frame_hdr).await.is_err()
+            || socket.write_all(&bytes).await.is_err()
+            || socket.write_all(b"\r\n").await.is_err()
+        {
+            break;
+        }
+    }
+    let _ = socket.write_all(b"0\r\n\r\n").await;
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn handle_screen_stream_request(mut socket: tokio::net::TcpStream, _msg: &str) {
+    use tokio::io::AsyncWriteExt;
+    let _ = socket
+        .write_all(b"HTTP/1.1 501 Not Implemented\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        .await;
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn handle_screen_mjpeg_request(mut socket: tokio::net::TcpStream, _msg: &str) {
+    use tokio::io::AsyncWriteExt;
+    let _ = socket
+        .write_all(b"HTTP/1.1 501 Not Implemented\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        .await;
+}
+
+#[cfg(target_os = "linux")]
+async fn handle_screen_audio_request(mut socket: tokio::net::TcpStream, msg: &str) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let cors_origin = match validate_local_webview_origin(msg) {
+        Ok(origin) => origin,
+        Err(()) => {
+            let _ = socket
+                .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await;
+            return;
+        }
+    };
+
+    let query_start = match msg.find("/screen-audio?") {
+        Some(pos) => pos + 14,
+        None => {
+            let _ = socket
+                .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await;
+            return;
+        }
+    };
+    let query_line = msg[query_start..].split_whitespace().next().unwrap_or("");
+    let mut source_id = String::new();
+    let mut token_str = String::new();
+    for param in query_line.split('&') {
+        if let Some(val) = param.strip_prefix("id=") {
+            if let Ok(decoded) = urlencoding::decode(val) {
+                source_id = decoded.into_owned();
+            }
+        } else if let Some(val) = param.strip_prefix("token=") {
+            token_str = val.to_string();
+        }
+    }
+    if token_str != MEDIA_SERVER_TOKEN.as_str() {
+        let _ = socket
+            .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .await;
+        return;
+    }
+
+    let resolved = tokio::task::spawn_blocking(move || {
+        commands::screen_capture::linux::resolve_screen_audio_command(&source_id)
+    })
+    .await;
+
+    let Ok(Ok((mut args, mode, fallback_monitor))) = resolved else {
+        let resp = format!(
+            "HTTP/1.1 503 Service Unavailable\r\nAccess-Control-Allow-Origin: {cors_origin}\r\nVary: Origin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        let _ = socket.write_all(resp.as_bytes()).await;
+        return;
+    };
+
+    let headers = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nAccess-Control-Allow-Origin: {cors_origin}\r\nAccess-Control-Expose-Headers: X-Audio-Rate, X-Audio-Channels, X-Audio-Mode\r\nVary: Origin\r\nCache-Control: no-store\r\nX-Audio-Rate: 48000\r\nX-Audio-Channels: 2\r\nX-Audio-Mode: {mode}\r\nConnection: close\r\n\r\n"
+    );
+    if socket.write_all(headers.as_bytes()).await.is_err() {
+        return;
+    }
+
+    let mut used_fallback = false;
+    loop {
+        let Ok(mut child) = tokio::process::Command::new("parec")
+            .args(&args)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+        else {
+            break;
+        };
+        let Some(mut stdout) = child.stdout.take() else {
+            break;
+        };
+        // 3840 bytes = exact 20ms of 48kHz stereo 16-bit PCM (48000 * 2ch * 2bytes / 50)
+        let mut buf = [0u8; 3840];
+        let mut socket_broken = false;
+        loop {
+            match stdout.read(&mut buf).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    let prefix = format!("{n:x}\r\n");
+                    if socket.write_all(prefix.as_bytes()).await.is_err()
+                        || socket.write_all(&buf[..n]).await.is_err()
+                        || socket.write_all(b"\r\n").await.is_err()
+                    {
+                        socket_broken = true;
+                        break;
+                    }
+                }
+            }
+        }
+        let _ = child.kill().await;
+        let _ = child.wait().await;
+        if socket_broken || used_fallback || mode != "app" {
+            break;
+        }
+        if let Some(ref monitor) = fallback_monitor {
+            used_fallback = true;
+            args = vec![
+                format!("--device={monitor}"),
+                "--format=s16le".into(),
+                "--rate=48000".into(),
+                "--channels=2".into(),
+                "--latency-msec=20".into(),
+                "--raw".into(),
+            ];
+        } else {
+            break;
+        }
+    }
+    let _ = socket.write_all(b"0\r\n\r\n").await;
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn handle_screen_audio_request(mut socket: tokio::net::TcpStream, msg: &str) {
+    use tokio::io::AsyncWriteExt;
+    let cors_origin = validate_local_webview_origin(msg).unwrap_or_else(|_| "http://127.0.0.1".into());
+    let resp = format!(
+        "HTTP/1.1 501 Not Implemented\r\nAccess-Control-Allow-Origin: {cors_origin}\r\nVary: Origin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    );
+    let _ = socket.write_all(resp.as_bytes()).await;
 }
 
 async fn handle_cape_request(mut socket: tokio::net::TcpStream) {
@@ -518,6 +847,247 @@ fn ensure_linux_desktop_integration() {
     let _ = std::process::Command::new("gtk-update-icon-cache").args(["-f", "-t", &data_dir.join("icons/hicolor").to_string_lossy()]).output();
 }
 
+#[cfg(target_os = "linux")]
+fn configure_webview_permissions_and_media(window: &tauri::WebviewWindow) {
+    let _ = window.with_webview(|_| {
+        #[repr(C)]
+        struct GList {
+            data: *mut std::ffi::c_void,
+            next: *mut GList,
+            prev: *mut GList,
+        }
+
+        extern "C" {
+            fn gtk_window_list_toplevels() -> *mut GList;
+            fn gtk_container_get_type() -> usize;
+            fn gtk_container_get_children(container: *mut std::ffi::c_void) -> *mut GList;
+            fn g_list_free(list: *mut GList);
+            fn g_type_check_instance_is_a(
+                instance: *mut std::ffi::c_void,
+                iface_type: usize,
+            ) -> i32;
+            fn g_object_class_find_property(
+                oclass: *mut std::ffi::c_void,
+                property_name: *const std::ffi::c_char,
+            ) -> *mut std::ffi::c_void;
+            fn g_object_set(
+                object: *mut std::ffi::c_void,
+                first_property_name: *const std::ffi::c_char,
+                ...
+            );
+            fn g_object_get_data(
+                object: *mut std::ffi::c_void,
+                key: *const std::ffi::c_char,
+            ) -> *mut std::ffi::c_void;
+            fn g_object_set_data(
+                object: *mut std::ffi::c_void,
+                key: *const std::ffi::c_char,
+                data: *mut std::ffi::c_void,
+            );
+            fn g_signal_connect_data(
+                instance: *mut std::ffi::c_void,
+                detailed_signal: *const std::ffi::c_char,
+                c_handler: *const std::ffi::c_void,
+                data: *mut std::ffi::c_void,
+                destroy_data: *mut std::ffi::c_void,
+                connect_flags: i32,
+            ) -> usize;
+            fn webkit_web_view_get_type() -> usize;
+            fn webkit_web_view_get_settings(
+                web_view: *mut std::ffi::c_void,
+            ) -> *mut std::ffi::c_void;
+            fn webkit_settings_set_hardware_acceleration_policy(
+                settings: *mut std::ffi::c_void,
+                policy: i32,
+            );
+            fn webkit_user_media_permission_request_get_type() -> usize;
+            fn webkit_device_info_permission_request_get_type() -> usize;
+            fn webkit_permission_request_allow(request: *mut std::ffi::c_void);
+        }
+
+        extern "C" fn on_webkit_permission_request(
+            _view: *mut std::ffi::c_void,
+            request: *mut std::ffi::c_void,
+            _data: *mut std::ffi::c_void,
+        ) -> i32 {
+            if request.is_null() {
+                return 0;
+            }
+            unsafe {
+                let is_media = g_type_check_instance_is_a(
+                    request,
+                    webkit_user_media_permission_request_get_type(),
+                ) != 0
+                    || g_type_check_instance_is_a(
+                        request,
+                        webkit_device_info_permission_request_get_type(),
+                    ) != 0;
+                if is_media {
+                    webkit_permission_request_allow(request);
+                    return 1;
+                }
+            }
+            0
+        }
+
+        unsafe fn visit_widget(widget: *mut std::ffi::c_void) {
+            if widget.is_null() {
+                return;
+            }
+            if g_type_check_instance_is_a(widget, webkit_web_view_get_type()) != 0 {
+                let settings = webkit_web_view_get_settings(widget);
+                if !settings.is_null() {
+                    let oclass = *(settings as *const *mut std::ffi::c_void);
+                    if !oclass.is_null() {
+                        for prop in [
+                            b"enable-media-stream\0".as_ptr(),
+                            b"enable-webrtc\0".as_ptr(),
+                            b"enable-webaudio\0".as_ptr(),
+                            b"enable-media\0".as_ptr(),
+                            b"enable-media-capabilities\0".as_ptr(),
+                            b"enable-webgl\0".as_ptr(),
+                            b"enable-smooth-scrolling\0".as_ptr(),
+                            b"enable-accelerated-2d-canvas\0".as_ptr(),
+                        ] {
+                            if !g_object_class_find_property(
+                                oclass,
+                                prop as *const std::ffi::c_char,
+                            )
+                            .is_null()
+                            {
+                                g_object_set(
+                                    settings,
+                                    prop as *const std::ffi::c_char,
+                                    1i32,
+                                    std::ptr::null::<std::ffi::c_void>(),
+                                );
+                            }
+                        }
+                        for prop in [
+                            b"media-playback-requires-user-gesture\0".as_ptr(),
+                        ] {
+                            if !g_object_class_find_property(
+                                oclass,
+                                prop as *const std::ffi::c_char,
+                            )
+                            .is_null()
+                            {
+                                g_object_set(
+                                    settings,
+                                    prop as *const std::ffi::c_char,
+                                    0i32,
+                                    std::ptr::null::<std::ffi::c_void>(),
+                                );
+                            }
+                        }
+                    }
+                    webkit_settings_set_hardware_acceleration_policy(settings, 1);
+                }
+                let key = b"luxmc-perm-hooked\0".as_ptr() as *const std::ffi::c_char;
+                if g_object_get_data(widget, key).is_null() {
+                    g_object_set_data(widget, key, 1usize as *mut std::ffi::c_void);
+                    g_signal_connect_data(
+                        widget,
+                        b"permission-request\0".as_ptr() as *const std::ffi::c_char,
+                        on_webkit_permission_request as *const std::ffi::c_void,
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                        0,
+                    );
+                }
+            }
+            if g_type_check_instance_is_a(widget, gtk_container_get_type()) != 0 {
+                let children = gtk_container_get_children(widget);
+                let mut cur = children;
+                while !cur.is_null() {
+                    visit_widget((*cur).data);
+                    cur = (*cur).next;
+                }
+                if !children.is_null() {
+                    g_list_free(children);
+                }
+            }
+        }
+
+        unsafe {
+            let toplevels = gtk_window_list_toplevels();
+            let mut cur = toplevels;
+            while !cur.is_null() {
+                visit_widget((*cur).data);
+                cur = (*cur).next;
+            }
+            if !toplevels.is_null() {
+                g_list_free(toplevels);
+            }
+        }
+    });
+}
+
+#[cfg(windows)]
+fn clear_stale_webview2_mic_denial() {
+    let Ok(local_app) = std::env::var("LOCALAPPDATA") else { return; };
+    let prefs_path = std::path::PathBuf::from(local_app)
+        .join("io.github.luxmc.Luxmc")
+        .join("EBWebView")
+        .join("Default")
+        .join("Preferences");
+    let Ok(raw) = std::fs::read_to_string(&prefs_path) else { return; };
+    let Ok(mut json) = serde_json::from_str::<serde_json::Value>(&raw) else { return; };
+    let mut changed = false;
+    if let Some(exceptions) = json
+        .pointer_mut("/profile/content_settings/exceptions")
+        .and_then(|v| v.as_object_mut())
+    {
+        for key in ["media_stream_mic", "media_stream_camera"] {
+            if exceptions.remove(key).is_some() {
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        if let Ok(updated) = serde_json::to_string(&json) {
+            let _ = std::fs::write(&prefs_path, updated);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn configure_webview_permissions_and_media(window: &tauri::WebviewWindow) {
+    clear_stale_webview2_mic_denial();
+    let _ = window.with_webview(|webview| unsafe {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_PERMISSION_KIND_CAMERA, COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ,
+            COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+        };
+        use webview2_com::PermissionRequestedEventHandler;
+        let setup = || -> windows::core::Result<()> {
+            let core = webview.controller().CoreWebView2()?;
+            let handler = PermissionRequestedEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let mut kind = Default::default();
+                    if args.PermissionKind(&mut kind).is_ok()
+                        && (kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE
+                            || kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA
+                            || kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ)
+                    {
+                        let _ = args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW);
+                    }
+                }
+                Ok(())
+            }));
+            let mut token = 0;
+            core.add_PermissionRequested(&handler, &mut token)?;
+            Ok(())
+        };
+        if let Err(error) = setup() {
+            tracing::warn!(%error, "WebView2 permission handler unavailable");
+        }
+    });
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn configure_webview_permissions_and_media(_window: &tauri::WebviewWindow) {}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub async fn run() {
     tracing_subscriber::fmt()
@@ -584,6 +1154,7 @@ pub async fn run() {
                 if let Some(icon) = app.default_window_icon() {
                     let _ = window.set_icon(icon.clone());
                 }
+                configure_webview_permissions_and_media(&window);
             }
 
             let handle_overlay = app.handle().clone();
@@ -606,7 +1177,7 @@ pub async fn run() {
                                 return;
                             }
                         };
-                        let connections = std::sync::Arc::new(tokio::sync::Semaphore::new(24));
+                        let connections = std::sync::Arc::new(tokio::sync::Semaphore::new(32));
                         while let Ok((mut socket, _)) = listener.accept().await {
                             let _ = socket.set_nodelay(true);
                             let Ok(permit) = connections.clone().try_acquire_owned() else { continue; };
@@ -621,6 +1192,12 @@ pub async fn run() {
                                         let _ = tokio::time::timeout(std::time::Duration::from_secs(120), handle_media_request(socket, &msg)).await;
                                     } else if msg.starts_with("GET /screen-frame") {
                                         handle_screen_frame_request(socket, &msg).await;
+                                    } else if msg.starts_with("GET /screen-mjpeg") {
+                                        handle_screen_mjpeg_request(socket, &msg).await;
+                                    } else if msg.starts_with("GET /screen-stream") {
+                                        handle_screen_stream_request(socket, &msg).await;
+                                    } else if msg.starts_with("GET /screen-audio") {
+                                        handle_screen_audio_request(socket, &msg).await;
                                     } else if msg.starts_with("GET ")
                                         && (msg.contains("/cape") || msg.contains("/optifine") || msg.contains("luxmc_cape") || msg.contains("/capes/"))
                                     {
@@ -672,6 +1249,8 @@ pub async fn run() {
             network::p2p_tunnel::tunnel_refresh_invitation,
             commands::mesh::mesh_status,
             commands::mesh::mesh_ping,
+            commands::audio::audio_output_devices,
+            commands::audio::audio_set_output_device,
             commands::deep_links::deep_links_take,
             commands::deep_links::open_portal,
             commands::skins::minecraft_uuid,
@@ -680,6 +1259,7 @@ pub async fn run() {
             commands::social_presence::social_presence_stop,
             commands::news::minecraft_news,
             commands::system::ping,
+            commands::system::app_restart,
             commands::system::app_data_directory,
             commands::system::app_open_data_directory,
             commands::system::app_info,
@@ -733,20 +1313,6 @@ pub async fn run() {
             commands::instance_lab::instance_benchmark_import,
             commands::auth::auth_set_account_cape,
             commands::profiles::profiles_list,
-            commands::bedrock::bedrock_state,
-            commands::bedrock::bedrock_connect,
-            commands::bedrock::bedrock_add,
-            commands::bedrock::bedrock_remove,
-            commands::bedrock::bedrock_rename,
-            commands::bedrock::bedrock_open,
-            commands::bedrock_content::bedrock_instance_content,
-            commands::bedrock_content::bedrock_import_content,
-            commands::bedrock_content::bedrock_delete_content,
-            commands::bedrock_content::bedrock_open_folder,
-            commands::bedrock_content::bedrock_select_world_account,
-            commands::bedrock_catalog::bedrock_versions,
-            commands::bedrock_catalog::bedrock_install,
-            commands::bedrock_catalog::bedrock_cancel_install,
             commands::profiles::profiles_get,
             commands::profiles::profiles_create,
             commands::profiles::profiles_update,
@@ -761,6 +1327,7 @@ pub async fn run() {
             commands::versions::versions_detail,
             commands::versions::versions_download,
             commands::versions::versions_check_installed,
+            commands::versions::versions_cache_list,
             commands::launch::launch_game,
             commands::launch::game_launch_status,
             commands::launch::active_game_metrics,
@@ -769,6 +1336,7 @@ pub async fn run() {
             commands::launch::stop_game,
             commands::loaders::loaders_versions,
             commands::mods::mods_search,
+            commands::mods::catalog_servers_search,
             commands::mods::mods_open_catalog,
             commands::mods::mods_search_typed,
             commands::mods::mods_versions,
@@ -797,6 +1365,8 @@ pub async fn run() {
             commands::mods::mods_resolve_icons,
             commands::instances::instance_import_modpack,
             commands::instances::instance_import_ftb,
+            commands::instances::instance_import_atlauncher,
+            commands::instances::instance_import_technic,
             commands::instances::instance_repair_modpack,
             commands::instances::instance_cancel_import,
             commands::instances::instance_begin_import,
@@ -804,6 +1374,7 @@ pub async fn run() {
             commands::instances::instance_import_mrpack,
             commands::instances::instance_health_check,
             commands::instances::instance_file_tree,
+            commands::instances::instance_sync_mod_count,
             commands::content_icons::instance_content_icons,
             commands::instances::instance_file_read,
             commands::instances::instance_file_write,
@@ -846,6 +1417,10 @@ pub async fn run() {
             commands::instance_tools::instance_repair,
             commands::instance_tools::instance_disk_usage,
             commands::instance_tools::version_repair,
+            commands::storage::storage_list_drives,
+            commands::storage::storage_download_root,
+            commands::storage::storage_set_download_root,
+            commands::storage::storage_reset_download_root,
             commands::storage::storage_breakdown,
             commands::storage::storage_full_report,
             commands::storage::storage_clear_logs,
@@ -974,6 +1549,11 @@ pub async fn run() {
             commands::experience::theme_import,
             commands::world_backup::instance_backup_world,
             commands::world_backup::instance_list_world_backups,
+            commands::world_backup::world_backup_settings_get,
+            commands::world_backup::world_backup_settings_set,
+            commands::world_backup::instance_backup_all_worlds,
+            commands::update_all::instances_update_scan,
+            commands::update_all::instances_update_apply,
             commands::p2p::p2p_scan_lan_worlds,
             commands::screen_capture::screen_capture_sources,
             commands::screen_capture::screen_capture_hide_indicator,

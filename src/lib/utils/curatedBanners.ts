@@ -17,12 +17,20 @@ export function isCatalogIcon(value: string): boolean {
 	} catch { return false; }
 }
 
+export function isCurseForgeAvatarIcon(value: string): boolean {
+	try {
+		const url = new URL(value);
+		return ['media.forgecdn.net', 'mediafilez.forgecdn.net'].includes(url.hostname) && url.pathname.startsWith('/avatars/');
+	} catch { return false; }
+}
+
 export function isProjectArtwork(image: { url: string; title?: string | null; description?: string | null; link?: string }): boolean {
 	if (!isRenderableBanner(image.url)) return false;
 	try {
 		const url = new URL(image.url);
 		if (url.protocol === 'https:' && ['bisecthosting.com', 'www.bisecthosting.com'].includes(url.hostname) && /^\/images\/CF\/[^/]+\/BH_[^/]+_Header\.(?:webp|png|jpe?g)$/i.test(url.pathname)) return true;
 	} catch {}
+	if (isCatalogIcon(image.url)) return true;
 	const metadata = `${image.title || ''} ${image.description || ''} ${image.link || ''}`;
 	return !/(?:nodecraft|promocard|donation|sponsor|badge|\/partners\/|shields\.io|_important|_summary|_features)/i.test(image.url)
 		&& !/(?:\b(?:sponsor(?:ed)?|partner(?:ship)?|advertisement|discount|coupon|donate|donation|hosting|patrocin(?:ador|ado)|desconto|cupom)\b|nodecraft|bisecthosting|apexhosting|server\.pro)/i.test(metadata);
@@ -38,17 +46,17 @@ export const curatedBanners: Record<string, string> = {
 	"sunlit valley": "https://media.forgecdn.net/attachments/description/1093382/description_fecbf4ad-b78d-40b0-a02d-3b9301f78884.png",
 	"society": "https://media.forgecdn.net/attachments/description/1093382/description_fecbf4ad-b78d-40b0-a02d-3b9301f78884.png",
 	"rlcraft": "https://www.bisecthosting.com/images/CF/RLCraft/BH_RL_Header.webp",
-	"all the mods": "https://media.forgecdn.net/avatars/1182/438/638755918649288941.png",
-	"atm11": "https://media.forgecdn.net/avatars/1182/438/638755918649288941.png",
-	"atm10": "https://media.forgecdn.net/avatars/1182/438/638755918649288941.png",
-	"atm9": "https://media.forgecdn.net/avatars/1182/438/638755918649288941.png",
-	"atm": "https://media.forgecdn.net/avatars/1182/438/638755918649288941.png",
+	"all the mods": "https://www.bisecthosting.com/images/CF/All_the_Mods_10/BH_ATM10_Header.webp",
+	"atm11": "https://www.bisecthosting.com/images/CF/All_the_Mods_10/BH_ATM10_Header.webp",
+	"atm10": "https://www.bisecthosting.com/images/CF/All_the_Mods_10/BH_ATM10_Header.webp",
+	"atm9": "https://www.bisecthosting.com/images/CF/All_the_Mods_10/BH_ATM10_Header.webp",
+	"atm": "https://www.bisecthosting.com/images/CF/All_the_Mods_10/BH_ATM10_Header.webp",
 	"better mc": "/modpack_better_mc.webp",
 	"better minecraft": "/modpack_better_mc.webp",
 	"bmc": "/modpack_better_mc.webp",
 	"cobblemon": "/modpack_cobblemon.webp",
-	"fabulously optimized": "/modpack_fo.webp",
-	"fo": "/modpack_fo.webp",
+	"fabulously optimized": "https://cdn.modrinth.com/data/1KVo5zza/images/044a5b9cb85394be95656a1ebcfe135466420da9.png",
+	"fo": "https://cdn.modrinth.com/data/1KVo5zza/images/044a5b9cb85394be95656a1ebcfe135466420da9.png",
 	"simply optimized": "https://cdn.modrinth.com/data/1KVo5zza/images/044a5b9cb85394be95656a1ebcfe135466420da9.png",
 	"prominence": "https://media.forgecdn.net/avatars/1969/863/639217114177376898.webp",
 	"deceasedcraft": "https://media.forgecdn.net/avatars/1577/605/639022081315858417.png",
@@ -67,10 +75,14 @@ export function matchesCatalogBanner(name: string, slug: string, key: string): b
 
 export function projectLandscape(item: { source?: string; sourceId?: string; iconUrl?: string | null }): string | null {
 	const rlcraft = 'https://bisecthosting.com/images/CF/RLCraft/BH_RL_Header.webp';
+	const atm10 = 'https://www.bisecthosting.com/images/CF/All_the_Mods_10/BH_ATM10_Header.webp';
+	const fabulouslyOptimized = 'https://cdn.modrinth.com/data/1KVo5zza/images/044a5b9cb85394be95656a1ebcfe135466420da9.png';
 	if (item.source === 'curseforge' && item.sourceId === '285109') return rlcraft;
+	if (item.source === 'curseforge' && item.sourceId === '1148445') return atm10;
 	const presets: Record<string, string> = {
-		modpack_fo: "/modpack_fo.webp",
-		"/modpack_fo_icon.png": "/modpack_fo.webp",
+		modpack_fo: fabulouslyOptimized,
+		"/modpack_fo_icon.png": fabulouslyOptimized,
+		"/modpack_fo.webp": fabulouslyOptimized,
 		modpack_better_mc: "/modpack_better_mc.webp",
 		"/modpack_bmc_icon.webp": "/modpack_better_mc.webp",
 		modpack_cobblemon: "/modpack_cobblemon.webp",
@@ -78,11 +90,12 @@ export function projectLandscape(item: { source?: string; sourceId?: string; ico
 		"/modpack_vanilla_perfected_icon.webp": "/modpack_vanilla_perfected.png"
 	};
 	if (!item.source && !item.sourceId && item.iconUrl && presets[item.iconUrl]) return presets[item.iconUrl];
-	if ((item.source === "modrinth" && item.sourceId === "1KVo5zza") || (item.source === "curseforge" && item.sourceId === "396246")) return "/modpack_fo.webp";
+	if ((item.source === "modrinth" && item.sourceId === "1KVo5zza") || (item.source === "curseforge" && item.sourceId === "396246")) return fabulouslyOptimized;
 	try {
 		const url = new URL(item.iconUrl || "");
 		if (['media.forgecdn.net', 'mediafilez.forgecdn.net'].includes(url.hostname) && /^\/avatars\/(?:thumbnails\/)?468\/243\//.test(url.pathname)) return rlcraft;
-		if (url.hostname === "cdn.modrinth.com" && /^\/data\/1KVo5zza\//.test(url.pathname)) return "/modpack_fo.webp";
+		if (['media.forgecdn.net', 'mediafilez.forgecdn.net'].includes(url.hostname) && /^\/avatars\/(?:thumbnails\/)?1182\/438\//.test(url.pathname)) return atm10;
+		if (url.hostname === "cdn.modrinth.com" && /^\/data\/1KVo5zza\//.test(url.pathname)) return fabulouslyOptimized;
 	} catch {}
 	return null;
 }
@@ -113,7 +126,7 @@ export function resolveProfileBanner(profile?: {
 		profile.banner !== "/grass_block.png" &&
 		profile.banner !== "grass_block" &&
 		profile.banner !== "/bg_day.jpg" &&
-		!isCatalogIcon(profile.banner)
+		!isCurseForgeAvatarIcon(profile.banner)
 	) {
 		return profile.banner;
 	}
@@ -122,10 +135,13 @@ export function resolveProfileBanner(profile?: {
 		const landscape = projectLandscape({ iconUrl: profile.icon });
 		if (landscape) return landscape;
 		if (
-			profile.icon.startsWith("http://") ||
-			profile.icon.startsWith("https://") ||
-			profile.icon.startsWith("data:image/") ||
-			profile.icon.startsWith("/modpack_")
+			!isCurseForgeAvatarIcon(profile.icon) &&
+			(
+				profile.icon.startsWith("http://") ||
+				profile.icon.startsWith("https://") ||
+				profile.icon.startsWith("data:image/") ||
+				profile.icon.startsWith("/modpack_")
+			)
 		) {
 			return profile.icon;
 		}

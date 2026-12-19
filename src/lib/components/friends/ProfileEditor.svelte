@@ -10,10 +10,10 @@
 	import { activeSkinStore } from "$lib/stores/skin.svelte";
 	import { account } from "$lib/stores/account.svelte";
 	import { translateUi as t } from "$lib/i18n/useTranslation.svelte";
-	import { button } from "$lib/components/ui/button";
 	import { prepareAnimatedImage, isAnimatedImage, isGifFile } from "$lib/utils/animatedImage";
 	import { planPrompt } from "$lib/stores/planPrompt.svelte";
 	import { profileCover } from "$lib/utils/profileImages";
+	import { getIconSrc } from "$lib/utils/icons";
 	import { resolveRole } from "$lib/utils/owner";
 	import AccountBadges from "$lib/components/ui/AccountBadges.svelte";
 	import Character3DAvatar from "./Character3DAvatar.svelte";
@@ -40,7 +40,9 @@
 		LoaderCircle,
 		Sparkles,
 		Search,
-		Plus
+		Plus,
+		LockKeyhole,
+		Trash2
 	} from "lucide-svelte";
 
 	let {
@@ -87,6 +89,9 @@
 				? membershipState.current.plan
 				: "free"
 	);
+	const tierLabel = $derived(
+		plan === "pro" ? t("planProfile.tierPro") : plan === "plus" ? t("planProfile.tierPlus") : t("planProfile.tierFree")
+	);
 	const favourites = $derived(profileBenefits[plan].favourites);
 	const maximum = $derived(plan === "pro" ? 24 : plan === "plus" ? 12 : 6);
 	const installed = $derived(
@@ -98,17 +103,22 @@
 	);
 
 	const tabs = $derived([
-		{ id: "identity", icon: UserRound, label: t("profileStudio.identity"), hint: "Nome, status e bio" },
-		{ id: "appearance", icon: Palette, label: t("profileStudio.appearance"), hint: "Capa, avatar e estilo" },
-		{ id: "showcase", icon: LayoutGrid, label: t("profileStudio.showcase"), hint: `${draft.packs.length}/${favourites} favoritos` }
+		{ id: "identity", icon: UserRound, label: t("profileStudio.identity"), hint: t("profileStudio.tabIdentityHint") },
+		{ id: "appearance", icon: Palette, label: t("profileStudio.appearance"), hint: t("profileStudio.tabAppearanceHint") },
+		{
+			id: "showcase",
+			icon: LayoutGrid,
+			label: t("profileStudio.showcase"),
+			hint: t("profileStudio.tabShowcaseHint", { count: draft.packs.length, max: favourites })
+		}
 	] as const);
 
 	const quickStatuses = $derived([
 		t("profileStudio.readyStatus"),
 		t("profileStudio.buildingStatus"),
 		t("profileStudio.adventureStatus"),
-		"Jogando com a turma",
-		"Disponível para call"
+		t("profileStudio.squadStatus"),
+		t("profileStudio.callStatus")
 	]);
 
 	$effect(() => {
@@ -261,7 +271,7 @@
 		try {
 			const selected = await open({
 				multiple: false,
-				filters: [{ name: "Imagens e GIFs", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }]
+				filters: [{ name: t("profileStudio.imageDialogFilter"), extensions: ["png", "jpg", "jpeg", "webp", "gif"] }]
 			});
 			if (!selected || typeof selected !== "string" || run !== generation) return;
 			const dataUrl = await authReadLocalImage(selected);
@@ -358,8 +368,12 @@
 </script>
 
 <div class="profile-editor-grid">
-	<div class="min-w-0 space-y-4">
-		<div class="grid grid-cols-3 gap-1.5 rounded-md border border-fg/12 bg-bg/40 p-1.5" role="tablist" aria-label={t("profileStudio.sections")}>
+	<div class="min-w-0 space-y-5">
+		<div
+			class="grid grid-cols-3 gap-1 rounded-[12px] border border-fg/[0.07] bg-bg/70 p-1"
+			role="tablist"
+			aria-label={t("profileStudio.sections")}
+		>
 			{#each tabs as tab}
 				{@const active = section === tab.id}
 				<button
@@ -372,47 +386,41 @@
 					disabled={locked}
 					onclick={() => (section = tab.id)}
 					onkeydown={tabKey}
-					class="flex cursor-pointer items-center gap-2.5 rounded-sm border px-3 py-2.5 text-left transition-colors {active
-						? 'border-brand-400/40 bg-brand-500/14 text-fg'
-						: 'border-transparent text-fg-muted hover:bg-fg/[0.04] hover:text-fg'}"
+					class="flex cursor-pointer items-center justify-center gap-2.5 rounded-[10px] px-3 py-2 text-left transition-colors sm:justify-start {active
+						? 'bg-bg-elevated text-fg shadow-[0_1px_3px_rgb(0_0_0/0.35)]'
+						: 'text-fg-muted hover:bg-fg/[0.04] hover:text-fg'}"
 				>
-					<span
-						class="grid h-8 w-8 shrink-0 place-items-center rounded-xs border {active
-							? 'border-brand-400/35 bg-brand-500/20 text-brand-300'
-							: 'border-fg/10 bg-bg-subtle/60 text-fg-muted'}"
-					>
-						<tab.icon class="h-4 w-4" />
-					</span>
+					<tab.icon class="h-4 w-4 shrink-0 {active ? 'text-brand-400' : 'text-fg-subtle'}" />
 					<span class="min-w-0">
-						<span class="block truncate text-xs font-bold">{tab.label}</span>
-						<span class="hidden truncate text-[10px] text-fg-subtle sm:block">{tab.hint}</span>
+						<span class="block truncate text-xs font-semibold">{tab.label}</span>
+						<span class="hidden truncate text-[10px] text-fg-subtle md:block">{tab.hint}</span>
 					</span>
 				</button>
 			{/each}
 		</div>
 
 		{#if error}
-			<p role="alert" class="rounded-sm border border-danger/30 bg-danger/10 p-3 text-xs font-medium text-danger">{error}</p>
+			<p role="alert" class="rounded-[10px] border border-danger/25 bg-danger/10 p-3 text-xs font-medium text-danger">{error}</p>
 		{/if}
 
-		<div role="tabpanel" tabindex="0" id="profile-section-{section}" aria-labelledby="profile-tab-{section}" class="space-y-4">
+		<div role="tabpanel" tabindex="0" id="profile-section-{section}" aria-labelledby="profile-tab-{section}" class="space-y-5">
 			{#if section === "identity"}
-				<section class="space-y-4 rounded-md border border-fg/10 bg-bg-subtle/35 p-4 sm:p-5">
-					<div class="flex flex-wrap items-center justify-between gap-2 border-b border-fg/[0.08] pb-3">
+				<section class="space-y-5 rounded-[12px] border border-fg/[0.07] bg-fg/[0.025] p-5">
+					<div class="flex flex-wrap items-start justify-between gap-2">
 						<div>
-							<h3 class="text-sm font-bold text-fg">{t("profileStudio.identityTitle")}</h3>
+							<h3 class="text-sm font-semibold tracking-tight text-fg">{t("profileStudio.identityTitle")}</h3>
 							<p class="mt-0.5 text-xs text-fg-muted">{t("profileStudio.identityHelp")}</p>
 						</div>
-						<span class="rounded-xs border border-fg/12 bg-bg/60 px-2.5 py-1 font-mono text-[11px] text-fg-muted">
+						<span class="rounded-[8px] bg-bg/80 px-2.5 py-1 font-mono text-[11px] text-fg-muted">
 							@{profile.username}
 						</span>
 					</div>
 
 					<div class="grid gap-4 sm:grid-cols-2">
-						<label class="editor-field">
-							<span class="flex items-center justify-between text-xs font-semibold text-fg">
+						<label class="block">
+							<span class="flex items-center justify-between text-xs font-medium text-fg">
 								<span>{t("publicProfile.displayName")}</span>
-								<span class="font-mono text-[10px] text-fg-subtle">{draft.displayName.length}/32</span>
+								<span class="font-mono text-[10px] tabular-nums text-fg-subtle">{draft.displayName.length}/32</span>
 							</span>
 							<input
 								aria-label={t("publicProfile.displayName")}
@@ -421,15 +429,15 @@
 								maxlength="32"
 								placeholder={profile.username}
 								autocomplete="nickname"
-								class="mt-1.5 h-10 w-full rounded-sm border border-fg/12 bg-bg/70 px-3 text-xs text-fg outline-none transition-colors focus:border-brand-400/65"
+								class="mt-1.5 h-10 w-full rounded-[10px] border border-fg/[0.08] bg-bg/80 px-3 text-xs text-fg outline-none transition-colors placeholder:text-fg-subtle focus:border-brand-400/70"
 							/>
-							<span class="mt-1 block text-[10px] text-fg-muted">{t("profileStudio.nameHelp")}</span>
+							<span class="mt-1.5 block text-[11px] text-fg-muted">{t("profileStudio.nameHelp")}</span>
 						</label>
 
-						<label class="editor-field">
-							<span class="flex items-center justify-between text-xs font-semibold text-fg">
+						<label class="block">
+							<span class="flex items-center justify-between text-xs font-medium text-fg">
 								<span>{t("publicProfile.status")}</span>
-								<span class="font-mono text-[10px] text-fg-subtle">{draft.status.length}/80</span>
+								<span class="font-mono text-[10px] tabular-nums text-fg-subtle">{draft.status.length}/80</span>
 							</span>
 							<input
 								aria-label={t("publicProfile.status")}
@@ -437,23 +445,24 @@
 								bind:value={draft.status}
 								maxlength="80"
 								placeholder={t("profileStudio.statusPlaceholder")}
-								class="mt-1.5 h-10 w-full rounded-sm border border-fg/12 bg-bg/70 px-3 text-xs text-fg outline-none transition-colors focus:border-brand-400/65"
+								class="mt-1.5 h-10 w-full rounded-[10px] border border-fg/[0.08] bg-bg/80 px-3 text-xs text-fg outline-none transition-colors placeholder:text-fg-subtle focus:border-brand-400/70"
 							/>
-							<span class="mt-1 block text-[10px] text-fg-muted">{t("profileStudio.statusHelp")}</span>
+							<span class="mt-1.5 block text-[11px] text-fg-muted">{t("profileStudio.statusHelp")}</span>
 						</label>
 					</div>
 
-					<div class="space-y-1.5">
-						<span class="text-[10px] font-bold uppercase tracking-wider text-fg-subtle">Sugestões rápidas de status</span>
+					<div class="space-y-2">
+						<span class="block text-xs font-medium text-fg-muted">{t("profileStudio.quickStatusLabel")}</span>
 						<div class="flex flex-wrap items-center gap-1.5" aria-label={t("profileStudio.statusSuggestions")}>
 							{#each quickStatuses as statusOption}
+								{@const activeStatus = draft.status === statusOption}
 								<button
 									type="button"
 									disabled={locked}
 									onclick={() => (draft.status = statusOption)}
-									class="cursor-pointer rounded-xs border px-2.5 py-1 text-[11px] font-medium transition-colors {draft.status === statusOption
-										? 'border-brand-400/50 bg-brand-500/15 text-brand-300'
-										: 'border-fg/12 bg-bg/60 text-fg-muted hover:border-fg/25 hover:text-fg'}"
+									class="cursor-pointer !rounded-[8px] border px-2.5 py-1 text-[11px] font-medium transition-colors {activeStatus
+										? 'border-brand-400/40 bg-brand-500/15 text-brand-300'
+										: 'border-transparent bg-fg/[0.04] text-fg-muted hover:bg-fg/[0.09] hover:text-fg'}"
 								>
 									{statusOption}
 								</button>
@@ -463,7 +472,7 @@
 									type="button"
 									disabled={locked}
 									onclick={() => (draft.status = "")}
-									class="cursor-pointer rounded-xs border border-danger/25 bg-danger/10 px-2.5 py-1 text-[11px] font-medium text-danger hover:bg-danger/20"
+									class="cursor-pointer !rounded-[8px] bg-danger/10 px-2.5 py-1 text-[11px] font-medium text-danger transition-colors hover:bg-danger/20"
 								>
 									{t("profileStudio.clearStatus")}
 								</button>
@@ -472,11 +481,11 @@
 					</div>
 				</section>
 
-				<section class="space-y-3 rounded-md border border-fg/10 bg-bg-subtle/35 p-4 sm:p-5">
+				<section class="space-y-3.5 rounded-[12px] border border-fg/[0.07] bg-fg/[0.025] p-5">
 					<label class="block">
-						<span class="flex items-center justify-between text-xs font-bold text-fg">
+						<span class="flex items-center justify-between text-xs font-semibold text-fg">
 							<span>{t("publicProfile.about")}</span>
-							<span class="font-mono text-[10px] text-fg-subtle">{draft.description.length}/400</span>
+							<span class="font-mono text-[10px] tabular-nums text-fg-subtle">{draft.description.length}/400</span>
 						</span>
 						<textarea
 							aria-label={t("publicProfile.about")}
@@ -485,18 +494,18 @@
 							maxlength="400"
 							rows="4"
 							placeholder={t("profileStudio.bioPlaceholder")}
-							class="mt-2 w-full resize-y rounded-sm border border-fg/12 bg-bg/70 p-3 text-xs leading-relaxed text-fg outline-none transition-colors focus:border-brand-400/65"
+							class="mt-2 w-full resize-y rounded-[10px] border border-fg/[0.08] bg-bg/80 p-3 text-xs leading-relaxed text-fg outline-none transition-colors placeholder:text-fg-subtle focus:border-brand-400/70"
 						></textarea>
-						<span class="mt-1 block text-[10px] text-fg-muted">{t("profileStudio.bioHelp")}</span>
+						<span class="mt-1.5 block text-[11px] text-fg-muted">{t("profileStudio.bioHelp")}</span>
 					</label>
 
-					<div class="flex flex-wrap items-center gap-2 pt-1">
-						<span class="text-[11px] text-fg-muted">{t("profileStudio.bioIdeas")}</span>
+					<div class="flex flex-wrap items-center gap-2 pt-0.5">
+						<span class="text-xs text-fg-muted">{t("profileStudio.bioIdeas")}</span>
 						{#each ["playStyle", "inviteBio"] as key}
 							<button
 								type="button"
 								disabled={locked || draft.description.length + t(`profileStudio.${key}Template`).length + (draft.description.trim() ? 2 : 0) > 400}
-								class="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-xs border border-fg/12 bg-bg/65 px-2.5 text-[11px] font-semibold text-fg transition-colors hover:border-brand-400/45 disabled:opacity-45"
+								class="inline-flex h-7 cursor-pointer items-center gap-1.5 !rounded-[8px] bg-fg/[0.05] px-2.5 text-[11px] font-medium text-fg transition-colors hover:bg-fg/10 disabled:opacity-40"
 								onclick={() => bioTemplate(`${key}Template`)}
 							>
 								<Sparkles class="h-3 w-3 text-brand-400" />
@@ -506,9 +515,9 @@
 					</div>
 				</section>
 
-				<section class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-fg/10 bg-bg-subtle/35 p-4">
+				<section class="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-fg/[0.07] bg-fg/[0.025] p-4 sm:px-5">
 					<div class="space-y-2">
-						<div class="flex items-center gap-2 text-xs font-bold text-fg">
+						<div class="flex items-center gap-2 text-xs font-semibold text-fg">
 							<ShieldCheck class="h-4 w-4 text-brand-400" />
 							{t("profileStudio.tagsTitle")}
 						</div>
@@ -516,7 +525,12 @@
 						<p class="text-[11px] text-fg-muted">{t("profileStudio.tagsHelp")}</p>
 					</div>
 					{#if canManageTags}
-						<button type="button" disabled={locked} class={button({ variant: "secondary", size: "sm" })} onclick={onmanageTags}>
+						<button
+							type="button"
+							disabled={locked}
+							class="inline-flex h-9 cursor-pointer items-center rounded-[10px] bg-fg/[0.06] px-3.5 text-xs font-medium text-fg transition-colors hover:bg-fg/10 disabled:opacity-45"
+							onclick={onmanageTags}
+						>
 							{t("profileStudio.manageTags")}
 						</button>
 					{/if}
@@ -541,28 +555,28 @@
 					class="hidden"
 				/>
 
-				<section class="space-y-4 rounded-md border border-fg/10 bg-bg-subtle/35 p-4 sm:p-5">
-					<div class="flex flex-wrap items-center justify-between gap-2 border-b border-fg/[0.08] pb-3">
+				<section class="space-y-4 rounded-[12px] border border-fg/[0.07] bg-fg/[0.025] p-4 sm:p-5">
+					<div class="flex flex-wrap items-start justify-between gap-2">
 						<div>
-							<h3 class="text-sm font-bold text-fg">Capa & Retrato do Perfil</h3>
-							<p class="mt-0.5 text-xs text-fg-muted">Sua capa aparece no perfil, na vitrine, na call e na sua barra de amigos.</p>
+							<h3 class="text-sm font-semibold tracking-tight text-fg">{t("profileStudio.mediaTitle")}</h3>
+							<p class="mt-0.5 text-xs text-fg-muted">{t("profileStudio.mediaHelp")}</p>
 						</div>
 						{#if processingImage}
-							<span class="inline-flex items-center gap-1.5 text-xs text-brand-300">
+							<span class="inline-flex items-center gap-1.5 text-xs font-medium text-brand-300">
 								<LoaderCircle class="h-3.5 w-3.5 animate-spin" />
 								{t("publicProfile.processingImage")}
 							</span>
 						{/if}
 					</div>
 
-					<div class="grid gap-3.5 sm:grid-cols-12">
-						<div class="flex flex-col rounded-sm border border-fg/12 bg-bg/55 p-3.5 sm:col-span-7">
+					<div class="grid gap-4 sm:grid-cols-12">
+						<div class="flex flex-col rounded-[12px] border border-fg/[0.07] bg-bg/55 p-3.5 sm:col-span-7">
 							<div class="flex items-center justify-between gap-2">
 								<div class="flex items-center gap-2">
-									<h4 class="text-xs font-bold text-fg">{t("publicProfile.banner")}</h4>
+									<h4 class="text-xs font-semibold text-fg">{t("publicProfile.banner")}</h4>
 									<span class="font-mono text-[10px] text-fg-subtle">1280×384</span>
 									{#if isAnimatedImage(draft.banner)}
-										<span class="rounded-xs border border-brand-400/35 bg-brand-500/15 px-1.5 py-0.5 text-[9px] font-bold text-brand-300">GIF</span>
+										<span class="rounded-[6px] bg-brand-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-brand-300">GIF</span>
 									{/if}
 								</div>
 								{#if draft.banner}
@@ -573,45 +587,73 @@
 											closeCrop();
 											draft.banner = "";
 										}}
-										class="cursor-pointer text-[11px] font-semibold text-danger hover:underline"
+										class="cursor-pointer text-[11px] font-medium text-fg-muted transition-colors hover:text-danger"
 									>
 										{t("profileStudio.removeCover")}
 									</button>
 								{/if}
 							</div>
 
-							<div class="relative mt-2.5 grid h-28 place-items-center overflow-hidden rounded-sm border border-fg/10 bg-bg-elevated">
+							<div class="group relative mt-2.5 grid h-32 place-items-center overflow-hidden rounded-[10px] border border-fg/[0.07] bg-bg/90">
 								{#if draft.banner}
-									<img src={draft.banner} alt="" class="h-full w-full object-cover" />
+									<img src={draft.banner} alt="" class="h-full w-full object-cover object-center" />
 								{:else}
-									<div class="flex flex-col items-center gap-1 text-fg-subtle">
+									<div class="flex flex-col items-center gap-1.5 text-fg-subtle">
 										<ImageIcon class="h-5 w-5" />
-										<span class="text-[10px]">Nenhuma capa personalizada</span>
+										<span class="text-[11px]">{t("profileStudio.noCustomBanner")}</span>
 									</div>
 								{/if}
+								<div
+									class="absolute inset-0 flex items-center justify-center gap-2 bg-black/60 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100"
+								>
+									<button
+										type="button"
+										disabled={locked}
+										onclick={() => void pickImage("banner")}
+										class="inline-flex h-8 cursor-pointer items-center gap-1.5 !rounded-[8px] bg-bg-elevated px-3 text-xs font-medium text-fg transition-colors hover:bg-bg-subtle disabled:opacity-45"
+									>
+										<Upload class="h-3.5 w-3.5 text-brand-400" />
+										{t("profileStudio.changeBanner")}
+									</button>
+									{#if draft.banner}
+										<button
+											type="button"
+											disabled={locked}
+											onclick={() => {
+												closeCrop();
+												draft.banner = "";
+											}}
+											aria-label={t("profileStudio.removeCover")}
+											class="inline-flex h-8 cursor-pointer items-center gap-1 !rounded-[8px] bg-danger/20 px-2.5 text-xs font-medium text-danger transition-colors hover:bg-danger/30 disabled:opacity-45"
+										>
+											<Trash2 class="h-3.5 w-3.5" />
+											{t("common.remove")}
+										</button>
+									{/if}
+								</div>
 							</div>
 
 							<button
 								type="button"
 								disabled={locked}
 								onclick={() => void pickImage("banner")}
-								class="mt-2.5 inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-sm border border-fg/14 bg-bg-elevated px-3 text-xs font-semibold text-fg transition-colors hover:border-brand-400/50 disabled:opacity-45"
+								class="mt-2.5 inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-[10px] bg-fg/[0.06] px-3 text-xs font-medium text-fg transition-colors hover:bg-fg/10 disabled:opacity-45"
 							>
 								<Upload class="h-3.5 w-3.5 text-brand-400" />
 								{t("publicProfile.chooseImage")}
 							</button>
 
-							<div class="mt-3 space-y-1.5">
-								<span class="text-[10px] font-bold uppercase tracking-wider text-fg-subtle">{t("profileStudio.coverPresets")}</span>
-								<div class="grid grid-cols-4 gap-1.5">
+							<div class="mt-3.5 space-y-2">
+								<span class="block text-xs font-medium text-fg-muted">{t("profileStudio.coverPresets")}</span>
+								<div class="grid grid-cols-4 gap-2">
 									{#each ["prism", "aurora", "horizon", "constellation"] as presetId}
 										<button
 											type="button"
 											disabled={locked}
 											onclick={() => preset(presetId as "prism" | "aurora" | "horizon" | "constellation")}
-											class="group cursor-pointer overflow-hidden rounded-xs border border-fg/12 bg-bg-elevated text-center transition-colors hover:border-brand-400/50"
+											class="group cursor-pointer overflow-hidden !rounded-[8px] border border-fg/[0.08] bg-bg/85 text-center transition-[transform,border-color] duration-150 hover:-translate-y-0.5 hover:border-brand-400/50"
 										>
-											<span class="cover-art cover-art--{presetId} block h-7 w-full" aria-hidden="true"></span>
+											<span class="cover-art cover-art--{presetId} block h-8 w-full" aria-hidden="true"></span>
 											<span class="block truncate px-1 py-1 text-[10px] font-medium text-fg-muted group-hover:text-fg">
 												{t(`profileStudio.${presetId}`)}
 											</span>
@@ -621,13 +663,13 @@
 							</div>
 						</div>
 
-						<div class="flex flex-col rounded-sm border border-fg/12 bg-bg/55 p-3.5 sm:col-span-5">
+						<div class="flex flex-col rounded-[12px] border border-fg/[0.07] bg-bg/55 p-3.5 sm:col-span-5">
 							<div class="flex items-center justify-between gap-2">
 								<div class="flex items-center gap-2">
-									<h4 class="text-xs font-bold text-fg">{t("publicProfile.portrait")}</h4>
+									<h4 class="text-xs font-semibold text-fg">{t("publicProfile.portrait")}</h4>
 									<span class="font-mono text-[10px] text-fg-subtle">320×320</span>
 									{#if isAnimatedImage(draft.portrait)}
-										<span class="rounded-xs border border-brand-400/35 bg-brand-500/15 px-1.5 py-0.5 text-[9px] font-bold text-brand-300">GIF</span>
+										<span class="rounded-[6px] bg-brand-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-brand-300">GIF</span>
 									{/if}
 								</div>
 								{#if draft.portrait}
@@ -638,16 +680,16 @@
 											closeCrop();
 											draft.portrait = "";
 										}}
-										class="cursor-pointer text-[11px] font-semibold text-danger hover:underline"
+										class="cursor-pointer text-[11px] font-medium text-fg-muted transition-colors hover:text-danger"
 									>
-										Usar skin
+										{t("profileStudio.useSkin")}
 									</button>
 								{/if}
 							</div>
 
-							<div class="mt-2.5 flex h-28 items-center justify-center gap-3 overflow-hidden rounded-sm border border-fg/10 bg-bg-elevated px-3">
+							<div class="mt-2.5 flex h-32 items-center justify-center gap-3 overflow-hidden rounded-[10px] border border-fg/[0.07] bg-transparent px-3">
 								{#if draft.portrait}
-									<img src={draft.portrait} alt="" class="h-18 w-18 rounded-sm border border-fg/12 object-cover" />
+									<img src={draft.portrait} alt="" class="h-[72px] w-[72px] rounded-[10px] border border-fg/10 object-cover" />
 								{/if}
 								<Character3DAvatar
 									username={profile.username}
@@ -664,14 +706,14 @@
 								type="button"
 								disabled={locked}
 								onclick={() => void pickImage("portrait")}
-								class="mt-2.5 inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-sm border border-fg/14 bg-bg-elevated px-3 text-xs font-semibold text-fg transition-colors hover:border-brand-400/50 disabled:opacity-45"
+								class="mt-2.5 inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-[10px] bg-fg/[0.06] px-3 text-xs font-medium text-fg transition-colors hover:bg-fg/10 disabled:opacity-45"
 							>
 								<Upload class="h-3.5 w-3.5 text-brand-400" />
 								{t("publicProfile.chooseImage")}
 							</button>
 
-							<p class="mt-2.5 text-[10px] leading-relaxed text-fg-muted">
-								PNG, JPG, WebP ou GIF (Plus/Pro). Sem retrato personalizado, o Luxmc exibe a cabeça da sua skin e seu personagem 3D.
+							<p class="mt-3 text-[11px] leading-relaxed text-fg-muted">
+								{t("profileStudio.portraitHelper")}
 							</p>
 						</div>
 					</div>
@@ -698,19 +740,19 @@
 					previewBanner={draft.banner}
 				/>
 			{:else}
-				<section class="space-y-4 rounded-md border border-fg/10 bg-bg-subtle/35 p-4 sm:p-5">
-					<div class="flex flex-wrap items-center justify-between gap-2 border-b border-fg/[0.08] pb-3">
+				<section class="space-y-5 rounded-[12px] border border-fg/[0.07] bg-fg/[0.025] p-4 sm:p-5">
+					<div class="flex flex-wrap items-start justify-between gap-2">
 						<div>
-							<h3 class="text-sm font-bold text-fg">{t("profileStudio.showcaseTitle")}</h3>
+							<h3 class="text-sm font-semibold tracking-tight text-fg">{t("profileStudio.showcaseTitle")}</h3>
 							<p class="mt-0.5 text-xs text-fg-muted">{t("profileStudio.showcaseHelp")}</p>
 						</div>
-						<span class="rounded-xs border border-brand-400/30 bg-brand-500/12 px-2.5 py-1 font-mono text-xs font-bold text-brand-300">
-							{draft.packs.length}/{favourites} favoritos
+						<span class="rounded-[8px] bg-brand-500/15 px-2.5 py-1 font-mono text-[11px] font-medium tabular-nums text-brand-300">
+							{t("profileStudio.favouritesCounter", { count: draft.packs.length, max: favourites })}
 						</span>
 					</div>
 
-					<div class="space-y-1.5">
-						<span class="text-[10px] font-bold uppercase tracking-wider text-fg-subtle">Layout da Vitrine</span>
+					<div class="space-y-2">
+						<span class="block text-xs font-medium text-fg-muted">{t("planProfile.showcaseLayout")}</span>
 						<div class="grid grid-cols-3 gap-2">
 							{#each profileShowcaseLayouts as layoutOpt}
 								{@const layoutAllowed = (profileBenefits[plan].showcaseLayouts as readonly string[]).includes(layoutOpt)}
@@ -720,38 +762,54 @@
 									disabled={locked}
 									onclick={() => {
 										if (layoutAllowed) draft.profileStyle = { ...draft.profileStyle, showcaseLayout: layoutOpt };
-										else planPrompt.open(t("planPrompt.style"), "plus");
+										else planPrompt.open(t("planPrompt.style"), "pro");
 									}}
-									class="flex cursor-pointer items-center justify-between gap-2 rounded-sm border px-3 py-2 text-xs font-semibold transition-colors {isSelected
-										? 'border-brand-400/50 bg-brand-500/14 text-fg'
-										: 'border-fg/12 bg-bg/60 text-fg-muted hover:border-fg/25 hover:text-fg'}"
+									class="flex cursor-pointer flex-col gap-2 rounded-[10px] border p-2.5 text-left transition-colors {isSelected
+										? 'border-brand-400/60 bg-brand-500/15 ring-1 ring-brand-400/25'
+										: 'border-fg/[0.08] bg-bg/65 hover:border-fg/20 hover:bg-bg/85'}"
 								>
-									<span>{t(`planProfile.showcaseLayout_${layoutOpt}`)}</span>
-									{#if isSelected}
-										<Check class="h-3.5 w-3.5 text-brand-400" />
-									{/if}
+									<div class="layout-wireframe layout-wireframe--{layoutOpt}" aria-hidden="true">
+										<span class="layout-wireframe-tile"></span>
+										<span class="layout-wireframe-tile"></span>
+										<span class="layout-wireframe-tile"></span>
+									</div>
+									<span class="flex w-full items-center justify-between gap-1.5">
+										<span class="truncate text-[11px] font-medium {isSelected ? 'text-fg' : 'text-fg-muted'}">
+											{t(`planProfile.showcaseLayout_${layoutOpt}`)}
+										</span>
+										{#if !layoutAllowed}
+											<LockKeyhole class="h-3 w-3 shrink-0 text-fg-subtle" />
+										{:else if isSelected}
+											<Check class="h-3.5 w-3.5 shrink-0 text-brand-400" />
+										{/if}
+									</span>
 								</button>
 							{/each}
 						</div>
 					</div>
 
 					{#if draft.packs.length}
-						<ol class="space-y-1.5">
+						<ul class="space-y-2">
 							{#each draft.packs as name, index (name)}
 								{@const art = favouriteArtwork(name, draft.packArtwork, installed)}
-								<li class="flex items-center gap-2.5 rounded-sm border border-fg/10 bg-bg/65 px-3 py-2">
-									<span class="w-6 shrink-0 font-mono text-[10px] font-bold text-brand-400">#{String(index + 1).padStart(2, "0")}</span>
-									<img src={art.icon} alt="" loading="lazy" class="h-9 w-9 shrink-0 rounded-xs border border-fg/10 bg-bg-elevated object-contain p-0.5" onerror={fallbackImage} />
+								<li class="flex items-center gap-3 rounded-[10px] border border-fg/[0.07] bg-bg/65 px-3 py-2.5">
+									<img
+										src={art.icon}
+										alt=""
+										loading="lazy"
+										class="h-9 w-9 shrink-0 rounded-[8px] bg-bg-elevated object-cover"
+										onerror={fallbackImage}
+									/>
 									<div class="min-w-0 flex-1">
 										<p class="truncate text-xs font-semibold text-fg" title={name}>{art.title}</p>
-										<p class="text-[10px] uppercase tracking-wider text-fg-subtle">{art.kind === "mod" ? "Mod" : "Modpack"}</p>
+										<p class="mt-0.5 text-[11px] text-fg-subtle">{art.kind === "mod" ? "Mod" : "Modpack"}</p>
 									</div>
 									<div class="flex shrink-0 items-center gap-1">
 										<button
 											type="button"
 											disabled={locked || index === 0}
 											aria-label={t("profileStudio.moveUp", { name })}
-											class="grid h-7 w-7 cursor-pointer place-items-center rounded-xs border border-fg/10 bg-bg-subtle/60 text-fg-muted hover:text-fg disabled:opacity-35"
+											class="grid h-7 w-7 cursor-pointer place-items-center !rounded-[8px] bg-fg/[0.05] text-fg-muted transition-colors hover:bg-fg/10 hover:text-fg disabled:opacity-30"
 											onclick={() => reorder(index, -1)}
 										>
 											<ArrowUp class="h-3.5 w-3.5" />
@@ -760,7 +818,7 @@
 											type="button"
 											disabled={locked || index === draft.packs.length - 1}
 											aria-label={t("profileStudio.moveDown", { name })}
-											class="grid h-7 w-7 cursor-pointer place-items-center rounded-xs border border-fg/10 bg-bg-subtle/60 text-fg-muted hover:text-fg disabled:opacity-35"
+											class="grid h-7 w-7 cursor-pointer place-items-center !rounded-[8px] bg-fg/[0.05] text-fg-muted transition-colors hover:bg-fg/10 hover:text-fg disabled:opacity-30"
 											onclick={() => reorder(index, 1)}
 										>
 											<ArrowDown class="h-3.5 w-3.5" />
@@ -769,7 +827,7 @@
 											type="button"
 											disabled={locked}
 											aria-label={`${t("common.remove")}: ${name}`}
-											class="grid h-7 w-7 cursor-pointer place-items-center rounded-xs border border-danger/25 bg-danger/10 text-danger hover:bg-danger/20 disabled:opacity-35"
+											class="grid h-7 w-7 cursor-pointer place-items-center !rounded-[8px] bg-fg/[0.05] text-fg-muted transition-colors hover:bg-danger/15 hover:text-danger disabled:opacity-30"
 											onclick={() => toggleFavourite(name)}
 										>
 											<X class="h-3.5 w-3.5" />
@@ -777,22 +835,22 @@
 									</div>
 								</li>
 							{/each}
-						</ol>
+						</ul>
 					{:else}
-						<div class="rounded-sm border border-dashed border-fg/15 bg-bg/40 p-5 text-center text-xs text-fg-muted">
+						<div class="rounded-[10px] border border-dashed border-fg/10 bg-bg/40 p-5 text-center text-xs text-fg-muted">
 							{t("profileStudio.favouritesEmpty")}
 						</div>
 					{/if}
 
-					<div class="space-y-2.5 pt-1">
+					<div class="space-y-3 pt-1">
 						<div class="flex flex-wrap items-center justify-between gap-2">
-							<span class="text-xs font-bold text-fg">{t("publicProfile.addFavourite")}</span>
-							<div class="inline-flex rounded-xs border border-fg/12 bg-bg/70 p-0.5">
+							<span class="text-xs font-semibold text-fg">{t("publicProfile.addFavourite")}</span>
+							<div class="inline-flex rounded-[10px] border border-fg/[0.07] bg-bg/70 p-0.5">
 								<button
 									type="button"
 									disabled={locked}
 									onclick={() => (favouriteType = "modpack")}
-									class="cursor-pointer rounded-xs px-2.5 py-1 text-[11px] font-semibold {favouriteType === 'modpack'
+									class="cursor-pointer !rounded-[8px] px-2.5 py-1 text-[11px] font-medium transition-colors {favouriteType === 'modpack'
 										? 'bg-brand-500 text-brand-foreground'
 										: 'text-fg-muted hover:text-fg'}"
 								>
@@ -802,7 +860,7 @@
 									type="button"
 									disabled={locked}
 									onclick={() => (favouriteType = "mod")}
-									class="cursor-pointer rounded-xs px-2.5 py-1 text-[11px] font-semibold {favouriteType === 'mod'
+									class="cursor-pointer !rounded-[8px] px-2.5 py-1 text-[11px] font-medium transition-colors {favouriteType === 'mod'
 										? 'bg-brand-500 text-brand-foreground'
 										: 'text-fg-muted hover:text-fg'}"
 								>
@@ -825,13 +883,13 @@
 									bind:value={favouriteName}
 									maxlength="80"
 									placeholder={t("profileStudio.favouritePlaceholder")}
-									class="h-9 w-full rounded-sm border border-fg/12 bg-bg/75 pl-9 pr-3 text-xs text-fg outline-none transition-colors focus:border-brand-400/65"
+									class="h-9 w-full rounded-[10px] border border-fg/[0.08] bg-bg/80 pl-9 pr-3 text-xs text-fg outline-none transition-colors placeholder:text-fg-subtle focus:border-brand-400/70"
 								/>
 							</div>
 							<button
 								type="submit"
 								disabled={locked || !favouriteName.trim() || draft.packs.length >= favourites || draft.packs.includes(favouriteName.trim())}
-								class="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-sm border border-fg/14 bg-bg-elevated px-3.5 text-xs font-semibold text-fg hover:border-brand-400/50 disabled:opacity-45"
+								class="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-[10px] bg-fg/[0.06] px-3.5 text-xs font-medium text-fg transition-colors hover:bg-fg/10 disabled:opacity-45"
 							>
 								<Plus class="h-3.5 w-3.5 text-brand-400" />
 								{t("common.add")}
@@ -854,12 +912,17 @@
 										type="button"
 										disabled={locked || draft.packs.length >= favourites}
 										onclick={() => chooseFavourite(item)}
-										class="flex cursor-pointer items-center gap-2.5 rounded-sm border border-fg/12 bg-bg/70 p-2 text-left transition-colors hover:border-brand-400/45 disabled:opacity-45"
+										class="flex cursor-pointer items-center gap-2.5 rounded-[10px] border border-fg/[0.07] bg-bg/65 p-2.5 text-left transition-colors hover:border-brand-400/45 hover:bg-bg/90 disabled:opacity-45"
 									>
-										<img src={item.iconUrl || "/grass_block.png"} alt="" class="h-9 w-9 shrink-0 rounded-xs object-contain" onerror={fallbackImage} />
+										<img
+											src={item.iconUrl || "/grass_block.png"}
+											alt=""
+											class="h-9 w-9 shrink-0 rounded-[8px] bg-bg-elevated object-cover"
+											onerror={fallbackImage}
+										/>
 										<span class="min-w-0 flex-1">
 											<span class="block truncate text-xs font-semibold text-fg">{item.title}</span>
-											<span class="block text-[10px] text-fg-muted">{item.source === "curseforge" ? "CurseForge" : "Modrinth"}</span>
+											<span class="block text-[11px] text-fg-muted">{item.source === "curseforge" ? "CurseForge" : "Modrinth"}</span>
 										</span>
 										<Star class="h-3.5 w-3.5 shrink-0 text-brand-400" />
 									</button>
@@ -869,8 +932,8 @@
 					</div>
 
 					{#if installed.length}
-						<div class="space-y-2 border-t border-fg/[0.08] pt-3">
-							<h4 class="text-xs font-bold text-fg">{t("profileStudio.fromLibrary")}</h4>
+						<div class="space-y-2.5 border-t border-fg/[0.07] pt-4">
+							<h4 class="text-xs font-semibold text-fg">{t("profileStudio.fromLibrary")}</h4>
 							<div class="grid gap-2 sm:grid-cols-2">
 								{#each installed as instance (instance.id)}
 									{@const activePack = draft.packs.includes(instance.name)}
@@ -879,17 +942,24 @@
 										disabled={locked || (!activePack && draft.packs.length >= favourites)}
 										aria-pressed={activePack}
 										onclick={() => toggleFavourite(instance.name)}
-										class="flex cursor-pointer items-center gap-2.5 rounded-sm border p-2 text-left transition-colors disabled:opacity-45 {activePack
-											? 'border-brand-400/45 bg-brand-500/12'
-											: 'border-fg/10 bg-bg/55 hover:border-fg/25'}"
+										class="flex cursor-pointer items-center gap-2.5 rounded-[10px] border p-2.5 text-left transition-colors disabled:opacity-45 {activePack
+											? 'border-brand-400/50 bg-brand-500/15'
+											: 'border-fg/[0.07] bg-bg/60 hover:border-fg/15 hover:bg-bg/85'}"
 									>
-										<img src={instance.icon || "/grass_block.png"} alt="" class="h-8 w-8 shrink-0 rounded-xs object-cover" onerror={fallbackImage} />
+										<img
+											src={getIconSrc(instance.icon)}
+											alt=""
+											class="h-9 w-9 shrink-0 rounded-[8px] bg-bg-elevated object-cover"
+											onerror={fallbackImage}
+										/>
 										<span class="min-w-0 flex-1">
 											<span class="block truncate text-xs font-semibold text-fg">{instance.name}</span>
-											<span class="block text-[10px] text-fg-muted">Minecraft {instance.mcVersion}</span>
+											<span class="block text-[11px] text-fg-muted">Minecraft {instance.mcVersion}</span>
 										</span>
 										{#if activePack}
-											<Check class="h-4 w-4 shrink-0 text-brand-400" />
+											<span class="grid h-5 w-5 shrink-0 place-items-center rounded-[6px] bg-brand-500/20 text-brand-400">
+												<Check class="h-3.5 w-3.5" />
+											</span>
 										{/if}
 									</button>
 								{/each}
@@ -903,120 +973,134 @@
 		</div>
 	</div>
 
-	<aside class="profile-live-preview space-y-3" aria-label={t("profileStudio.livePreview")}>
-		<div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-widest text-fg-muted">
-			<span class="flex items-center gap-1.5">
-				<Eye class="h-3.5 w-3.5 text-brand-400" />
-				{t("profileStudio.livePreview")}
-			</span>
-			<span class="font-mono text-[10px] text-brand-300">{plan.toUpperCase()}</span>
-		</div>
+	<aside
+		class="profile-live-preview showcase-stage relative overflow-hidden rounded-[14px] border border-fg/[0.07] bg-bg/65 p-4"
+		aria-label={t("profileStudio.livePreview")}
+	>
+		<div class="relative z-10 space-y-4">
+			<div class="flex items-center justify-between gap-2">
+				<span class="flex items-center gap-2 text-xs font-semibold text-fg">
+					<Eye class="h-3.5 w-3.5 text-brand-400" />
+					{t("profileStudio.livePreview")}
+				</span>
+				<span class="rounded-[8px] bg-brand-500/15 px-2 py-0.5 text-[11px] font-medium text-brand-300">
+					{tierLabel}
+				</span>
+			</div>
 
-		<ProfileSignature signature={draft.profileStyle}>
-			<article class="overflow-hidden rounded-md border border-fg/14 bg-bg-subtle/45 shadow-soft">
-				<div data-profile-banner class="relative h-28 overflow-hidden bg-gradient-to-br from-brand-500/25 via-bg-subtle to-bg-elevated">
+			<ProfileSignature signature={draft.profileStyle}>
+				<article class="relative isolate overflow-hidden rounded-[12px] border border-fg/10 bg-bg-elevated shadow-[0_14px_36px_rgb(0_0_0/0.45)]">
+					<div
+						data-profile-banner
+						class="pointer-events-none !absolute inset-0 -z-10 overflow-hidden bg-transparent"
+					>
+						{#if draft.banner}
+							<img src={draft.banner} alt="" aria-hidden="true" class="h-full w-full object-cover object-center" />
+						{/if}
+					</div>
+
+					<div data-profile-preview class="relative z-10 space-y-3 px-4 pb-4 pt-12">
+						<div class="flex items-end justify-between gap-2">
+							<div data-profile-avatar class="h-16 w-16 shrink-0 rounded-[12px] border-[3px] border-bg-elevated bg-transparent shadow-soft">
+								{#if draft.portrait}
+									<img src={draft.portrait} alt="" class="h-full w-full rounded-[inherit] object-cover" />
+								{:else}
+									<img
+										src={profile.avatarUrl || "/grass_head.png"}
+										alt=""
+										class="h-full w-full rounded-[inherit] object-cover [image-rendering:pixelated]"
+									/>
+								{/if}
+							</div>
+							<Character3DAvatar
+								username={profile.username}
+								skinUrl={selfSkinUrl}
+								avatarUrl={profile.avatarUrl}
+								slim={selfSlim}
+								showMini={true}
+								status="online"
+								headSizeClass="hidden"
+								miniSizeClass="h-14 w-10"
+							/>
+						</div>
+
+						<div>
+							<h4 data-profile-name class="break-words text-sm font-semibold tracking-tight text-fg">
+								{draft.displayName.trim() || profile.username}
+							</h4>
+							<p class="mt-0.5 truncate font-mono text-[11px] text-fg-muted">@{profile.username}</p>
+						</div>
+
+						<AccountBadges role={resolvedRole} tags={profile.tags} plan={profile.membership?.plan} />
+
+						{#if draft.status.trim()}
+							<p data-profile-status class="rounded-[10px] border border-brand-400/25 bg-brand-500/10 px-3 py-2 text-xs leading-snug text-fg">
+								{draft.status}
+							</p>
+						{/if}
+
+						{#if draft.description.trim()}
+							<p class="line-clamp-4 whitespace-pre-wrap break-words text-xs leading-relaxed text-fg-muted">
+								{draft.description}
+							</p>
+						{/if}
+
+						{#if draft.packs.length}
+							<div class="border-t border-fg/[0.07] pt-3">
+								<p class="mb-2 text-xs font-medium text-fg-muted">{t("publicProfile.packs")}</p>
+								<ProfileFavourites names={draft.packs.slice(0, 3)} artwork={draft.packArtwork} compact />
+								{#if draft.packs.length > 3}
+									<span class="mt-1.5 block text-[11px] text-fg-subtle">
+										{t("profileStudio.moreInShowcase", { count: draft.packs.length - 3 })}
+									</span>
+								{/if}
+							</div>
+						{/if}
+					</div>
+				</article>
+			</ProfileSignature>
+
+			<div class="space-y-2 pt-0.5">
+				<span class="block text-xs font-medium text-fg-muted">{t("profileStudio.friendsSidebarPreview")}</span>
+				<div class="relative isolate flex items-center gap-2.5 overflow-hidden rounded-[10px] border border-fg/[0.08] bg-bg-elevated px-3 py-2.5">
 					{#if draft.banner}
-						<img src={draft.banner} alt="" class="h-full w-full object-cover" />
+						<img src={draft.banner} alt="" aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 h-full w-full object-cover object-center opacity-55" />
+						<div class="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-r from-bg-elevated/92 via-bg-elevated/65 to-bg-elevated/85"></div>
 					{/if}
-					<div class="absolute inset-0 bg-gradient-to-t from-bg-elevated via-bg-elevated/25 to-transparent"></div>
-				</div>
-
-				<div data-profile-preview class="relative space-y-3 px-4 pb-4">
-					<div class="-mt-8 flex items-end justify-between gap-2">
-						<div data-profile-avatar class="h-16 w-16 shrink-0 rounded-sm border-3 border-bg-elevated bg-bg-subtle shadow-soft">
-							{#if draft.portrait}
-								<img src={draft.portrait} alt="" class="h-full w-full rounded-[inherit] object-cover" />
-							{:else}
-								<img
-									src={profile.avatarUrl || "/grass_head.png"}
-									alt=""
-									class="h-full w-full rounded-[inherit] object-cover [image-rendering:pixelated]"
-								/>
-							{/if}
+					<div class="relative z-10 flex min-w-0 flex-1 items-center gap-2.5">
+						<div class="relative shrink-0">
+							<img
+								src={draft.portrait || profile.avatarUrl || "/grass_head.png"}
+								alt=""
+								class="h-8 w-8 rounded-[8px] object-cover [image-rendering:pixelated]"
+							/>
+							<span class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-bg-elevated bg-success"></span>
 						</div>
-						<Character3DAvatar
-							username={profile.username}
-							skinUrl={selfSkinUrl}
-							avatarUrl={profile.avatarUrl}
-							slim={selfSlim}
-							showMini={true}
-							status="online"
-							headSizeClass="hidden"
-							miniSizeClass="h-14 w-10"
-						/>
-					</div>
-
-					<div>
-						<h4 data-profile-name class="break-words text-sm font-bold text-fg">
-							{draft.displayName.trim() || profile.username}
-						</h4>
-						<p class="mt-0.5 truncate font-mono text-[11px] text-fg-muted">@{profile.username}</p>
-					</div>
-
-					<AccountBadges role={resolvedRole} tags={profile.tags} plan={profile.membership?.plan} />
-
-					{#if draft.status.trim()}
-						<p data-profile-status class="rounded-xs border border-brand-400/25 bg-brand-500/10 px-2.5 py-2 text-xs leading-snug text-fg">
-							{draft.status}
-						</p>
-					{/if}
-
-					{#if draft.description.trim()}
-						<p class="line-clamp-4 whitespace-pre-wrap break-words text-xs leading-relaxed text-fg-muted">
-							{draft.description}
-						</p>
-					{/if}
-
-					{#if draft.packs.length}
-						<div class="border-t border-fg/[0.08] pt-2.5">
-							<p class="mb-2 text-[10px] font-bold uppercase tracking-wider text-fg-muted">{t("publicProfile.packs")}</p>
-							<ProfileFavourites names={draft.packs.slice(0, 3)} artwork={draft.packArtwork} compact />
-							{#if draft.packs.length > 3}
-								<span class="mt-1 block text-[10px] text-fg-subtle">+{draft.packs.length - 3} na vitrine</span>
-							{/if}
+						<div class="min-w-0 flex-1">
+							<p class="truncate text-xs font-semibold text-fg">{draft.displayName.trim() || profile.username}</p>
+							<p class="truncate text-[11px] text-fg-muted">{draft.status.trim() || t("profileStudio.onlineInLuxmc")}</p>
 						</div>
-					{/if}
-				</div>
-			</article>
-		</ProfileSignature>
-
-		<div class="space-y-1.5 rounded-md border border-fg/10 bg-bg-subtle/35 p-3">
-			<span class="text-[10px] font-bold uppercase tracking-wider text-fg-subtle">Prévia na Barra de Amigos</span>
-			<div class="relative flex items-center gap-2.5 overflow-hidden rounded-sm border border-fg/12 bg-bg-elevated px-3 py-2.5">
-				{#if draft.banner}
-					<img src={draft.banner} alt="" aria-hidden="true" class="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-55" />
-					<div class="pointer-events-none absolute inset-0 bg-gradient-to-r from-bg-elevated/92 via-bg-elevated/55 to-bg-elevated/85"></div>
-				{/if}
-				<div class="relative z-10 flex min-w-0 flex-1 items-center gap-2.5">
-					<img
-						src={draft.portrait || profile.avatarUrl || "/grass_head.png"}
-						alt=""
-						class="h-8 w-8 shrink-0 rounded-xs object-cover [image-rendering:pixelated]"
-					/>
-					<div class="min-w-0 flex-1">
-						<p class="truncate text-xs font-bold text-fg">{draft.displayName.trim() || profile.username}</p>
-						<p class="truncate text-[10px] text-fg-muted">{draft.status.trim() || "Online no Luxmc"}</p>
 					</div>
 				</div>
 			</div>
-		</div>
 
-		<button
-			type="button"
-			class="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-sm border border-fg/14 bg-bg-subtle/75 px-3 text-xs font-semibold text-fg transition-colors hover:border-brand-400/50 disabled:opacity-45"
-			disabled={locked || pendingImage}
-			onclick={onpreview}
-		>
-			<Eye class="h-3.5 w-3.5 text-brand-400" />
-			{t("profileStudio.fullPreview")}
-		</button>
+			<button
+				type="button"
+				class="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-[10px] bg-fg/[0.06] px-3 text-xs font-medium text-fg transition-colors hover:bg-fg/10 disabled:opacity-45"
+				disabled={locked || pendingImage}
+				onclick={onpreview}
+			>
+				<Eye class="h-3.5 w-3.5 text-brand-400" />
+				{t("profileStudio.fullPreview")}
+			</button>
+		</div>
 	</aside>
 </div>
 
 <style>
 	.profile-editor-grid {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) 304px;
+		grid-template-columns: minmax(0, 1fr) 316px;
 		gap: 20px;
 		align-items: start;
 	}
@@ -1024,6 +1108,40 @@
 		position: sticky;
 		top: 0;
 		min-width: 0;
+	}
+	.showcase-stage::before {
+		content: "";
+		position: absolute;
+		inset: -20% -15% auto;
+		height: 220px;
+		pointer-events: none;
+		background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--profile-accent, rgb(var(--brand-500))), transparent 86%), transparent 72%);
+	}
+	.layout-wireframe {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 4px;
+		height: 36px;
+		width: 100%;
+		padding: 4px;
+		border-radius: 7px;
+		background: rgb(var(--bg-elevated));
+		border: 1px solid rgb(var(--fg) / 0.06);
+	}
+	.layout-wireframe-tile {
+		border-radius: 4px;
+		background: rgb(var(--fg) / 0.12);
+	}
+	.layout-wireframe--spotlight {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		grid-template-rows: 1.35fr 1fr;
+	}
+	.layout-wireframe--spotlight .layout-wireframe-tile:first-child {
+		grid-column: 1 / -1;
+		background: rgb(var(--brand-400) / 0.35);
+	}
+	.layout-wireframe--poster .layout-wireframe-tile {
+		background: linear-gradient(180deg, rgb(var(--brand-400) / 0.28) 58%, rgb(var(--fg) / 0.1) 58%);
 	}
 	.cover-art {
 		background-color: rgb(var(--bg-overlay));

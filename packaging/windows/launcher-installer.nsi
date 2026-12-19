@@ -37,6 +37,7 @@ ManifestDPIAwareness PerMonitorV2
 !include "FileAssociation.nsh"
 !include "Win\COM.nsh"
 !include "Win\Propkey.nsh"
+!include "Win\RestartManager.nsh"
 !include "StrFunc.nsh"
 ${StrCase}
 ${StrLoc}
@@ -660,6 +661,19 @@ Section Install
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
+  ${If} $UpdateMode = 1
+    Sleep 1600
+  ${EndIf}
+  ; Never use /T here: when launched by the launcher updater, /T kills the child installer itself.
+  nsExec::Exec 'taskkill /F /IM "${MAINBINARYNAME}.exe"'
+  Sleep 500
+  Delete "$INSTDIR\${MAINBINARYNAME}.exe.old"
+  IfFileExists "$INSTDIR\${MAINBINARYNAME}.exe" 0 +4
+    Rename "$INSTDIR\${MAINBINARYNAME}.exe" "$INSTDIR\${MAINBINARYNAME}.exe.old"
+    IfErrors 0 +2
+      Sleep 800
+    Delete /REBOOTOK "$INSTDIR\${MAINBINARYNAME}.exe.old"
+
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
 
@@ -799,6 +813,9 @@ Section Uninstall
   !ifmacrodef NSIS_HOOK_PREUNINSTALL
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
+
+  nsExec::Exec 'taskkill /F /IM "${MAINBINARYNAME}.exe"'
+  Sleep 400
 
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 

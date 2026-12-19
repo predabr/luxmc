@@ -22,7 +22,7 @@ const {setupLauncherDemo} = require('../scripts/launcher-video-fixture.cjs');
                     const result = await original(command,args);
                     return result;
                 };
-                function assertUrl(url) { if (url !== 'https://luxmc-r92.pages.dev/planos#ticket='+'a'.repeat(64)) throw Error('Unexpected plans destination'); }
+                function assertUrl(url) { if (url !== 'https://luxmc-official-3.sldz.shop/planos#ticket='+'a'.repeat(64)) throw Error('Unexpected plans destination'); }
             },plan);
             await page.goto('http://127.0.0.1:1420/');
             await page.waitForFunction(async () => (await import('/src/lib/stores/membership.svelte.ts')).membershipState.ready);

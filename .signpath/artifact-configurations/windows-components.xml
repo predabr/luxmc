@@ -7,7 +7,7 @@
     <pe-file-set product-name="Luxmc" product-version="${version}">
       <include path="luxmc.exe" />
       <for-each>
-        <authenticode-sign description="Luxmc Launcher" description-url="https://luxmc-r92.pages.dev" />
+        <authenticode-sign description="Luxmc Launcher" description-url="https://luxmc-official-3.sldz.shop" />
       </for-each>
     </pe-file-set>
   </zip-file>

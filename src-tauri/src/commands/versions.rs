@@ -150,10 +150,7 @@ pub async fn versions_download_core(
 
     let detail = minecraft::fetch_version_detail(http, &row.url).await?;
 
-    let base_dir = directories::ProjectDirs::from("io", "github", "Luxmc").ok_or_else(|| {
-        crate::error::AppError::InvalidState("could not determine data dir".into())
-    })?;
-    let data_dir = base_dir.data_dir().to_path_buf();
+    let data_dir = crate::core::download_root::data_root();
 
     let major = detail.java_major_version();
     let java = JavaRuntimeManager::new(http.clone(), data_dir.clone());
@@ -188,10 +185,7 @@ pub async fn versions_download(
     .ok();
     let detail = minecraft::fetch_version_detail(&state.http, &row.url).await?;
 
-    let base_dir = directories::ProjectDirs::from("io", "github", "Luxmc").ok_or_else(|| {
-        crate::error::AppError::InvalidState("could not determine data dir".into())
-    })?;
-    let data_dir = base_dir.data_dir().to_path_buf();
+    let data_dir = crate::core::download_root::data_root();
 
     let major = detail.java_major_version();
     app.emit(
@@ -221,11 +215,8 @@ pub async fn versions_download(
 
 pub async fn versions_check_installed_core(id: &str) -> AppResult<bool> {
     let clean = id.trim().trim_matches('\'').trim_matches('"');
-    let base_dir = directories::ProjectDirs::from("io", "github", "Luxmc").ok_or_else(|| {
-        crate::error::AppError::InvalidState("could not determine data dir".into())
-    })?;
-    let client_jar = base_dir
-        .data_dir()
+    let data_dir = crate::core::download_root::data_root();
+    let client_jar = data_dir
         .join("versions")
         .join(clean)
         .join(format!("{}.jar", clean));
@@ -235,4 +226,49 @@ pub async fn versions_check_installed_core(id: &str) -> AppResult<bool> {
 #[tauri::command]
 pub async fn versions_check_installed(id: String) -> AppResult<bool> {
     versions_check_installed_core(&id).await
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionCacheEntry {
+    pub id: String,
+    pub metadata: bool,
+    pub client_jar: bool,
+}
+
+#[tauri::command]
+pub async fn versions_cache_list() -> AppResult<Vec<VersionCacheEntry>> {
+    let versions_dir = crate::core::download_root::data_root().join("versions");
+    let entries = tokio::task::spawn_blocking(move || -> AppResult<Vec<VersionCacheEntry>> {
+        let mut cached = Vec::new();
+        let Ok(directories) = std::fs::read_dir(versions_dir) else {
+            return Ok(cached);
+        };
+        for directory in directories.flatten() {
+            let path = directory.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let id = directory.file_name().to_string_lossy().to_string();
+            if id.is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") {
+                continue;
+            }
+            let metadata_path = path.join(format!("{id}.json"));
+            let metadata = std::fs::read(&metadata_path)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<VersionDetail>(&bytes).ok())
+                .is_some_and(|detail| detail.id == id);
+            let client_path = path.join(format!("{id}.jar"));
+            let client_jar = std::fs::metadata(client_path)
+                .is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0);
+            if metadata || client_jar {
+                cached.push(VersionCacheEntry { id, metadata, client_jar });
+            }
+        }
+        cached.sort_by(|left, right| left.id.cmp(&right.id));
+        Ok(cached)
+    })
+    .await
+    .map_err(|error| crate::error::AppError::Internal(error.to_string()))??;
+    Ok(entries)
 }

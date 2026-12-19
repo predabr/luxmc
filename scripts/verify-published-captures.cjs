@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
     const checks = [];
     try {
-        await page.goto('https://luxmc-r92.pages.dev/', { waitUntil: 'networkidle' });
+        await page.goto('https://luxmc-official-3.sldz.shop/', { waitUntil: 'networkidle' });
         const buttons = page.locator('[data-product-screen]');
         for (let index = 0; index < await buttons.count(); index++) {
             const name = await buttons.nth(index).getAttribute('data-product-screen');
@@ -21,7 +21,7 @@ const assert = require('node:assert/strict');
             if (/personalizer|skins|personal/i.test(name)) await page.locator('#productTourImage').screenshot({ path: 'docs/validation/v3.6/publication-revision2/personalizer-public.png' });
         }
         assert.equal(checks.length, 5);
-        const result = { passed: true, origin: 'https://luxmc-r92.pages.dev', captures: checks };
+        const result = { passed: true, origin: 'https://luxmc-official-3.sldz.shop', captures: checks };
         fs.writeFileSync('docs/validation/v3.6/publication-revision2/published-captures.json', JSON.stringify(result, null, 2));
         console.log(JSON.stringify(result));
     } finally { await browser.close(); }

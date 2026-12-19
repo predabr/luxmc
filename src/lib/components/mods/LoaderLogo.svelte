@@ -40,9 +40,7 @@
 <style>
 	.loader-logo {
 		flex: none;
-		border-radius: 4px;
-		object-fit: cover;
-		box-shadow: 0 0 0 1px rgb(255 255 255 / 0.08);
+		object-fit: contain;
 	}
 	.loader-logo-svg {
 		flex: none;

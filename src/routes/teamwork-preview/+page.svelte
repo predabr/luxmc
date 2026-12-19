@@ -132,34 +132,32 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 </script>
 
-<div class="p-6 md:p-8 space-y-8 max-w-7xl mx-auto">
-	<!-- Hero Card -->
-	<div class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-bg-elevated via-bg-subtle to-bg border border-fg/10 p-7 shadow-2xl">
-		<div class="absolute -right-10 -top-10 w-80 h-80 bg-[radial-gradient(circle_at_center,rgb(16_185_129/0.15),transparent_70%)] rounded-full pointer-events-none"></div>
-		<div class="flex flex-col md:flex-row md:items-center justify-between gap-5 relative z-10">
+<div class="lux-page-enter mx-auto w-full max-w-7xl space-y-6 pb-10 text-left">
+	<div data-solid-surface class="product-header rounded-2xl border border-border bg-surface-card p-6 shadow-soft">
+		<div class="flex flex-col justify-between gap-5 md:flex-row md:items-center">
 			<div class="flex items-center gap-4">
-				<div class="h-14 w-14 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center shadow-lg shadow-emerald-500/10">
-					<Users class="w-7 h-7" />
+				<div class="grid h-14 w-14 shrink-0 place-items-center rounded-2xl border border-brand-500/30 bg-brand-500/15 text-brand-400">
+					<Users class="h-7 w-7" />
 				</div>
 				<div>
 					<div class="flex items-center gap-2">
-						<h1 class="text-2xl font-black text-fg tracking-tight">{uiText("ui.4cab082a07901725")}</h1>
-						<span class="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500 text-brand-foreground shadow-md">
+						<h1 class="text-2xl font-semibold tracking-tight text-fg">{uiText("ui.4cab082a07901725")}</h1>
+						<span class="rounded-full bg-brand-500 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-brand-foreground">
 							{uiText("ui.cda824134ee7ed5e")}
 						</span>
 					</div>
-					<p class="text-xs text-fg/50 mt-1">{uiText("ui.fbebe4027edb17bb")}</p>
+					<p class="mt-1 text-sm text-fg-muted">{uiText("ui.fbebe4027edb17bb")}</p>
 				</div>
 			</div>
 
 			<div class="flex items-center gap-3">
 				<button
 					type="button"
-					class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-2" })}
+					class={launcherButton({ variant: "secondary", size: "md" })}
 					onclick={refreshHost}
-					disabled={loadingHost}
+					aria-busy={loadingHost} disabled={loadingHost}
 				>
-					<RefreshCw class="w-3.5 h-3.5 {loadingHost ? 'animate-spin' : ''}" />
+					<RefreshCw class="h-5 w-5 shrink-0 {loadingHost ? 'animate-spin' : ''}" />
 					<span>{uiText("ui.072e169baabac208")}</span>
 				</button>
 			</div>
@@ -168,78 +166,80 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	<MeshPanel />
 
-	<div class="rounded-2xl border border-fg/10 bg-bg-subtle px-5 py-4 text-xs leading-relaxed text-fg-muted">
+	<div data-solid-surface class="rounded-2xl border border-border bg-surface-card px-5 py-4 text-left text-sm leading-relaxed text-fg-muted shadow-soft">
 		<strong class="block text-fg">{uiText("ui.22675b735d524075")}</strong>
 		{uiText("ui.ad53c0bd58247fbc")}
 	</div>
 
-	<!-- P2P Room Generation Card -->
 	<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-		<div class="lg:col-span-2 bg-bg-elevated border border-fg/10 rounded-3xl p-6 shadow-md space-y-5">
+		<div data-solid-surface class="space-y-5 rounded-2xl border border-border bg-surface-card p-6 shadow-soft lg:col-span-2">
 			<div class="flex items-center justify-between">
 				<div class="flex items-center gap-3">
-					<div class="w-10 h-10 rounded-xl bg-brand-500/15 text-brand-500 border border-brand-500/25 flex items-center justify-center">
-						<Radio class="w-5 h-5" />
+					<div class="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-brand-500/30 bg-brand-500/15 text-brand-400">
+						<Radio class="h-5 w-5" />
 					</div>
 					<div>
-						<h3 class="text-sm font-bold text-fg">{uiText("ui.e124368c29024961")}</h3>
-						<p class="text-xs text-fg/40">{uiText("ui.7219fd14d83b7dcf")}</p>
+						<h3 class="text-base font-semibold text-fg">{uiText("ui.e124368c29024961")}</h3>
+						<p class="text-xs text-fg-muted">{uiText("ui.7219fd14d83b7dcf")}</p>
 					</div>
 				</div>
 
 				<div class="flex items-center gap-2">
-					<span class="text-xs text-fg/50">{uiText("ui.9e9ef900bf86a821")}</span>
+					<span class="text-xs text-fg-muted">{uiText("ui.9e9ef900bf86a821")}</span>
 					<input
 						type="number"
 						bind:value={hostPort}
 						aria-label={uiText("ui.9e9ef900bf86a821")}
-						class="w-20 bg-bg-subtle border border-fg/10 rounded-xl px-2.5 py-1 text-xs text-fg font-mono text-center outline-none focus:border-brand-500"
+						data-solid-surface class="h-[42px] w-24 rounded-[11px] border border-border bg-surface-input px-3 text-left font-mono text-sm text-fg outline-none transition-colors hover:border-border-strong focus:border-brand-400 focus-visible:ring-2 focus-visible:ring-brand-400/70"
 						onchange={refreshHost}
 					/>
 				</div>
 			</div>
 
+			{#if !hostInfo}
+				<p role="status" data-solid-surface class="rounded-xl border border-dashed border-border bg-surface-raised p-4 text-left text-sm leading-relaxed text-fg-muted">{uiText("teamworkPreview.noHost")}</p>
+			{/if}
 			{#if hostInfo}
 				<div class="space-y-3">
-					<div class="bg-bg-subtle border border-fg/10 rounded-2xl p-4 flex items-center justify-between gap-4 shadow-inner">
+					<div data-solid-surface class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-surface-raised p-4">
 						<div class="min-w-0 flex-1">
-						<span class="text-[10px] font-bold text-fg/40 uppercase tracking-wider block">{uiText("ui.b37575889e526098")}</span>
-							<span class="font-mono text-xs text-emerald-400 font-semibold truncate block mt-0.5">
+						<span class="text-[10px] font-bold text-fg-muted uppercase tracking-wider block">{uiText("ui.b37575889e526098")}</span>
+							<span class="font-mono text-xs text-success font-semibold truncate block mt-0.5">
 								{hostInfo.shareLink}
 							</span>
 						</div>
 						<button
 							type="button"
-							class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-1.5 shrink-0" })}
+							class={launcherButton({ variant: "secondary", size: "md", class: "shrink-0" })}
 							onclick={copyShareLink}
 						>
 							{#if copiedLink}
-								<Check class="w-3.5 h-3.5 text-emerald-400" />
-								<span class="text-emerald-400">{uiText("ui.a8fe0fc805d5fd50")}</span>
+								<Check class="h-5 w-5 shrink-0 text-success" />
+								<span class="text-success">{uiText("ui.a8fe0fc805d5fd50")}</span>
 							{:else}
-								<Copy class="w-3.5 h-3.5" />
+								<Copy class="h-5 w-5 shrink-0" />
 								<span>{uiText("ui.b9cfc7837360c373")}</span>
 							{/if}
 						</button>
 					</div>
 
-					<div class="bg-bg-subtle border border-fg/10 rounded-2xl p-4 flex items-center justify-between gap-4 shadow-inner">
+					<div data-solid-surface class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-surface-raised p-4">
 						<div class="min-w-0 flex-1">
-							<span class="text-[10px] font-bold text-fg/40 uppercase tracking-wider block">{uiText("ui.4b2013b503df1f22")}</span>
-							<span class="font-mono text-xs text-fg/80 truncate block mt-0.5">
+							<span class="text-[10px] font-bold text-fg-muted uppercase tracking-wider block">{uiText("ui.4b2013b503df1f22")}</span>
+							<span class="font-mono text-xs text-fg truncate block mt-0.5">
 								{hostInfo.directAddress}
 							</span>
 						</div>
 						<button
 							type="button"
-							class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-1.5 shrink-0" })}
+							class={launcherButton({ variant: "secondary", size: "md", class: "shrink-0" })}
 							onclick={copyDirect}
 						>
 							{#if copiedDirect}
-								<Check class="w-3.5 h-3.5 text-emerald-400" />
-								<span class="text-emerald-400">{uiText("ui.a8fe0fc805d5fd50")}</span>
+								<Check class="h-5 w-5 shrink-0 text-success" />
+								<span class="text-success">{uiText("ui.a8fe0fc805d5fd50")}</span>
 							{:else}
-								<Copy class="w-3.5 h-3.5" />
+								<Copy class="h-5 w-5 shrink-0" />
 								<span>{uiText("ui.50dbccc70acc7869")}</span>
 							{/if}
 						</button>
@@ -247,94 +247,92 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				</div>
 			{/if}
 
-			<!-- Join Room -->
-			<div class="pt-4 border-t border-fg/5 flex items-center gap-3">
+			<div class="flex flex-wrap items-center gap-3 border-t border-border pt-4">
 				<input
 					type="text"
 					bind:value={joinInput}
 					placeholder={uiText("ui.012834d3e4bff99a")}
-					class="flex-1 bg-bg-subtle border border-fg/10 rounded-2xl px-4 py-2.5 text-xs text-fg placeholder:text-fg/30 outline-none focus:border-brand-500 transition-colors"
+					data-solid-surface class="h-[42px] min-w-56 flex-1 rounded-[11px] border border-border bg-surface-input px-3.5 text-left text-sm text-fg placeholder:text-fg-subtle outline-none transition-colors hover:border-border-strong focus:border-brand-400 focus-visible:ring-2 focus-visible:ring-brand-400/70"
 				/>
 				<Button
 					variant="primary"
+					size="lg"
 					onclick={handleJoin}
 					class="shrink-0"
 				>
-					<Play class="w-4 h-4 mr-1.5 fill-current" />
+					<Play class="h-5 w-5 shrink-0 fill-current" />
 					{uiText("ui.ad207d12bdc1c355")}
 				</Button>
 			</div>
 		</div>
 
-		<!-- Status & Security Card -->
-		<div class="bg-bg-elevated border border-fg/10 rounded-3xl p-6 shadow-md flex flex-col justify-between gap-4">
+		<div data-solid-surface class="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-surface-card p-6 shadow-soft">
 			<div>
-				<div class="flex items-center gap-2.5 text-emerald-400">
-					<ShieldCheck class="w-5 h-5" />
-					<h4 class="text-xs font-black uppercase tracking-wider">{uiText("ui.3a2892c63bd3fc0d")}</h4>
+				<div class="flex items-center gap-2.5 text-brand-400">
+					<ShieldCheck class="h-5 w-5 shrink-0" />
+					<h4 class="text-xs font-bold uppercase tracking-wider">{uiText("ui.3a2892c63bd3fc0d")}</h4>
 				</div>
-				<p class="text-xs text-fg/50 mt-2 leading-relaxed">
+				<p class="text-xs text-fg-muted mt-2 leading-relaxed">
 					{uiText("ui.45017772f9cbcdcb")}
 				</p>
 			</div>
 
-			<div class="space-y-2 pt-4 border-t border-fg/5">
+			<div class="space-y-2 pt-4 border-t border-border">
 				<div class="flex items-center justify-between text-xs">
-						<span class="text-fg/40">{uiText("ui.82ea13edaad37d9f")}</span>
-						<span class="font-bold text-fg/80">{uiText("ui.a5c15b4d05994fa7")}</span>
+						<span class="text-fg-muted">{uiText("ui.82ea13edaad37d9f")}</span>
+						<span class="font-bold text-fg">{uiText("ui.a5c15b4d05994fa7")}</span>
 				</div>
 				<div class="flex items-center justify-between text-xs">
-					<span class="text-fg/40">{uiText("ui.0913b2aef52380be")}</span>
-					<span class="font-bold text-fg/80">{uiText("ui.aa594a6fd26ab113")}</span>
+					<span class="text-fg-muted">{uiText("ui.0913b2aef52380be")}</span>
+					<span class="font-bold text-fg">{uiText("ui.aa594a6fd26ab113")}</span>
 				</div>
 				<div class="flex items-center justify-between text-xs">
-					<span class="text-fg/40">{uiText("ui.9913d324e033bf70")}</span>
-						<span class="font-mono font-bold text-fg/80">{uiText("ui.77addb4041653398")}</span>
+					<span class="text-fg-muted">{uiText("ui.9913d324e033bf70")}</span>
+						<span class="font-mono font-bold text-fg">{uiText("ui.77addb4041653398")}</span>
 				</div>
 			</div>
 		</div>
 	</div>
 
-	<!-- Squad Lineup & Skin Preview -->
 	<div class="space-y-4">
 		<div class="flex items-center justify-between">
 			<div>
 				<h3 class="text-sm font-bold text-fg flex items-center gap-2">
-					<Users class="w-4 h-4 text-emerald-400" />
+					<Users class="h-5 w-5 shrink-0 text-brand-400" />
 					{uiText("ui.8f50edd328881020")}
 				</h3>
-				<p class="text-xs text-fg/40 mt-0.5">{uiText("ui.c6a33d7aed2b7bc7")}</p>
+				<p class="text-xs text-fg-muted mt-0.5">{uiText("ui.c6a33d7aed2b7bc7")}</p>
 			</div>
-			<span class="text-xs font-bold text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20">
+			<span class="text-xs font-bold text-success bg-success/10 px-3 py-1 rounded-full border border-success/25">
 				{uiText("ui.7d9aaa875a9e6516")}
 			</span>
 		</div>
 
-		<div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+		<div class="lux-list-stagger grid grid-cols-1 gap-4 md:grid-cols-3">
 			{#each partyMembers as member}
-				<div class="bg-bg-elevated border border-fg/5 hover:border-fg/15 rounded-2xl p-4 flex items-center justify-between transition-[color,background-color,border-color,box-shadow,transform,opacity] group shadow-sm">
+				<div data-solid-surface class="lux-card-interactive group flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface-card p-4 shadow-soft">
 					<div class="flex items-center gap-3.5 min-w-0">
-						<div class="h-12 w-12 rounded-xl bg-bg-overlay/40 border border-fg/10 overflow-hidden flex items-center justify-center shrink-0 shadow-md">
-							<img loading="lazy" decoding="async" src={member.avatar} alt={member.name} class="w-full h-full object-cover [image-rendering:pixelated]" />
+						<div data-solid-surface class="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-xl border border-border bg-surface-raised p-1">
+							<img loading="lazy" decoding="async" src={member.avatar} alt={member.name} class="h-full w-full rounded-lg object-cover [image-rendering:pixelated]" />
 						</div>
 						<div class="min-w-0">
 							<div class="flex items-center gap-2">
 								<h5 class="text-xs font-bold text-fg truncate">{member.name}</h5>
 							</div>
-							<div class="text-[10px] text-fg/40 mt-0.5 flex items-center gap-1.5">
+							<div class="text-[10px] text-fg-muted mt-0.5 flex items-center gap-1.5">
 								<span class="text-brand-500 font-semibold">{member.role}</span>
 								<span>·</span>
-								<span class="font-mono text-emerald-400">{member.ping === 0 ? 'Host' : `${member.ping}ms`}</span>
+								<span class="font-mono text-success">{member.ping === 0 ? 'Host' : `${member.ping}ms`}</span>
 							</div>
 						</div>
 					</div>
 
 					<div class="flex flex-col items-end gap-1 shrink-0">
-						<span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+						<span class="rounded-full border border-success/30 bg-success/15 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-success">
 							{member.status}
 						</span>
 						{#if member.hasCape}
-							<span class="text-[9px] text-purple-400 font-semibold">{uiText("ui.09e80776bd815caf")}</span>
+							<span class="text-[9px] text-amethyst-300 font-semibold">{uiText("ui.09e80776bd815caf")}</span>
 						{/if}
 					</div>
 				</div>

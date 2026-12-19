@@ -27,10 +27,14 @@ const sampleMod: ModSearchResultItem = {
 	iconUrl: "/modpack_fo_icon.png",
 	bannerUrl: null,
 	author: "jellysquid3",
-	categories: ["fabric", "neoforge"],
+	categories: ["fabric", "neoforge", "optimization"],
 	versions: ["1.21.1"],
 	source: "modrinth",
-	sourceId: "AANobbMI"
+	sourceId: "AANobbMI",
+	followers: 123456,
+	updatedAt: new Date(Date.now() - 86_400_000).toISOString(),
+	clientSide: "required",
+	serverSide: "optional"
 };
 
 beforeEach(() => {
@@ -113,26 +117,50 @@ describe("ModCard & ModCardList", () => {
 		const installBtn = container.querySelector(".catalog-install") as HTMLButtonElement;
 		expect(installBtn).toBeTruthy();
 		expect(installBtn.getAttribute("aria-label")).toBe("Instalar: Sodium");
-		expect(installBtn.className).toContain("launcher-button--primary");
-		expect(installBtn.querySelector("svg.lucide-download")).toBeTruthy();
+		expect(installBtn.className).toContain("launcher-button--brand-outline");
+		expect(installBtn.querySelector("svg.lucide-plus")).toBeTruthy();
+		expect(screen.getByText("Cliente e servidor")).toBeTruthy();
+		expect(screen.getByText("Desempenho")).toBeTruthy();
+		expect(screen.getByText("Fabric")).toBeTruthy();
+		expect(container.querySelector("[aria-label='Favoritar: Sodium']")).toBeTruthy();
+		expect(container.querySelector("[aria-label='Detalhes: Sodium']")).toBeTruthy();
 
 		await fireEvent.click(installBtn);
 		expect(onInstall).toHaveBeenCalledWith(sampleMod);
 		expect(onOpenDetails).not.toHaveBeenCalled();
 	});
 
-	it("renders secondary disabled state when item is already installed", () => {
+	it("keeps the install action available for another destination when item is already installed", async () => {
+		const onInstall = vi.fn();
 		const { container } = render(ModCardList, {
 			item: sampleModpack,
 			contentType: "Modpack",
 			isInstalled: true,
 			onOpenDetails: vi.fn(),
-			onInstall: vi.fn()
+			onInstall
 		});
 
 		const installBtn = container.querySelector(".catalog-install") as HTMLButtonElement;
-		expect(installBtn.disabled).toBe(true);
+		expect(installBtn.disabled).toBe(false);
 		expect(installBtn.className).toContain("launcher-button--secondary");
-		expect(installBtn.getAttribute("aria-label")).toBe("Instalado: Fabulously Optimized");
+		expect(installBtn.getAttribute("aria-label")).toBe("Instalado aqui · escolher outro destino: Fabulously Optimized");
+		await fireEvent.click(installBtn);
+		expect(onInstall).toHaveBeenCalledWith(sampleModpack);
+	});
+
+	it("renders the featured list row as a solid card without banner artwork, keeping tag overflow", () => {
+		const { container } = render(ModCardList, {
+			item: { ...sampleMod, bannerUrl: "/modpack_fo.webp", categories: ["fabric", "neoforge", "optimization", "utility", "magic", "adventure"] },
+			contentType: "Mod",
+			featured: true,
+			onOpenDetails: vi.fn(),
+			onInstall: vi.fn()
+		});
+
+		expect(container.querySelector(".catalog-list-featured")).toBeTruthy();
+		expect(container.querySelector(".catalog-list-banner")).toBeNull();
+		expect(container.querySelector(".catalog-list-card")?.hasAttribute("data-solid-surface")).toBe(true);
+		expect(screen.getByText("+2")).toBeTruthy();
+		expect(screen.getByText("123.456")).toBeTruthy();
 	});
 });

@@ -44,6 +44,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         finally { busy = false; }
     }
 
+    function formatTransport(raw: string): string {
+        if (/relay/i.test(raw)) return uiText("lanRoom.transportRelay");
+        if (/diret|direct/i.test(raw)) return uiText("lanRoom.transportDirect");
+        if (/quic/i.test(raw)) return uiText("lanRoom.transportQuic");
+        return raw;
+    }
+
     async function copy() {
         if (!room.localAddress) return;
         await navigator.clipboard.writeText(room.localAddress);
@@ -60,7 +67,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             <p class="text-xs font-semibold text-fg-muted">{uiText("ui.3242caadbef1c82c")}</p>
             <div class="flex flex-wrap items-center justify-between gap-3"><p class="select-text font-mono text-2xl font-bold text-fg">{room.localAddress}</p><button type="button" class={button({ variant: "primary", size: "lg" })} disabled={busy || !room.localAddress} onclick={() => perform(copy)}><Copy class="h-4 w-4" />{uiText("ui.adca1d03fbacd50b")}</button></div>
             <p class="text-sm text-fg-muted">{uiText("ui.dca34fd019f252ac")}</p>
-            <p class="text-xs text-fg-subtle">{room.transport}{room.pingMs !== null ? ` · ${room.pingMs} ms` : ""}</p>
+            <p class="text-xs text-fg-subtle">{formatTransport(room.transport)}{room.pingMs !== null ? ` · ${room.pingMs} ms` : ""}</p>
         </div>
         <div class="space-y-3">
             <label class="block text-xs font-semibold text-fg-muted">{uiText("ui.2f0231c10c57ef8b")}<select class="mt-2 w-full rounded-xl border border-border bg-bg-elevated p-3 text-sm text-fg" bind:value={profileId}><option value="">{uiText("ui.4fb110d2c5c36c1d")}</option>{#each profiles.list as profile}<option value={profile.id}>{profile.name} · {profile.mcVersion}</option>{/each}</select></label>

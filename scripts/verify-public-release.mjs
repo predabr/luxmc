@@ -45,7 +45,7 @@ for (const [platform, filename] of Object.entries({ 'windows-x86_64': canonical,
     assert.match(manifest.platforms[platform].sha256, /^[a-f0-9]{64}$/);
     if (asset.digest) assert.equal(`sha256:${manifest.platforms[platform].sha256}`, asset.digest);
 }
-const origin = 'https://luxmc-r92.pages.dev';
+const origin = 'https://luxmc-official-3.sldz.shop';
 const site = await fetch(`${origin}/?validation=${Date.now()}`, { signal: AbortSignal.timeout(30000) });
 assert.equal(site.status, 200);
 assert.ok((await site.text()).includes(version), 'Website version');

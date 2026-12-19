@@ -8,9 +8,9 @@ async function onRequest({ request, env, params, waitUntil }) {
     if (!sameOrigin(request))
       return json({ error: "Origem n\xE3o permitida." }, 403);
     if (!env || !env.SOCIAL_DB)
-      return json({ error: "O banco D1 (SOCIAL_DB) n\xE3o est\xE1 vinculado \xE0s Fun\xE7\xF5es no painel do Cloudflare Pages. Vincule o D1 em Settings -> Functions -> D1 Bindings e fa\xE7a um novo deploy." }, 503);
+      return json({ error: "O banco de dados do site n\xE3o est\xE1 configurado. Defina DB_PATH (ou SQLITE_PATH) no ambiente da hospedagem e reinicie a aplica\xE7\xE3o." }, 503);
     if (typeof env.AUTH_PEPPER !== "string" || env.AUTH_PEPPER.length < 32)
-      return json({ error: "A vari\xE1vel AUTH_PEPPER (segredo com no m\xEDnimo 32 caracteres) n\xE3o est\xE1 configurada no Cloudflare Pages. Adicione em Settings -> Environment Variables e fa\xE7a um novo deploy." }, 503);
+      return json({ error: "A vari\xE1vel AUTH_PEPPER (segredo com no m\xEDnimo 32 caracteres) n\xE3o est\xE1 configurada no ambiente da hospedagem." }, 503);
     const db = env.SOCIAL_DB;
     const pepper = env.AUTH_PEPPER;
     const action = params.action;

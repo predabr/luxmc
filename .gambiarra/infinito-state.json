@@ -1,0 +1,9 @@
+﻿{
+    "round":  5,
+    "started":  "2026-11-29 22:21:45",
+    "done":  [
+                 "r2 | ROUND 2 visual - card de conclusao de download com brilho verde, icone animado e indicadores de etapa com ring - src/lib/components/mods/ModpackDownloadStatus.svelte",
+                 "r3 | ROUND 3 speed - SpeedMonitor timer reduzido de 100ms para 250ms, velocidade lida direto do evento de progresso e disco atualizado por amostra - SpeedMonitor.svelte"
+             ],
+    "failed":  2
+}

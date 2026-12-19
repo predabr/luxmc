@@ -15,10 +15,12 @@
 
 	let {
 		actions,
-		isOpen = $bindable(false)
+		isOpen = $bindable(false),
+		triggerClass = "h-10 w-10"
 	}: {
 		actions: ActionItem[];
 		isOpen?: boolean;
+		triggerClass?: string;
 	} = $props();
 
 	async function selectAction(action: ActionItem) {
@@ -30,19 +32,20 @@
 
 <DropdownMenu.Root bind:open={isOpen}>
 	<DropdownMenu.Trigger
-		class="grid h-9 w-9 cursor-pointer place-items-center rounded-sm border border-fg/20 bg-fg/[0.08] text-fg/85 transition-colors hover:border-fg/35 hover:bg-fg/[0.14] hover:text-fg data-[state=open]:border-brand-400/50 data-[state=open]:bg-brand-500/18 data-[state=open]:text-brand-300"
+		class="grid cursor-pointer place-items-center rounded-[10px] border border-border bg-bg-subtle text-fg-muted transition-[background-color,border-color,color,transform] duration-150 hover:border-border-strong hover:bg-bg-elevated hover:text-fg active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 motion-reduce:transition-none data-[state=open]:border-brand-500/50 data-[state=open]:bg-brand-500/15 data-[state=open]:text-brand-300 {triggerClass}"
 		title={uiText("ui.98a492c508e9c984")}
 	>
-		<MoreVertical class="h-4 w-4" />
+		<MoreVertical class="h-[18px] w-[18px]" />
 	</DropdownMenu.Trigger>
 
 	<DropdownMenu.Portal>
 		<DropdownMenu.Content
+			data-solid-surface
 			align="end"
 			sideOffset={6}
 			preventScroll={false}
 			strategy="fixed"
-			class="lux-floating-menu z-[9500] min-w-52 space-y-0.5 overflow-hidden rounded-xl border border-fg/18 bg-bg-elevated p-1.5 text-xs font-semibold text-fg shadow-2xl backdrop-blur-2xl focus:outline-none"
+			class="lux-floating-menu z-[9500] min-w-60 space-y-0.5 overflow-hidden rounded-xl border border-border bg-bg-elevated p-1.5 text-[13px] font-medium text-fg shadow-elevated focus:outline-none"
 		>
 			{#each actions as action (action.label)}
 				{#if action.divider}
@@ -52,13 +55,13 @@
 					onSelect={() => {
 						void selectAction(action);
 					}}
-					class="flex w-full cursor-pointer items-center gap-2 rounded-sm px-2.5 py-2 text-left outline-none transition-colors {action.variant === 'danger'
+					class="flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left outline-none transition-colors duration-150 {action.variant === 'danger'
 						? 'text-danger hover:bg-danger/15 focus:bg-danger/15'
-						: 'text-fg-muted hover:bg-fg/[0.06] hover:text-fg focus:bg-fg/[0.06] focus:text-fg'}"
+						: 'text-fg-muted hover:bg-fg/[0.07] hover:text-fg focus:bg-fg/[0.07] focus:text-fg'}"
 				>
 					{#if action.icon}
 						{@const IconComponent = action.icon}
-						<IconComponent class="h-3.5 w-3.5 {action.iconClass ?? ''}" />
+						<IconComponent class="h-4 w-4 shrink-0 {action.iconClass ?? ''}" />
 					{/if}
 					<span>{action.label}</span>
 				</DropdownMenu.Item>

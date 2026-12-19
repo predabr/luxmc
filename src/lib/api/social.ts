@@ -103,7 +103,7 @@ export async function socialSaveProfile(accountId: string, profile: Pick<PublicP
     z.object({ok:z.literal(true)}).parse(await api.invoke('social_request', {accountId, request:{action:'profile_save',collectionsLimit:24,...profile}}));
 }
 
-export type VoiceSignalKind = "invite" | "accept" | "decline" | "offer" | "answer" | "ice" | "leave" | "screen_state";
+export type VoiceSignalKind = "invite" | "accept" | "decline" | "offer" | "answer" | "ice" | "leave" | "screen_state" | "room_peers";
 
 export interface VoiceSignalEvent {
 	id: string;
@@ -122,7 +122,7 @@ const voiceEventSchema = z.object({
 	senderId: z.string(),
 	senderName: z.string(),
 	senderAvatar: z.string().nullable().optional().transform((v) => v ?? null),
-	kind: z.enum(["invite", "accept", "decline", "offer", "answer", "ice", "leave", "screen_state"]),
+	kind: z.enum(["invite", "accept", "decline", "offer", "answer", "ice", "leave", "screen_state", "room_peers"]),
 	payload: z.record(z.unknown()).default({}),
 	createdAt: z.number()
 });
@@ -158,4 +158,73 @@ export async function socialVoicePoll(accountId: string, roomId?: string): Promi
 
 export async function socialVoiceLeave(accountId: string, roomId: string): Promise<void> {
 	await api.invoke("social_request", { accountId, request: { action: "voice_leave", roomId } });
+}
+
+export async function socialVoiceIce(accountId: string): Promise<RTCIceServer[]> {
+	const result = await api.invoke<unknown>("social_request", { accountId, request: { action: "voice_ice" } });
+	return z.object({
+		iceServers: z.array(
+			z.object({
+				urls: z.union([z.string(), z.array(z.string())]),
+				username: z.string().optional(),
+				credential: z.string().optional()
+			})
+		)
+	}).parse(result).iceServers;
+}
+
+export interface HttpVoiceRelayEvent {
+	from: string;
+	kind: "audio" | "screen" | "screen_stop";
+	data?: string;
+}
+
+export interface HttpVoiceRelayResponse {
+	peers: string[];
+	nextSeq: number;
+	events: HttpVoiceRelayEvent[];
+}
+
+export async function socialVoiceRelay(
+	accountId: string,
+	payload: { roomId: string; seq: number; audio?: string; screen?: string; screenStop?: boolean }
+): Promise<HttpVoiceRelayResponse> {
+	const result = await api.invoke<unknown>("social_request", {
+		accountId,
+		request: { action: "voice_relay", ...payload }
+	});
+	return z.object({
+		peers: z.array(z.string()).default([]),
+		nextSeq: z.number().default(0),
+		events: z.array(
+			z.object({
+				from: z.string(),
+				kind: z.enum(["audio", "screen", "screen_stop"]),
+				data: z.string().optional()
+			})
+		).default([])
+	}).parse(result);
+}
+
+const communityMemberSchema = z.object({
+	id: z.string().uuid(),
+	username: z.string(),
+	displayName: z.string().default(""),
+	avatarUrl: z.string().nullable().optional().transform((v) => v ?? null),
+	cardBackground: z.string().default(""),
+	status: z.enum(["online", "in_game", "offline"]).default("offline"),
+	lastSeen: z.string().nullable().optional().transform((v) => v ?? null),
+	role: z.enum(["owner", "member"]).default("member"),
+	plan: z.enum(["free", "plus", "pro"]).default("free"),
+	tags: z.array(z.string()).default([]),
+	relationship: z.enum(["self", "friend", "pending_out", "pending_in", "none"]).default("none")
+});
+export type CommunityMember = z.infer<typeof communityMemberSchema>;
+
+export async function socialCommunity(accountId: string, query?: string, offset = 0): Promise<CommunityMember[]> {
+	const result = await api.invoke<unknown>("social_request", {
+		accountId,
+		request: { action: "community", query: query?.trim() || undefined, offset }
+	});
+	return z.object({ members: z.array(communityMemberSchema) }).parse(result).members;
 }

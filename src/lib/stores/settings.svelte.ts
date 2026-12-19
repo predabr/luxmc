@@ -1,7 +1,7 @@
 import { detectBrowserLocale } from "$lib/i18n/locale";
 
-export type ThemeName = "default-dark" | "default-light";
-export type AccentTheme = "gold" | "cyan" | "emerald" | "rose" | "violet" | "orange" | "blue";
+export type ThemeName = "default-dark" | "default-light" | "oled" | "system";
+export type AccentTheme = "gold" | "cyan" | "emerald" | "rose" | "violet" | "orange" | "blue" | "purple";
 
 export interface AppSettings {
 	settingsSavedAt?: number;
@@ -58,6 +58,7 @@ export interface AppSettings {
 	waylandNative?: boolean;
 	hugeTlb?: boolean;
 	autoBackup?: boolean;
+	backupRetentionCount?: number;
     backupLimitGb?: number;
 	streamerMode?: boolean;
 	sfxVolume?: number;
@@ -76,6 +77,11 @@ export interface AppSettings {
 	startFullscreen?: boolean;
 	activeAccountId?: string | null;
 	signedOut?: boolean;
+	autoGamemode?: boolean;
+	highProcessPriority?: boolean;
+	openLogsOnCrash?: boolean;
+	uiSoundsEnabled?: boolean;
+	animatedNativeWallpaper?: boolean;
 }
 
 const defaults: AppSettings = {
@@ -95,7 +101,7 @@ const defaults: AppSettings = {
 	sidebarPosition: "left",
 	language: detectBrowserLocale(),
 	languageMode: "system",
-	accentTheme: "blue",
+	accentTheme: "emerald",
     soundEnabled: true,
     sfxVolume: 0.5,
 	activeProfileId: null,
@@ -113,6 +119,11 @@ const defaults: AppSettings = {
 	defaultResWidth: 1920,
 	defaultResHeight: 1080,
 	startFullscreen: true,
+	autoGamemode: true,
+	highProcessPriority: true,
+	openLogsOnCrash: true,
+	uiSoundsEnabled: false,
+	animatedNativeWallpaper: true,
 };
 
 let onSettingsChanged: (() => void) | null = null;

@@ -6,7 +6,7 @@ const { setupLauncherDemo } = require('../scripts/launcher-video-fixture.cjs');
  try {
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  await setupLauncherDemo(page);
- await page.route('https://luxmc-r92.pages.dev/api/player?*',route=>route.continue());
+ await page.route('https://luxmc-official-3.sldz.shop/api/player?*',route=>route.continue());
  await page.route('https://www.youtube-nocookie.com/**',route=>route.continue());
  await page.addInitScript(()=>{
   window.calls=[];window.versionsSettled=false;
@@ -33,9 +33,9 @@ const { setupLauncherDemo } = require('../scripts/launcher-video-fixture.cjs');
  youtube.catch(()=>{});
  await page.locator('.btn-play-video').click();
  const request=await youtube;
- assert.equal((await request.allHeaders()).referer,'https://luxmc-r92.pages.dev/');
+ assert.equal((await request.allHeaders()).referer,'https://luxmc-official-3.sldz.shop/');
  const iframe=page.locator('.video-player-container iframe');
- assert.equal(await iframe.getAttribute('src'),'https://luxmc-r92.pages.dev/api/player?video=M7lc1UVf-VE');
+ assert.equal(await iframe.getAttribute('src'),'https://luxmc-official-3.sldz.shop/api/player?video=M7lc1UVf-VE');
  console.log('Overview loads before versions; direct MP4 advances; embedded YouTube is requested through the live HTTPS player with the correct Referer. External YouTube playback restrictions are not bypassed.');
  } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

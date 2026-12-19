@@ -1,18 +1,42 @@
 const browser = typeof window !== "undefined";
 import { detectBrowserLocale, isSupportedLocale } from "./locale";
-import en from "./en.json";
 import ptBR from "./pt-BR.json";
-import es from "./es.json";
-
-const dictionaries: Record<string, any> = {
-	en,
-	"pt-BR": ptBR,
-	es
-};
 
 export type Locale = "en" | "pt-BR" | "es";
 
+const dictionaries: Partial<Record<Locale, Record<string, any>>> = {
+	"pt-BR": ptBR
+};
+
+const pendingLoads: Partial<Record<Locale, Promise<void>>> = {};
 let activeLocale = $state<Locale>(detectBrowserLocale());
+let dictRevision = $state(0);
+
+function loadLocaleDictionary(loc: Locale): Promise<void> {
+	if (dictionaries[loc]) return Promise.resolve();
+	if (pendingLoads[loc]) return pendingLoads[loc]!;
+	const promise = (
+		loc === "en"
+			? import("./en.json")
+			: loc === "es"
+				? import("./es.json")
+				: Promise.resolve({ default: ptBR })
+	)
+		.then((mod) => {
+			dictionaries[loc] = mod.default;
+			dictRevision += 1;
+		})
+		.catch(() => {})
+		.finally(() => {
+			delete pendingLoads[loc];
+		});
+	pendingLoads[loc] = promise;
+	return promise;
+}
+
+export async function preloadAllLocales(): Promise<void> {
+	await Promise.all([loadLocaleDictionary("en"), loadLocaleDictionary("es")]);
+}
 
 if (browser) {
 	try {
@@ -23,13 +47,19 @@ if (browser) {
 			activeLocale = detectBrowserLocale();
 		}
 	} catch {}
+	if (activeLocale !== "pt-BR") {
+		void loadLocaleDictionary(activeLocale);
+	}
 }
 
 export function setActiveLocale(loc: Locale) {
-	if (loc in dictionaries) {
+	if (loc === "en" || loc === "pt-BR" || loc === "es") {
 		activeLocale = loc;
-        if (browser) document.documentElement.lang = loc;
+		if (!dictionaries[loc]) {
+			void loadLocaleDictionary(loc);
+		}
 		if (browser) {
+			document.documentElement.lang = loc;
 			try {
 				localStorage.setItem("luxmc.locale", loc);
 			} catch {}
@@ -37,38 +67,31 @@ export function setActiveLocale(loc: Locale) {
 	}
 }
 
+function lookup(dict: Record<string, any> | undefined, parts: string[]): string | undefined {
+	let val: any = dict;
+	for (const p of parts) {
+		if (val && typeof val === "object" && p in val) {
+			val = val[p];
+		} else {
+			return undefined;
+		}
+	}
+	return typeof val === "string" ? val : undefined;
+}
+
 export function useTranslation() {
 	return {
 		t(key: string, params?: Record<string, unknown>): string {
+			// Subscribe to dictRevision so async locale chunks trigger instant reactive re-renders.
+			void dictRevision;
 			const loc = activeLocale;
-			const dict = dictionaries[loc] || dictionaries.en;
 			const parts = key.split(".");
-			let val: any = dict;
-			for (const p of parts) {
-				if (val && typeof val === "object" && p in val) {
-					val = val[p];
-				} else {
-					val = undefined;
-					break;
-				}
-			}
-			if (typeof val !== "string") {
-				let fb: any = dictionaries.en;
-				for (const p of parts) {
-					if (fb && typeof fb === "object" && p in fb) fb = fb[p];
-					else { fb = undefined; break; }
-				}
-				if (typeof fb !== "string") {
-					let enFb: any = dictionaries.en;
-					for (const p of parts) {
-						if (enFb && typeof enFb === "object" && p in enFb) enFb = enFb[p];
-						else { enFb = undefined; break; }
-					}
-					val = typeof enFb === "string" ? enFb : key;
-				} else {
-					val = fb;
-				}
-			}
+			let val =
+				lookup(dictionaries[loc], parts) ??
+				lookup(dictionaries["pt-BR"], parts) ??
+				lookup(dictionaries.en, parts) ??
+				key;
+
 			if (params && typeof val === "string") {
 				let res = val;
 				for (const [k, v] of Object.entries(params)) {
@@ -76,7 +99,7 @@ export function useTranslation() {
 				}
 				return res;
 			}
-			return typeof val === "string" ? val : key;
+			return val;
 		},
 		get currentLanguage(): Locale {
 			return activeLocale;

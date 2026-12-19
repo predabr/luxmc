@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveProfileBanner } from "./curatedBanners";
+import { projectLandscape, resolveProfileBanner } from "./curatedBanners";
 
 describe("resolveProfileBanner", () => {
 	it("prioritizes dedicated custom banner when provided", () => {
@@ -39,7 +39,7 @@ describe("resolveProfileBanner", () => {
 	});
 
 	it("resolves preset modpack banners", () => {
-		expect(resolveProfileBanner({ name: "My FO Pack", icon: "modpack_fo" })).toBe("/modpack_fo.webp");
+		expect(resolveProfileBanner({ name: "My FO Pack", icon: "modpack_fo" })).toBe("https://cdn.modrinth.com/data/1KVo5zza/images/044a5b9cb85394be95656a1ebcfe135466420da9.png");
 		expect(resolveProfileBanner({ name: "My Cobblemon", icon: "modpack_cobblemon" })).toBe("/modpack_cobblemon.webp");
 		expect(resolveProfileBanner({ name: "My Better MC", icon: "modpack_better_mc" })).toBe("/modpack_better_mc.webp");
 		expect(resolveProfileBanner({ name: "Renamed Vanilla Perfected", icon: "/modpack_vanilla_perfected_icon.webp" })).toBe("/modpack_vanilla_perfected.png");
@@ -62,6 +62,15 @@ describe("resolveProfileBanner", () => {
 
 	it("does not assign a named modpack cover without provider metadata", () => {
 		expect(resolveProfileBanner({ name: "Vanilla Perfected", loader: "fabric", icon: "grass_block" })).toBe("/cinema/forest.webp");
+	});
+
+	it("maps ATM11 provider artwork to a landscape instead of its catalog avatar", () => {
+		const atmAvatar = "https://media.forgecdn.net/avatars/1182/438/638755918649288941.png";
+		expect(projectLandscape({ source: "curseforge", sourceId: "1148445" })).toBe("https://www.bisecthosting.com/images/CF/All_the_Mods_10/BH_ATM10_Header.webp");
+		expect(projectLandscape({ iconUrl: atmAvatar })).toBe("https://www.bisecthosting.com/images/CF/All_the_Mods_10/BH_ATM10_Header.webp");
+		expect(resolveProfileBanner({ name: "ATM11", icon: atmAvatar, loader: "fabric" })).toBe("https://www.bisecthosting.com/images/CF/All_the_Mods_10/BH_ATM10_Header.webp");
+		expect(resolveProfileBanner({ name: "ATM11", banner: atmAvatar, icon: atmAvatar, loader: "fabric" })).toBe("https://www.bisecthosting.com/images/CF/All_the_Mods_10/BH_ATM10_Header.webp");
+		expect(resolveProfileBanner({ name: "Outro Pack", icon: "https://media.forgecdn.net/avatars/999/999/pack.png", loader: "fabric" })).toBe("/cinema/forest.webp");
 	});
 
 	it("preserves artwork for modpacks whose names contain vanilla", () => {

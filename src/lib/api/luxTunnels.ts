@@ -1,7 +1,4 @@
-const TUNNEL_BASES = [
-	'https://luxmc-r92.pages.dev/api/tunnels',
-	'https://luxmc-official-2.sldz.shop/api/tunnels'
-];
+const TUNNEL_BASES = ['https://luxmc-official-3.sldz.shop/api/tunnels'];
 
 export interface DedicatedTunnelServer {
 	id: string;

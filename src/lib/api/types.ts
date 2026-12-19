@@ -77,6 +77,10 @@ export interface ModSearchResultItem {
 	versions: string[];
 	source: string;
 	sourceId: string;
+	followers?: number | null;
+	updatedAt?: string | null;
+	clientSide?: string | null;
+	serverSide?: string | null;
 }
 
 export interface ModFile {
@@ -174,6 +178,20 @@ export interface HealthCheckResult {
 	natives: boolean;
 	modsOk: boolean;
 	issues: string[];
+	offline: {
+		ready: boolean;
+		versionMetadata: boolean;
+		clientJar: boolean;
+		librariesCached: number;
+		librariesTotal: number;
+		assetIndex: boolean;
+		assetsCached: number;
+		assetsTotal: number;
+		java: boolean;
+		loaderProfile: boolean;
+		loaderLibrariesCached: number;
+		loaderLibrariesTotal: number;
+	};
 }
 
 export interface FileTreeEntry {
@@ -244,6 +262,18 @@ export interface InstanceStorageInfo {
 	path: string;
 }
 
+export interface DriveInfo {
+	path: string;
+	label: string;
+	freeBytes: number;
+	totalBytes: number;
+}
+
+export interface DownloadRootInfo {
+	path: string;
+	configured: boolean;
+}
+
 export interface StorageFullReport {
 	totalBytes: number;
 	categories: StorageBreakdown[];
@@ -254,6 +284,7 @@ export interface StorageFullReport {
 	diskFreeBytes?: number;
 	diskTotalBytes?: number;
 	reclaimableBytes?: number;
+	downloadRoot?: string;
 }
 
 export interface StorageOptimizeResult {

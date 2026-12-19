@@ -228,6 +228,28 @@ export async function instanceImportFtb(
 	return api.invoke("instance_import_ftb", { projectId, versionId, profileName, icon, ramMb, operationId });
 }
 
+export async function instanceImportAtlauncher(
+	projectId: string,
+	versionId: string,
+	profileName: string,
+	icon?: string,
+	ramMb?: number,
+    operationId?: string
+): Promise<ProfileRow> {
+	return api.invoke("instance_import_atlauncher", { projectId, versionId, profileName, icon, ramMb, operationId });
+}
+
+export async function instanceImportTechnic(
+	projectId: string,
+	versionId: string,
+	profileName: string,
+	icon?: string,
+	ramMb?: number,
+    operationId?: string
+): Promise<ProfileRow> {
+	return api.invoke("instance_import_technic", { projectId, versionId, profileName, icon, ramMb, operationId });
+}
+
 export async function instanceHealthCheck(profileId: string): Promise<HealthCheckResult> {
 	return api.invoke("instance_health_check", { profileId });
 }
@@ -238,6 +260,10 @@ export async function instanceRepairModpack(profileId: string): Promise<number> 
 
 export async function instanceFileTree(profileId: string, subPath?: string): Promise<FileTreeEntry[]> {
 	return api.invoke("instance_file_tree", { profileId, subPath });
+}
+
+export async function instanceSyncModCount(profileId: string): Promise<number> {
+	return api.invoke<number>("instance_sync_mod_count", { profileId });
 }
 
 export async function instanceFileRead(profileId: string, path: string): Promise<string> {

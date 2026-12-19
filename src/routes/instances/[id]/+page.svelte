@@ -12,6 +12,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
     import { button as launcherButton } from "$lib/components/ui/button";
 	import { backOut, quintOut } from "svelte/easing";
     import InstanceHero from "$lib/components/instances/InstanceHero.svelte";
+    import IconEditorModal from "$lib/components/instances/IconEditorModal.svelte";
     import Modal from "$lib/components/ui/Modal.svelte";
 	import { button } from "$lib/components/ui/button";
 	import { javaScan } from "$lib/api/java";
@@ -24,7 +25,6 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		ArrowLeft,
 		Download,
 		Play,
-		Settings as SettingsIcon,
 		MoreVertical,
 		Package,
 		Globe2,
@@ -64,6 +64,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		MapPin,
 		Sliders,
 		Radio,
+		Terminal,
 		Archive,
 		ArrowUpCircle,
 		AlertCircle,
@@ -81,14 +82,15 @@ import { shieldThreatText } from "$lib/utils/shieldText";
         Circle,
         Triangle,
         Square,
-        Loader2
+        Loader2,
+        Upload,
+        Shuffle
 	} from "lucide-svelte";
 	import RightSidebar from "$lib/components/layout/RightSidebar.svelte";
 	import VirtualList from "$lib/components/ui/VirtualList.svelte";
 	import WorldSnapshotsModal from "$lib/components/ui/WorldSnapshotsModal.svelte";
 	import InstanceLab from "$lib/components/instances/InstanceLab.svelte";
 	import InstanceConfigEditorModal from "$lib/components/ui/InstanceConfigEditorModal.svelte";
-	import P2PHostModal from "$lib/components/ui/P2PHostModal.svelte";
 	import KeybindEditorModal from "$lib/components/instances/KeybindEditorModal.svelte";
 	import ModConflictModal from "$lib/components/instances/ModConflictModal.svelte";
 	import ModpackExportModal from "$lib/components/instances/ModpackExportModal.svelte";
@@ -111,6 +113,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		stopGame,
 		versionsCheckInstalled,
 		instanceFileTree,
+		instanceSyncModCount,
         instanceContentIcons,
 		instancesScreenshots,
 		instancesOpenFolder,
@@ -130,6 +133,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		instancePackOpenFolder,
 		profilesUpdate,
         profilesDelete,
+		instancesDuplicate,
 		discordSetActivity,
 		instanceFileRead,
 		instanceFileWrite,
@@ -204,8 +208,34 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 
     }
 
-	let mainTab = $state<"conteudo" | "mundos" | "galeria" | "ficheiros" | "configuracoes">("conteudo");
+	let mainTab = $state<"conteudo" | "mundos" | "galeria" | "ficheiros" | "quickplay" | "configuracoes">("conteudo");
+	let settingsOpen = $state(false);
 	let subTab = $state<"mods" | "resourcepacks" | "shaders" | "datapacks">("mods");
+	const isVanillaInstance = $derived((activeProfile?.loader || "vanilla").toLowerCase() === "vanilla");
+	const contentSectionOptions = [
+		{ id: "mods", label: "Mods", icon: Puzzle },
+		{ id: "resourcepacks", label: uiText("ui.906d0853ece30a11"), icon: Box },
+		{ id: "shaders", label: "Shaders", icon: Sparkles },
+		{ id: "datapacks", label: uiText("ui.f3260e4c97557038"), icon: Code },
+		{ id: "mundos", label: uiText("files.saves"), icon: Globe2 },
+		{ id: "galeria", label: uiText("ui.067348ce68943b63"), icon: Image }
+	] as const;
+	const instanceContentSections = $derived(
+		contentSectionOptions.filter((section) => !isVanillaInstance || (section.id !== "mods" && section.id !== "shaders"))
+	);
+	const selectedContentSection = $derived(
+		mainTab === "mundos" || mainTab === "galeria" ? mainTab : subTab
+	);
+	function openContentSection(section: (typeof contentSectionOptions)[number]["id"]) {
+		if (section === "mundos" || section === "galeria") {
+			mainTab = section;
+			return;
+		}
+		subTab = section;
+		mainTab = "conteudo";
+	}
+	let quickPlayAddress = $state("");
+	let quickPlayRecent = $state<string[]>([]);
 	let modsDragOver = $state(false);
 	let isImportingDrop = $state(false);
 	let modsDragDepth = 0;
@@ -269,6 +299,62 @@ import { shieldThreatText } from "$lib/utils/shieldText";
         finally { deletingInstance = false; }
     }
 
+    let duplicatingInstance = $state(false);
+    async function duplicateCurrentInstance() {
+        const profile = activeProfile;
+        if (!profile || duplicatingInstance) return;
+        duplicatingInstance = true;
+        try {
+            const p = await instancesDuplicate(profile.id);
+            profiles.add({
+                id: p.id, name: p.name, icon: p.icon, mcVersion: p.mcVersion,
+                loader: p.loader as Profile["loader"],
+                loaderVersion: p.loaderVersion ?? undefined,
+                gameDir: p.gameDir,
+                createdAt: new Date(p.createdAt).getTime(),
+                updatedAt: new Date(p.updatedAt).getTime(),
+            });
+            toast(uiText("instances.createdSuccess"), "success");
+            await goto(`/instances/${p.id}`);
+        } catch (e) {
+            toast(uiText("instances.failedDuplicate", { error: String(e) }), "error");
+        } finally { duplicatingInstance = false; }
+    }
+
+    // Icon editing: saved immediately via profiles_update (same pattern as CreateInstanceModal upload/randomize).
+    const instanceIconPresets = ["grass_block", "modpack_fo", "modpack_better_mc", "modpack_cobblemon", "modpack_vanilla_perfected", "/branding/luxmc-mark-512.png", "grass_head", "/alex.png", "/steve.png", "/home.png", "/mods.png", "/servers.png", "/skins.png", "/screenshot.png", "/instances.png"];
+    let showIconEditor = $state(false);
+    let savingInstanceIcon = $state(false);
+    async function saveInstanceIcon(icon: string) {
+        const profile = activeProfile;
+        if (!profile || savingInstanceIcon || !icon) return;
+        savingInstanceIcon = true;
+        try {
+            await profilesUpdate({ id: profile.id, icon });
+            profiles.update(profile.id, { icon });
+        } catch (e) {
+            toast(uiText("ui.30db10065a2fd909") + String(e), "error");
+        } finally { savingInstanceIcon = false; }
+    }
+    async function handleUploadInstanceIcon() {
+        try {
+            const file = await open({
+                title: uiText("ui.d59c8a2192bc82cd"),
+                multiple: false,
+                filters: [{ name: "Imagens", extensions: ["png", "jpg", "jpeg", "webp"] }]
+            });
+            if (file && typeof file === "string") await saveInstanceIcon(convertFileSrc(file));
+        } catch (e) {
+            toast(uiText("ui.30db10065a2fd909") + String(e), "error");
+        }
+    }
+    function handleRandomizeInstanceIcon() {
+        const current = activeProfile?.icon ?? "";
+        const choices = instanceIconPresets.filter((preset) => preset !== current);
+        void saveInstanceIcon(choices[Math.floor(Math.random() * choices.length)]);
+    }
+
+
 	let showModConflictModal = $state(false);
 	let pendingLaunchConflicts = $state<PreLaunchCheckResult | null>(null);
 	let showModpackExportModal = $state(false);
@@ -296,7 +382,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		const gradients = [
 			"from-violet-600 via-indigo-600 to-purple-800 text-violet-100 border-violet-400/30",
 			"from-emerald-600 via-teal-600 to-cyan-800 text-emerald-100 border-emerald-400/30",
-			"from-amber-600 via-orange-600 to-red-800 text-amber-100 border-amber-400/30",
+			"from-zinc-600 via-neutral-600 to-stone-800 text-zinc-100 border-zinc-400/30",
 			"from-rose-600 via-pink-600 to-purple-800 text-rose-100 border-rose-400/30",
 			"from-blue-600 via-cyan-600 to-sky-800 text-blue-100 border-blue-400/30",
 			"from-fuchsia-600 via-pink-600 to-rose-800 text-fuchsia-100 border-fuchsia-400/30"
@@ -305,7 +391,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		return { initials, theme };
 	}
 
-	const settingsVisible = $derived(!!activeProfile && mainTab === "configuracoes");
+	const settingsVisible = $derived(!!activeProfile && settingsOpen);
     let savingInstanceSettings = $state(false);
 	let labExpanded = $state(false);
 	let instanceNameInput = $state("Latest Release");
@@ -396,9 +482,12 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 
 	let instanceSettingsSection = $state<'general' | 'performance' | 'runtime' | 'window' | 'advanced' | 'maintenance'>('general');
     const instanceSettingsSections = [
-        { id: 'general', icon: Box }, { id: 'performance', icon: Gauge },
-        { id: 'runtime', icon: Cpu }, { id: 'window', icon: Image },
-        { id: 'advanced', icon: Code }, { id: 'maintenance', icon: Wrench }
+        { id: 'general', icon: Box, group: 'instance', labelKey: 'settings.general' },
+        { id: 'runtime', icon: Cpu, group: 'instance', labelKey: 'ui.c30103f0b0461371' },
+        { id: 'maintenance', icon: Wrench, group: 'instance', labelKey: 'instanceSettingsNav.maintenance' },
+        { id: 'performance', icon: Gauge, group: 'game', labelKey: 'settings.javaMemory' },
+        { id: 'window', icon: Image, group: 'game', labelKey: 'instanceSettingsNav.window' },
+        { id: 'advanced', icon: Code, group: 'game', labelKey: 'ui.b9dac8db6dc5de93' }
     ] as const;
     let settingsModalSyncedFor = $state<string | null>(null);
 	$effect(() => {
@@ -685,24 +774,15 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		}
 	}
 
-	const isVanillaInstance = $derived((activeProfile?.loader || "vanilla").toLowerCase() === "vanilla");
-	const instanceTabSections = $derived(
-		[
-			{ id: 'mods', label: 'Mods', icon: Puzzle },
-			{ id: 'resourcepacks', label: uiText("ui.906d0853ece30a11"), icon: Box },
-			{ id: 'shaders', label: 'Shaders', icon: Sparkles },
-			{ id: 'datapacks', label: uiText("ui.f3260e4c97557038"), icon: Code },
-			{ id: 'mundos', label: uiText("files.saves"), icon: Globe2 },
-			{ id: 'galeria', label: uiText("ui.067348ce68943b63"), icon: Image },
-			{ id: 'ficheiros', label: uiText("ui.c11445cb4fe129bf"), icon: Folder },
-			{ id: 'configuracoes', label: uiText("ui.76b0fb6ad18939ac"), icon: SettingsIcon }
-		].filter((section) => !isVanillaInstance || (section.id !== 'mods' && section.id !== 'shaders'))
-	);
+	const instanceTabSections = [
+		{ id: "conteudo", label: "Conteúdo", icon: Package },
+		{ id: "ficheiros", label: uiText("ui.c11445cb4fe129bf"), icon: Folder },
+		{ id: "quickplay", label: "Quickplay", icon: Radio }
+	] as const;
 
 	$effect(() => {
 		if (isVanillaInstance && mainTab === 'conteudo' && (subTab === 'mods' || subTab === 'shaders')) {
 			subTab = 'resourcepacks';
-			mainTab = 'mundos';
 		}
 	});
 
@@ -1048,11 +1128,18 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 
 	let selectedSnapshotWorld = $state<{ name: string; folder: string } | null>(null);
 	let showConfigEditor = $state(false);
-	let showP2PHost = $state(false);
 	let shieldResult = $state<ShieldScanResult | null>(null);
 	let isScanningShield = $state(false);
 	const shieldCritical = $derived((shieldResult?.threats ?? []).filter((threat) => threat.severity === "critical"));
 	const shieldWarnings = $derived((shieldResult?.threats ?? []).filter((threat) => threat.severity !== "critical"));
+	const modAlertsVisible = $derived(
+		shieldCritical.length > 0 ||
+		shieldWarnings.length > 0 ||
+		duplicateModGroups.length > 0 ||
+		!!modRollbackInfo ||
+		availableModUpdates.length > 0 ||
+		isUpdatingAllMods
+	);
 
 	async function runShieldScan() {
 		if (!instanceId || isScanningShield) return;
@@ -1093,6 +1180,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
         { id: 'datapacks', type: 'datapacks', label: uiText("ui.f3260e4c97557038"), icon: Code, items: dataPacks }
     ] as const);
     const contentCatalogUrl = $derived(`/mods?instance=${encodeURIComponent(instanceId)}&type=mod`);
+    const worldsCatalogUrl = $derived(`/mods?instance=${encodeURIComponent(instanceId)}&type=World`);
     const enabledModCount = $derived(instanceMods.filter(mod => !mod.name.endsWith('.disabled')).length);
     const normalizedSearch = $derived(debouncedSearch.trim().toLowerCase());
     const filteredMods = $derived(normalizedSearch ? instanceMods.filter(mod =>
@@ -1277,17 +1365,17 @@ import { shieldThreatText } from "$lib/utils/shieldText";
     function applyIconEntries(entries: FileTreeEntry[], icons: Array<{ iconKey: string; icon: string | null; resolved: boolean }>) {
         if (!entries.length) return;
         let byKey = iconEntries.get(entries);
-        if (!byKey) {
+        const expected = entries.reduce((total, entry) => total + (entry.iconKey ? 1 : 0), 0);
+        if (!byKey || byKey.size !== expected || icons.some(icon => !byKey!.has(icon.iconKey))) {
             byKey = new Map(entries.filter(entry => entry.iconKey).map(entry => [entry.iconKey!, entry]));
             iconEntries.set(entries, byKey);
         }
         for (const icon of icons) {
             const entry = byKey.get(icon.iconKey);
-            if (entry && (entry.icon !== icon.icon || entry.iconResolved !== icon.resolved)) {
-                if (!icon.icon && entry.icon) continue;
-                entry.icon = icon.icon;
-                entry.iconResolved = icon.resolved;
-            }
+            if (!entry || entry.icon === icon.icon && entry.iconResolved === icon.resolved) continue;
+            if (!icon.icon && entry.icon) continue;
+            entry.icon = icon.icon;
+            entry.iconResolved = icon.resolved;
         }
     }
     onMount(() => subscribeContentIcons(icons => {
@@ -1479,7 +1567,12 @@ import { shieldThreatText } from "$lib/utils/shieldText";
     });
 
     $effect(() => {
+        if (settingsOpen && instanceId) untrack(() => { void loadSection("configuracoes"); });
+    });
+
+    $effect(() => {
         const id = instanceId;
+		if (mainTab === "quickplay") return;
         const section: DataSection = mainTab === "conteudo" ? subTab : mainTab;
         if (section === "ficheiros") fileSubPath;
         if (id) untrack(() => { void loadSection(section, section === "mundos"); });
@@ -1503,16 +1596,18 @@ import { shieldThreatText } from "$lib/utils/shieldText";
         };
         window.addEventListener('focus', refresh);
         document.addEventListener('visibilitychange', refresh);
-        const checkUpdates = () => { if (document.hidden || isCheckingUpdates || appState.isLaunching || appState.isGameRunning) return; if (Date.now() - lastModCheck < 240_000) return; void handleCheckModUpdates(true); };
-        const timer = setInterval(checkUpdates, 600_000);
-        const first = setTimeout(checkUpdates, 12_000);
-        return () => { clearInterval(timer); clearTimeout(first); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
+        return () => { window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
     });
 
+    const syncedModCounts = new Set<string>();
     $effect(() => {
         const id = instanceId;
-        const timer = setTimeout(() => { void modpackUpdates.check(id).catch(() => {}); }, 2000);
-        return () => clearTimeout(timer);
+        if (!id || syncedModCounts.has(id)) return;
+        syncedModCounts.add(id);
+        void instanceSyncModCount(id).then(count => {
+            if (!instanceAlive || id !== instanceId) return;
+            profiles.update(id, { modCount: count });
+        }).catch(() => {});
     });
 
     async function refreshAllData() {
@@ -1855,17 +1950,43 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 	let launchResetTimer: ReturnType<typeof setTimeout> | null = null;
 	let launchGuard = false;
 
-	async function handlePlay(skipConflictCheck: boolean = false, quickPlayWorld?: string) {
+	$effect(() => {
+		const profileId = instanceId;
+		if (!profileId || typeof localStorage === "undefined") return;
+		try {
+			const saved = JSON.parse(localStorage.getItem(`luxmc-quickplay-${profileId}`) || "[]");
+			quickPlayRecent = Array.isArray(saved) ? [...new Set(saved.filter((value): value is string => typeof value === "string"))].slice(0, 5) : [];
+		} catch {
+			quickPlayRecent = [];
+		}
+	});
+
+	async function handleQuickPlay(address = quickPlayAddress) {
+		const match = address.trim().match(/^(\[[0-9a-f:]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::(\d{1,5}))?$/i);
+		const port = match?.[2] ? Number(match[2]) : 25565;
+		if (!match || !match[1] || port < 1 || port > 65535) {
+			toast("Informe um endereço de servidor válido, por exemplo: mc.exemplo.net:25565.", "error");
+			return;
+		}
+		const host = match[1];
+		const normalizedAddress = `${match[1]}${match[2] ? `:${port}` : ""}`;
+		quickPlayAddress = normalizedAddress;
+		quickPlayRecent = [normalizedAddress, ...quickPlayRecent.filter((saved) => saved !== normalizedAddress)].slice(0, 5);
+		try { localStorage.setItem(`luxmc-quickplay-${instanceId}`, JSON.stringify(quickPlayRecent)); } catch {}
+		await handlePlay(false, undefined, { host, port });
+	}
+
+	async function handlePlay(skipConflictCheck: boolean = false, quickPlayWorld?: string, quickPlayServer?: { host: string; port: number }) {
 		if (launchGuard || appState.isLaunching) return;
 		launchGuard = true;
 		try {
-			await runPlay(skipConflictCheck, quickPlayWorld);
+			await runPlay(skipConflictCheck, quickPlayWorld, quickPlayServer);
 		} finally {
 			launchGuard = false;
 		}
 	}
 
-	async function runPlay(skipConflictCheck: boolean = false, quickPlayWorld?: string) {
+	async function runPlay(skipConflictCheck: boolean = false, quickPlayWorld?: string, quickPlayServer?: { host: string; port: number }) {
 		if (launchResetTimer) {
 			clearTimeout(launchResetTimer);
 			launchResetTimer = null;
@@ -1964,7 +2085,9 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 				skinUrl: skinToPass,
 				skinVariant: activeSkinStore.current.type === "alex" ? "slim" : "classic",
 				capeUrl: effectiveCape,
-				quickPlaySingleplayer: quickPlayWorld || null
+				quickPlaySingleplayer: quickPlayWorld || null,
+				serverIp: quickPlayServer?.host ?? null,
+				serverPort: quickPlayServer?.port ?? null
 			});
 
 			if (launchProfile) {
@@ -1986,10 +2109,11 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 				? "https://raw.githubusercontent.com/predabr/luxmc/main/build/modpack_cobblemon.webp"
 				: pNameLower.includes("fabulously optimized") || pNameLower.includes("fo")
 				? "https://raw.githubusercontent.com/predabr/luxmc/main/build/modpack_fo.webp"
-				: "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png";
+				: "https://luxmc-official-3.sldz.shop/assets/logo.png?v=4.1.8";
 
 			const loaderText = launchProfile?.loader ? launchProfile.loader.toUpperCase() : "Vanilla";
-			const modCountText = (launchProfile?.modCount || 0) > 0 ? ` (${launchProfile?.modCount} mods)` : "";
+			const activeModCount = enabledModCount || launchProfile?.modCount || 0;
+			const modCountText = activeModCount > 0 ? ` (${activeModCount} mods)` : "";
 
 			if (settings.value.discordRpc !== false) {
 				const privateMode = Boolean(settings.value.hideDiscordDetails || settings.value.streamerMode);
@@ -1998,14 +2122,14 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 					details: privateMode ? "Jogando Minecraft" : (launchProfile?.name || "Minecraft"),
 					state: privateMode ? "Luxmc Launcher" : `Minecraft ${verId} · ${loaderText}${modCountText}`,
 					largeText: privateMode ? "Minecraft via Luxmc" : (launchProfile?.name || `Minecraft ${verId}`),
-					largeImage: privateMode ? "https://raw.githubusercontent.com/predabr/luxmc/main/src-tauri/icons/icon.png" : modpackCover,
+					largeImage: privateMode ? "https://luxmc-official-3.sldz.shop/assets/logo.png?v=4.1.8" : modpackCover,
 					smallImage: "grass",
 					smallText: `Luxmc · ${loaderText}`,
 					startTime: Math.floor(Date.now() / 1000),
 					clientId: settings.value.discordClientId || undefined,
 					buttons: [
-						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-2.sldz.shop" },
-						{ label: uiText("ui.d4fb4e24ae3c7a8f"), url: "https://luxmc-official-2.sldz.shop/#download" }
+						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
+						{ label: "Discord Oficial", url: "https://discord.gg/MYd7HspVYv" }
 					]
 				}).catch(() => {});
 			}
@@ -2128,78 +2252,71 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 	}
 </script>
 
-<div class="flex gap-6 w-full select-none">
+<div class="lux-inst-page flex w-full select-none gap-6">
 
-	<div class="flex-1 flex flex-col min-w-0 space-y-5">
+	<div class="flex min-w-0 flex-1 flex-col space-y-6">
 
-		<a href="/instances" class={button({ variant: "ghost", size: "sm", class: "w-fit group" })}>
-			<ArrowLeft class="w-3.5 h-3.5 transition-transform group-hover:-translate-x-1" /> {uiText("common.back")}
+		<a href="/instances" class={button({ variant: "ghost", size: "sm", class: "-ml-2 w-fit" })}>
+			<ArrowLeft class="h-3.5 w-3.5" /> {uiText("common.back")}
 		</a>
 
         <InstanceHero profile={activeProfile} banner={heroBanner} launching={isLaunching} running={appState.isGameRunning} stopping={appState.isStopping} status={launchStatusText} progress={downloadProgressPercent}
             javaLabel={javaRuntimes.find(runtime => runtime.path === activeProfile?.javaPath)?.versionString || (activeProfile?.javaPath ? 'Personalizado' : uiText("ui.b803f24d52edd7bc"))}
-            onPlay={() => handlePlay()} onStop={handleStopGame} onSettings={() => goToSection("configuracoes")} onHost={() => showP2PHost = true}>
+            onPlay={() => handlePlay()} onStop={handleStopGame} onSettings={() => settingsOpen = !settingsOpen}>
             {#snippet actions()}
-                <button type="button" class={button({ variant: 'ghost', size: 'sm' })} onclick={openInstanceFolder}><FolderOpen class="h-4 w-4" />{uiText("screenshots.openFolderBtn")}</button>
-                <button type="button" class={button({ variant: 'ghost', size: 'sm' })} onclick={() => showP2PHost = true}><Radio class="h-4 w-4" />{uiText("ui.4cab082a07901725")}</button>
-                <button type="button" class={button({ variant: toolsExpanded ? 'secondary' : 'ghost', size: 'sm' })} aria-expanded={toolsExpanded} aria-controls="instance-toolbox" onclick={() => toolsExpanded = !toolsExpanded}><Wrench class="h-4 w-4" />{uiText("settings.refinement.instanceTools")}</button>
+                <button type="button" class={button({ variant: toolsExpanded ? 'secondary' : 'ghost', size: 'icon', class: 'h-12 w-12 rounded-full transition-transform duration-200 hover:scale-105 active:scale-95 motion-reduce:transition-none' })} aria-expanded={toolsExpanded} aria-controls="instance-toolbox" aria-label={uiText("settings.refinement.instanceTools")} title={uiText("settings.refinement.instanceTools")} onclick={() => toolsExpanded = !toolsExpanded}><MoreVertical class="h-5 w-5" /></button>
             {/snippet}
         </InstanceHero>
         {#if toolsExpanded}
-            <section id="instance-toolbox" class="surface-glass space-y-5 p-5 sm:p-6" aria-label={uiText("settings.refinement.instanceTools")} in:fade={{ duration: 150 }}>
-                <header class="flex items-start justify-between gap-4">
-                    <div class="space-y-1"><p class="page-eyebrow">{uiText("settings.refinement.instanceTools")}</p><h2 class="text-lg font-semibold text-fg">{uiText("ui.fa18e9c316c39701")}</h2><p class="text-sm text-fg-muted">{uiText("ui.5cccec99fd3f2ff4")}</p></div>
+            <section id="instance-toolbox" class="ml-auto w-full max-w-3xl rounded-lg border border-border bg-bg-elevated shadow-elevated" aria-label={uiText("settings.refinement.instanceTools")} in:fade={{ duration: 200 }} out:fade={{ duration: 140 }}>
+                <header class="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
+                    <div class="min-w-0">
+                        <p class="text-[11px] font-semibold uppercase tracking-wide text-fg-subtle">{uiText("settings.refinement.instanceTools")}</p>
+                        <h2 class="mt-1 text-[15px] font-semibold text-fg">{uiText("ui.fa18e9c316c39701")}</h2>
+                        <p class="mt-0.5 text-xs text-fg-muted">{uiText("ui.5cccec99fd3f2ff4")}</p>
+                    </div>
                     <button type="button" class={button({ variant: 'ghost', size: 'icon' })} aria-label={uiText("common.close")} onclick={() => toolsExpanded = false}><X class="h-4 w-4" /></button>
                 </header>
-<section class="instance-settings-group" aria-label={uiText("ui.fa18e9c316c39701")}>
-                        <div class="space-y-5">
-                            <div class="grid gap-3 sm:grid-cols-2">
-                                <button type="button" class={button({ variant: "secondary", class: "h-auto justify-start whitespace-normal p-4 text-left" })} onclick={() => showKeybindEditorModal = true}><Keyboard class="h-5 w-5 shrink-0 text-brand-400" /><span><span class="block text-sm font-semibold">{uiText("ui.66098554bb521658")}</span><span class="mt-1 block text-xs font-normal text-fg-muted">{uiText("ui.2ed6f8926780ee51")}</span></span></button>
-                                <button type="button" class={button({ variant: "secondary", class: "h-auto justify-start whitespace-normal p-4 text-left" })} onclick={() => showConfigEditor = true}><Code class="h-5 w-5 shrink-0 text-brand-400" /><span><span class="block text-sm font-semibold">{uiText("ui.4d54a8d687f8a2ff")}</span><span class="mt-1 block text-xs font-normal text-fg-muted">{uiText("ui.a7fbda48ffe03520")}</span></span></button>
-                                <button type="button" class={button({ variant: "secondary", class: "h-auto justify-start whitespace-normal p-4 text-left" })} onclick={() => showJukeboxModal = true}><Disc class="h-5 w-5 shrink-0 text-brand-400" /><span><span class="block text-sm font-semibold">{uiText("ui.b2ced5c6bc6abca1")}</span><span class="mt-1 block text-xs font-normal text-fg-muted">{uiText("ui.71031146a0ac2853")}</span></span></button>
-                                <button type="button" class={button({ variant: "secondary", class: "h-auto justify-start whitespace-normal p-4 text-left" })} onclick={() => showModpackExportModal = true}><Package class="h-5 w-5 shrink-0 text-brand-400" /><span><span class="block text-sm font-semibold">{uiText("ui.1cbf90a624d3ece6")}</span><span class="mt-1 block text-xs font-normal text-fg-muted">{uiText("ui.c2d63059db8afdbb")}</span></span></button>
-                                <button type="button" class={button({ variant: "secondary", class: "h-auto justify-start whitespace-normal p-4 text-left" })} onclick={() => showWorldBackupModal = true}><HardDrive class="h-5 w-5 shrink-0 text-brand-400" /><span><span class="block text-sm font-semibold">{uiText("ui.adc2b8d01a4c7a79")}</span><span class="mt-1 block text-xs font-normal text-fg-muted">{uiText("ui.eb9382115d772ec9")}</span></span></button>
-                                <button type="button" class={button({ variant: "secondary", class: "h-auto justify-start whitespace-normal p-4 text-left" })} onclick={() => showDeathDetectorModal = true}><Skull class="h-5 w-5 shrink-0 text-brand-400" /><span class="text-sm font-semibold">{uiText("ui.d88bf4aee9b1d26f")}</span></button>
-                                <button type="button" class={button({ variant: "secondary", class: "h-auto justify-start whitespace-normal p-4 text-left" })} onclick={openInstanceFolder}><FolderOpen class="h-5 w-5 shrink-0 text-brand-400" /><span><span class="block text-sm font-semibold">{uiText("screenshots.openFolderBtn")}</span><span class="mt-1 block text-xs font-normal text-fg-muted">{uiText("ui.780c409845e4aae2")}</span></span></button>
-                            </div>
-                        </div>
-                    </section>
-                    <details class="instance-settings-group" ontoggle={(event) => labExpanded = event.currentTarget.open}>
-                        <summary class="flex cursor-pointer items-center gap-3 text-sm font-semibold text-fg"><Activity class="h-5 w-5 text-brand-400" />{uiText("ui.ff0415cca9ac2e70")}<span class="ml-auto text-xs font-normal text-fg-muted">{uiText("ui.c57da88ed5af4812")}</span></summary>
-                        {#if labExpanded}<div class="mt-5"><InstanceLab profileId={instanceId} /></div>{/if}
-                    </details>
-                                </section>
+                <div class="grid gap-2 p-4 sm:grid-cols-2">
+                    <button type="button" class={button({ variant: "secondary", class: "h-auto justify-start whitespace-normal p-3 text-left" })} onclick={() => showKeybindEditorModal = true}><Keyboard class="h-4 w-4 shrink-0 text-fg-muted" /><span><span class="block text-[13px] font-semibold">{uiText("ui.66098554bb521658")}</span><span class="mt-0.5 block text-xs font-normal text-fg-muted">{uiText("ui.2ed6f8926780ee51")}</span></span></button>
+                    <button type="button" class={button({ variant: "secondary", class: "h-auto justify-start whitespace-normal p-3 text-left" })} onclick={() => showConfigEditor = true}><Code class="h-4 w-4 shrink-0 text-fg-muted" /><span><span class="block text-[13px] font-semibold">{uiText("ui.4d54a8d687f8a2ff")}</span><span class="mt-0.5 block text-xs font-normal text-fg-muted">{uiText("ui.a7fbda48ffe03520")}</span></span></button>
+                    <button type="button" class={button({ variant: "secondary", class: "h-auto justify-start whitespace-normal p-3 text-left" })} onclick={() => showJukeboxModal = true}><Disc class="h-4 w-4 shrink-0 text-fg-muted" /><span><span class="block text-[13px] font-semibold">{uiText("ui.b2ced5c6bc6abca1")}</span><span class="mt-0.5 block text-xs font-normal text-fg-muted">{uiText("ui.71031146a0ac2853")}</span></span></button>
+                    <button type="button" class={button({ variant: "secondary", class: "h-auto justify-start whitespace-normal p-3 text-left" })} onclick={() => showModpackExportModal = true}><Package class="h-4 w-4 shrink-0 text-fg-muted" /><span><span class="block text-[13px] font-semibold">{uiText("ui.1cbf90a624d3ece6")}</span><span class="mt-0.5 block text-xs font-normal text-fg-muted">{uiText("ui.c2d63059db8afdbb")}</span></span></button>
+                    <button type="button" class={button({ variant: "secondary", class: "h-auto justify-start whitespace-normal p-3 text-left" })} onclick={() => showWorldBackupModal = true}><HardDrive class="h-4 w-4 shrink-0 text-fg-muted" /><span><span class="block text-[13px] font-semibold">{uiText("ui.adc2b8d01a4c7a79")}</span><span class="mt-0.5 block text-xs font-normal text-fg-muted">{uiText("ui.eb9382115d772ec9")}</span></span></button>
+                    <button type="button" class={button({ variant: "secondary", class: "h-auto justify-start whitespace-normal p-3 text-left" })} onclick={() => showDeathDetectorModal = true}><Skull class="h-4 w-4 shrink-0 text-fg-muted" /><span class="text-[13px] font-semibold">{uiText("ui.d88bf4aee9b1d26f")}</span></button>
+                    <button type="button" class={button({ variant: "secondary", class: "h-auto justify-start whitespace-normal p-3 text-left" })} onclick={openInstanceFolder}><FolderOpen class="h-4 w-4 shrink-0 text-fg-muted" /><span><span class="block text-[13px] font-semibold">{uiText("screenshots.openFolderBtn")}</span><span class="mt-0.5 block text-xs font-normal text-fg-muted">{uiText("ui.780c409845e4aae2")}</span></span></button>
+                </div>
+                <details class="border-t border-border px-5 py-3" ontoggle={(event) => labExpanded = event.currentTarget.open}>
+                    <summary class="flex cursor-pointer items-center gap-2.5 text-[13px] font-medium text-fg-muted transition-colors duration-150 hover:text-fg"><Activity class="h-4 w-4 shrink-0" />{uiText("ui.ff0415cca9ac2e70")}<span class="ml-auto text-xs font-normal text-fg-subtle">{uiText("ui.c57da88ed5af4812")}</span></summary>
+                    {#if labExpanded}<div class="mt-4"><InstanceLab profileId={instanceId} /></div>{/if}
+                </details>
+            </section>
         {/if}
         {#if modpackUpdate?.projectId}<ModpackVersions profileId={instanceId} info={modpackUpdate} onChanged={refreshAllData} />{/if}
 
-        <div class="instance-overview-nav instance-tabbar sticky top-2 z-30 backdrop-blur-xl" role="tablist" tabindex="-1" onkeydown={handleTabKeys} aria-label={uiText("ui.afb02856c2b1242c")}>
-            {#each instanceTabSections as section}
-                {@const selected = mainTab === section.id || (mainTab === 'conteudo' && subTab === section.id)}
-                <button type="button" role="tab" tabindex={selected ? 0 : -1} id={`instance-tab-${section.id}`} aria-selected={selected} aria-controls={`instance-${['mods', 'resourcepacks', 'shaders', 'datapacks'].includes(section.id) ? 'conteudo' : section.id}`} class={button({ variant: selected ? "secondary" : "ghost", size: "md", class: selected ? 'text-brand-400 border-brand-400/45 bg-brand-500/14' : 'text-fg/65 hover:text-fg' })} onclick={() => {
-                    if (['mods', 'resourcepacks', 'shaders', 'datapacks'].includes(section.id)) {
-                        subTab = section.id as typeof subTab;
-                        goToSection('conteudo');
-                    } else goToSection(section.id as typeof mainTab);
-                }}><section.icon class="h-4 w-4" />{section.label}</button>
-            {/each}
-            <div class="ml-auto flex items-center gap-2">
-                <button type="button" class={button({ variant: 'ghost', size: 'icon', class: 'h-11 w-11' })} aria-label={uiText("ui.f289ac48d636afd5")} onclick={refreshAllData}><RefreshCw class="h-4 w-4 {isLoadingData ? 'animate-spin' : ''}" /></button>
-                {#if appState.isGameRunning && appState.activeGameDetails?.profileId === instanceId}
-                    <button type="button" disabled={appState.isStopping} onclick={handleStopGame} class={button({ variant: 'danger', size: 'md', class: 'gap-2 px-5' })}>
-                        {#if appState.isStopping}<Loader2 class="h-4 w-4 animate-spin" />{:else}<Square class="h-4 w-4 fill-current" />{/if}
-                        <span>{uiText("ui.d36c5e504eb7c04c")}</span>
-                    </button>
-                {:else}
-                    <button type="button" disabled={appState.isLaunching} onclick={() => void handlePlay()} class={button({ variant: 'primary', size: 'md', class: 'gap-2 px-5' })}>
-                        {#if appState.isLaunching && appState.launchingProfileId === instanceId}<Loader2 class="h-4 w-4 animate-spin" />{:else}<Play class="h-4 w-4 fill-current" />{/if}
-                        <span>{uiText("instances.play")}</span>
-                    </button>
-                {/if}
+        <div class="custom-scrollbar sticky top-2 z-30 flex min-w-0 items-center gap-2 overflow-x-auto">
+            <div class="lux-inst-tabs inline-flex min-w-full gap-1 rounded-full border border-border bg-bg-subtle p-1.5 shadow-elevated sm:min-w-0" role="tablist" tabindex="-1" onkeydown={handleTabKeys} aria-label={uiText("ui.afb02856c2b1242c")}>
+                {#each instanceTabSections as section}
+                    {@const selected = section.id === "conteudo" ? mainTab === "conteudo" || mainTab === "mundos" || mainTab === "galeria" : mainTab === section.id}
+					<button type="button" role="tab" tabindex={selected ? 0 : -1} id={`instance-tab-${section.id}`} aria-selected={selected} aria-controls={section.id === "conteudo" ? mainTab === "mundos" ? "instance-mundos" : mainTab === "galeria" ? "instance-galeria" : "instance-conteudo" : `instance-${section.id}`} class="lux-inst-tab inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-full px-5 text-sm font-semibold {selected ? 'lux-inst-tab-active bg-brand-500/[0.22] text-brand-300' : 'text-fg-muted hover:bg-bg-elevated/70 hover:text-fg'}" onclick={() => goToSection(section.id)}><section.icon class="h-4 w-4 shrink-0" /><span>{section.label}</span></button>
+                {/each}
+                <a href="/logs" class="lux-inst-tab inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-5 text-sm font-semibold text-fg-muted hover:bg-bg-elevated/70 hover:text-fg"><Terminal class="h-4 w-4 shrink-0" />Logs</a>
+                <button type="button" disabled={isGeneratingShareCode} aria-busy={isGeneratingShareCode} class="lux-inst-tab inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-full px-5 text-sm font-semibold text-fg-muted hover:bg-bg-elevated/70 hover:text-fg disabled:opacity-50" onclick={handleExportShareCode}><Share2 class="h-4 w-4 shrink-0" />{uiText("instanceContent.shareTab")}</button>
             </div>
         </div>
+        {#if mainTab === "conteudo" || mainTab === "mundos" || mainTab === "galeria"}
+            <div class="custom-scrollbar flex min-w-0 items-center overflow-x-auto" role="tablist" tabindex="-1" onkeydown={handleTabKeys} aria-label="Categorias de conteúdo">
+                <div class="lux-inst-tabs inline-flex gap-1 rounded-full border border-border bg-bg-subtle p-1.5">
+                {#each instanceContentSections as section}
+                    {@const selected = selectedContentSection === section.id}
+					<button type="button" role="tab" tabindex={selected ? 0 : -1} id={`instance-content-tab-${section.id}`} aria-selected={selected} aria-controls={section.id === "mundos" ? "instance-mundos" : section.id === "galeria" ? "instance-galeria" : "instance-conteudo"} class="lux-inst-tab inline-flex min-h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-4 text-sm font-medium {selected ? 'lux-inst-tab-active bg-brand-500/[0.22] text-brand-300' : 'text-fg-muted hover:bg-bg-elevated/70 hover:text-fg'}" onclick={() => openContentSection(section.id)}><section.icon class="h-3.5 w-3.5 shrink-0" /><span>{section.label}</span></button>
+                {/each}
+                </div>
+            </div>
+        {/if}
         {#if mainTab === 'conteudo'}
 
-		<div use:pageMotion={subTab} id="instance-conteudo" role="tabpanel" aria-labelledby={`instance-tab-${subTab}`} class="instance-overview-section">
+		<div use:pageMotion={subTab} id="instance-conteudo" role="tabpanel" aria-labelledby={`instance-content-tab-${subTab}`} class="instance-overview-section">
 			<div
 				class="relative flex flex-col gap-4"
 				in:fade={{ easing: quintOut, duration: 220 }}
@@ -2211,101 +2328,129 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 				ondrop={handleModsDrop}
 			>
 				{#if modsDragOver || isImportingDrop}
-					<div class="pointer-events-none absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed {isImportingDrop && !modsDragOver ? 'border-brand-400/40' : 'border-brand-400/70'} bg-bg-overlay/75 backdrop-blur-sm">
-						<div class="h-14 w-14 rounded-2xl bg-brand-500/15 border border-brand-400/40 text-brand-300 flex items-center justify-center">
-							<Puzzle class="w-7 h-7" />
+					<div class="pointer-events-none absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed {isImportingDrop && !modsDragOver ? 'border-brand-400/40' : 'border-brand-400/70'} bg-bg-overlay/85">
+						<div class="flex h-12 w-12 items-center justify-center rounded-md border border-border bg-bg-elevated text-brand-400">
+							<Puzzle class="h-6 w-6" />
 						</div>
-						<p class="text-sm font-black text-fg">{isImportingDrop ? uiText("ui.ce5c1c3f264d0643") : uiText("ui.daed1ac225487b5d")}</p>
-						<p class="text-xs text-fg/60 max-w-sm text-center">{isImportingDrop ? uiText("ui.cc81a4152cf3d83b") : uiText("ui.2f9ee9f26673dcd3")}</p>
+						<p class="text-[13px] font-semibold text-fg">{isImportingDrop ? uiText("ui.ce5c1c3f264d0643") : uiText("ui.daed1ac225487b5d")}</p>
+						<p class="max-w-sm text-center text-xs text-fg-muted">{isImportingDrop ? uiText("ui.cc81a4152cf3d83b") : uiText("ui.2f9ee9f26673dcd3")}</p>
 					</div>
 				{/if}
                 {#if subTab === "mods"}
-                <section class="instance-mods-panel" aria-labelledby="instance-mods-title">
-                    <header class="mods-panel-head">
-                        <div class="mods-panel-identity">
-                            <span class="mods-panel-icon"><Puzzle class="h-5 w-5" /></span>
+                <section class="overflow-hidden rounded-lg border border-border bg-bg-elevated" aria-labelledby="instance-mods-title">
+                    <div class="border-b border-border px-4 py-3.5">
+                        <header class="flex flex-wrap items-center justify-between gap-3">
                             <div class="min-w-0">
-                                <h2 id="instance-mods-title" class="mods-panel-title">{uiText("home.installedMods")}</h2>
-                                <p class="mods-panel-subtitle">{uiText("ui.38f7365f2d19005d")} {activeProfile?.name ?? uiText("ui.9c95cb0e794ba1f0")}{#if activeProfile} · {activeProfile.mcVersion} · {activeProfile.loader}{/if}</p>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <h2 id="instance-mods-title" class="text-[15px] font-semibold text-fg">{uiText("home.installedMods")}</h2>
+                                    {#if !isLoadingData}
+                                        <span class="inline-flex items-center rounded-full border border-border bg-bg-subtle px-2 py-0.5 text-[11px] font-medium tabular-nums text-fg-muted">
+                                            {enabledModCount} {uiText("ui.3ee1f063d3fea8fb")}
+                                        </span>
+                                        {#if instanceMods.length > enabledModCount}
+                                            <span class="inline-flex items-center rounded-full border border-border bg-bg-subtle px-2 py-0.5 text-[11px] font-medium tabular-nums text-fg-subtle">
+                                                {instanceMods.length - enabledModCount} {uiText("modsPanel.disabledCount")}
+                                            </span>
+                                        {/if}
+                                    {/if}
+                                </div>
+                                <p class="mt-0.5 truncate text-xs text-fg-muted">
+                                    {activeProfile?.name ?? uiText("ui.9c95cb0e794ba1f0")}{#if activeProfile} · MC {activeProfile.mcVersion} · {activeProfile.loader}{/if}
+                                </p>
                             </div>
-                        </div>
-                        <a href={contentCatalogUrl} class={button({ variant: 'primary', size: 'md', class: 'shrink-0 px-4' })}><Download class="h-4 w-4" />{uiText("ui.491774c8d38fada1")}</a>
-                    </header>
-                    <div class="mods-panel-toolbar">
-                        <div class="mods-panel-search">
-                            <Search class="mods-panel-search-icon h-4 w-4" />
-                            <input type="search" aria-label={uiText("ui.1bae8d6a32c4bf2f")} bind:value={searchQuery} placeholder={uiText("ui.958087c3687d84e7")} class="mods-panel-search-input" />
-                        </div>
-                        <div class="mods-panel-actions">
-                            <button type="button" class={button({ variant: 'secondary', size: 'md', class: 'px-4' })} title={uiText("screenshots.openFolderBtn")} onclick={handleOpenModsFolder}><FolderOpen class="h-4 w-4" /><span class="mods-action-label">{uiText("screenshots.openFolderBtn")}</span></button>
-                            <button type="button" class={button({ variant: 'secondary', size: 'md', class: 'px-4' })} onclick={() => handleCheckModUpdates()} disabled={isCheckingUpdates || isLoadingData}><RefreshCw class="h-4 w-4 {isCheckingUpdates ? 'animate-spin' : ''}" /><span class="mods-action-label">{isCheckingUpdates ? 'Verificando…' : uiText("mods.checkUpdates")}</span></button>
-                            <button type="button" class={button({ variant: 'secondary', size: 'md', class: 'px-4' })} disabled={isImportingDrop} onclick={handleAddModFile}><Plus class="h-4 w-4" /><span class="mods-action-label">{uiText("ui.21ce7cc4e47f9c45")}</span></button>
-                            <div class="mod-view-switch" role="group" aria-label={uiText("instanceModsView.label")}>
-                                <button type="button" class:active={instanceModView === "list"} class="mod-view-button" aria-label={uiText("instanceModsView.list")} title={uiText("instanceModsView.list")} aria-pressed={instanceModView === "list"} onclick={() => instanceModView = "list"}><List class="h-4 w-4" /></button>
-                                <button type="button" class:active={instanceModView === "cards"} class="mod-view-button" aria-label={uiText("instanceModsView.cards")} title={uiText("instanceModsView.cards")} aria-pressed={instanceModView === "cards"} onclick={() => instanceModView = "cards"}><LayoutGrid class="h-4 w-4" /></button>
-                                <button type="button" class:active={instanceModView === "circles"} class="mod-view-button" aria-label={uiText("instanceModsView.circles")} title={uiText("instanceModsView.circles")} aria-pressed={instanceModView === "circles"} onclick={() => instanceModView = "circles"}><Circle class="h-4 w-4" /></button>
-                                <button type="button" class:active={instanceModView === "triangles"} class="mod-view-button" aria-label={uiText("instanceModsView.triangles")} title={uiText("instanceModsView.triangles")} aria-pressed={instanceModView === "triangles"} onclick={() => instanceModView = "triangles"}><Triangle class="h-4 w-4" /></button>
+                            <a href={contentCatalogUrl} data-solid-cta class={button({ variant: 'primary', size: 'sm' })}>
+                                <Download class="h-3.5 w-3.5" />
+                                <span>{uiText("ui.491774c8d38fada1")}</span>
+                            </a>
+                        </header>
+
+                        <div class="mt-3 flex flex-wrap items-center gap-2">
+                            <div class="relative min-w-[200px] flex-1">
+                                <Search class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
+                                <input
+                                    type="search"
+                                    aria-label={uiText("ui.1bae8d6a32c4bf2f")}
+                                    bind:value={searchQuery}
+                                    placeholder={uiText("ui.958087c3687d84e7")}
+                                    class="h-9 w-full rounded-md border border-border bg-bg-subtle pl-9 pr-3 text-[13px] text-fg outline-none transition-colors duration-150 placeholder:text-fg-subtle focus:border-border-strong"
+                                />
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button type="button" class={button({ variant: 'secondary', size: 'sm' })} title={uiText("screenshots.openFolderBtn")} onclick={handleOpenModsFolder}>
+                                    <FolderOpen class="h-3.5 w-3.5" />
+                                    <span class="hidden sm:inline">{uiText("screenshots.openFolderBtn")}</span>
+                                </button>
+                                <button type="button" class={button({ variant: 'secondary', size: 'sm' })} onclick={() => handleCheckModUpdates()} disabled={isCheckingUpdates || isLoadingData}>
+                                    <RefreshCw class="h-3.5 w-3.5 {isCheckingUpdates ? 'animate-spin' : ''}" />
+                                    <span>{isCheckingUpdates ? 'Verificando…' : uiText("mods.checkUpdates")}</span>
+                                </button>
+                                <button type="button" class={button({ variant: 'secondary', size: 'sm' })} disabled={isImportingDrop} onclick={handleAddModFile}>
+                                    <Plus class="h-3.5 w-3.5" />
+                                    <span>{uiText("ui.21ce7cc4e47f9c45")}</span>
+                                </button>
+                                <div class="inline-flex h-8 items-center gap-0.5 rounded-md border border-border bg-bg-subtle p-1" role="group" aria-label={uiText("instanceModsView.label")}>
+                                    <button type="button" class="grid h-6 w-6 cursor-pointer place-items-center rounded transition-colors duration-150 {instanceModView === 'list' ? 'bg-bg-elevated text-fg shadow-sm' : 'text-fg-muted hover:text-fg'}" aria-label={uiText("instanceModsView.list")} title={uiText("instanceModsView.list")} aria-pressed={instanceModView === "list"} onclick={() => instanceModView = "list"}><List class="h-3.5 w-3.5" /></button>
+                                    <button type="button" class="grid h-6 w-6 cursor-pointer place-items-center rounded transition-colors duration-150 {instanceModView === 'cards' ? 'bg-bg-elevated text-fg shadow-sm' : 'text-fg-muted hover:text-fg'}" aria-label={uiText("instanceModsView.cards")} title={uiText("instanceModsView.cards")} aria-pressed={instanceModView === "cards"} onclick={() => instanceModView = "cards"}><LayoutGrid class="h-3.5 w-3.5" /></button>
+                                </div>
                             </div>
                         </div>
                     </div>
-                    <div class="mods-panel-meta" aria-live="polite">
-                        {#if isLoadingData}
-                            <span class="mods-stat">{uiText("ui.318209e40ba847c9")}</span>
-                        {:else}
-                            <span class="mods-stat is-primary">{instanceMods.length} <span class="mods-stat-label">{uiText("ui.3ee1f063d3fea8fb")}</span></span>
-                            {#if instanceMods.length > enabledModCount}<span class="mods-stat">{(instanceMods.length - enabledModCount)} {uiText("modsPanel.disabledCount")}</span><span class="mods-stat">{enabledModCount} {uiText("ui.089963539b553aec")}</span>{/if}
-                            {#if resourcePacks.length + shaderPacks.length + dataPacks.length > 0}<span class="mods-stat">{resourcePacks.length + shaderPacks.length + dataPacks.length} {uiText("modsPanel.packsCount")}</span>{/if}
-                            {#if normalizedSearch}<span class="mods-stat is-filtered">{filteredMods.length} {uiText("modsPanel.filteredCount")}</span>{/if}
-                        {/if}
-                        <span class="mods-drop-hint">{uiText("ui.0129b013747c67a1")}</span>
-                    </div>
+
+                    {#if normalizedSearch || isLoadingData}
+                        <div class="flex items-center justify-between gap-2 border-b border-border px-4 py-2 text-[11px] text-fg-muted" aria-live="polite">
+                            {#if isLoadingData}
+                                <span>{uiText("ui.318209e40ba847c9")}</span>
+                            {:else}
+                                <span class="font-medium text-fg">{filteredMods.length} {uiText("modsPanel.filteredCount")}</span>
+                            {/if}
+                            <span class="hidden text-fg-subtle sm:inline">{uiText("ui.0129b013747c67a1")}</span>
+                        </div>
+                    {/if}
+
                     {#if selectedModNames.length > 0}
-                    <div class="mods-panel-selection">
-                        <span class="text-xs font-semibold text-fg mr-auto">{selectedModNames.length} {uiText("ui.b86f90bb0eaec7af")}</span>
+                    <div class="flex flex-wrap items-center gap-2 border-b border-border bg-bg-subtle px-4 py-2.5">
+                        <span class="mr-auto text-xs font-medium text-fg">{selectedModNames.length} {uiText("ui.b86f90bb0eaec7af")}</span>
                         <button type="button" class={button({ variant: 'secondary', size: 'sm' })} disabled={isChangingMods} onclick={() => toggleSelectedMods(true)}><ToggleRight class="h-4 w-4" />{uiText("ui.631205572827d2f7")}</button>
                         <button type="button" class={button({ variant: 'secondary', size: 'sm' })} disabled={isChangingMods} onclick={() => toggleSelectedMods(false)}><ToggleLeft class="h-4 w-4" />{uiText("ui.67afbeec3df01c59")}</button>
                         <button type="button" class={button({ variant: 'ghost', size: 'sm' })} onclick={() => selectedModNames = []}>{uiText("ui.33a042c0fd071ccc")}</button>
                     </div>
-                {/if}
+                    {/if}
 
 
-					<div class="mods-panel-alerts">
+					{#if modAlertsVisible}
+					<div class="flex flex-col gap-3 border-b border-border px-4 py-3">
 					{#if shieldCritical.length > 0}
-						<div class="bg-red-500/15 border border-red-500/40 rounded-2xl p-4 mb-4 text-red-200 shadow-md">
+						<div class="rounded-md border border-danger/35 bg-danger/10 p-4 text-fg">
 							<div class="flex items-center gap-3">
-								<div class="w-9 h-9 rounded-xl bg-red-500/20 text-red-400 border border-red-500/30 flex items-center justify-center shrink-0">
-									<ShieldAlert class="w-5 h-5" />
-								</div>
+								<span class="h-2 w-2 shrink-0 rounded-full bg-danger" aria-hidden="true"></span>
 								<div>
-									<div class="text-xs font-black text-red-100">{uiText("shield.criticalTitle", { count: shieldCritical.length })}</div>
-									<div class="text-[11px] text-red-200/80 mt-0.5">{uiText("shield.blocked")}</div>
+									<div class="text-[13px] font-semibold text-fg">{uiText("shield.criticalTitle", { count: shieldCritical.length })}</div>
+									<div class="mt-0.5 text-xs text-fg-muted">{uiText("shield.blocked")}</div>
 								</div>
 							</div>
 							<ul class="mt-3 space-y-2">
-								{#each shieldCritical as threat (threat.filePath + threat.threatType)}
-									<li class="rounded-xl bg-red-500/10 border border-red-500/25 px-3 py-2">
-										<p class="text-[11px] font-bold break-all">{threat.fileName} · {shieldThreatText(threat)}</p>
-										<p class="text-[11px] text-red-100/75 mt-0.5 leading-relaxed">{shieldThreatText(threat, true)}</p>
+								{#each shieldCritical as threat, threatIndex (threat.filePath + threat.threatType + threatIndex)}
+									<li class="rounded-md border border-danger/25 bg-danger/5 px-3 py-2">
+										<p class="text-[11px] font-semibold break-all text-fg">{threat.fileName} · {shieldThreatText(threat)}</p>
+										<p class="mt-0.5 text-[11px] leading-relaxed text-fg-muted">{shieldThreatText(threat, true)}</p>
 									</li>
 								{/each}
 							</ul>
 						</div>
 					{:else if shieldWarnings.length > 0}
-						<div class="bg-amber-500/12 border border-amber-500/35 rounded-2xl p-4 mb-4 text-amber-100 shadow-md">
+						<div class="rounded-md border border-warning/35 bg-warning/10 p-4 text-fg">
 							<div class="flex items-center gap-3">
-								<div class="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center shrink-0">
-									<ShieldAlert class="w-5 h-5" />
-								</div>
+								<span class="h-2 w-2 shrink-0 rounded-full bg-warning" aria-hidden="true"></span>
 								<div>
-									<div class="text-xs font-black text-amber-50">{uiText("shield.warningTitle", { count: shieldWarnings.length })}</div>
-									<div class="text-[11px] text-amber-100/80 mt-0.5">{uiText("shield.warning")}</div>
+									<div class="text-[13px] font-semibold text-fg">{uiText("shield.warningTitle", { count: shieldWarnings.length })}</div>
+									<div class="mt-0.5 text-xs text-fg-muted">{uiText("shield.warning")}</div>
 								</div>
 							</div>
 							<ul class="mt-3 space-y-2">
-								{#each shieldWarnings as threat (threat.filePath + threat.threatType)}
-									<li class="rounded-xl bg-amber-500/10 border border-amber-500/25 px-3 py-2">
-										<p class="text-[11px] font-bold break-all">{threat.fileName} · {shieldThreatText(threat)}</p>
-										<p class="text-[11px] text-amber-100/75 mt-0.5 leading-relaxed">{shieldThreatText(threat, true)}</p>
+								{#each shieldWarnings as threat, threatIndex (threat.filePath + threat.threatType + threatIndex)}
+									<li class="rounded-md border border-warning/25 bg-warning/5 px-3 py-2">
+										<p class="text-[11px] font-semibold break-all text-fg">{threat.fileName} · {shieldThreatText(threat)}</p>
+										<p class="mt-0.5 text-[11px] leading-relaxed text-fg-muted">{shieldThreatText(threat, true)}</p>
 									</li>
 								{/each}
 							</ul>
@@ -2313,26 +2458,24 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 					{/if}
 
 					{#if duplicateModGroups.length > 0}
-						<div class="mb-4 rounded-2xl border border-danger/35 bg-danger/10 p-4 space-y-3">
+						<div class="space-y-3 rounded-md border border-danger/30 bg-danger/10 p-4">
 							<div class="flex flex-wrap items-center justify-between gap-3">
-								<div class="flex items-center gap-3 min-w-0">
-									<div class="w-10 h-10 rounded-xl bg-danger/20 border border-danger/40 flex items-center justify-center text-danger shrink-0">
-										<AlertCircle class="w-5 h-5" />
-									</div>
+								<div class="flex min-w-0 flex-1 items-center gap-3">
+									<AlertCircle class="h-4 w-4 shrink-0 text-danger" />
 									<div class="min-w-0">
-										<h4 class="text-xs font-black text-fg uppercase tracking-wider">
+										<h4 class="text-[13px] font-semibold text-fg">
 											{duplicateModGroups.length} mod{duplicateModGroups.length > 1 ? 's' : ''} duplicado{duplicateModGroups.length > 1 ? 's' : ''} detectado{duplicateModGroups.length > 1 ? 's' : ''}
 										</h4>
-										<p class="text-[11px] text-fg-muted">
+										<p class="mt-0.5 text-xs text-fg-muted">
 											Versões antigas repetidas impedem o Minecraft de abrir. Clique para manter só os mais recentes (seus mundos não são afetados).
 										</p>
 									</div>
 								</div>
-								<div class="flex items-center gap-2 shrink-0">
+								<div class="flex shrink-0 items-center gap-2">
 									<button
 										type="button"
 										onclick={() => (showDuplicateDetails = !showDuplicateDetails)}
-										class={launcherButton({ variant: "secondary", size: "sm", class: "" })}
+										class={launcherButton({ variant: "secondary", size: "sm" })}
 									>
 										{showDuplicateDetails ? "Ocultar lista" : "Ver quais são"}
 									</button>
@@ -2340,7 +2483,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 										type="button"
 										disabled={isResolvingDuplicates}
 										onclick={handleResolveDuplicates}
-										class={launcherButton({ variant: "primary", size: "sm", class: "flex items-center gap-1.5 disabled:opacity-50" })}
+										class={launcherButton({ variant: "primary", size: "sm" })}
 									>
 										<Sparkles class="w-3.5 h-3.5 {isResolvingDuplicates ? 'animate-spin' : ''}" />
 										<span>{isResolvingDuplicates ? "Limpando..." : "Limpar duplicados"}</span>
@@ -2349,15 +2492,15 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 							</div>
 
 							{#if showDuplicateDetails}
-								<div class="max-h-56 overflow-y-auto custom-scrollbar space-y-2 border-t border-danger/20 pt-3">
+								<div class="custom-scrollbar max-h-56 space-y-2 overflow-y-auto border-t border-danger/20 pt-3">
 									{#each duplicateModGroups as group (group.modId)}
-										<div class="rounded-xl border border-fg/10 bg-bg-elevated/80 px-3 py-2 text-xs">
-											<p class="font-mono font-bold text-fg mb-1.5">{group.modId}</p>
+										<div class="rounded-md border border-border bg-bg-elevated px-3 py-2 text-xs">
+											<p class="mb-1.5 font-mono font-semibold text-fg">{group.modId}</p>
 											<div class="space-y-1">
 												{#each group.files as file (file.fileName)}
 													<div class="flex items-center justify-between gap-2 text-[11px]">
 														<span class="truncate font-mono text-fg-muted">{file.fileName}</span>
-														<span class="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold {file.recommendedKeep ? 'bg-success/15 text-success border border-success/30' : 'bg-danger/15 text-danger border border-danger/30'}">
+														<span class="shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium {file.recommendedKeep ? 'border-success/30 bg-success/10 text-success' : 'border-danger/30 bg-danger/10 text-danger'}">
 															{file.recommendedKeep ? "Manter (mais recente)" : "Remover (antigo)"}
 														</span>
 													</div>
@@ -2371,10 +2514,10 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 					{/if}
 
 					{#if modRollbackInfo}
-						<div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-400/25 bg-brand-500/8 px-4 py-3">
+						<div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-bg-subtle px-4 py-3">
 							<div class="flex items-center gap-2.5 text-xs">
-								<RotateCcw class="h-4 w-4 shrink-0 text-brand-400" />
-								<span class="text-fg">
+								<RotateCcw class="h-4 w-4 shrink-0 text-fg-muted" />
+								<span class="text-fg-muted">
 									Snapshot de rollback disponível ({modRollbackInfo.modCount} mods · {modRollbackInfo.createdAt})
 								</span>
 							</div>
@@ -2382,7 +2525,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 								type="button"
 								disabled={isRestoringRollback || isUpdatingAllMods}
 								onclick={handleRollbackMods}
-								class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-1.5 disabled:opacity-50" })}
+								class={launcherButton({ variant: "secondary", size: "sm" })}
 							>
 								<RotateCcw class="h-3.5 w-3.5 {isRestoringRollback ? 'animate-spin' : ''}" />
 								<span>{isRestoringRollback ? "Revertendo..." : "Reverter atualização"}</span>
@@ -2392,28 +2535,26 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 
 					{#if availableModUpdates.length > 0 || isUpdatingAllMods}
 						{@const batchPercent = updateBatchTotal > 0 ? Math.round((updateBatchDone / updateBatchTotal) * 100) : 0}
-						<div class="mb-4 space-y-3 rounded-2xl border border-brand-400/30 bg-gradient-to-r from-brand-500/14 via-bg-elevated/95 to-bg-elevated/90 p-4 shadow-soft">
+						<div class="space-y-3 rounded-md border border-brand-500/30 bg-bg-subtle p-4">
 							<div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-								<div class="flex min-w-0 items-center gap-3.5">
-									<div class="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-brand-400/35 bg-brand-500/15 text-brand-300">
-										{#if isUpdatingAllMods}
-											<Loader2 class="h-5 w-5 animate-spin" />
-										{:else}
-											<ArrowUpCircle class="h-5 w-5" />
-										{/if}
-									</div>
+								<div class="flex min-w-0 flex-1 items-center gap-3">
+									{#if isUpdatingAllMods}
+										<Loader2 class="h-4 w-4 shrink-0 animate-spin text-brand-400" />
+									{:else}
+										<ArrowUpCircle class="h-4 w-4 shrink-0 text-brand-400" />
+									{/if}
 									<div class="min-w-0">
 										<div class="flex flex-wrap items-center gap-2">
-											<h4 class="text-xs font-extrabold uppercase tracking-wider text-fg">
+											<h4 class="text-[13px] font-semibold text-fg">
 												{#if isUpdatingAllMods}
 													Atualizando mods ({updateBatchDone}/{updateBatchTotal})
 												{:else}
 													{availableModUpdates.length} {uiText("ui.2fe83d132e3db243")}{availableModUpdates.length > 1 ? 's' : ''} {uiText("ui.fd1ba6017af56df1")}
 												{/if}
 											</h4>
-											<span class="rounded-full border border-brand-400/30 bg-brand-500/12 px-2 py-0.5 font-mono text-[10px] font-bold text-brand-300">3 threads</span>
+											<span class="rounded-full border border-border bg-bg-elevated px-2 py-0.5 text-[11px] font-medium text-fg-muted">3 threads</span>
 										</div>
-										<p class="mt-0.5 truncate text-[11px] text-fg-muted">
+										<p class="mt-0.5 truncate text-xs text-fg-muted">
 											{#if isUpdatingAllMods && updateBatchCurrentName}
 												Baixando {updateBatchCurrentName}...
 											{:else}
@@ -2424,7 +2565,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 								</div>
 								<button
 									type="button"
-									class={launcherButton({ variant: "primary", size: "md", class: "flex shrink-0 items-center gap-2 px-4 disabled:opacity-50" })}
+									class={launcherButton({ variant: "primary", size: "sm" })}
 									disabled={isUpdatingAllMods}
 									onclick={handleUpdateAllMods}
 								>
@@ -2439,33 +2580,47 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 							</div>
 							{#if isUpdatingAllMods && updateBatchTotal > 0}
 								<div class="h-1.5 w-full overflow-hidden rounded-full bg-fg/10">
-									<div class="h-full rounded-full bg-gradient-to-r from-brand-500 to-brand-300 transition-[width] duration-200" style="width: {Math.max(4, batchPercent)}%"></div>
+									<div class="h-full rounded-full bg-brand-500 transition-[width] duration-200" style="width: {Math.max(4, batchPercent)}%"></div>
 								</div>
 							{/if}
 						</div>
 					{/if}
 
 					</div>
+					{/if}
                     {#if instanceMods.length > 0 && filteredMods.length === 0}
-                        <p class="mods-panel-empty">{uiText("ui.96eec50d7e6f654e")}</p>
+                        <div class="flex flex-col items-center gap-3 px-4 py-16 text-center">
+                            <Puzzle class="h-10 w-10 text-fg-subtle" />
+                            <p class="text-sm font-semibold text-fg">{uiText("ui.96eec50d7e6f654e")}</p>
+                        </div>
+                    {:else if instanceMods.length === 0 && !isLoadingData && !normalizedSearch}
+                        <div class="lux-inst-empty flex flex-col items-center gap-3 px-4 py-20 text-center">
+                            <Package class="h-16 w-16 text-fg-subtle" strokeWidth={1.25} />
+                            <p class="mt-2 text-xl font-bold text-fg">{uiText("instanceContent.emptyModsTitle")}</p>
+                            <p class="max-w-md text-sm text-fg-muted">{uiText("instanceContent.emptyModsDesc")}</p>
+                            <div class="mt-3 flex flex-wrap items-center justify-center gap-3">
+                                <button type="button" class={button({ variant: 'secondary', size: 'xl', class: 'rounded-xl px-6' })} disabled={isImportingDrop} onclick={handleAddModFile}><Upload class="h-4 w-4" />{uiText("instanceContent.uploadFiles")}</button>
+                                <a href={contentCatalogUrl} data-solid-cta class={button({ variant: 'primary', size: 'xl', class: 'rounded-xl px-6' })}><Download class="h-4 w-4" />{uiText("instanceContent.browseContent")}</a>
+                            </div>
+                        </div>
                     {:else if instanceMods.length > 0}
-                    <div class="mods-panel-list">
-						<div class="instance-mod-row instance-mod-header items-center gap-4 px-4 py-3 border-b border-fg/10 text-xs font-semibold text-fg/70 select-none">
-							<div class="flex min-w-0 items-center gap-3">
+                    <div>
+						<div class="flex select-none items-center gap-3 border-b border-border px-4 py-2">
+							<div class="flex min-w-0 flex-1 items-center gap-3">
 								<input
 									type="checkbox"
 									checked={allModsSelected}
                                     aria-label={uiText("ui.ee74c55ed89254ee")}
 									onchange={toggleSelectAllMods}
-									class="w-4 h-4 rounded border border-fg/20 bg-bg-subtle accent-emerald-500 cursor-pointer"
+									class="h-3.5 w-3.5 cursor-pointer rounded border border-border bg-bg-subtle accent-brand-500"
 								/>
-								<span>{uiText("ui.4c7877d7558fe41d")}</span>
+								<span class="text-[11px] font-semibold uppercase tracking-wide text-fg-subtle">{uiText("ui.4c7877d7558fe41d")}</span>
 							</div>
-							<div class="text-left font-medium">{uiText("instances.sortVersion")}</div>
-							<div class="text-right font-medium pr-2">{uiText("instances.actions")}</div>
+							<div class="ml-auto hidden text-[11px] font-semibold uppercase tracking-wide text-fg-subtle sm:block">{uiText("instances.sortVersion")}</div>
+							<div class="hidden w-[168px] shrink-0 text-right text-[11px] font-semibold uppercase tracking-wide text-fg-subtle sm:block">{uiText("instances.actions")}</div>
 						</div>
 
-						<VirtualList items={filteredMods} getKey={(mod) => mod.name} itemHeight={instanceModView === "list" ? 112 : 120} overscan={3} height="600px" class="instance-mod-list instance-mod-list--{instanceModView}">
+						<VirtualList items={filteredMods} getKey={(mod) => mod.name} itemHeight={instanceModView === "list" ? 68 : 76} overscan={4} height="600px">
 							{#snippet children(mod: FileTreeEntry, _index: number)}
 								{@const isDisabled = mod.name.endsWith('.disabled')}
 								{@const info = modRowInfo.get(mod.name)}
@@ -2474,89 +2629,87 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 								{@const isFrozen = frozenModSet.has(mod.name.replace(/\.disabled$/, ''))}
 								{@const isSelected = selectedModSet.has(mod.name)}
 								{@const modUpdate = info?.update ?? null}
-								<div data-selected={isSelected} class="instance-mod-row h-full items-center gap-4 px-4 py-3 hover:bg-fg/[0.03] border-b border-fg/5 transition-colors group {isDisabled ? 'opacity-50' : ''}">
-									<!-- Checkbox & Project Info -->
-									<div class="flex items-center gap-3.5 min-w-0">
+								<div class="h-full">
+								<div data-selected={isSelected} class="flex h-full items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-fg/[0.03] {_index > 0 ? 'border-t border-border' : ''} {isSelected ? 'bg-brand-500/[0.06]' : ''} {isDisabled ? 'opacity-60' : ''}">
+									<div class="flex min-w-0 flex-1 items-center gap-3">
 										<input
 											type="checkbox"
 											checked={isSelected}
                                             aria-label={uiText("ui.cdcc8c2293d065b1", {arg0: (displayName)})}
 											onchange={() => toggleModSelection(mod.name)}
-											class="w-4 h-4 rounded border border-fg/20 bg-bg-subtle accent-emerald-500 cursor-pointer shrink-0"
+											class="h-3.5 w-3.5 shrink-0 cursor-pointer rounded border border-border bg-bg-subtle accent-brand-500"
 										/>
-										<div use:loadContentIcon={{entry: mod, folder: "mods"}} class="mod-cover w-10 h-10 rounded-xl overflow-hidden flex items-center justify-center shrink-0 bg-bg-subtle relative {isDisabled ? 'grayscale opacity-60' : ''}">
-											<div class="absolute inset-0 bg-bg-subtle text-fg-muted flex items-center justify-center select-none">
-												<span class="text-xs font-black tracking-tight drop-shadow-sm">{badge.initials}</span>
+										<div use:loadContentIcon={{entry: mod, folder: "mods"}} class="relative grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-md border border-border bg-bg-subtle {isDisabled ? 'grayscale' : ''}">
+											<div aria-hidden="true" class="absolute inset-0 grid place-items-center">
+												<span class="text-[11px] font-semibold text-fg-subtle">{badge.initials}</span>
 											</div>
 											{#if mod.icon}
 												<img use:contentImage={{ profileId: instanceId, folder: 'mods', name: mod.name, iconKey: mod.iconKey }} decoding="async" referrerpolicy="no-referrer"
 													src={mod.icon}
 													alt={displayName}
 													loading="eager"
-													class="relative z-10 block w-full h-full rounded-[inherit] object-contain"
+													class="relative z-10 block h-full w-full rounded-[inherit] object-cover"
 												/>
 											{/if}
 										</div>
-										<div class="min-w-0">
+										<div class="min-w-0 flex-1">
 											<div class="flex min-w-0 items-center gap-2">
-												<h5 class="mod-title min-w-0 flex-1 text-fg transition-colors" title={displayName}>
+												<h5 class="truncate text-[13px] font-semibold text-fg" title={displayName}>
 													{displayName}
 												</h5>
-												{#if isFrozen}<span title={uiText("ui.b37959a62adebf5c")}><Snowflake class="w-3.5 h-3.5 text-cyan-400 shrink-0" /></span>{/if}
+												{#if isFrozen}<span class="shrink-0" title={uiText("ui.b37959a62adebf5c")}><Snowflake class="h-3.5 w-3.5 text-fg-subtle" /></span>{/if}
 												{#if modUpdate}
-													<span class="text-[8px] font-black uppercase px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 animate-pulse" title={uiText("ui.b9ef98f7cd528e18", {arg0: (modUpdate.latestVersionNumber)})}>
+													<span class="inline-flex shrink-0 items-center rounded-full border border-brand-500/30 bg-brand-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-brand-400" title={uiText("ui.b9ef98f7cd528e18", {arg0: (modUpdate.latestVersionNumber)})}>
 														v{modUpdate.latestVersionNumber}
 													</span>
 												{/if}
 											</div>
-											<div class="flex items-center gap-1.5 mt-0.5 text-[11px] text-fg/40">
-												<span class="w-1.5 h-1.5 rounded-full bg-fg/30"></span>
-												<span class="mod-detail truncate">{uiText(isDisabled ? "modList.disabled" : "modList.enabled")} · {mod.size < 1048576 ? `${Math.ceil(mod.size / 1024)} KB` : `${(mod.size / 1048576).toFixed(2)} MB`}</span>
+											<div class="mt-1 flex items-center gap-1.5 text-xs text-fg-muted">
+												<span class="h-1.5 w-1.5 shrink-0 rounded-full {isDisabled ? 'bg-fg-subtle' : 'bg-success'}"></span>
+												<span class="truncate">{uiText(isDisabled ? "modList.disabled" : "modList.enabled")} · {mod.size < 1048576 ? `${Math.ceil(mod.size / 1024)} KB` : `${(mod.size / 1048576).toFixed(2)} MB`}</span>
 											</div>
 										</div>
 									</div>
 
-
-									<!-- Versão -->
 									<div class="min-w-0">
-										<div class="flex items-center gap-1.5">
-											<span class="text-xs font-bold text-fg font-mono">{info?.version ?? ''}</span>
-										</div>
-										<div class="text-[10px] text-fg/40 font-mono truncate max-w-[160px]" title={mod.name}>
+										{#if info?.version}
+											<span class="inline-flex max-w-full truncate rounded-full border border-border bg-bg-subtle px-2 py-0.5 font-mono text-[11px] font-medium text-fg-muted">{info.version}</span>
+										{/if}
+										<div class="mt-1 hidden max-w-[170px] truncate font-mono text-[10px] text-fg-subtle sm:block" title={mod.name}>
 											{mod.name.replace('.disabled', '')}
 										</div>
 									</div>
 
-									<div class="flex items-center gap-2 justify-end relative shrink-0">
+									<div class="relative flex shrink-0 items-center justify-end gap-1.5">
 										<button
 											type="button"
 											onclick={() => handleSwapVersion(mod)}
-											class={launcherButton({ variant: "secondary", size: "icon", class: "" })}
+											class="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-fg/10 bg-bg-subtle/60 text-fg-muted transition-colors hover:border-brand-400/40 hover:bg-bg-subtle hover:text-fg"
 											title={uiText("ui.3a14ec141d94c628")}
 										>
-											<ArrowLeftRight class="w-4 h-4" />
+											<ArrowLeftRight class="h-3.5 w-3.5" />
 										</button>
 
 										<button
 											type="button"
 											onclick={() => handleToggleMod(mod)}
-											class="w-10 h-5 shrink-0 rounded-full transition-colors relative cursor-pointer {isDisabled ? 'bg-fg/20' : 'bg-emerald-500'}"
+											class="relative flex h-[22px] w-10 shrink-0 cursor-pointer items-center rounded-full border p-0.5 transition-colors {isDisabled ? 'border-fg/[0.14] bg-fg/[0.14]' : 'border-brand-400/50 bg-brand-500'}"
 											title={isDisabled ? uiText("ui.271352f466c82af2") : uiText("ui.c8452ddeb7bbcd26")}
 											role="switch"
 											aria-checked={!isDisabled}
                                             aria-label={`${isDisabled ? uiText("ui.631205572827d2f7") : uiText("ui.67afbeec3df01c59")} ${displayName}`}
                                             disabled={isChangingMods}
 										>
-											<span class="absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all shadow-md {isDisabled ? 'left-0.5' : 'left-[22px]'}"></span>
+											<span class="h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-150 {isDisabled ? 'translate-x-0' : 'translate-x-[18px]'}"></span>
 										</button>
 
 										<button
 											type="button"
 											onclick={() => handleDeleteMod(mod)}
-											class={launcherButton({ variant: "ghostDanger", size: "icon", class: "" })}
+											class="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-transparent text-fg-muted transition-colors hover:border-danger/30 hover:bg-danger/12 hover:text-danger"
 											title={uiText("ui.fd78244374fec86b")} aria-label={uiText("ui.a03c3b676aa5e5d1", {arg0: (displayName)})}
 										>
-											<Trash2 class="w-4 h-4" />
+											<Trash2 class="h-3.5 w-3.5" />
 										</button>
 
 										<div class="relative">
@@ -2568,10 +2721,10 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 													modMenuAbove = !!viewport && e.currentTarget.getBoundingClientRect().bottom + 210 > viewport.getBoundingClientRect().bottom;
 													activeMenuMod = activeMenuMod === mod.name ? null : mod.name;
 												}}
-												class={launcherButton({ variant: "secondary", size: "icon", class: "" })}
+												class="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-fg/10 bg-bg-subtle/60 text-fg-muted transition-colors hover:border-fg/25 hover:bg-bg-subtle hover:text-fg"
 												title={uiText("ui.5d951376c42f3cf3")}
 											>
-												<MoreVertical class="w-4 h-4" />
+												<MoreVertical class="h-3.5 w-3.5" />
 											</button>
 
 											{#if activeMenuMod === mod.name}
@@ -2587,7 +2740,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 														}}
 														class={launcherButton({ variant: "secondary", size: "sm", class: "w-full flex items-center gap-2 text-left" })}
 													>
-														<RefreshCw class="w-3.5 h-3.5 text-emerald-400" /> {uiText("ui.87628281a7e1468e")}
+														<RefreshCw class="w-3.5 h-3.5 text-brand-400" /> {uiText("ui.87628281a7e1468e")}
 													</button>
 													<button
 														type="button"
@@ -2607,7 +2760,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 														}}
 														class={launcherButton({ variant: "secondary", size: "sm", class: "w-full flex items-center gap-2 text-left" })}
 													>
-														<Link class="w-3.5 h-3.5 text-amber-400" /> {uiText("ui.411f814c83c97626")}
+														<Link class="w-3.5 h-3.5 text-fg-muted" /> {uiText("ui.411f814c83c97626")}
 													</button>
 													<button
 														type="button"
@@ -2624,6 +2777,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 										</div>
 									</div>
 								</div>
+								</div>
 							{/snippet}
 						</VirtualList>
                     </div>
@@ -2632,7 +2786,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
                 {/if}
                 {#each packGroups.filter(group => group.id === subTab) as group (group.id)}
                     {@const packs = normalizedSearch ? group.items.filter(pack => pack.name.toLowerCase().includes(normalizedSearch)) : group.items}
-                    <section class="overflow-hidden rounded-2xl border border-border bg-bg-elevated" aria-label={group.label}>
+                    <section class="overflow-hidden rounded-lg border border-border bg-bg-elevated" aria-label={group.label}>
                         <header class="flex flex-wrap items-center gap-3 p-4 border-border" class:border-b={packs.length > 0}>
                             <group.icon class="h-5 w-5 text-brand-400" /><h3 class="text-sm font-semibold text-fg">{group.label}</h3><span class="content-count text-xs text-fg-muted">{group.items.length}</span>
                             <div class="ml-auto flex flex-wrap gap-2">
@@ -2641,11 +2795,21 @@ import { shieldThreatText } from "$lib/utils/shieldText";
                                 <button type="button" class={button({ variant: 'secondary', size: 'sm' })} onclick={() => handleAddResourcePack(group.type)}><Plus class="h-4 w-4" />{uiText("ui.e517797b6ffe1f2c")}</button>
                             </div>
                         </header>
-                        {#if packs.length > 0}
+                        {#if group.items.length === 0 && !isLoadingData && !normalizedSearch}
+                            <div class="lux-inst-empty flex flex-col items-center gap-3 px-4 py-20 text-center">
+                                <group.icon class="h-16 w-16 text-fg-subtle" strokeWidth={1.25} />
+                                <p class="mt-2 text-xl font-bold text-fg">{uiText("instanceContent.emptyPacksTitle")}</p>
+                                <p class="max-w-md text-sm text-fg-muted">{uiText("instanceContent.emptyPacksDesc")}</p>
+                                <div class="mt-3 flex flex-wrap items-center justify-center gap-3">
+                                    <button type="button" class={button({ variant: 'secondary', size: 'xl', class: 'rounded-xl px-6' })} onclick={() => handleAddResourcePack(group.type)}><Upload class="h-4 w-4" />{uiText("instanceContent.uploadFiles")}</button>
+                                    <a data-solid-cta class={button({ variant: 'primary', size: 'xl', class: 'rounded-xl px-6' })} href={`/mods?instance=${encodeURIComponent(instanceId)}&type=${group.id === 'resourcepacks' ? 'resourcepack' : group.id === 'shaders' ? 'shader' : 'datapack'}`}><Download class="h-4 w-4" />{uiText("instanceContent.browseContent")}</a>
+                                </div>
+                            </div>
+                        {:else if packs.length > 0}
                             <div class="grid gap-2 p-3 sm:grid-cols-2">
                                 {#each packs as pack (pack.name)}
-                                    <div class="instance-pack-row flex min-w-0 items-center gap-3 rounded-xl border border-border p-3">
-                                        <div use:loadContentIcon={{entry: pack, folder: group.id === "shaders" ? "shaderpacks" : group.id === "datapacks" ? `saves/${datapackWorld}/datapacks` : "resourcepacks"}} class="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-bg-subtle">
+                                    <div class="instance-pack-row flex min-w-0 items-center gap-3 rounded-lg border border-border p-3 transition-colors duration-150 hover:bg-fg/[0.03]">
+                                        <div use:loadContentIcon={{entry: pack, folder: group.id === "shaders" ? "shaderpacks" : group.id === "datapacks" ? `saves/${datapackWorld}/datapacks` : "resourcepacks"}} class="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-bg-subtle">
                                             <group.icon class="absolute h-5 w-5 text-fg-muted" />
                                             {#if pack.icon}<img use:contentImage={{ profileId: instanceId, folder: group.id === "shaders" ? "shaderpacks" : group.id === "datapacks" ? `saves/${datapackWorld}/datapacks` : "resourcepacks", name: pack.name, iconKey: pack.iconKey }} src={pack.icon} referrerpolicy="no-referrer" alt={pack.name} loading="eager" decoding="async" class="relative h-full w-full object-contain" />{/if}
                                         </div>
@@ -2662,8 +2826,40 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			</div>
 
         </div>
-        {:else if mainTab === "mundos"}
-        <div use:pageMotion={mainTab} id="instance-mundos" role="tabpanel" aria-labelledby="instance-tab-mundos" class="instance-overview-section" aria-label={uiText("ui.9ac3a6eca765a04a")}>
+		{:else if mainTab === "quickplay"}
+			<div use:pageMotion={mainTab} id="instance-quickplay" class="instance-overview-section">
+				<section class="mx-auto w-full max-w-3xl overflow-hidden rounded-lg border border-border bg-bg-elevated">
+					<header class="border-b border-border px-5 py-4">
+						<p class="text-[11px] font-semibold uppercase tracking-wide text-fg-subtle">{activeProfile?.name}</p>
+						<h2 class="mt-1 text-base font-semibold text-fg">Quickplay</h2>
+						<p class="mt-1 text-xs text-fg-muted">Conecte-se a um servidor diretamente ao iniciar esta instância.</p>
+					</header>
+					<form class="space-y-3 p-5" onsubmit={(event) => { event.preventDefault(); void handleQuickPlay(); }}>
+						<label for="quickplay-address" class="block text-[13px] font-semibold text-fg">Endereço do servidor</label>
+						<div class="flex flex-wrap gap-2">
+							<input id="quickplay-address" type="text" bind:value={quickPlayAddress} placeholder="mc.exemplo.net:25565" autocomplete="off" class="h-10 min-w-[200px] flex-1 rounded-md border border-border bg-bg-subtle px-3 text-[13px] text-fg outline-none placeholder:text-fg-subtle focus:border-brand-500" />
+							<button type="submit" disabled={isLaunching || appState.isLaunching || appState.isGameRunning} class={button({ variant: 'primary', size: 'md' })}><Play class="h-4 w-4 fill-current" />Conectar</button>
+						</div>
+						<p class="text-xs text-fg-subtle">A porta padrão é 25565. Você pode informar outra no formato endereço:porta.</p>
+					</form>
+					{#if quickPlayRecent.length > 0}
+						<div class="border-t border-border">
+							<h3 class="px-5 pb-2 pt-4 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Servidores recentes</h3>
+							<div class="divide-y divide-border">
+								{#each quickPlayRecent as address (address)}
+									<div class="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-fg/[0.03]">
+										<Radio class="h-4 w-4 shrink-0 text-fg-subtle" />
+										<span class="min-w-0 flex-1 truncate font-mono text-xs text-fg">{address}</span>
+										<button type="button" disabled={isLaunching || appState.isLaunching || appState.isGameRunning} class={button({ variant: 'secondary', size: 'sm' })} onclick={() => void handleQuickPlay(address)}><Play class="h-3.5 w-3.5 fill-current" />Conectar</button>
+									</div>
+								{/each}
+							</div>
+						</div>
+					{/if}
+				</section>
+			</div>
+		{:else if mainTab === "mundos"}
+        <div use:pageMotion={mainTab} id="instance-mundos" role="tabpanel" aria-labelledby="instance-content-tab-mundos" class="instance-overview-section" aria-label={uiText("ui.9ac3a6eca765a04a")}>
 			<div class="space-y-4">
 				<div class="flex items-center justify-between flex-wrap gap-2">
 					<h3 class="text-sm font-bold text-fg">{uiText("ui.5df9580dc4ce92a4")}</h3>
@@ -2685,9 +2881,16 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 							disabled={isImportingWorld}
 							title={uiText("ui.cf689b540d90f342")}
 						>
-							<FolderPlus class="w-3.5 h-3.5 text-amber-400" />
+							<FolderPlus class="w-3.5 h-3.5 text-fg-muted" />
 							<span>{uiText("ui.88d40f96b904a0b4")}</span>
 						</button>
+						<a
+							href={worldsCatalogUrl}
+							class={launcherButton({ variant: "tinted", size: "sm", class: "flex items-center gap-1.5" })}
+							title="Buscar mundos no catálogo (CurseForge e Modrinth)"
+						>
+							<Globe2 class="w-3.5 h-3.5" /> Buscar mundos
+						</a>
 						<button
 							type="button"
 							class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-1.5" })}
@@ -2697,7 +2900,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 							<HardDrive class="w-3.5 h-3.5 text-cyan-400" /> {uiText("ui.50c6370959cfedfa")}{worldsList.length})
 						</button>
 						<button class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-1.5" })} onclick={openInstanceFolder}>
-							<FolderOpen class="w-3.5 h-3.5 text-emerald-400" /> {uiText("ui.0cac89af486b57d0")}
+							<FolderOpen class="w-3.5 h-3.5 text-brand-400" /> {uiText("ui.0cac89af486b57d0")}
 						</button>
 					</div>
 				</div>
@@ -2724,7 +2927,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 								class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-2" })}
 								onclick={handleImportWorldFolder}
 							>
-								<FolderPlus class="w-4 h-4 text-amber-400" /> {uiText("ui.88d40f96b904a0b4")}
+								<FolderPlus class="w-4 h-4 text-fg-muted" /> {uiText("ui.88d40f96b904a0b4")}
 							</button>
 						</div>
 					</div>
@@ -2748,7 +2951,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 											{/if}
 										</div>
 										<div class="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] text-fg/50">
-											<span class="text-emerald-400 font-semibold">{world.gameMode || uiText("ui.c7fb9a1ec7e64301")}</span>
+											<span class="text-brand-400 font-semibold">{world.gameMode || uiText("ui.c7fb9a1ec7e64301")}</span>
 											<span>·</span>
 											<span>{(world.sizeBytes / (1024 * 1024)).toFixed(1)} MB</span>
 											{#if world.versionName}
@@ -2776,18 +2979,18 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 											{/if}
 											{#if world.spawnX != null && world.spawnZ != null}
 												<div class="flex items-center gap-1 text-fg/40" title={uiText("ui.159b06a44a0d05ce")}>
-													<MapPin class="w-3 h-3 text-emerald-400" />
+													<MapPin class="w-3 h-3 text-brand-400" />
 													<span>{uiText("ui.ea818c2605b6e30f")} {world.spawnX}, {world.spawnY ?? 64}, {world.spawnZ}</span>
 												</div>
 											{/if}
 											{#if world.dayCount != null}
-												<span class="text-amber-300/70">{uiText("ui.8ed570950d8312cd")} {world.dayCount}</span>
+												<span class="text-fg-muted">{uiText("ui.8ed570950d8312cd")} {world.dayCount}</span>
 											{/if}
 											{#if world.playerHealth != null}
 												<span class="text-rose-400 font-semibold">❤️ {Math.round(world.playerHealth)}/20</span>
 											{/if}
 											{#if world.playerLevel != null && world.playerLevel > 0}
-												<span class="text-emerald-300 font-semibold">{uiText("ui.6c82b07ec01cb52e")} {world.playerLevel}</span>
+												<span class="text-brand-300 font-semibold">{uiText("ui.6c82b07ec01cb52e")} {world.playerLevel}</span>
 											{/if}
 										</div>
 
@@ -2869,7 +3072,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 
 		</div>
         {:else if mainTab === "galeria"}
-        <div use:pageMotion={mainTab} id="instance-galeria" role="tabpanel" aria-labelledby="instance-tab-galeria" class="instance-overview-section" aria-label={uiText("ui.c66873c6ffa75714")}>
+        <div use:pageMotion={mainTab} id="instance-galeria" role="tabpanel" aria-labelledby="instance-content-tab-galeria" class="instance-overview-section" aria-label={uiText("ui.c66873c6ffa75714")}>
 			<div class="space-y-4">
 				<div class="flex flex-wrap items-center justify-between gap-2">
 					<h3 class="text-sm font-bold text-fg">{uiText("ui.2cbb69c6cee5108c")}</h3>
@@ -3007,9 +3210,9 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 							>
 								<div class="flex items-center gap-3 min-w-0">
 									{#if file.isDir}
-										<Folder class="w-4 h-4 text-amber-400 shrink-0" />
+										<Folder class="w-4 h-4 text-fg-muted shrink-0" />
 									{:else}
-										<FileText class="w-4 h-4 text-fg/40 shrink-0 group-hover:text-emerald-400 transition-colors" />
+										<FileText class="w-4 h-4 text-fg/40 shrink-0 group-hover:text-brand-400 transition-colors" />
 									{/if}
 									<span class="font-medium text-fg truncate">{file.name}</span>
 								</div>
@@ -3035,56 +3238,46 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			</div>
         </div>
 
-        {:else if mainTab === "configuracoes"}
-        <div use:pageMotion={mainTab} id="instance-configuracoes" role="tabpanel" aria-labelledby="instance-tab-configuracoes" class="instance-overview-section">
-            <section aria-label={uiText("ui.6c5b8d86c6726795")} class="instance-settings-editor rounded-2xl border border-border bg-bg-elevated p-5 sm:p-6">
-            <header class="relative shrink-0 overflow-hidden rounded-2xl border border-border bg-bg-subtle">
-                <img loading="lazy" decoding="async" src={instanceBanner || heroBanner} alt="" class="absolute inset-0 h-full w-full object-cover opacity-30" />
-                <div class="relative flex items-center gap-4 bg-gradient-to-r from-bg-elevated via-bg-elevated/80 to-transparent p-5">
-                    <img loading="lazy" decoding="async"
-                        src={settingsIcon}
-                        alt=""
-                        class="h-14 w-14 rounded-xl object-contain border border-fg/10 bg-bg-elevated p-1"
-                        onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; }}
-                    />
-                    <div class="min-w-0 flex-1"><p class="text-xs text-brand-400 font-semibold">{uiText("ui.6c5b8d86c6726795")}</p><h2 class="mt-1 text-xl font-bold text-fg truncate">{instanceNameInput}</h2><p class="mt-1 text-xs text-fg-muted">Minecraft {activeProfile?.mcVersion} {uiText("ui.0347a27f4ae5be7b")}</p></div>
-
-                </div>
+        {/if}
+        {#if settingsOpen}
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="lux-settings-backdrop fixed inset-0 z-50 flex items-center justify-center bg-bg-overlay/80 p-3 backdrop-blur-sm sm:p-6" in:fade={{ duration: 200 }} out:fade={{ duration: 160 }} onclick={() => settingsOpen = false}>
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
+            <section role="dialog" aria-modal="true" aria-label={uiText("ui.6c5b8d86c6726795")} class="lux-settings-panel instance-settings-editor flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border bg-bg-elevated text-left shadow-elevated" in:scale={{ duration: 240, start: 0.97, easing: quintOut }} out:scale={{ duration: 170, start: 0.98, easing: quintOut }} onclick={(e) => e.stopPropagation()}>
+            <header class="flex shrink-0 items-center gap-3 border-b border-border bg-bg-subtle px-5 py-4 text-left sm:px-6">
+                <nav class="flex min-w-0 flex-1 items-center gap-2 text-lg" aria-label={uiText("ui.6c5b8d86c6726795")}>
+                    <span class="truncate font-semibold text-fg-muted">{instanceNameInput}</span>
+                    <ChevronRight class="h-5 w-5 shrink-0 text-fg-subtle" />
+                    <h2 class="shrink-0 font-bold tracking-tight text-fg">{uiText("ui.6c5b8d86c6726795")}</h2>
+                </nav>
+                <button type="button" class={button({ variant: 'secondary', size: 'icon', class: 'h-11 w-11 shrink-0 rounded-full transition-transform duration-200 hover:scale-105 active:scale-95 motion-reduce:transition-none' })} aria-label={uiText("common.close")} title={uiText("common.close")} onclick={() => settingsOpen = false}><X class="h-5 w-5" /></button>
             </header>
+            <div class="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
 			<div inert={savingInstanceSettings} class="instance-settings-layout">
                 <nav class="instance-settings-navigation" aria-label={uiText("instanceSettingsNav.navigation")}>
-                    {#each instanceSettingsSections as section}
-                        <button type="button" aria-pressed={instanceSettingsSection === section.id} class={button({ variant: instanceSettingsSection === section.id ? 'tinted' : 'ghost', class: 'justify-start' })} onclick={() => instanceSettingsSection = section.id}>
-                            <section.icon class="h-4 w-4" />{uiText(`instanceSettingsNav.${section.id}`)}
+                    {#each instanceSettingsSections as section, index}
+                        {#if index === 0 || instanceSettingsSections[index - 1].group !== section.group}
+                            <p class="w-full px-2.5 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-fg-subtle first:pt-0">{uiText(section.group === 'instance' ? "ui.c641bdc857f2ba84" : "socialUi.screenKindGame")}</p>
+                        {/if}
+                        <button type="button" aria-pressed={instanceSettingsSection === section.id} class={button({ variant: instanceSettingsSection === section.id ? 'tinted' : 'ghost', class: 'lux-settings-nav-btn h-11 justify-start rounded-xl px-3.5 text-left text-sm' })} onclick={() => instanceSettingsSection = section.id}>
+                            <section.icon class="h-5 w-5 shrink-0" /><span class="truncate">{uiText(section.labelKey)}</span>
                         </button>
                     {/each}
                 </nav>
 
-				<div class="instance-settings-content min-w-0 space-y-4">
+				<div class="instance-settings-content min-w-0 space-y-4 text-left">
                     <p class="text-sm text-fg-muted">{uiText(`instanceSettingsNav.${instanceSettingsSection}Help`)}</p>
 					<section id="instance-settings-geral" hidden={instanceSettingsSection !== 'general'} class="instance-settings-group">
 						<div class="space-y-6">
-							<div>
-								<div class="flex items-center gap-2">
-									<Box class="w-4 h-4 text-emerald-400" />
-									<h3 class="text-xs font-bold text-fg uppercase tracking-wider">{uiText("settings.general")}</h3>
+						<div class="flex flex-wrap items-start gap-6">
+							<div class="min-w-[240px] flex-1 space-y-5">
+								<div class="space-y-2.5">
+									<label for="instance-settings-name" class="block text-base font-semibold text-fg">{uiText("instances.name")}</label>
+									<input id="instance-settings-name" type="text" aria-label={uiText("instances.namePlaceholder")} bind:value={instanceNameInput} class="h-12 w-full rounded-xl border border-border bg-bg-subtle px-4 text-[15px] font-medium text-fg outline-none transition-[border-color,box-shadow] duration-200 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/25" />
 								</div>
-
-							</div>
-
-							<div class="space-y-3">
-								<span class="text-xs font-bold text-fg/70 block">{uiText("instances.name")}</span>
-								<div class="flex items-center gap-4">
-									<div class="h-14 w-14 rounded-2xl bg-bg-elevated border border-fg/10 flex items-center justify-center shrink-0 p-1">
-										<img loading="lazy" decoding="async" src={settingsIcon} alt={uiText("ui.e76907efa549eca8")} class="w-10 h-10 rounded-lg object-contain" />
-									</div>
-									<input
-										type="text"
-										aria-label={uiText("instances.namePlaceholder")} bind:value={instanceNameInput}
-										class="flex-1 bg-bg-elevated border border-fg/10 rounded-2xl px-4 py-3 text-xs font-bold text-fg outline-none focus:border-brand-500 transition-colors"
-									/>
-								</div>
-							</div>
 
 							<details class="rounded-xl border border-border p-4">
                                 <summary class="cursor-pointer text-sm text-fg">{uiText("ui.94318b08bcae561f")}</summary>
@@ -3093,6 +3286,32 @@ import { shieldThreatText } from "$lib/utils/shieldText";
                                     <input type="url" aria-label={uiText("ui.94318b08bcae561f")} bind:value={instanceBanner} placeholder="https://…/banner.webp" class="w-full rounded-xl border border-border bg-bg-elevated px-4 py-3 text-fg focus:border-brand-500" />
                                 </label>
                             </details>
+							</div>
+							<div class="flex shrink-0 items-start gap-3">
+								<div class="flex h-32 w-32 items-center justify-center overflow-hidden rounded-2xl border border-border bg-bg-subtle p-2 shadow-elevated">
+									<img loading="lazy" decoding="async" src={settingsIcon} alt={uiText("ui.e76907efa549eca8")} class="h-full w-full rounded-xl object-contain" onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; }} />
+								</div>
+								<div class="flex flex-col gap-2">
+									<button type="button" class={button({ variant: 'secondary', size: 'lg', class: 'justify-start rounded-xl px-5' })} disabled={savingInstanceIcon} onclick={handleUploadInstanceIcon}><Upload class="h-4 w-4" />{uiText("ui.e1d12d1a29a77b00")}</button>
+									<button type="button" class={button({ variant: 'secondary', size: 'lg', class: 'justify-start rounded-xl px-5' })} disabled={savingInstanceIcon} onclick={handleRandomizeInstanceIcon}><Shuffle class="h-4 w-4" />{uiText("ui.b095078f355b4721")}</button>
+									<button type="button" class={button({ variant: 'secondary', size: 'lg', class: 'justify-start rounded-xl px-5' })} disabled={savingInstanceIcon} onclick={() => showIconEditor = true}><Sparkles class="h-4 w-4" />{uiText("ui.af283098bccceacd")}</button>
+								</div>
+							</div>
+						</div>
+
+                            <div class="space-y-2.5 py-2">
+                                <div class="text-base font-semibold text-fg">{uiText("ui.ac95c6bd19634d35")}</div>
+                                <button type="button" class={button({ variant: 'secondary', size: 'lg', class: 'rounded-xl px-5' })} disabled={duplicatingInstance} aria-busy={duplicatingInstance} onclick={duplicateCurrentInstance}>
+                                    {#if duplicatingInstance}<Loader2 class="h-4 w-4 animate-spin" />{:else}<Copy class="h-4 w-4" />{/if}{uiText("instances.duplicate")}
+                                </button>
+                                <p class="max-w-xl text-sm text-fg-muted">{uiText("instanceSettingsNav.duplicateDesc")}</p>
+                            </div>
+
+                            <div class="space-y-2.5 py-2">
+                                <div class="text-base font-semibold text-fg">{uiText("ui.79ef883cba2c401e")}</div>
+                                <button type="button" class={button({ variant: 'danger', size: 'lg', class: 'rounded-xl px-5' })} disabled={deletingInstance || appState.isGameRunning} onclick={deleteCurrentInstance}><Trash2 class="h-4 w-4" />{uiText("ui.79ef883cba2c401e")}</button>
+                                <p class="max-w-xl text-sm text-fg-muted">{uiText("ui.58df83b9244fd69a")}</p>
+                            </div>
 
 						</div>
 
@@ -3135,7 +3354,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 						<div class="space-y-5">
 							<div>
 								<div class="flex items-center gap-2">
-									<Zap class="w-4 h-4 text-emerald-400" />
+									<Zap class="w-4 h-4 text-brand-400" />
 									<h3 class="text-xs font-bold text-fg uppercase tracking-wider">{uiText("ui.a38614a12123f0eb")}</h3>
 								</div>
 								<p class="text-[11px] text-fg/40 mt-0.5">{uiText("ui.ae23252a007d7244")}</p>
@@ -3155,7 +3374,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 									<span class="text-xs font-bold text-fg/90 flex items-center gap-2">
 										<Cpu class="w-3.5 h-3.5 text-brand-500" /> {uiText("ui.4c49e2c6fdf378cf")}
 									</span>
-									<span class="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
+									<span class="text-[10px] font-mono text-brand-400 bg-brand-500/10 px-2 py-0.5 rounded-md border border-brand-500/25">
 										{uiText("ui.1fc12aa36d25d2fa")}
 									</span>
 								</div>
@@ -3195,7 +3414,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 									<button
 										type="button"
 										role="switch" aria-checked={instanceAutoOptimize} aria-label={uiText("ui.2223c19072c10de7")}
-										class="w-10 h-5 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 relative flex items-center px-0.5 cursor-pointer {instanceAutoOptimize ? 'bg-emerald-500 shadow-glow' : 'bg-bg-subtle'}"
+										class="w-10 h-5 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 relative flex items-center px-0.5 cursor-pointer {instanceAutoOptimize ? 'bg-brand-500 shadow-glow' : 'bg-bg-subtle'}"
 										onclick={() => instanceAutoOptimize = !instanceAutoOptimize}
 									>
 										<span class="w-4 h-4 rounded-full bg-fg transition-transform duration-200 shadow-md {instanceAutoOptimize ? 'translate-x-5' : 'translate-x-0'}"></span>
@@ -3207,7 +3426,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 										<span class="text-fg/50">{uiText("ui.602df047702d4df1")}</span>
 										<span class="font-mono text-fg/30">{generatedAikarFlags.length} {uiText("ui.4069611a089d3052")}</span>
 									</div>
-									<div class="bg-bg-overlay/50 p-2.5 rounded-xl border border-fg/5 max-h-24 overflow-y-auto custom-scrollbar font-mono text-[10px] text-emerald-400 leading-relaxed break-all">
+									<div class="bg-bg-overlay/50 p-2.5 rounded-xl border border-fg/5 max-h-24 overflow-y-auto custom-scrollbar font-mono text-[10px] text-brand-400 leading-relaxed break-all">
 										{generatedAikarFlags.join(" ")}
 									</div>
 								</div>
@@ -3226,7 +3445,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 								<button
 									type="button"
 									role="switch" aria-checked={instanceEnableVulkanOpt} aria-label={uiText("ui.13bfca46695c5ffe")}
-									class="w-10 h-5 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 relative flex items-center px-0.5 cursor-pointer {instanceEnableVulkanOpt ? 'bg-emerald-500 shadow-glow' : 'bg-bg-subtle'}"
+									class="w-10 h-5 rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 relative flex items-center px-0.5 cursor-pointer {instanceEnableVulkanOpt ? 'bg-brand-500 shadow-glow' : 'bg-bg-subtle'}"
 									onclick={() => instanceEnableVulkanOpt = !instanceEnableVulkanOpt}
 								>
 									<span class="w-4 h-4 rounded-full bg-fg transition-transform duration-200 shadow-md {instanceEnableVulkanOpt ? 'translate-x-5' : 'translate-x-0'}"></span>
@@ -3238,14 +3457,14 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 								<div><span class="text-xs font-bold text-fg">{uiText("ui.cf5346ca62930ed6")}</span><span class="mt-0.5 block text-[10px] text-fg/40">{uiText("ui.110aacf7b0065c8b")}</span></div>
 								<div class="grid gap-2 sm:grid-cols-2">
 {#if runtimePlatform.isLinux}
-									<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center justify-between text-left" })} aria-pressed={instanceUseGameMode} onclick={() => instanceUseGameMode = !instanceUseGameMode}><span><span class="block font-bold text-fg">{uiText("ui.d0fba50ac6075a55")}</span><span class="block text-[10px] text-fg/40">{uiText("ui.3dbb98af2279bcb7")}</span></span><span class="h-2.5 w-2.5 rounded-full {instanceUseGameMode ? 'bg-emerald-400' : 'bg-fg/20'}"></span></button>
-									<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center justify-between text-left" })} aria-pressed={instanceUseMangoHud} onclick={() => instanceUseMangoHud = !instanceUseMangoHud}><span><span class="block font-bold text-fg">{uiText("ui.b424331359cf27e5")}</span><span class="block text-[10px] text-fg/40">{uiText("ui.8cac59e97e95d402")}</span></span><span class="h-2.5 w-2.5 rounded-full {instanceUseMangoHud ? 'bg-emerald-400' : 'bg-fg/20'}"></span></button>
-									<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center justify-between text-left" })} aria-pressed={instanceForceDedicatedGpu} onclick={() => instanceForceDedicatedGpu = !instanceForceDedicatedGpu}><span><span class="block font-bold text-fg">{uiText("ui.ed43d0e547b9621c")}</span><span class="block text-[10px] text-fg/40">{uiText("ui.e1f6fe8e2a2809b6")}</span></span><span class="h-2.5 w-2.5 rounded-full {instanceForceDedicatedGpu ? 'bg-emerald-400' : 'bg-fg/20'}"></span></button>
+									<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center justify-between text-left" })} aria-pressed={instanceUseGameMode} onclick={() => instanceUseGameMode = !instanceUseGameMode}><span><span class="block font-bold text-fg">{uiText("ui.d0fba50ac6075a55")}</span><span class="block text-[10px] text-fg/40">{uiText("ui.3dbb98af2279bcb7")}</span></span><span class="h-2.5 w-2.5 rounded-full {instanceUseGameMode ? 'bg-brand-400' : 'bg-fg/20'}"></span></button>
+									<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center justify-between text-left" })} aria-pressed={instanceUseMangoHud} onclick={() => instanceUseMangoHud = !instanceUseMangoHud}><span><span class="block font-bold text-fg">{uiText("ui.b424331359cf27e5")}</span><span class="block text-[10px] text-fg/40">{uiText("ui.8cac59e97e95d402")}</span></span><span class="h-2.5 w-2.5 rounded-full {instanceUseMangoHud ? 'bg-brand-400' : 'bg-fg/20'}"></span></button>
+									<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center justify-between text-left" })} aria-pressed={instanceForceDedicatedGpu} onclick={() => instanceForceDedicatedGpu = !instanceForceDedicatedGpu}><span><span class="block font-bold text-fg">{uiText("ui.ed43d0e547b9621c")}</span><span class="block text-[10px] text-fg/40">{uiText("ui.e1f6fe8e2a2809b6")}</span></span><span class="h-2.5 w-2.5 rounded-full {instanceForceDedicatedGpu ? 'bg-brand-400' : 'bg-fg/20'}"></span></button>
 									{/if}
-<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center justify-between text-left" })} aria-pressed={instanceForceFullVerification} onclick={() => instanceForceFullVerification = !instanceForceFullVerification}><span><span class="block font-bold text-fg">{uiText("ui.760daec3c6095582")}</span><span class="block text-[10px] text-fg/40">{uiText("ui.e5d1aaf3521787c0")}</span></span><span class="h-2.5 w-2.5 rounded-full {instanceForceFullVerification ? 'bg-emerald-400' : 'bg-fg/20'}"></span></button>
+<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center justify-between text-left" })} aria-pressed={instanceForceFullVerification} onclick={() => instanceForceFullVerification = !instanceForceFullVerification}><span><span class="block font-bold text-fg">{uiText("ui.760daec3c6095582")}</span><span class="block text-[10px] text-fg/40">{uiText("ui.e5d1aaf3521787c0")}</span></span><span class="h-2.5 w-2.5 rounded-full {instanceForceFullVerification ? 'bg-brand-400' : 'bg-fg/20'}"></span></button>
 								</div>
 								{#if runtimePlatform.isLinux}
-<div class="flex items-center justify-between rounded-xl border border-fg/10 bg-bg-overlay/30 p-3"><div><span class="block text-xs font-bold text-fg">{uiText("ui.bbc209cb23b5013e")}</span><span class="block text-[10px] text-fg/40">{uiText("ui.f6bd97809dcbafe8")}</span></div><button type="button" role="switch" aria-checked={instanceUseGamescope} aria-label={uiText("ui.590148ebf7358843")} class="w-10 h-5 rounded-full px-0.5 {instanceUseGamescope ? 'bg-emerald-500' : 'bg-bg-subtle'}" onclick={() => instanceUseGamescope = !instanceUseGamescope}><span class="block h-4 w-4 rounded-full bg-fg transition-transform {instanceUseGamescope ? 'translate-x-5' : ''}"></span></button></div>
+<div class="flex items-center justify-between rounded-xl border border-fg/10 bg-bg-overlay/30 p-3"><div><span class="block text-xs font-bold text-fg">{uiText("ui.bbc209cb23b5013e")}</span><span class="block text-[10px] text-fg/40">{uiText("ui.f6bd97809dcbafe8")}</span></div><button type="button" role="switch" aria-checked={instanceUseGamescope} aria-label={uiText("ui.590148ebf7358843")} class="w-10 h-5 rounded-full px-0.5 {instanceUseGamescope ? 'bg-brand-500' : 'bg-bg-subtle'}" onclick={() => instanceUseGamescope = !instanceUseGamescope}><span class="block h-4 w-4 rounded-full bg-fg transition-transform {instanceUseGamescope ? 'translate-x-5' : ''}"></span></button></div>
 								{#if instanceUseGamescope}<div class="grid grid-cols-2 gap-2"><input type="number" bind:value={instanceGamescopeWidth} placeholder={uiText("ui.09b171027051a68c")} class="rounded-xl border border-fg/10 bg-bg-overlay/30 px-3 py-2 text-xs text-fg outline-none" /><input type="number" bind:value={instanceGamescopeHeight} placeholder={uiText("ui.3031040a64870128")} class="rounded-xl border border-fg/10 bg-bg-overlay/30 px-3 py-2 text-xs text-fg outline-none" /></div><label class="flex items-center gap-2 text-xs text-fg/70"><input type="checkbox" bind:checked={instanceGamescopeFsr} class="accent-brand-500" /> {uiText("ui.c5ca752901a0f010")}</label>{/if}
 							{/if}
 </div>
@@ -3290,10 +3509,10 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 								<p class="text-[11px] text-fg/40 mt-0.5">{uiText("ui.3b67a722513ae251")}</p>
 							</div>
 
-							<div class="bg-bg-elevated border border-emerald-500/25 rounded-2xl p-4 space-y-2">
+							<div class="bg-bg-elevated border border-brand-500/25 rounded-2xl p-4 space-y-2">
 								<div class="flex items-center justify-between text-xs">
 									<div class="flex items-center gap-2.5">
-										<div class="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+										<div class="w-8 h-8 rounded-xl bg-brand-500/10 border border-emerald-500/30 flex items-center justify-center text-brand-400">
 											<Cpu class="w-4 h-4" />
 										</div>
 										<div>
@@ -3301,7 +3520,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 											<span class="text-[10px] text-fg/50 block">{uiText("ui.1a2bd1d28cb68c00")} {Math.round(systemRamMb / 1024)} {uiText("ui.87f3475ed0cc3d56")}</span>
 										</div>
 									</div>
-									<span class="text-[10px] font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-full border border-emerald-500/20 flex items-center gap-1">
+									<span class="text-[10px] font-mono font-bold text-brand-400 bg-brand-500/10 px-2.5 py-1 rounded-full border border-brand-500/25 flex items-center gap-1">
 										<Sparkles class="w-3 h-3" /> {instanceAutoOptimize ? uiText("ui.05a7d7f600ea7daa") : uiText("ui.eb2e7856f69c6e4d")}
 									</span>
 								</div>
@@ -3352,8 +3571,8 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 									<span class="text-xs font-bold text-fg/80">{uiText("ui.ee15867ed5aa0c3e")}</span>
 									{#if jvmValidation}
 										{#if jvmValidation.valid}
-											<span class="text-[10px] font-bold text-emerald-400 flex items-center gap-1">
-												<Check class="w-3 h-3 text-emerald-400" /> {uiText("ui.5ef52a0077620be1")} {runtimePlatform.label}
+											<span class="text-[10px] font-bold text-brand-400 flex items-center gap-1">
+												<Check class="w-3 h-3 text-brand-400" /> {uiText("ui.5ef52a0077620be1")} {runtimePlatform.label}
 											</span>
 										{:else}
 											<span class="text-[10px] font-bold text-amber-400 flex items-center gap-1">
@@ -3409,9 +3628,9 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 										disabled={isRepairing}
 									>
 										<div class="flex items-center justify-between w-full">
-											<RefreshCw class="w-4 h-4 text-emerald-400 {isRepairing ? 'animate-spin' : 'group-hover:rotate-180 transition-transform duration-500'}" />
+											<RefreshCw class="w-4 h-4 text-brand-400 {isRepairing ? 'animate-spin' : 'group-hover:rotate-180 transition-transform duration-500'}" />
 											{#if isRepairing}
-												<span class="text-[9px] text-emerald-400 font-bold">{uiText("ui.0c3d47e9c33210d2")}</span>
+												<span class="text-[9px] text-brand-400 font-bold">{uiText("ui.0c3d47e9c33210d2")}</span>
 											{/if}
 										</div>
 										<div class="mt-2">
@@ -3422,14 +3641,14 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 
 									<button
 										type="button"
-										class="p-3 rounded-xl bg-bg-subtle hover:bg-emerald-500/10 border border-emerald-500/20 hover:border-emerald-500/40 text-left transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer flex flex-col justify-between group disabled:opacity-50"
+										class="p-3 rounded-xl bg-bg-subtle hover:bg-brand-500/10 border border-brand-500/25 hover:border-emerald-500/40 text-left transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer flex flex-col justify-between group disabled:opacity-50"
 										onclick={handleRepairAll}
 										disabled={isRepairingAll}
 									>
 										<div class="flex items-center justify-between w-full">
-											<ShieldCheck class="w-4 h-4 text-emerald-400 {isRepairingAll ? 'animate-pulse' : 'group-hover:scale-110 transition-transform'}" />
+											<ShieldCheck class="w-4 h-4 text-brand-400 {isRepairingAll ? 'animate-pulse' : 'group-hover:scale-110 transition-transform'}" />
 											{#if isRepairingAll}
-												<span class="text-[9px] text-emerald-400 font-bold">{uiText("ui.dc0546b3e22c8f9e")}</span>
+												<span class="text-[9px] text-brand-400 font-bold">{uiText("ui.dc0546b3e22c8f9e")}</span>
 											{/if}
 										</div>
 										<div class="mt-2">
@@ -3445,9 +3664,9 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 										disabled={isBackingUp}
 									>
 										<div class="flex items-center justify-between w-full">
-											<Save class="w-4 h-4 text-emerald-400 group-hover:scale-110 transition-transform" />
+											<Save class="w-4 h-4 text-brand-400 group-hover:scale-110 transition-transform" />
 											{#if isBackingUp}
-												<span class="text-[9px] text-emerald-400 font-bold">{uiText("ui.f16f04e767446b97")}</span>
+												<span class="text-[9px] text-brand-400 font-bold">{uiText("ui.f16f04e767446b97")}</span>
 											{/if}
 										</div>
 										<div class="mt-2">
@@ -3524,15 +3743,15 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 
 								<button
 									type="button"
-									class={button({ variant: "secondary", class: "w-full h-auto justify-start gap-4 whitespace-normal p-4 text-left group border-amber-500/25" })}
+									class={button({ variant: "secondary", class: "w-full h-auto justify-start gap-4 whitespace-normal p-4 text-left" })}
 									onclick={handleRepairModpack}
                                     disabled={isRepairingModpack}
 								>
-									<div class="h-10 w-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center shrink-0 text-amber-400 group-hover:scale-110 transition-transform">
+									<div class="h-10 w-10 rounded-md bg-brand-500/10 border border-brand-500/30 flex items-center justify-center shrink-0 text-brand-400">
 										<Sparkles class="w-5 h-5" />
 									</div>
 									<div>
-										<h4 class="text-xs font-bold text-amber-400">{uiText("ui.598a4670601ddf97")}</h4>
+										<h4 class="text-xs font-bold text-fg">{uiText("ui.598a4670601ddf97")}</h4>
 										<p class="text-[11px] text-fg/40 mt-0.5">{uiText("ui.fb2ba1a357ce9b2d")}</p>
 									</div>
 								</button>
@@ -3542,11 +3761,11 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 									class={button({ variant: "danger", class: "w-full h-auto justify-start gap-4 whitespace-normal p-4 text-left group" })}
 									onclick={deleteCurrentInstance} disabled={deletingInstance || appState.isGameRunning}
 								>
-									<div class="h-10 w-10 rounded-xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center shrink-0 text-rose-400 group-hover:scale-110 transition-transform">
+									<div class="h-10 w-10 rounded-md bg-danger/10 border border-danger/30 flex items-center justify-center shrink-0 text-danger">
 										<Trash2 class="w-5 h-5" />
 									</div>
 									<div>
-										<h4 class="text-xs font-bold text-rose-400">{uiText("ui.79ef883cba2c401e")}</h4>
+										<h4 class="text-xs font-bold text-danger">{uiText("ui.79ef883cba2c401e")}</h4>
 										<p class="text-[11px] text-fg/40 mt-0.5">{uiText("ui.58df83b9244fd69a")}</p>
 									</div>
 								</button>
@@ -3556,18 +3775,19 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 				</div>
 			</div>
 
-			<footer class="instance-settings-save flex items-center justify-end gap-3 rounded-2xl border border-border bg-bg-elevated p-4">
+            </div>
+			<footer class="instance-settings-save flex shrink-0 items-center justify-end gap-3 border-t border-border bg-bg-subtle px-5 py-4 sm:px-6">
 				<button
 					type="button"
 					disabled={savingInstanceSettings}
-					class={button({ variant: "secondary" })}
-					onclick={() => { settingsModalSyncedFor = null; }}
+					class={button({ variant: "secondary", size: "lg", class: "rounded-xl px-6" })}
+					onclick={() => { settingsModalSyncedFor = null; settingsOpen = false; }}
 				>
 					{uiText("common.cancel")}
 				</button>
 				<button
 					type="button"
-					class={button({ variant: "primary" })}
+					class={button({ variant: "primary", size: "lg", class: "rounded-xl px-6" })}
                     disabled={savingInstanceSettings}
                     aria-busy={savingInstanceSettings}
 					onclick={saveInstanceSettings}
@@ -3713,7 +3933,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		<div class="max-w-4xl w-full h-[80vh] bg-bg-elevated border border-fg/10 rounded-3xl overflow-hidden shadow-2xl flex flex-col">
 			<div class="p-4 border-b border-fg/10 flex items-center justify-between">
 				<div class="flex items-center gap-2 min-w-0">
-					<FileText class="w-4 h-4 text-emerald-400 shrink-0" />
+					<FileText class="w-4 h-4 text-brand-400 shrink-0" />
 					<span class="text-xs font-bold text-fg truncate">{activeEditorFile.name}</span>
 					<span class="text-[10px] font-mono text-fg/40 truncate">({activeEditorFile.path})</span>
 				</div>
@@ -3776,13 +3996,13 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			</div>
 
 			<!-- UPnP Status Badge -->
-			<div class="flex items-center justify-between px-3.5 py-2 rounded-2xl border {upnpResult?.success ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : isOpeningUpnp ? 'bg-blue-500/10 border-blue-500/30 text-blue-300' : 'bg-amber-500/10 border-amber-500/30 text-amber-300'}">
+			<div class="flex items-center justify-between px-3.5 py-2 rounded-2xl border {upnpResult?.success ? 'bg-brand-500/10 border-emerald-500/30 text-brand-300' : isOpeningUpnp ? 'bg-blue-500/10 border-blue-500/30 text-blue-300' : 'bg-amber-500/10 border-amber-500/30 text-amber-300'}">
 				<div class="flex items-center gap-2">
 					{#if isOpeningUpnp}
 						<RefreshCw class="w-4 h-4 animate-spin text-blue-400" />
 						<span class="text-xs font-bold">{uiText("ui.8990bc947c33eed4")}</span>
 					{:else if upnpResult?.success}
-						<Globe2 class="w-4 h-4 text-emerald-400" />
+						<Globe2 class="w-4 h-4 text-brand-400" />
 						<span class="text-xs font-extrabold">{uiText("ui.0ebfbaca769305a7")}</span>
 					{:else}
 						<Radio class="w-4 h-4 text-amber-400" />
@@ -3825,13 +4045,13 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 
 				{#if upnpResult?.success && upnpResult.externalIp}
 					<div class="pt-2 border-t border-fg/5">
-						<span class="text-[10px] font-extrabold text-emerald-400 uppercase tracking-wider block mb-1">{uiText("ui.976577f5da8962bc")}</span>
+						<span class="text-[10px] font-extrabold text-brand-400 uppercase tracking-wider block mb-1">{uiText("ui.976577f5da8962bc")}</span>
 						<div class="flex items-center gap-2">
 							<input
 								type="text"
 								readonly
 								value={`${upnpResult.externalIp}:${customHostPort}`}
-								class="flex-1 bg-bg-overlay/50 border border-emerald-500/20 rounded-xl px-3.5 py-2 text-xs font-mono text-emerald-300 outline-none select-all"
+								class="flex-1 bg-bg-overlay/50 border border-brand-500/25 rounded-xl px-3.5 py-2 text-xs font-mono text-brand-300 outline-none select-all"
 							/>
 							<button
 								type="button"
@@ -3851,7 +4071,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 				<div class="grid grid-cols-2 gap-2 pt-2 border-t border-fg/5">
 					<div>
 						<span class="text-[10px] text-fg/40 block font-bold">{uiText("ui.a661481fb87eb8cf")}</span>
-						<span class="text-xs font-mono text-emerald-400 font-bold">{hostLinkInfo.directAddress}</span>
+						<span class="text-xs font-mono text-brand-400 font-bold">{hostLinkInfo.directAddress}</span>
 					</div>
 					<div>
 						<span class="text-[10px] text-fg/40 block font-bold">{uiText("ui.77b322e21110fd34")}</span>
@@ -3879,6 +4099,8 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 
 
 
+<IconEditorModal isOpen={showIconEditor} onClose={() => showIconEditor = false} onSave={(icon) => { showIconEditor = false; void saveInstanceIcon(icon); }} />
+
 {#if selectedSnapshotWorld}
 	<WorldSnapshotsModal
 		open={!!selectedSnapshotWorld}
@@ -3895,14 +4117,6 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 	open={showConfigEditor}
 	profileId={instanceId}
 	onClose={() => showConfigEditor = false}
-/>
-{/if}
-
-{#if showP2PHost}
-<P2PHostModal
-	profileId={instanceId}
-	open={showP2PHost}
-	onClose={() => showP2PHost = false}
 />
 {/if}
 
@@ -3978,6 +4192,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			if (showShareCodeModal) showShareCodeModal = false;
 			else if (showHostModal) showHostModal = false;
 			else if (activeEditorFile && !isSavingEditor) activeEditorFile = null;
+			else if (settingsOpen) settingsOpen = false;
 		}
 	}}
 />
@@ -4011,3 +4226,33 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		</div>
 	{/if}
 </Modal>
+
+<style>
+	.lux-inst-page :global(.launcher-button:not([role="switch"])) { min-height: 2.5rem; }
+	.lux-inst-tab { transition: background-color 200ms ease, color 200ms ease, transform 200ms cubic-bezier(.16,1,.3,1), box-shadow 200ms ease; }
+	.lux-inst-tab:hover { transform: translateY(-1px); }
+	.lux-inst-tab:active { transform: scale(.97); }
+	.lux-inst-tab-active { box-shadow: inset 0 0 0 1px rgb(var(--brand-400) / .35); animation: lux-tab-in 220ms cubic-bezier(.16,1,.3,1) both; }
+	@keyframes lux-tab-in { from { opacity: .55; transform: scale(.96); } to { opacity: 1; transform: scale(1); } }
+	.lux-inst-empty { animation: lux-rise 320ms cubic-bezier(.16,1,.3,1) both; }
+	@keyframes lux-rise { from { opacity: 0; transform: translateY(10px) scale(.99); } to { opacity: 1; transform: none; } }
+	.lux-inst-page :global(.instance-pack-row) { animation: lux-rise 300ms cubic-bezier(.16,1,.3,1) both; transition: background-color 180ms ease, transform 180ms ease, border-color 180ms ease; }
+	.lux-inst-page :global(.instance-pack-row:hover) { transform: translateY(-1px); }
+	.lux-inst-page :global(.instance-pack-row:nth-child(2)) { animation-delay: 35ms; }
+	.lux-inst-page :global(.instance-pack-row:nth-child(3)) { animation-delay: 70ms; }
+	.lux-inst-page :global(.instance-pack-row:nth-child(4)) { animation-delay: 105ms; }
+	.lux-inst-page :global(.instance-pack-row:nth-child(n+5)) { animation-delay: 140ms; }
+	.lux-settings-panel :global(.instance-settings-navigation) { gap: .375rem; }
+	.lux-settings-panel :global(.lux-settings-nav-btn) { transition: background-color 200ms ease, color 200ms ease, transform 200ms cubic-bezier(.16,1,.3,1); }
+	.lux-settings-panel :global(.lux-settings-nav-btn:hover) { transform: translateX(2px); }
+	.lux-settings-panel :global(.lux-settings-nav-btn:active) { transform: scale(.98); }
+	.lux-settings-panel :global(.lux-settings-nav-btn[aria-pressed="true"]) { background: rgb(var(--brand-500) / .24); color: rgb(var(--brand-300)); border-color: rgb(var(--brand-400) / .45); font-weight: 650; animation: lux-tab-in 220ms cubic-bezier(.16,1,.3,1) both; }
+	.lux-settings-panel :global(.instance-settings-content > section:not([hidden])) { animation: lux-rise 260ms cubic-bezier(.16,1,.3,1) both; }
+	.lux-settings-panel :global(input), .lux-settings-panel :global(select), .lux-settings-panel :global(textarea) { transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease; }
+	@media (prefers-reduced-motion: reduce) {
+		.lux-inst-tab, .lux-inst-empty, .lux-inst-tab-active,
+		.lux-inst-page :global(.instance-pack-row),
+		.lux-settings-panel :global(.lux-settings-nav-btn),
+		.lux-settings-panel :global(.instance-settings-content > section:not([hidden])) { animation: none !important; transition: none !important; transform: none !important; }
+	}
+</style>

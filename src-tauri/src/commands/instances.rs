@@ -60,6 +60,24 @@ pub struct HealthCheckResult {
     pub natives: bool,
     pub mods_ok: bool,
     pub issues: Vec<String>,
+    pub offline: OfflineCacheStatus,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfflineCacheStatus {
+    pub ready: bool,
+    pub version_metadata: bool,
+    pub client_jar: bool,
+    pub libraries_cached: usize,
+    pub libraries_total: usize,
+    pub asset_index: bool,
+    pub assets_cached: usize,
+    pub assets_total: usize,
+    pub java: bool,
+    pub loader_profile: bool,
+    pub loader_libraries_cached: usize,
+    pub loader_libraries_total: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -306,7 +324,7 @@ pub async fn instances_duplicate(id: String) -> AppResult<ProfileRow> {
         pre_launch_hook: existing.pre_launch_hook.clone(),
         post_exit_hook: existing.post_exit_hook.clone(),
     };
-    if row.loader != "bedrock" { crate::core::luxmc_pack::prepare_java(std::path::Path::new(&row.game_dir), &row.mc_version).await?; }
+    crate::core::luxmc_pack::prepare_java(std::path::Path::new(&row.game_dir), &row.mc_version).await?;
     crate::db::schema::profiles::upsert(&db, &row).await?;
     Ok(row)
 }
@@ -798,6 +816,68 @@ fn curseforge_target(manifest: &CfManifest, minecraft: &str, fallback_loader: &s
     Ok((minecraft, kind, String::new()))
 }
 
+fn count_enabled_mod_jars(game_dir: &std::path::Path) -> usize {
+    let mods_dir = game_dir.join("mods");
+    if !mods_dir.is_dir() {
+        return 0;
+    }
+    std::fs::read_dir(mods_dir)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+                .filter(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .to_lowercase()
+                        .ends_with(".jar")
+                })
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod mod_count_tests {
+    use super::*;
+
+    #[test]
+    fn counts_only_enabled_mod_jars() {
+        let root = tempfile::tempdir().unwrap();
+        let mods = root.path().join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        std::fs::write(mods.join("a.jar"), []).unwrap();
+        std::fs::write(mods.join("b.jar.disabled"), []).unwrap();
+        std::fs::write(mods.join("notes.txt"), []).unwrap();
+        std::fs::create_dir(mods.join("nested.jar")).unwrap();
+        assert_eq!(count_enabled_mod_jars(root.path()), 1);
+    }
+}
+
+pub async fn instance_sync_mod_count_core(profile_id: String) -> AppResult<i64> {
+    let db = crate::db::shared_db().await?;
+    let row: ProfileRow = sqlx::query_as("SELECT * FROM profiles WHERE id = ?")
+        .bind(&profile_id)
+        .fetch_optional(db.pool())
+        .await?
+        .ok_or_else(|| AppError::NotFound("Instance not found".into()))?;
+    let count = count_enabled_mod_jars(std::path::Path::new(&row.game_dir)) as i64;
+    sqlx::query("UPDATE profiles SET mod_count = ?, updated_at = ? WHERE id = ?")
+        .bind(count)
+        .bind(chrono::Utc::now())
+        .bind(&profile_id)
+        .execute(db.pool())
+        .await?;
+    Ok(count)
+}
+
+#[allow(non_snake_case)]
+#[tauri::command]
+pub async fn instance_sync_mod_count(profileId: String) -> AppResult<i64> {
+    instance_sync_mod_count_core(profileId).await
+}
+
 fn smart_modpack_ram(user_ram: Option<i64>, mod_count: usize) -> i64 {
     if let Some(ram) = user_ram {
         if ram > 0 {
@@ -1007,6 +1087,8 @@ pub(crate) async fn download_cf_mod_file(
                             profile_id: profile_id.to_string(), project_id: cf_file.project_id.to_string(),
                             version_id: cf_file.file_id.to_string(), file_name: info.file_name.clone(),
                             sha1: info.sha1.clone().unwrap_or_default(), source: "curseforge".into(), installed_at: String::new(),
+                            content_type: "mod".into(),
+                            world_name: None,
                         };
                         crate::db::schema::mods::upsert(&db, &row).await?;
                     }
@@ -1077,6 +1159,8 @@ pub(crate) async fn download_cf_mod_file(
                         profile_id: profile_id.to_string(), project_id: cf_file.project_id.to_string(),
                         version_id: cf_file.file_id.to_string(), file_name: info.file_name.clone(),
                         sha1: persisted.sha1.unwrap_or_default(), source: "curseforge".into(), installed_at: String::new(),
+                        content_type: "mod".into(),
+                        world_name: None,
                     };
                     let _ = crate::db::schema::mods::upsert(&db, &row).await;
                   }
@@ -1172,16 +1256,14 @@ pub fn instance_import_modpack_core<'a>(
     let profile_id = resumable_import_id(&file_path, &profile_name).await?;
     let resume_db = crate::db::shared_db().await?;
     if let Some(existing) = sqlx::query_as::<_,ProfileRow>("SELECT * FROM profiles WHERE id = ?").bind(&profile_id).fetch_optional(resume_db.pool()).await? { index_pack_mods(&existing).await?; return Ok(existing); }
-    let base_dir = directories::ProjectDirs::from("io", "github", "Luxmc").ok_or_else(|| {
-        crate::error::AppError::InvalidState("could not determine data dir".into())
-    })?;
-    let instance_dir = base_dir.data_dir().join("instances").join(&profile_id).join(".minecraft");
+    let data_dir = crate::core::download_root::data_root();
+    let instance_dir = data_dir.join("instances").join(&profile_id).join(".minecraft");
     tokio::fs::create_dir_all(&instance_dir).await?;
     tokio::fs::write(instance_dir.join("manifest.json"), serde_json::to_vec_pretty(&manifest)?).await?;
     let mods_dir = instance_dir.join("mods");
     tokio::fs::create_dir_all(&mods_dir).await?;
 
-    let storage_mods_dir = base_dir.data_dir().join("mods").join(&profile_id);
+    let storage_mods_dir = data_dir.join("mods").join(&profile_id);
     let _ = tokio::fs::create_dir_all(&storage_mods_dir).await;
     tracing::info!("directories created, extracting overrides");
 
@@ -1354,15 +1436,13 @@ pub fn instance_import_modpack_core<'a>(
             }
 
             if let Some(ref a) = app_for_stream {
-                if current % 4 == 0 || current == total_files {
-                    let _ = a.emit("modpack-progress", serde_json::json!({
-                        "phase": "downloading",
-                        "current": current,
-                        "total": total_files,
-                        "percent": percent,
-                        "status": format!("Baixando mods ({}/{})...", current, total_files)
-                    }));
-                }
+                let _ = a.emit("modpack-progress", serde_json::json!({
+                    "phase": "downloading",
+                    "current": current,
+                    "total": total_files,
+                    "percent": percent,
+                    "status": format!("Baixando mods ({}/{})...", current, total_files)
+                }));
             }
         }
     });
@@ -1389,6 +1469,8 @@ pub fn instance_import_modpack_core<'a>(
     }
     tracing::info!(mods_ok = final_ok, mods_fail = final_fail, total = total_files, "curseforge modpack mod download summary");
 
+    let mod_count = count_enabled_mod_jars(&instance_dir);
+
     let now = chrono::Utc::now();
     let profile_row = ProfileRow {
         id: profile_id,
@@ -1409,9 +1491,9 @@ pub fn instance_import_modpack_core<'a>(
         notes: None,
         last_played: None,
         launch_count: 0,
-        mod_count: manifest.files.len() as i64,
+        mod_count: mod_count as i64,
         disk_usage: 0,
-        ram_mb: Some(smart_pvp_ram(ram_mb, &mc_version, manifest.files.len())),
+        ram_mb: Some(smart_pvp_ram(ram_mb, &mc_version, mod_count)),
         instance_group: None,
         auto_optimize: true,
         use_vulkan: false,
@@ -1471,8 +1553,8 @@ pub fn instance_import_ftb_core<'a>(
     tracing::info!(project = %project_id, version = %version_id, files = files.len(), "instance_import_ftb started");
 
     let profile_id = uuid::Uuid::new_v4().to_string();
-    let base_dir = directories::ProjectDirs::from("io", "github", "Luxmc").ok_or_else(|| crate::error::AppError::InvalidState("could not determine data dir".into()))?;
-    let instance_dir = base_dir.data_dir().join("instances").join(&profile_id).join(".minecraft");
+    let data_dir = crate::core::download_root::data_root();
+    let instance_dir = data_dir.join("instances").join(&profile_id).join(".minecraft");
     tokio::fs::create_dir_all(&instance_dir).await?;
     tokio::fs::create_dir_all(instance_dir.join("mods")).await?;
     if let Some(app) = &app { let _ = app.emit("modpack-progress", serde_json::json!({"phase":"downloading","current":0,"total":files.len(),"percent":1,"status":format!("Baixando {} arquivos do Feed The Beast...", files.len())})); }
@@ -1541,7 +1623,7 @@ pub fn instance_import_ftb_core<'a>(
             owned.lock().await.push((file.path.clone(), file.sha1.clone()));
             let current = completed.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
             if let Some(app) = &app {
-                if current % 8 == 0 || current == total {
+                if current > 0 {
                     let _ = app.emit("modpack-progress", serde_json::json!({
                         "phase": "downloading", "current": current, "total": total,
                         "percent": ((current as f64 / total as f64) * 92.0) as u32,
@@ -1630,6 +1712,1012 @@ pub async fn instance_import_ftb(
     let profile = instance_import_ftb_core(Some(app.clone()), &state, projectId, versionId, profileName, icon, ramMb).await?;
     Ok(ImportedProfileResult { imported_new: profile.created_at >= started, profile })
     }).await.map_err(|error| crate::error::AppError::Internal(error.to_string()))?
+}
+
+fn count_mods_in_dir(instance_dir: &std::path::Path) -> usize {
+    std::fs::read_dir(instance_dir.join("mods"))
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|entry| {
+                    entry.file_type().is_ok_and(|kind| kind.is_file())
+                        && entry
+                            .path()
+                            .extension()
+                            .and_then(|ext| ext.to_str())
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("jar"))
+                })
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+pub fn instance_import_atlauncher_core<'a>(
+    app: Option<tauri::AppHandle>,
+    state: &'a AppState,
+    project_id: String,
+    version_id: String,
+    profile_name: String,
+    icon: Option<String>,
+    ram_mb: Option<i64>,
+) -> futures_util::future::BoxFuture<'a, AppResult<ProfileRow>> {
+    Box::pin(async move {
+        use crate::core::mods::{atlauncher, pack_download as pack};
+        use tauri::Emitter;
+
+        let import_started = std::time::Instant::now();
+        let _import = state.import_lock.try_lock().map_err(|_| {
+            crate::error::AppError::InvalidState("Já existe uma importação em andamento.".into())
+        })?;
+        if !state.import_job.load(std::sync::atomic::Ordering::SeqCst) {
+            state
+                .import_cancel
+                .store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+        pack::cancelled(Some(&state.import_cancel))?;
+
+        if let Some(app) = &app {
+            let _ = app.emit(
+                "modpack-progress",
+                serde_json::json!({
+                    "phase": "downloading",
+                    "current": 0,
+                    "total": 1,
+                    "percent": 1,
+                    "status": "Consultando modpack no ATLauncher..."
+                }),
+            );
+        }
+
+        let atl_pack = atlauncher::get_pack(&state.http, &project_id).await?;
+        let pack_safe = atlauncher::safe_name(&atl_pack.name);
+        let chosen_version = if version_id.trim().is_empty()
+            || version_id.trim().eq_ignore_ascii_case("latest")
+        {
+            atlauncher::ordered_versions(&atl_pack)
+                .first()
+                .map(|v| v.version.clone())
+                .ok_or_else(|| {
+                    crate::error::AppError::NotFound(
+                        "Nenhuma versão encontrada para este modpack ATLauncher.".into(),
+                    )
+                })?
+        } else {
+            version_id.trim().to_owned()
+        };
+
+        let manifest =
+            atlauncher::fetch_version_manifest(&state.http, &pack_safe, &chosen_version).await?;
+        let mc_version = if !manifest.minecraft.trim().is_empty() {
+            manifest.minecraft.trim().to_owned()
+        } else {
+            atl_pack
+                .versions
+                .iter()
+                .find(|v| v.version == chosen_version)
+                .map(|v| v.minecraft.clone())
+                .filter(|v| !v.trim().is_empty())
+                .ok_or_else(|| {
+                    crate::error::AppError::InvalidInput(
+                        "A versão do ATLauncher não informou a versão do Minecraft.".into(),
+                    )
+                })?
+        };
+        let (loader, loader_version) = atlauncher::resolve_loader(&manifest);
+        let files = atlauncher::collect_required_files(&manifest);
+        tracing::info!(
+            project = %project_id,
+            safe_name = %pack_safe,
+            version = %chosen_version,
+            mc = %mc_version,
+            loader = %loader,
+            files = files.len(),
+            "instance_import_atlauncher started"
+        );
+
+        let profile_id = uuid::Uuid::new_v4().to_string();
+        let data_dir = crate::core::download_root::data_root();
+        let instance_dir = data_dir.join("instances").join(&profile_id).join(".minecraft");
+        tokio::fs::create_dir_all(&instance_dir).await?;
+        tokio::fs::create_dir_all(instance_dir.join("mods")).await?;
+        tokio::fs::create_dir_all(instance_dir.join(".luxmc")).await?;
+
+        let total = files.len() as u32;
+        if let Some(app) = &app {
+            let _ = app.emit(
+                "modpack-progress",
+                serde_json::json!({
+                    "phase": "downloading",
+                    "current": 0,
+                    "total": total,
+                    "percent": 3,
+                    "status": format!("Baixando {} arquivos do ATLauncher...", total)
+                }),
+            );
+        }
+
+        let completed = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let failures = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let owned = std::sync::Arc::new(tokio::sync::Mutex::new(Vec::<String>::new()));
+        let root = instance_dir.clone();
+        let http = state.http.clone();
+        let cancel = state.import_cancel.clone();
+        let app_stream = app.clone();
+        let concurrency = crate::core::downloader::max_concurrent_downloads().clamp(4, 20);
+
+        futures_util::stream::iter(files)
+            .map(|file| {
+                let root = root.clone();
+                let http = http.clone();
+                let cancel = cancel.clone();
+                let completed = completed.clone();
+                let failures = failures.clone();
+                let app = app_stream.clone();
+                let owned = owned.clone();
+                async move {
+                    if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                        return;
+                    }
+                    let destination = match pack::destination(&root, &file.relative_path) {
+                        Ok(path) => path,
+                        Err(err) => {
+                            tracing::warn!(path = %file.relative_path, error = %err, "Unsafe ATLauncher file path");
+                            failures.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            return;
+                        }
+                    };
+                    let mut attempt = 0u32;
+                    let mut last_err: Option<String> = None;
+                    while attempt < 3 {
+                        attempt += 1;
+                        if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                            return;
+                        }
+                        match atlauncher::download_file_to_path(
+                            &http,
+                            &file.url,
+                            &destination,
+                            file.md5.as_deref(),
+                            Some(&cancel),
+                        )
+                        .await
+                        {
+                            Ok(()) => {
+                                last_err = None;
+                                break;
+                            }
+                            Err(err) => {
+                                last_err = Some(err.to_string());
+                                if attempt < 3 {
+                                    tokio::time::sleep(std::time::Duration::from_millis(
+                                        400 * u64::from(attempt),
+                                    ))
+                                    .await;
+                                }
+                            }
+                        }
+                    }
+                    if let Some(err) = last_err {
+                        tracing::warn!(
+                            file = %file.relative_path,
+                            url = %file.url,
+                            error = %err,
+                            "ATLauncher mod download failed"
+                        );
+                        failures.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        return;
+                    }
+                    owned.lock().await.push(file.relative_path.clone());
+                    let current =
+                        completed.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                    if let Some(app) = &app {
+                        let percent = if total == 0 {
+                            82
+                        } else {
+                            3 + ((current as f64 / total as f64) * 79.0) as u32
+                        };
+                        let _ = app.emit(
+                            "modpack-progress",
+                            serde_json::json!({
+                                "phase": "downloading",
+                                "current": current,
+                                "total": total,
+                                "percent": percent,
+                                "status": format!("Baixando mods ({current}/{total})...")
+                            }),
+                        );
+                    }
+                }
+            })
+            .buffer_unordered(concurrency)
+            .for_each(|_| async {})
+            .await;
+
+        pack::cancelled(Some(&state.import_cancel))?;
+        let failed = failures.load(std::sync::atomic::Ordering::SeqCst);
+        if failed > 0 {
+            let _ = tokio::fs::remove_dir_all(data_dir.join("instances").join(&profile_id)).await;
+            return Err(crate::error::AppError::InvalidState(format!(
+                "Importação ATLauncher incompleta: {failed} arquivos não foram baixados."
+            )));
+        }
+
+        let mut owned_paths = owned.lock().await.clone();
+
+        if manifest.no_configs != Some(true) {
+            if let Some(app) = &app {
+                let _ = app.emit(
+                    "modpack-progress",
+                    serde_json::json!({
+                        "phase": "extracting",
+                        "current": total,
+                        "total": total,
+                        "percent": 86,
+                        "status": "Baixando e extraindo configurações do ATLauncher..."
+                    }),
+                );
+            }
+            let configs_url = atlauncher::configs_zip_url(&pack_safe, &chosen_version);
+            let configs_zip = instance_dir.join(".luxmc").join("configs.zip");
+            let resp = state
+                .http
+                .get(&configs_url)
+                .timeout(std::time::Duration::from_secs(120))
+                .send()
+                .await;
+            match resp {
+                Ok(r) if r.status() == reqwest::StatusCode::NOT_FOUND => {
+                    tracing::info!(pack = %pack_safe, version = %chosen_version, "ATLauncher pack has no Configs.zip (404); continuing");
+                }
+                Ok(r) if r.status().is_success() => {
+                    drop(r);
+                    atlauncher::download_file_to_path(
+                        &state.http,
+                        &configs_url,
+                        &configs_zip,
+                        None,
+                        Some(&state.import_cancel),
+                    )
+                    .await?;
+                    let zip_clone = configs_zip.clone();
+                    let target_clone = instance_dir.clone();
+                    let cancel_clone = state.import_cancel.clone();
+                    let extracted = tokio::task::spawn_blocking(move || {
+                        atlauncher::extract_zip_safely(&zip_clone, &target_clone, Some(&cancel_clone))
+                    })
+                    .await
+                    .map_err(|e| crate::error::AppError::Internal(e.to_string()))??;
+                    let _ = tokio::fs::remove_file(&configs_zip).await;
+                    owned_paths.extend(extracted);
+                }
+                Ok(r) => {
+                    tracing::warn!(status = %r.status(), url = %configs_url, "ATLauncher Configs.zip returned non-success; continuing");
+                }
+                Err(err) => {
+                    tracing::warn!(error = %err, url = %configs_url, "ATLauncher Configs.zip request failed; continuing");
+                }
+            }
+        }
+
+        pack::cancelled(Some(&state.import_cancel))?;
+
+        let index = serde_json::json!({
+            "source": "atlauncher",
+            "projectId": atl_pack.id.to_string(),
+            "slug": pack_safe,
+            "packName": atl_pack.name,
+            "sourceVersionId": chosen_version,
+            "versionName": chosen_version,
+            "minecraft": mc_version,
+            "loader": loader,
+            "loaderVersion": loader_version,
+            "files": owned_paths,
+            "installedAt": chrono::Utc::now().to_rfc3339()
+        });
+        pack::atomic_write(
+            &instance_dir.join(".luxmc/atlauncher-pack.json"),
+            &serde_json::to_vec_pretty(&index)?,
+        )
+        .await?;
+
+        let mod_count = count_mods_in_dir(&instance_dir);
+        if let Some(app) = &app {
+            let _ = app.emit(
+                "modpack-progress",
+                serde_json::json!({
+                    "phase": "indexing",
+                    "current": total,
+                    "total": total,
+                    "percent": 94,
+                    "status": "Registrando a instância..."
+                }),
+            );
+        }
+
+        let resolved_name = if profile_name.trim().is_empty() {
+            atl_pack.name.clone()
+        } else {
+            profile_name
+        };
+        let resolved_icon = icon
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| atlauncher::icon_url(&atl_pack.name));
+
+        let now = chrono::Utc::now();
+        let profile_row = ProfileRow {
+            id: profile_id,
+            name: resolved_name,
+            icon: resolved_icon,
+            mc_version: mc_version.clone(),
+            loader: loader.clone(),
+            loader_version,
+            java_path: None,
+            jvm_args: None,
+            resolution_w: None,
+            resolution_h: None,
+            fullscreen: false,
+            game_dir: instance_dir.to_string_lossy().to_string(),
+            created_at: now,
+            updated_at: now,
+            favorite: false,
+            notes: None,
+            last_played: None,
+            launch_count: 0,
+            mod_count: mod_count as i64,
+            disk_usage: 0,
+            ram_mb: Some(smart_pvp_ram(ram_mb, &mc_version, mod_count)),
+            instance_group: None,
+            auto_optimize: true,
+            use_vulkan: false,
+            use_gamemode: cfg!(target_os = "linux"),
+            use_mangohud: false,
+            force_dedicated_gpu: false,
+            use_gamescope: false,
+            gamescope_width: None,
+            gamescope_height: None,
+            gamescope_fsr: false,
+            force_full_verification: false,
+            pre_launch_hook: None,
+            post_exit_hook: None,
+        };
+
+        let registration_started = std::time::Instant::now();
+        if let Some(handle) = &app {
+            let _ = handle.emit(
+                "modpack-progress",
+                serde_json::json!({
+                    "phase": "validation",
+                    "percent": 96,
+                    "current": 0,
+                    "total": 0,
+                    "status": "Conferindo arquivos da instância…"
+                }),
+            );
+        }
+        commit_import(state, &profile_row, app.as_ref()).await?;
+        if let Some(handle) = &app {
+            let _ = handle.emit(
+                "modpack-progress",
+                serde_json::json!({
+                    "phase": "complete",
+                    "percent": 100,
+                    "current": 1,
+                    "total": 1,
+                    "status": "Instância instalada e conferida."
+                }),
+            );
+        }
+        let _ = crate::commands::experience::record_performance(
+            &profile_row.id,
+            serde_json::json!({
+                "kind": "installation",
+                "seconds": import_started.elapsed().as_secs_f64(),
+                "pid": 0,
+                "phases": [
+                    {"name": "files", "seconds": registration_started.duration_since(import_started).as_secs_f64()},
+                    {"name": "registration_and_validation", "seconds": registration_started.elapsed().as_secs_f64()}
+                ]
+            }),
+        )
+        .await;
+        Ok(profile_row)
+    })
+}
+
+#[tauri::command]
+#[allow(non_snake_case)]
+pub async fn instance_import_atlauncher(
+    app: tauri::AppHandle,
+    projectId: String,
+    versionId: String,
+    profileName: String,
+    icon: Option<String>,
+    ramMb: Option<i64>,
+    operationId: Option<String>,
+) -> AppResult<ImportedProfileResult> {
+    tokio::spawn(async move {
+        let state = app.state::<AppState>();
+        instance_check_import_job(&state, operationId.as_deref()).await?;
+        let started = chrono::Utc::now();
+        let profile = instance_import_atlauncher_core(
+            Some(app.clone()),
+            &state,
+            projectId,
+            versionId,
+            profileName,
+            icon,
+            ramMb,
+        )
+        .await?;
+        Ok(ImportedProfileResult {
+            imported_new: profile.created_at >= started,
+            profile,
+        })
+    })
+    .await
+    .map_err(|error| crate::error::AppError::Internal(error.to_string()))?
+}
+
+pub fn instance_import_technic_core<'a>(
+    app: Option<tauri::AppHandle>,
+    state: &'a AppState,
+    project_id: String,
+    version_id: String,
+    profile_name: String,
+    icon: Option<String>,
+    ram_mb: Option<i64>,
+) -> futures_util::future::BoxFuture<'a, AppResult<ProfileRow>> {
+    Box::pin(async move {
+        use crate::core::mods::{atlauncher, pack_download as pack, technic};
+        use tauri::Emitter;
+
+        let import_started = std::time::Instant::now();
+        let _import = state.import_lock.try_lock().map_err(|_| {
+            crate::error::AppError::InvalidState("Já existe uma importação em andamento.".into())
+        })?;
+        if !state.import_job.load(std::sync::atomic::Ordering::SeqCst) {
+            state
+                .import_cancel
+                .store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+        pack::cancelled(Some(&state.import_cancel))?;
+
+        if let Some(app) = &app {
+            let _ = app.emit(
+                "modpack-progress",
+                serde_json::json!({
+                    "phase": "downloading",
+                    "current": 0,
+                    "total": 1,
+                    "percent": 1,
+                    "status": "Consultando modpack no Technic Platform..."
+                }),
+            );
+        }
+
+        let detail = technic::fetch_pack_detail(&state.http, &project_id).await?;
+        let slug = detail.name.clone();
+        let display_name = detail
+            .display_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&slug)
+            .to_owned();
+
+        let profile_id = uuid::Uuid::new_v4().to_string();
+        let data_dir = crate::core::download_root::data_root();
+        let instance_dir = data_dir.join("instances").join(&profile_id).join(".minecraft");
+        tokio::fs::create_dir_all(&instance_dir).await?;
+        tokio::fs::create_dir_all(instance_dir.join("mods")).await?;
+        tokio::fs::create_dir_all(instance_dir.join(".luxmc")).await?;
+
+        let mut owned_paths: Vec<String> = Vec::new();
+        let chosen_version: String;
+        let mc_version: String;
+        let loader: String;
+        let loader_version: Option<String>;
+
+        if let Some(solder_url) = detail
+            .solder
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            // Case A: Technic Solder pack
+            chosen_version = if !version_id.trim().is_empty()
+                && !version_id.trim().eq_ignore_ascii_case("latest")
+            {
+                version_id.trim().to_owned()
+            } else if let Ok(solder_pack) =
+                technic::fetch_solder_pack(&state.http, solder_url, &slug).await
+            {
+                solder_pack
+                    .recommended
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| solder_pack.latest.filter(|s| !s.trim().is_empty()))
+                    .or_else(|| solder_pack.builds.last().cloned())
+                    .or_else(|| detail.version.clone())
+                    .unwrap_or_else(|| "latest".into())
+            } else {
+                detail
+                    .version
+                    .clone()
+                    .unwrap_or_else(|| "latest".into())
+            };
+
+            let build =
+                technic::fetch_solder_build(&state.http, solder_url, &slug, &chosen_version)
+                    .await?;
+            let mods: Vec<_> = build
+                .mods
+                .into_iter()
+                .filter(|m| m.url.as_deref().is_some_and(|u| !u.trim().is_empty()))
+                .collect();
+            if mods.is_empty() {
+                let _ = tokio::fs::remove_dir_all(data_dir.join("instances").join(&profile_id)).await;
+                return Err(crate::error::AppError::InvalidState(
+                    "Esta versão Solder do Technic não listou pacotes para baixar.".into(),
+                ));
+            }
+
+            tracing::info!(
+                slug = %slug,
+                version = %chosen_version,
+                mods = mods.len(),
+                "instance_import_technic (Solder) started"
+            );
+
+            let total = mods.len() as u32;
+            let zip_stage_dir = instance_dir.join(".luxmc").join("technic-zips");
+            tokio::fs::create_dir_all(&zip_stage_dir).await?;
+
+            if let Some(app) = &app {
+                let _ = app.emit(
+                    "modpack-progress",
+                    serde_json::json!({
+                        "phase": "downloading",
+                        "current": 0,
+                        "total": total,
+                        "percent": 3,
+                        "status": format!("Baixando {} pacotes Solder do Technic...", total)
+                    }),
+                );
+            }
+
+            let completed = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+            let failures = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+            let downloaded_zips =
+                std::sync::Arc::new(tokio::sync::Mutex::new(Vec::<(usize, std::path::PathBuf)>::new()));
+            let http = state.http.clone();
+            let cancel = state.import_cancel.clone();
+            let app_stream = app.clone();
+            let stage_clone = zip_stage_dir.clone();
+            let concurrency = crate::core::downloader::max_concurrent_downloads().clamp(4, 20);
+
+            futures_util::stream::iter(mods.into_iter().enumerate())
+                .map(|(idx, entry)| {
+                    let http = http.clone();
+                    let cancel = cancel.clone();
+                    let completed = completed.clone();
+                    let failures = failures.clone();
+                    let app = app_stream.clone();
+                    let downloaded_zips = downloaded_zips.clone();
+                    let stage = stage_clone.clone();
+                    async move {
+                        if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                            return;
+                        }
+                        let url = entry.url.unwrap_or_default();
+                        let target_zip = stage.join(format!("{idx:05}.zip"));
+                        let mut attempt = 0u32;
+                        let mut last_err: Option<String> = None;
+                        while attempt < 3 {
+                            attempt += 1;
+                            if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                                return;
+                            }
+                            match atlauncher::download_file_to_path(
+                                &http,
+                                &url,
+                                &target_zip,
+                                entry.md5.as_deref().filter(|m| !m.trim().is_empty()),
+                                Some(&cancel),
+                            )
+                            .await
+                            {
+                                Ok(()) => {
+                                    last_err = None;
+                                    break;
+                                }
+                                Err(err) => {
+                                    last_err = Some(err.to_string());
+                                    if attempt < 3 {
+                                        tokio::time::sleep(std::time::Duration::from_millis(
+                                            400 * u64::from(attempt),
+                                        ))
+                                        .await;
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(err) = last_err {
+                            tracing::warn!(
+                                mod_name = %entry.name,
+                                url = %url,
+                                error = %err,
+                                "Technic Solder mod download failed"
+                            );
+                            failures.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            return;
+                        }
+                        downloaded_zips.lock().await.push((idx, target_zip));
+                        let current =
+                            completed.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                        if let Some(app) = &app {
+                            let percent = 3 + ((current as f64 / total as f64) * 70.0) as u32;
+                            let _ = app.emit(
+                                "modpack-progress",
+                                serde_json::json!({
+                                    "phase": "downloading",
+                                    "current": current,
+                                    "total": total,
+                                    "percent": percent,
+                                    "status": format!("Baixando pacotes Solder ({current}/{total})...")
+                                }),
+                            );
+                        }
+                    }
+                })
+                .buffer_unordered(concurrency)
+                .for_each(|_| async {})
+                .await;
+
+            pack::cancelled(Some(&state.import_cancel))?;
+            let failed = failures.load(std::sync::atomic::Ordering::SeqCst);
+            if failed > 0 {
+                let _ = tokio::fs::remove_dir_all(data_dir.join("instances").join(&profile_id)).await;
+                return Err(crate::error::AppError::InvalidState(format!(
+                    "Importação Technic incompleta: {failed} pacotes não foram baixados."
+                )));
+            }
+
+            let mut zips = downloaded_zips.lock().await.clone();
+            zips.sort_by_key(|(idx, _)| *idx);
+            let extract_total = zips.len();
+            for (pos, (_, zip_path)) in zips.into_iter().enumerate() {
+                pack::cancelled(Some(&state.import_cancel))?;
+                let target_clone = instance_dir.clone();
+                let cancel_clone = state.import_cancel.clone();
+                let zip_clone = zip_path.clone();
+                let extracted = tokio::task::spawn_blocking(move || {
+                    technic::extract_pack_zip_safely(&zip_clone, &target_clone, Some(&cancel_clone))
+                })
+                .await
+                .map_err(|e| crate::error::AppError::Internal(e.to_string()))??;
+                let _ = tokio::fs::remove_file(&zip_path).await;
+                owned_paths.extend(extracted);
+                if let Some(app) = &app {
+                    let done = pos + 1;
+                    let percent = 74 + ((done as f64 / extract_total.max(1) as f64) * 18.0) as u32;
+                    let _ = app.emit(
+                        "modpack-progress",
+                        serde_json::json!({
+                            "phase": "extracting",
+                            "current": done,
+                            "total": extract_total,
+                            "percent": percent,
+                            "status": format!("Extraindo pacotes ({done}/{extract_total})...")
+                        }),
+                    );
+                }
+            }
+            let _ = tokio::fs::remove_dir_all(&zip_stage_dir).await;
+
+            let mc_hint = build
+                .minecraft
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| detail.minecraft.as_deref().filter(|s| !s.trim().is_empty()));
+            let (detected_mc, detected_loader, detected_loader_ver) =
+                technic::detect_loader_from_game_dir(&instance_dir, mc_hint);
+
+            mc_version = detected_mc;
+            if let Some(forge_ver) = build
+                .forge
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let cleaned = forge_ver
+                    .strip_prefix(&format!("{mc_version}-"))
+                    .unwrap_or(forge_ver)
+                    .to_owned();
+                loader = "forge".into();
+                loader_version = Some(cleaned);
+            } else {
+                loader = detected_loader;
+                loader_version = detected_loader_ver;
+            }
+        } else if let Some(zip_url) = detail
+            .url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            // Case B: Direct Zip pack
+            chosen_version = if !version_id.trim().is_empty()
+                && !version_id.trim().eq_ignore_ascii_case("latest")
+            {
+                version_id.trim().to_owned()
+            } else {
+                detail
+                    .version
+                    .clone()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "latest".into())
+            };
+
+            tracing::info!(
+                slug = %slug,
+                version = %chosen_version,
+                url = %zip_url,
+                "instance_import_technic (Direct Zip) started"
+            );
+
+            if let Some(app) = &app {
+                let _ = app.emit(
+                    "modpack-progress",
+                    serde_json::json!({
+                        "phase": "downloading",
+                        "current": 0,
+                        "total": 1,
+                        "percent": 15,
+                        "status": format!("Baixando arquivo do modpack {}...", display_name)
+                    }),
+                );
+            }
+
+            let temp_zip = instance_dir.join(".luxmc").join("technic-pack.zip");
+            let mut attempt = 0u32;
+            let mut last_err: Option<crate::error::AppError> = None;
+            while attempt < 3 {
+                attempt += 1;
+                pack::cancelled(Some(&state.import_cancel))?;
+                match atlauncher::download_file_to_path(
+                    &state.http,
+                    zip_url,
+                    &temp_zip,
+                    None,
+                    Some(&state.import_cancel),
+                )
+                .await
+                {
+                    Ok(()) => {
+                        last_err = None;
+                        break;
+                    }
+                    Err(err) => {
+                        last_err = Some(err);
+                        if attempt < 3 {
+                            tokio::time::sleep(std::time::Duration::from_millis(
+                                500 * u64::from(attempt),
+                            ))
+                            .await;
+                        }
+                    }
+                }
+            }
+            if let Some(err) = last_err {
+                let _ = tokio::fs::remove_dir_all(data_dir.join("instances").join(&profile_id)).await;
+                return Err(err);
+            }
+
+            if let Some(app) = &app {
+                let _ = app.emit(
+                    "modpack-progress",
+                    serde_json::json!({
+                        "phase": "extracting",
+                        "current": 1,
+                        "total": 1,
+                        "percent": 70,
+                        "status": "Extraindo arquivos do modpack Technic..."
+                    }),
+                );
+            }
+
+            let zip_clone = temp_zip.clone();
+            let target_clone = instance_dir.clone();
+            let cancel_clone = state.import_cancel.clone();
+            let extracted = tokio::task::spawn_blocking(move || {
+                technic::extract_pack_zip_safely(&zip_clone, &target_clone, Some(&cancel_clone))
+            })
+            .await
+            .map_err(|e| crate::error::AppError::Internal(e.to_string()))??;
+            let _ = tokio::fs::remove_file(&temp_zip).await;
+            owned_paths.extend(extracted);
+
+            let (detected_mc, detected_loader, detected_loader_ver) =
+                technic::detect_loader_from_game_dir(
+                    &instance_dir,
+                    detail.minecraft.as_deref(),
+                );
+            mc_version = detected_mc;
+            loader = detected_loader;
+            loader_version = detected_loader_ver;
+        } else {
+            let _ = tokio::fs::remove_dir_all(data_dir.join("instances").join(&profile_id)).await;
+            return Err(crate::error::AppError::InvalidState(
+                "Este modpack do Technic não disponibiliza download direto nem servidor Solder."
+                    .into(),
+            ));
+        }
+
+        pack::cancelled(Some(&state.import_cancel))?;
+
+        let index = serde_json::json!({
+            "source": "technic",
+            "projectId": slug,
+            "slug": slug,
+            "packName": display_name,
+            "sourceVersionId": chosen_version,
+            "versionName": chosen_version,
+            "minecraft": mc_version,
+            "loader": loader,
+            "loaderVersion": loader_version,
+            "solder": detail.solder,
+            "files": owned_paths,
+            "installedAt": chrono::Utc::now().to_rfc3339()
+        });
+        pack::atomic_write(
+            &instance_dir.join(".luxmc/technic-pack.json"),
+            &serde_json::to_vec_pretty(&index)?,
+        )
+        .await?;
+
+        let mod_count = count_mods_in_dir(&instance_dir);
+        if let Some(app) = &app {
+            let _ = app.emit(
+                "modpack-progress",
+                serde_json::json!({
+                    "phase": "indexing",
+                    "current": 1,
+                    "total": 1,
+                    "percent": 94,
+                    "status": "Registrando a instância..."
+                }),
+            );
+        }
+
+        let resolved_name = if profile_name.trim().is_empty() {
+            display_name
+        } else {
+            profile_name
+        };
+        let resolved_icon = icon
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                detail
+                    .icon
+                    .as_ref()
+                    .and_then(|m| m.url.clone())
+                    .filter(|u| !u.trim().is_empty())
+            })
+            .unwrap_or_else(|| "default".into());
+
+        let now = chrono::Utc::now();
+        let profile_row = ProfileRow {
+            id: profile_id,
+            name: resolved_name,
+            icon: resolved_icon,
+            mc_version: mc_version.clone(),
+            loader: loader.clone(),
+            loader_version,
+            java_path: None,
+            jvm_args: None,
+            resolution_w: None,
+            resolution_h: None,
+            fullscreen: false,
+            game_dir: instance_dir.to_string_lossy().to_string(),
+            created_at: now,
+            updated_at: now,
+            favorite: false,
+            notes: None,
+            last_played: None,
+            launch_count: 0,
+            mod_count: mod_count as i64,
+            disk_usage: 0,
+            ram_mb: Some(smart_pvp_ram(ram_mb, &mc_version, mod_count)),
+            instance_group: None,
+            auto_optimize: true,
+            use_vulkan: false,
+            use_gamemode: cfg!(target_os = "linux"),
+            use_mangohud: false,
+            force_dedicated_gpu: false,
+            use_gamescope: false,
+            gamescope_width: None,
+            gamescope_height: None,
+            gamescope_fsr: false,
+            force_full_verification: false,
+            pre_launch_hook: None,
+            post_exit_hook: None,
+        };
+
+        let registration_started = std::time::Instant::now();
+        if let Some(handle) = &app {
+            let _ = handle.emit(
+                "modpack-progress",
+                serde_json::json!({
+                    "phase": "validation",
+                    "percent": 96,
+                    "current": 0,
+                    "total": 0,
+                    "status": "Conferindo arquivos da instância…"
+                }),
+            );
+        }
+        commit_import(state, &profile_row, app.as_ref()).await?;
+        if let Some(handle) = &app {
+            let _ = handle.emit(
+                "modpack-progress",
+                serde_json::json!({
+                    "phase": "complete",
+                    "percent": 100,
+                    "current": 1,
+                    "total": 1,
+                    "status": "Instância instalada e conferida."
+                }),
+            );
+        }
+        let _ = crate::commands::experience::record_performance(
+            &profile_row.id,
+            serde_json::json!({
+                "kind": "installation",
+                "seconds": import_started.elapsed().as_secs_f64(),
+                "pid": 0,
+                "phases": [
+                    {"name": "files", "seconds": registration_started.duration_since(import_started).as_secs_f64()},
+                    {"name": "registration_and_validation", "seconds": registration_started.elapsed().as_secs_f64()}
+                ]
+            }),
+        )
+        .await;
+        Ok(profile_row)
+    })
+}
+
+#[tauri::command]
+#[allow(non_snake_case)]
+pub async fn instance_import_technic(
+    app: tauri::AppHandle,
+    projectId: String,
+    versionId: String,
+    profileName: String,
+    icon: Option<String>,
+    ramMb: Option<i64>,
+    operationId: Option<String>,
+) -> AppResult<ImportedProfileResult> {
+    tokio::spawn(async move {
+        let state = app.state::<AppState>();
+        instance_check_import_job(&state, operationId.as_deref()).await?;
+        let started = chrono::Utc::now();
+        let profile = instance_import_technic_core(
+            Some(app.clone()),
+            &state,
+            projectId,
+            versionId,
+            profileName,
+            icon,
+            ramMb,
+        )
+        .await?;
+        Ok(ImportedProfileResult {
+            imported_new: profile.created_at >= started,
+            profile,
+        })
+    })
+    .await
+    .map_err(|error| crate::error::AppError::Internal(error.to_string()))?
 }
 
 #[tauri::command]
@@ -1740,10 +2828,7 @@ pub async fn instance_health_check(
             crate::error::AppError::NotFound(format!("profile {profileId} not found"))
         })?;
 
-    let base_dir = directories::ProjectDirs::from("io", "github", "Luxmc").ok_or_else(|| {
-        crate::error::AppError::InvalidState("could not determine data dir".into())
-    })?;
-    let data_dir = base_dir.data_dir();
+    let data_dir = crate::core::download_root::data_root();
 
     let client_jar = data_dir
         .join("versions")
@@ -1752,15 +2837,19 @@ pub async fn instance_health_check(
     let client_jar_ok = tokio::fs::metadata(&client_jar).await.is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0);
 
     let version_path = data_dir.join("versions").join(&row.mc_version).join(format!("{}.json", row.mc_version));
-    let natives_ok = match tokio::fs::read(&version_path).await {
-        Ok(bytes) => match serde_json::from_slice::<crate::core::minecraft::VersionDetail>(&bytes) {
-            Ok(detail) if detail.id == row.mc_version => {
-                let manager = crate::core::downloader::DownloadManager::new(crate::state::shared_http().clone(), data_dir.to_path_buf());
-                manager.natives_ready(&detail).await?
-            }
-            _ => false,
-        },
-        Err(_) => false,
+    let version_bytes = tokio::fs::read(&version_path).await.ok();
+    let detail = version_bytes
+        .as_deref()
+        .and_then(|bytes| serde_json::from_slice::<crate::core::minecraft::VersionDetail>(bytes).ok())
+        .filter(|detail| detail.id == row.mc_version);
+    let manager = crate::core::downloader::DownloadManager::new(
+        crate::state::shared_http().clone(),
+        data_dir.to_path_buf(),
+    );
+    let natives_ok = if let Some(detail) = detail.as_ref() {
+        manager.natives_ready(detail).await?
+    } else {
+        false
     };
 
     let mut mods_error: Option<String> = None;
@@ -1785,12 +2874,324 @@ pub async fn instance_health_check(
         issues.push(error);
     }
 
+    let offline_profile = row.clone();
+    let offline_detail = detail.clone();
+    let offline_data_dir = data_dir.clone();
+    let offline = tokio::task::spawn_blocking(move || {
+        offline_cache_status(&offline_profile, offline_detail.as_ref(), &offline_data_dir)
+    })
+    .await
+    .map_err(|error| AppError::Internal(error.to_string()))?;
     Ok(HealthCheckResult {
         client_jar: client_jar_ok,
         natives: natives_ok,
         mods_ok,
         issues,
+        offline,
     })
+}
+
+fn offline_cache_status(
+    profile: &ProfileRow,
+    detail: Option<&crate::core::minecraft::VersionDetail>,
+    data_dir: &std::path::Path,
+) -> OfflineCacheStatus {
+    let version_id = profile.mc_version.trim();
+    let version_dir = data_dir.join("versions").join(version_id);
+    let metadata_path = version_dir.join(format!("{version_id}.json"));
+    let version_metadata = detail.is_some() && metadata_path.is_file();
+    let client_path = version_dir.join(format!("{version_id}.jar"));
+    let client_jar = detail.is_some_and(|detail| {
+        let Some(download) = detail.downloads.as_ref().map(|downloads| &downloads.client) else {
+            return client_path.is_file();
+        };
+        std::fs::metadata(&client_path)
+            .is_ok_and(|metadata| metadata.is_file() && metadata.len() == download.size && download.size > 0)
+    });
+
+    let (libraries_cached, libraries_total) = detail
+        .map(|detail| minecraft_library_cache_counts(detail, data_dir))
+        .unwrap_or_default();
+    let (asset_index, assets_cached, assets_total) = detail
+        .map(|detail| asset_cache_counts(detail, data_dir))
+        .unwrap_or_default();
+
+    let major = detail.map(|detail| {
+        let mut major = detail.java_major_version();
+        let clean = profile.clean_mc_version();
+        major = major.max(crate::core::minecraft::detect_java_major_from_version_id(&clean));
+        if (clean.starts_with("1.21") || clean.starts_with("1.20.5") || clean.starts_with("1.20.6")) && major < 21 {
+            major = 21;
+        }
+        major
+    });
+    let java = major.is_some_and(|major| {
+        crate::core::java::JavaRuntimeManager::new(
+            crate::state::shared_http().clone(),
+            data_dir.to_path_buf(),
+        )
+        .locate_existing(major)
+        .is_some()
+    });
+
+    let (loader_profile, loader_libraries_cached, loader_libraries_total) =
+        loader_cache_counts(profile, data_dir);
+    let libraries_ready = libraries_cached == libraries_total;
+    let assets_ready = asset_index && assets_total == assets_cached;
+    let loader_ready = loader_profile
+        && loader_libraries_cached == loader_libraries_total;
+    let ready = version_metadata
+        && client_jar
+        && libraries_ready
+        && assets_ready
+        && java
+        && loader_ready;
+
+    OfflineCacheStatus {
+        ready,
+        version_metadata,
+        client_jar,
+        libraries_cached,
+        libraries_total,
+        asset_index,
+        assets_cached,
+        assets_total,
+        java,
+        loader_profile,
+        loader_libraries_cached,
+        loader_libraries_total,
+    }
+}
+
+fn minecraft_library_cache_counts(
+    detail: &crate::core::minecraft::VersionDetail,
+    data_dir: &std::path::Path,
+) -> (usize, usize) {
+    let libraries_dir = data_dir.join("libraries");
+    let os = crate::core::launcher::platform_mojang_name(crate::core::launcher::current_platform());
+    let mut paths = std::collections::HashSet::new();
+    for library in &detail.libraries {
+        if !crate::core::launcher::is_library_allowed(library) {
+            continue;
+        }
+        if let Some(downloads) = library.downloads.as_ref() {
+            if downloads.artifact.is_some() {
+                paths.insert(crate::core::launcher::lib_path_from_name(&libraries_dir, &library.name));
+            }
+            if let Some(classifiers) = downloads.classifiers.as_ref() {
+                for classifier in classifiers.keys().filter(|classifier| {
+                    (classifier.starts_with(&format!("natives-{os}"))
+                        || os == "osx" && classifier.starts_with("natives-macos"))
+                        && crate::core::launcher::is_native_classifier_allowed(classifier)
+                }) {
+                    paths.insert(crate::core::launcher::lib_path_from_name(
+                        &libraries_dir,
+                        &format!("{}:{classifier}", library.name),
+                    ));
+                }
+            }
+        } else if let Some(classifier) = library
+            .natives
+            .as_ref()
+            .and_then(|natives| natives.get(os))
+        {
+            let classifier = classifier.replace(
+                "${arch}",
+                if cfg!(target_arch = "x86") { "32" } else { "64" },
+            );
+            paths.insert(crate::core::launcher::lib_path_from_name(
+                &libraries_dir,
+                &format!("{}:{classifier}", library.name),
+            ));
+        } else if library.downloads.is_none() {
+            paths.insert(crate::core::launcher::lib_path_from_name(&libraries_dir, &library.name));
+        }
+    }
+    let total = paths.len();
+    let cached = paths
+        .iter()
+        .filter(|path| std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0))
+        .count();
+    (cached, total)
+}
+
+fn asset_cache_counts(
+    detail: &crate::core::minecraft::VersionDetail,
+    data_dir: &std::path::Path,
+) -> (bool, usize, usize) {
+    let Some(index) = detail.asset_index.as_ref() else {
+        return (true, 0, 0);
+    };
+    let index_path = data_dir.join("assets").join("indexes").join(format!("{}.json", index.id));
+    let Ok(bytes) = std::fs::read(index_path) else {
+        return (false, 0, 0);
+    };
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return (false, 0, 0);
+    };
+    let Some(objects) = value.get("objects").and_then(serde_json::Value::as_object) else {
+        return (false, 0, 0);
+    };
+    let total = objects.len();
+    let cached = objects
+        .values()
+        .filter_map(|object| {
+            Some((
+                object.get("hash")?.as_str()?,
+                object.get("size").and_then(serde_json::Value::as_u64),
+            ))
+        })
+        .filter(|(hash, _)| hash.len() >= 2 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .filter(|(hash, size)| {
+            let path = data_dir.join("assets").join("objects").join(&hash[..2]).join(hash);
+            std::fs::metadata(path).is_ok_and(|metadata| {
+                metadata.is_file() && size.map_or(true, |size| metadata.len() == size)
+            })
+        })
+        .count();
+    (true, cached, total)
+}
+
+fn loader_cache_counts(profile: &ProfileRow, data_dir: &std::path::Path) -> (bool, usize, usize) {
+    let loader = profile.loader.to_ascii_lowercase();
+    if loader == "vanilla" {
+        return (true, 0, 0);
+    }
+    let Some(version) = profile.loader_version.as_deref().map(str::trim).filter(|version| !version.is_empty()) else {
+        return (false, 0, 0);
+    };
+    let clean_mc = profile.clean_mc_version();
+    let libraries_dir = data_dir.join("libraries");
+
+    if matches!(loader.as_str(), "fabric" | "legacyfabric" | "babric" | "quilt") {
+        let (base, cache_dir) = match loader.as_str() {
+            "fabric" => ("https://meta.fabricmc.net/v2", ".luxmc-fabric"),
+            "legacyfabric" => ("https://meta.legacyfabric.net/v2", ".luxmc-fabric"),
+            "babric" => ("https://meta.babric.glass-launcher.net/v2", ".luxmc-fabric"),
+            "quilt" => ("https://meta.quiltmc.org/v3", ".luxmc-quilt"),
+            _ => unreachable!(),
+        };
+        let profile_url = format!("{base}/versions/loader/{clean_mc}/{version}/profile/json");
+        let key = format!("{:016x}.json", xxhash_rust::xxh3::xxh3_64(profile_url.as_bytes()));
+        let path = libraries_dir.join(cache_dir).join(key);
+        let Ok(bytes) = std::fs::read(path) else {
+            return (false, 0, 0);
+        };
+        return count_loader_libraries(&bytes, &libraries_dir);
+    }
+
+    if !matches!(loader.as_str(), "forge" | "neoforge") {
+        return (false, 0, 0);
+    }
+    let normalized_version = version
+        .strip_prefix("forge-")
+        .or_else(|| version.strip_prefix("neoforge-"))
+        .unwrap_or(version);
+    let versions_dir = data_dir.join("versions");
+    let Ok(entries) = std::fs::read_dir(&versions_dir) else {
+        return (false, 0, 0);
+    };
+    let expected_marker = if loader == "neoforge" { "neoforge" } else { "forge" };
+    let selected = entries.flatten().find_map(|entry| {
+        let id = entry.file_name().to_string_lossy().to_string();
+        if !id.to_ascii_lowercase().starts_with(&clean_mc.to_ascii_lowercase())
+            || !id.to_ascii_lowercase().contains(expected_marker)
+            || !id.contains(normalized_version)
+        {
+            return None;
+        }
+        let json_path = entry.path().join(format!("{id}.json"));
+        std::fs::read(json_path).ok()
+    });
+    let Some(bytes) = selected else {
+        return (false, 0, 0);
+    };
+    let (profile_cached, cached, total) = count_loader_libraries(&bytes, &libraries_dir);
+    if !profile_cached {
+        return (false, 0, 0);
+    }
+
+    let installer_version = if loader == "forge" {
+        if normalized_version.starts_with(&clean_mc) {
+            normalized_version.to_owned()
+        } else {
+            format!("{clean_mc}-{normalized_version}")
+        }
+    } else if clean_mc == "1.20.1" {
+        if normalized_version.starts_with("1.20.1-") {
+            normalized_version.to_owned()
+        } else {
+            format!("1.20.1-{normalized_version}")
+        }
+    } else {
+        normalized_version.to_owned()
+    };
+    let (group, artifact) = if loader == "neoforge" && clean_mc == "1.20.1" {
+        ("net/neoforged/forge", "forge")
+    } else if loader == "neoforge" {
+        ("net/neoforged/neoforge", "neoforge")
+    } else {
+        ("net/minecraftforge/forge", "forge")
+    };
+    let installer = libraries_dir
+        .join(group)
+        .join(&installer_version)
+        .join(format!("{artifact}-{installer_version}-installer.jar"));
+    (installer.is_file(), cached, total)
+}
+
+fn count_loader_libraries(bytes: &[u8], libraries_dir: &std::path::Path) -> (bool, usize, usize) {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return (false, 0, 0);
+    };
+    if value.get("mainClass").and_then(serde_json::Value::as_str).is_none() {
+        return (false, 0, 0);
+    }
+    let Some(libraries) = value.get("libraries").and_then(serde_json::Value::as_array) else {
+        return (false, 0, 0);
+    };
+    let os = crate::core::launcher::platform_mojang_name(crate::core::launcher::current_platform());
+    let mut paths = std::collections::HashSet::new();
+    for library in libraries {
+        let Some(name) = library.get("name").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        if let Some(classifier) = library
+            .get("natives")
+            .and_then(|natives| natives.get(os))
+            .and_then(serde_json::Value::as_str)
+        {
+            let classifier = classifier.replace(
+                "${arch}",
+                if cfg!(target_arch = "x86") { "32" } else { "64" },
+            );
+            paths.insert(crate::core::launcher::lib_path_from_name(
+                &libraries_dir.to_path_buf(),
+                &format!("{name}:{classifier}"),
+            ));
+        } else if let Some(relative) = library
+            .get("downloads")
+            .and_then(|downloads| downloads.get("artifact"))
+            .and_then(|artifact| artifact.get("path"))
+            .and_then(serde_json::Value::as_str)
+        {
+            let relative_path = std::path::Path::new(relative);
+            if relative_path.components().all(|part| matches!(part, std::path::Component::Normal(_))) {
+                paths.insert(libraries_dir.join(relative_path));
+            }
+        } else {
+            paths.insert(crate::core::launcher::lib_path_from_name(
+                &libraries_dir.to_path_buf(),
+                name,
+            ));
+        }
+    }
+    let total = paths.len();
+    let cached = paths
+        .iter()
+        .filter(|path| std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0))
+        .count();
+    (total > 0, cached, total)
 }
 
 fn compute_dir_size(dir: &std::path::Path) -> u64 {
@@ -2360,7 +3761,7 @@ async fn index_pack_mods(profile: &ProfileRow) -> AppResult<()> {
                     async move {
                         let bytes = tokio::fs::read(meta_path).await.ok()?;
                         let info = serde_json::from_slice::<crate::core::mods::curseforge::CurseForgeFileInfo>(&bytes).ok()?;
-                        Some(crate::db::schema::mods::ModRow { profile_id, project_id:file.project_id.to_string(), version_id:file.file_id.to_string(), file_name:info.file_name, sha1:info.sha1.unwrap_or_default(), source:"curseforge".into(), installed_at:String::new() })
+                        Some(crate::db::schema::mods::ModRow { profile_id, project_id:file.project_id.to_string(), version_id:file.file_id.to_string(), file_name:info.file_name, sha1:info.sha1.unwrap_or_default(), source:"curseforge".into(), installed_at:String::new(), content_type:"mod".into(), world_name: None })
                     }
                 }).buffer_unordered(8).collect::<Vec<_>>().await;
                 rows_to_insert.extend(rows.into_iter().flatten());
@@ -2387,6 +3788,8 @@ async fn index_pack_mods(profile: &ProfileRow) -> AppResult<()> {
                             sha1: file.hashes.get("sha1").cloned().unwrap_or_default(),
                             source: "modrinth".into(),
                             installed_at: String::new(),
+                            content_type: "mod".into(),
+                            world_name: None,
                         });
                         break;
                     }
@@ -2755,14 +4158,12 @@ pub fn instance_import_mrpack_core<'a>(
     let profile_id = resumable_import_id(&file_path, &profile_name).await?;
     let resume_db = crate::db::shared_db().await?;
     if let Some(existing) = sqlx::query_as::<_,ProfileRow>("SELECT * FROM profiles WHERE id = ?").bind(&profile_id).fetch_optional(resume_db.pool()).await? { index_pack_mods(&existing).await?; return Ok(existing); }
-    let base_dir = directories::ProjectDirs::from("io", "github", "Luxmc").ok_or_else(|| {
-        crate::error::AppError::InvalidState("could not determine data dir".into())
-    })?;
-    let instance_dir = base_dir.data_dir().join("instances").join(&profile_id).join(".minecraft");
+    let data_dir = crate::core::download_root::data_root();
+    let instance_dir = data_dir.join("instances").join(&profile_id).join(".minecraft");
     let mods_dir = instance_dir.join("mods");
     tokio::fs::create_dir_all(&mods_dir).await?;
 
-    let storage_mods_dir = base_dir.data_dir().join("mods").join(&profile_id);
+    let storage_mods_dir = data_dir.join("mods").join(&profile_id);
     let _ = tokio::fs::create_dir_all(&storage_mods_dir).await;
 
     use crate::core::mods::pack_download as pack;
@@ -2811,7 +4212,7 @@ pub fn instance_import_mrpack_core<'a>(
         async move {
             let result = ensure_mrpack_file(http, root, &file, Some(&state.import_cancel)).await;
             let current = completed.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-            if let Some(app) = app.as_ref().filter(|_| current % 4 == 0 || current == total_mrpack_files) {
+            if let Some(app) = app.as_ref().filter(|_| current > 0) {
                 let _ = app.emit("modpack-progress", serde_json::json!({
                     "phase": "downloading", "current": current, "total": total_mrpack_files,
                     "percent": current * 100 / total_mrpack_files.max(1),
@@ -2868,8 +4269,7 @@ pub fn instance_import_mrpack_core<'a>(
     record_override_jars_cancellable(&instance_dir, &overridden, Some(state.import_cancel.clone())).await?;
     manifest.files.retain(|file| !overridden.contains(&file.path.replace('\\', "/")));
     pack::atomic_write(&instance_dir.join("modrinth.index.json"), &serde_json::to_vec_pretty(&manifest)?).await?;
-    let installed_mods_count = std::fs::read_dir(&mods_dir)?.filter_map(Result::ok)
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "jar")).count();
+    let installed_mods_count = count_enabled_mod_jars(&instance_dir);
     pack::cancelled(Some(&state.import_cancel))?;
 
     if let Some(ref a) = app {
@@ -3672,16 +5072,12 @@ pub async fn instance_world_delete(
     let game_dir = std::path::PathBuf::from(&row.game_dir);
     tokio::task::spawn_blocking(move || -> AppResult<()> {
         let world_path = game_dir.join("saves").join(folderName);
-        let canonical_world = world_path.canonicalize().map_err(|_| {
-            crate::error::AppError::NotFound("World folder not found".to_string())
-        })?;
-        let canonical_game_dir = game_dir.canonicalize().unwrap_or(game_dir);
-        if !canonical_world.starts_with(&canonical_game_dir) {
+        let Ok(canonical_world) = world_path.canonicalize() else { return Ok(()) };
+        let canonical_saves = world_path.parent().and_then(|parent| parent.canonicalize().ok()).unwrap_or_else(|| game_dir.join("saves"));
+        if !canonical_world.starts_with(&canonical_saves) || !canonical_world.is_dir() {
             return Err(crate::error::AppError::InvalidInput("Invalid world path".into()));
         }
-        if canonical_world.is_dir() {
-            std::fs::remove_dir_all(&canonical_world)?;
-        }
+        std::fs::remove_dir_all(&canonical_world)?;
         Ok(())
     })
     .await
@@ -4022,32 +5418,17 @@ pub async fn instance_mod_delete(
 
     let game_dir = row.game_dir.clone();
     let reconcile_profile_id = profileId.clone();
+    let alternate_dirs = alternate_content_dirs(&profileId);
+    let delete_file_name = fileName.clone();
     tokio::task::spawn_blocking(move || -> AppResult<()> {
-        let mod_path = std::path::PathBuf::from(&game_dir).join("mods").join(&fileName);
-        let canonical_mod = mod_path.canonicalize().map_err(|_| {
-            crate::error::AppError::NotFound("Mod file not found".to_string())
-        })?;
         let mods_dir = std::path::PathBuf::from(&game_dir).join("mods");
-        let canonical_mods_dir = mods_dir.canonicalize().unwrap_or(mods_dir);
-        if !canonical_mod.starts_with(&canonical_mods_dir) {
-            return Err(crate::error::AppError::InvalidInput("Invalid mod path".into()));
-        }
-        if canonical_mod.exists() {
-            std::fs::remove_file(&canonical_mod)?;
-        }
-
-        // Also remove from data_dir/mods/{profileId} if present
-        if let Some(base_dir) = directories::ProjectDirs::from("io", "github", "Luxmc") {
-            let alt_path = base_dir.data_dir().join("mods").join(&profileId).join(&fileName);
-            if alt_path.exists() {
-                let _ = std::fs::remove_file(alt_path);
-            }
-        }
+        remove_content_file(&mods_dir, &alternate_dirs, &delete_file_name)?;
         Ok(())
     })
     .await
     .map_err(|error| crate::error::AppError::Internal(error.to_string()))??;
 
+    crate::db::schema::mods::delete_by_file_name_and_type(&db, &profileId, &fileName, "mod").await?;
     crate::db::schema::mods::reconcile_profile(
         &db,
         &reconcile_profile_id,
@@ -4055,6 +5436,55 @@ pub async fn instance_mod_delete(
     )
     .await?;
     Ok(())
+}
+
+fn alternate_content_dirs(profile_id: &str) -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(base) = directories::ProjectDirs::from("io", "github", "Luxmc") {
+        dirs.push(base.data_dir().join("mods").join(profile_id));
+        dirs.push(base.data_local_dir().join("mods").join(profile_id));
+    }
+    dirs
+}
+
+fn remove_content_file(
+    primary_dir: &std::path::Path,
+    alternate_dirs: &[std::path::PathBuf],
+    file_name: &str,
+) -> AppResult<bool> {
+    if file_name.is_empty()
+        || file_name.contains("..")
+        || file_name.contains('/')
+        || file_name.contains('\\')
+    {
+        return Err(crate::error::AppError::InvalidInput("Invalid file name".into()));
+    }
+    let mut candidates = vec![
+        primary_dir.join(file_name),
+        primary_dir.join(format!("{file_name}.disabled")),
+    ];
+    let mut allowed_dirs = vec![primary_dir.to_path_buf()];
+    allowed_dirs.extend_from_slice(alternate_dirs);
+    for dir in alternate_dirs {
+        candidates.push(dir.join(file_name));
+        candidates.push(dir.join(format!("{file_name}.disabled")));
+    }
+    let mut removed = false;
+    for candidate in candidates {
+        let Ok(canonical) = candidate.canonicalize() else { continue };
+        if !canonical.is_file()
+            || !allowed_dirs.iter().any(|dir| {
+                dir.canonicalize()
+                    .map(|root| canonical.starts_with(root))
+                    .unwrap_or(false)
+            })
+        {
+            continue;
+        }
+        std::fs::remove_file(&canonical)?;
+        removed = true;
+    }
+    Ok(removed)
 }
 
 fn files_are_identical(first: &std::path::Path, second: &std::path::Path) -> AppResult<bool> {
@@ -4156,7 +5586,7 @@ pub async fn instance_mod_add(
                     "Já existe um arquivo chamado {file_name} com conteúdo diferente nesta instância."
                 )));
             }
-        } else {
+        } else if std::fs::hard_link(&src, &dest).is_err() {
             std::fs::copy(&src, &dest)?;
         }
         Ok(())
@@ -4324,31 +5754,33 @@ pub async fn instance_pack_delete(
         "datapacks" => "datapacks",
         _ => "resourcepacks",
     };
+    let content_type = match folder_name {
+        "shaderpacks" => "shader",
+        "datapacks" => "datapack",
+        _ => "resourcepack",
+    };
 
     if fileName.is_empty() || fileName.contains("..") || fileName.contains('/') || fileName.contains('\\') {
         return Err(crate::error::AppError::InvalidInput("Invalid file name".into()));
     }
 
     let pack_dir = if packType == "datapacks" { super::mods::datapack_directory(&row.game_dir, worldName.as_deref()).await? } else { std::path::PathBuf::from(&row.game_dir).join(folder_name) };
+    let alternate_dirs = if packType == "datapacks" {
+        Vec::new()
+    } else {
+        alternate_content_dirs(&profileId).into_iter().map(|dir| dir.join(folder_name)).collect()
+    };
+    let delete_file_name = fileName.clone();
     tokio::task::spawn_blocking(move || -> AppResult<()> {
-        let target_path = pack_dir.join(&fileName);
+        let target_path = pack_dir.join(&delete_file_name);
         crate::core::managed_skin::guard_change(&target_path)?;
-        let canonical = match target_path.canonicalize() {
-            Ok(canonical) => canonical,
-            Err(_) => return Ok(()),
-        };
-        let canonical_dir = pack_dir.canonicalize().unwrap_or(pack_dir);
-        if !canonical.starts_with(&canonical_dir) {
-            return Err(crate::error::AppError::InvalidInput("Invalid pack path".into()));
-        }
-        if canonical.is_file() {
-            std::fs::remove_file(&canonical)?;
-        }
+        remove_content_file(&pack_dir, &alternate_dirs, &delete_file_name)?;
         Ok(())
     })
     .await
     .map_err(|error| crate::error::AppError::Internal(error.to_string()))??;
 
+    crate::db::schema::mods::delete_by_file_name_and_type(&db, &profileId, &fileName, content_type).await?;
     Ok(())
 }
 

@@ -6,7 +6,7 @@ const fs=require('node:fs');
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  const dir='docs/visual/2026-10-03-shaders/'+Date.now();const errors=[];page.on('pageerror',e=>errors.push(String(e)));
  await page.addInitScript(()=>{localStorage.setItem('luxmc_lang','pt');localStorage.setItem('luxmc_cookie_consent','accepted')});
- await page.route('https://**/*',r=>new URL(r.request().url()).hostname === 'luxmc-r92.pages.dev' ? r.continue() : r.abort());
+ await page.route('https://**/*',r=>new URL(r.request().url()).hostname === 'luxmc-official-3.sldz.shop' ? r.continue() : r.abort());
  await page.goto(process.env.LUXMC_SITE_URL || 'http://127.0.0.1:4174/');
  const stage=page.locator('#worldStage');
  await page.waitForFunction(()=>document.querySelector('#worldStage').dataset.sceneActive==='true');

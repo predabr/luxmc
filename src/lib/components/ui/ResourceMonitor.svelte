@@ -8,25 +8,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		ts: number;
 	};
 
-	const MAX_READINGS = 60;
-	let readings = $state<Reading[]>(Array(MAX_READINGS).fill(null).map(() => ({ cpuPercent: 0, memMb: 0, ts: 0 })));
-	let idx = $state(0);
-
-	async function tick(pid: number | null) {
-		if (!pid) return;
-		try {
-			const sample = await sampleProcess(pid);
-			if (sample) {
-				readings[idx] = sample;
-				idx = (idx + 1) % MAX_READINGS;
-			}
-		} catch {}
-	}
-
-	async function sampleProcess(_pid: number): Promise<Reading | null> {
-		return null;
-	}
-
 	type Props = {
 		pid: number | null;
 		running: boolean;
@@ -34,20 +15,78 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	let { pid, running }: Props = $props();
 
+	const MAX_READINGS = 60;
+	const readings: Reading[] = Array.from({ length: MAX_READINGS }, () => ({ cpuPercent: 0, memMb: 0, ts: 0 }));
+	let idx = $state(0);
+	let sampledPid: number | null = null;
+
+	async function sampleProcess(_pid: number): Promise<Reading | null> {
+		return null;
+	}
+
 	$effect(() => {
 		if (!running || pid === null) return;
 		const currentPid = pid;
-		const handle = window.setInterval(() => tick(currentPid), 1000);
-		return () => clearInterval(handle);
+		if (sampledPid !== currentPid) {
+			sampledPid = currentPid;
+			for (const reading of readings) {
+				reading.cpuPercent = 0;
+				reading.memMb = 0;
+				reading.ts = 0;
+			}
+			idx = 0;
+		}
+		let active = true;
+		let inFlight = false;
+		let handle: ReturnType<typeof setInterval> | null = null;
+		const tick = async () => {
+			if (!active || inFlight || document.hidden) return;
+			inFlight = true;
+			try {
+				const sample = await sampleProcess(currentPid);
+				if (!active || !sample) return;
+				readings[idx] = sample;
+				idx = (idx + 1) % MAX_READINGS;
+			} catch {
+			} finally {
+				inFlight = false;
+			}
+		};
+		const start = () => {
+			if (handle !== null || document.hidden) return;
+			void tick();
+			handle = setInterval(() => void tick(), 2000);
+		};
+		const stop = () => {
+			if (handle !== null) clearInterval(handle);
+			handle = null;
+		};
+		const onVisibility = () => {
+			if (document.hidden) stop();
+			else start();
+		};
+		document.addEventListener("visibilitychange", onVisibility);
+		start();
+		return () => {
+			active = false;
+			stop();
+			document.removeEventListener("visibilitychange", onVisibility);
+		};
 	});
 
 	const current = $derived.by(() => {
-		const i = idx === 0 ? MAX_READINGS - 1 : idx - 1;
-		const r = readings[i];
-		return (r && r.ts > 0) ? r : null;
+		const reading = readings[idx === 0 ? MAX_READINGS - 1 : idx - 1];
+		return reading.ts > 0 ? reading : null;
 	});
 
-	const max = $derived(Math.max(1024, ...readings.filter(r => r.ts > 0).map((r) => r.memMb)));
+	const max = $derived.by(() => {
+		void idx;
+		let peak = 1024;
+		for (const reading of readings) {
+			if (reading.ts > 0 && reading.memMb > peak) peak = reading.memMb;
+		}
+		return peak;
+	});
 </script>
 
 <div

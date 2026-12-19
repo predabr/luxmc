@@ -1,6 +1,6 @@
 <script lang="ts">
     import { button as launcherButton } from "$lib/components/ui/button";
-	import { Search, Trash2, RefreshCw, X, Copy } from "lucide-svelte";
+	import { Search, Trash2, RefreshCw, X, Copy, Download } from "lucide-svelte";
 	import { onMount } from "svelte";
 	import { launchLogsList, launchLogsGet, launchLogsSearch, launchLogsClear, type LaunchLogSummary, type LaunchLogLine } from "$lib/api";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
@@ -32,6 +32,25 @@
 		try {
 			await navigator.clipboard.writeText(text);
 			toast("Log copiado para a área de transferência!", "success");
+		} catch (e) {
+			toast(String(e), "error");
+		}
+	}
+
+	async function exportSelectedLog() {
+		if (lines.length === 0) return;
+		const text = lines.map((l) => `[${l.ts.substring(11, 19)}] [${l.level}] ${l.message}`).join("\n");
+		try {
+			const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement("a");
+			a.href = url;
+			a.download = `luxmc-log-${selected?.id ?? "search"}.txt`;
+			document.body.appendChild(a);
+			a.click();
+			document.body.removeChild(a);
+			URL.revokeObjectURL(url);
+			toast("Log exportado!", "success");
 		} catch (e) {
 			toast(String(e), "error");
 		}
@@ -231,6 +250,15 @@
 							>
 								<Copy class="h-3 w-3" />
 								Copiar
+							</button>
+							<button
+								type="button"
+								class={launcherButton({ variant: "secondary", size: "sm", class: "h-6 gap-1 px-2 text-[10px]" })}
+								onclick={() => void exportSelectedLog()}
+								title="Exportar log para arquivo"
+							>
+								<Download class="h-3 w-3" />
+								Exportar
 							</button>
 						{/if}
 						{#if selected}

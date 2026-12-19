@@ -14,6 +14,16 @@ interface UpdateProgressPayload {
 	status: string;
 }
 
+export type UpdatePhase =
+	| "idle"
+	| "connecting"
+	| "downloading"
+	| "verifying"
+	| "installing"
+	| "restarting"
+	| "terminal"
+	| "error";
+
 let showModal = $state(false);
 let currentVersion = $state("");
 let currentRevision = $state(RELEASE_REVISION);
@@ -30,6 +40,7 @@ let transferredBytes = $state(0);
 let totalBytes = $state(0);
 let updateError = $state("");
 let terminalCommand = $state("");
+let updatePhase = $state<UpdatePhase>("idle");
 let environment = $state<UpdateEnvironment["mode"]>("manual");
 let verificationStatus = $state<"unchecked" | "checking" | "current" | "available" | "failed">("unchecked");
 let unlistenFn: (() => void) | null = null;
@@ -91,7 +102,12 @@ async function newestRelease(channel: "stable" | "beta"): Promise<ReleaseEntry |
 
 export const updaterStore = {
 	get showModal() { return showModal; },
-	set showModal(v: boolean) { showModal = v; },
+	set showModal(v: boolean) {
+		if (!v && !isUpdating && updatePhase !== "restarting") {
+			updatePhase = "idle";
+		}
+		showModal = v;
+	},
 	get currentVersion() { return currentVersion; },
     get currentRevision() { return currentRevision; },
     get latestRevision() { return latestRevision; },
@@ -109,6 +125,8 @@ export const updaterStore = {
 	get totalBytes() { return totalBytes; },
 	get updateError() { return updateError; },
 	get terminalCommand() { return terminalCommand; },
+	get updatePhase() { return updatePhase; },
+	get isRestarting() { return updatePhase === "restarting"; },
 	get environment() { return environment; },
 	get verificationStatus() { return verificationStatus; },
 	get lastChecked() { return lastChecked; },
@@ -178,6 +196,7 @@ export const updaterStore = {
 		}
 
 		isUpdating = true;
+		updatePhase = "connecting";
 		progressPercent = 0;
 		transferredBytes = 0;
 		totalBytes = 0;
@@ -191,17 +210,50 @@ export const updaterStore = {
 
 			unlistenFn = await listen<UpdateProgressPayload>("update-progress", (event) => {
 				progressPercent = Math.max(0, Math.min(100, event.payload.percent));
-				statusText = uiText(event.payload.percent >= 100 ? "updater.openingInstaller" : event.payload.status.toLowerCase().includes("conectando") ? "updater.connecting" : "updater.downloading");
 				transferredBytes = event.payload.transferred;
 				totalBytes = event.payload.total;
+				const rawStatus = (event.payload.status || "").trim();
+				const lower = rawStatus.toLowerCase();
+				if (lower.includes("conectando")) {
+					updatePhase = "connecting";
+				} else if (lower.includes("verificando")) {
+					updatePhase = "verifying";
+				} else if (lower.includes("reiniciando") || lower.includes("fechando")) {
+					updatePhase = "restarting";
+				} else if (
+					lower.includes("permissão") ||
+					lower.includes("instalador") ||
+					lower.includes("instalando") ||
+					lower.includes("aplicando") ||
+					lower.includes("preparando") ||
+					event.payload.percent >= 100
+				) {
+					updatePhase = "installing";
+				} else {
+					updatePhase = "downloading";
+				}
+				statusText = rawStatus || uiText(event.payload.percent >= 100 ? "updater.openingInstaller" : "updater.downloading");
 			});
 
 			const outcome = await appPerformUpdate(downloadUrl);
 			terminalCommand = outcome.terminalCommand || "";
-			if (outcome.action === "system-installer") statusText = uiText("ui.d9b071937870c80a");
-			if (outcome.action === "terminal") statusText = uiText("ui.09caa57f801ff845");
+			if (outcome.action === "restarting" || outcome.action === "downloaded") {
+				updatePhase = "restarting";
+				progressPercent = 100;
+				const lower = statusText.toLowerCase();
+				if (!lower.includes("reiniciando") && !lower.includes("fechando")) {
+					statusText = "Atualização aplicada. Reiniciando Luxmc…";
+				}
+			} else if (outcome.action === "terminal") {
+				updatePhase = "terminal";
+				statusText = "Execute o comando abaixo no terminal para concluir a atualização.";
+			} else if (outcome.action === "system-installer") {
+				updatePhase = "installing";
+				statusText = uiText("ui.d9b071937870c80a");
+			}
 		} catch (err: unknown) {
 			console.error(uiText("ui.2f6edfbee0516310"), err);
+			updatePhase = "error";
 			updateError = String(err);
 			statusText = uiText("ui.e9dc4ad6f1bce299");
 			toast(uiText("ui.c201c6ea1e026d7a"), "warning");

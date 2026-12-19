@@ -8,9 +8,35 @@ static INSTALL_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub async fn ensure(http: &reqwest::Client, data_dir: &Path, major: u32) -> AppResult<PathBuf> {
     let _guard = INSTALL_LOCK.lock().await;
+    const MAX_ATTEMPTS: u8 = 3;
+    for attempt in 1..=MAX_ATTEMPTS {
+        match install_once(http, data_dir, major).await {
+            Ok(path) => {
+                tracing::info!(major, path = %path.display(), "Runtime Java pronto");
+                return Ok(path);
+            }
+            Err(error) if attempt < MAX_ATTEMPTS => {
+                tracing::warn!(major, attempt, max_attempts = MAX_ATTEMPTS, %error, "Falha ao preparar runtime Java; repetindo");
+                tokio::time::sleep(std::time::Duration::from_millis(500 * u64::from(attempt))).await;
+            }
+            Err(error) => {
+                tracing::error!(major, attempts = MAX_ATTEMPTS, %error, "Falha final ao preparar runtime Java");
+                return Err(AppError::InvalidState(format!("Não foi possível instalar o Java {major} após {MAX_ATTEMPTS} tentativas. Confira a conexão e consulte o log do launcher: {error}")));
+            }
+        }
+    }
+    unreachable!()
+}
+
+async fn install_once(http: &reqwest::Client, data_dir: &Path, major: u32) -> AppResult<PathBuf> {
     let destination = data_dir.join("installer-java").join(major.to_string());
     let binary = destination.join("bin/java");
-    if binary.is_file() { return Ok(binary); }
+    if binary.is_file() && tokio::fs::metadata(&binary).await.is_ok_and(|metadata| metadata.len() > 0) {
+        match validate_runtime(&binary).await {
+            Ok(()) => return Ok(binary),
+            Err(error) => tracing::warn!(major, path = %binary.display(), %error, "Runtime Java existente falhou na validação; será reinstalado"),
+        }
+    }
     let arch = match std::env::consts::ARCH {
         "x86_64" => "x64", "aarch64" => "aarch64",
         _ => return Err(AppError::InvalidState("Arquitetura sem runtime de instalação gerenciado".into())),
@@ -62,7 +88,15 @@ pub async fn ensure(http: &reqwest::Client, data_dir: &Path, major: u32) -> AppR
         }).await.map_err(|e| AppError::Internal(e.to_string()))??;
         let mut roots = tokio::fs::read_dir(extraction).await?;
         while let Some(root) = roots.next_entry().await? {
-            if root.path().join("bin/java").is_file() {
+            let candidate = root.path().join("bin/java");
+            if candidate.is_file() {
+                validate_runtime(&candidate).await?;
+                match tokio::fs::symlink_metadata(&destination).await {
+                    Ok(metadata) if metadata.file_type().is_dir() => tokio::fs::remove_dir_all(&destination).await?,
+                    Ok(_) => tokio::fs::remove_file(&destination).await?,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.into()),
+                }
                 tokio::fs::rename(root.path(), &destination).await?;
                 return Ok(binary.clone());
             }
@@ -71,4 +105,20 @@ pub async fn ensure(http: &reqwest::Client, data_dir: &Path, major: u32) -> AppR
     }.await;
     let _ = tokio::fs::remove_dir_all(staging).await;
     result
+}
+
+async fn validate_runtime(binary: &Path) -> AppResult<()> {
+    let status = tokio::process::Command::new(binary)
+        .arg("-version")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .status()
+        .await
+        .map_err(|error| AppError::InvalidState(format!("Não foi possível executar {}: {error}", binary.display())))?;
+    if !status.success() {
+        return Err(AppError::InvalidState(format!("O executável {} falhou na verificação java -version ({status})", binary.display())));
+    }
+    Ok(())
 }

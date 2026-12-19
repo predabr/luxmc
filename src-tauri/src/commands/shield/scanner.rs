@@ -10,9 +10,9 @@ use std::sync::Mutex;
 const CACHE_MAX: usize = 8192;
 const PERSISTED_CACHE_MAX: usize = 4096;
 const MAX_JAR_BYTES: u64 = 8 * 1024 * 1024 * 1024;
-const MAX_CLASS_BYTES: u64 = 4 * 1024 * 1024;
-const MAX_SCAN_BYTES: u64 = 128 * 1024 * 1024;
-const MAX_ENTRIES: usize = 100_000;
+const MAX_CLASS_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_SCAN_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_ENTRIES: usize = 750_000;
 const BUFFER_BYTES: u64 = 16 * 1024 * 1024;
 static CLEAN_CACHE: Mutex<Option<HashMap<PathBuf, String>>> = Mutex::new(None);
 
@@ -196,10 +196,6 @@ fn file_stamp(meta: &std::fs::Metadata) -> Option<String> {
     Some(format!("{}:{}", meta.len(), mtime))
 }
 
-fn cache_entry_matches_stamp(entry: &str, stamp: &str) -> bool {
-    entry.strip_prefix(stamp).is_some_and(|rest| rest.starts_with(':'))
-}
-
 fn cache_entry_hash(entry: &str) -> &str {
     entry.rsplit(':').next().unwrap_or(entry)
 }
@@ -234,12 +230,6 @@ fn scan_file(
                 .get(&path_key)
                 .cloned()
         });
-    if let (Some(ref stamp_val), Some(ref entry)) = (&stamp, &previous_entry) {
-        if cache_entry_matches_stamp(entry, stamp_val) {
-            cache_update(path, Some(entry.clone()));
-            return Ok(Vec::new());
-        }
-    }
     let mut sha256 = Sha256::new();
     let mut sha1 = Sha1::new();
     let mut chunk = [0u8; 64 * 1024];
@@ -319,14 +309,14 @@ pub fn scan_mods_directory(mods_dir: &Path) -> ShieldScanResult {
         Ok(entries) => for entry in entries {
             let entry = match entry {
                 Ok(entry) => entry,
-                Err(error) => { threats.push(threat(mods_dir, "critical", "Verificação incompleta", error.to_string())); continue; }
+                Err(error) => { threats.push(threat(mods_dir, "warning", "Verificação incompleta", error.to_string())); continue; }
             };
             let path = entry.path();
             if !path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("jar")) { continue; }
             paths.push(path);
         },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
-        Err(error) => threats.push(threat(mods_dir, "critical", "Verificação incompleta", error.to_string())),
+        Err(error) => threats.push(threat(mods_dir, "warning", "Verificação incompleta", error.to_string())),
     }
     paths.sort();
     let persisted_path = persisted_cache_path(mods_dir);
@@ -347,7 +337,8 @@ pub fn scan_mods_directory(mods_dir: &Path) -> ShieldScanResult {
                     Err(error) => {
                         persisted_forget(&persisted, &persisted_dirty, path);
                         cache_update(path, None);
-                        vec![threat(path, "critical", "Verificação incompleta", error)]
+                        let sev = if error.contains("profundidade segura") { "critical" } else { "warning" };
+                        vec![threat(path, sev, "Verificação incompleta", error)]
                     }
                     });
                 }
@@ -356,7 +347,7 @@ pub fn scan_mods_directory(mods_dir: &Path) -> ShieldScanResult {
             for handle in handles {
                 match handle.join() {
                     Ok(findings) => threats.extend(findings),
-                    Err(_) => threats.push(threat(mods_dir, "critical", "Verificação incompleta", "Uma tarefa de verificação foi interrompida. Tente novamente.".into())),
+                    Err(_) => threats.push(threat(mods_dir, "warning", "Verificação incompleta", "Uma tarefa de verificação foi interrompida. Tente novamente.".into())),
                 }
             }
         });

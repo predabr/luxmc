@@ -33,6 +33,16 @@ describe("themeStore", () => {
     expect(themeStore.accent).toBe("gold");
   });
 
+  it("restores oled and system themes on init instead of falling back to dark", () => {
+    localStorage.setItem("luxmc_theme", "oled");
+    themeStore.init();
+    expect(themeStore.theme).toBe("oled");
+    localStorage.setItem("luxmc_theme", "system");
+    themeStore.init();
+    expect(themeStore.theme).toBe("system");
+    themeStore.setTheme("dark");
+  });
+
   it("can set valid theme", () => {
     themeStore.setTheme("light");
     expect(themeStore.theme).toBe("light");

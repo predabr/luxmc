@@ -3,30 +3,32 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
     import { button as launcherButton } from "$lib/components/ui/button";
     import { openUrl } from "@tauri-apps/plugin-opener";
     import { button } from "$lib/components/ui/button";
-	import { sanitizeHtml } from "$lib/utils/sanitizeHtml";
 	import { onMount, untrack } from "svelte";
 	import { page } from "$app/state";
 	import { deepLinks } from "$lib/stores/deepLinks.svelte";
 	import type { DeepLinkAction } from "$lib/utils/deepLink";
 	import {
 		Search, LayoutGrid, Grid2X2, Grip, Image, Loader2, AlertTriangle, Rows3, Square,
-		Check, ChevronLeft, ChevronRight, ChevronDown,
-		Sparkles, Package, ArrowUpRight, X, Heart, Info, SlidersHorizontal
+		Check, ChevronLeft, ChevronRight, ChevronDown, Server,
+		Sparkles, Package, ArrowUpRight, X, Heart, Info, SlidersHorizontal, MoreHorizontal, Star, History
 	} from "lucide-svelte";
 	import { toast } from "$lib/stores/toasts.svelte";
 	import { catalogCompatibility, matchesContentLoader } from "$lib/utils/catalogCompatibility";
+	import { itemHasExcludedTag, itemMatchesEnvironment, type CatalogEnvironment } from "$lib/utils/catalogFilters";
 	import { contentSourceLabel } from "$lib/utils/contentSource";
 	import { profiles } from "$lib/stores/profiles.svelte";
     import { settings } from '$lib/stores/settings.svelte';
 	import { modpackInstallation } from "$lib/stores/modpackInstallation.svelte";
+	import { modpackUpdates } from "$lib/stores/modpackUpdates.svelte";
+	import { downloadActivity, type DownloadKind } from "$lib/stores/downloadActivity.svelte";
 	import {
-		modsSearch, modsVersions, modsVersionHistory, modsInstall, modsList, modsProjectDetails, modsChangelog,
+		modsSearch, modsVersions, modsVersionHistory, modsInstall, modsList, modsProjectDetails, modsChangelog, modsCheckUpdates, modsUpdate,
 		modsDownloadToTemp, instanceImportMrpack, instanceImportModpack, instanceCancelImport,
 		curseforgeStatus,
-		type ModProjectDetails, type ModVersion, type ModSearchResultItem
+		type ModProjectDetails, type ModVersion, type ModSearchResultItem, type ModUpdateItem
 	} from "$lib/api";
 	import { listen } from "$lib/api/client";
-	import { marked } from "marked";
+	import { catalogCacheKey, onCatalogCacheUpdate } from "$lib/api/catalogCache";
 	import CatalogResults from "$lib/components/mods/CatalogResults.svelte";
 	import ModCard from "$lib/components/mods/ModCard.svelte";
 	import ModCardList from "$lib/components/mods/ModCardList.svelte";
@@ -34,6 +36,16 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	import ModDetailView from "$lib/components/mods/ModDetailView.svelte";
     import ModChangelog from '$lib/components/mods/ModChangelog.svelte';
 	import ModVersionPicker from "$lib/components/mods/ModVersionPicker.svelte";
+	import ServerCard from "$lib/components/mods/ServerCard.svelte";
+	import ServerFilters from "$lib/components/mods/ServerFilters.svelte";
+	import ServerPlayModal from "$lib/components/mods/ServerPlayModal.svelte";
+	import { catalogServersSearch, type PublicServer, type PublicServerSort, type PublicServerType } from "$lib/api/catalogServers";
+	import {
+		entryFromServer, loadServerLibrary, recordServerPlay, serverFromEntry, setServerFavorite, upsertLibraryEntry,
+		type ServerLibraryEntry, type ServerLibraryView
+	} from "$lib/components/mods/serverLibraryAdapter";
+	import { compatibleInstances, obviousInstance, type ServerPlayContext } from "$lib/components/mods/serverPlayChoice";
+	import { joinWorld } from "$lib/utils/directJoin";
 	import ModpackInstaller from "$lib/components/mods/ModpackInstaller.svelte";
 	import InstancePickerModal from "$lib/components/mods/InstancePickerModal.svelte";
 	import InstallGuideModal from "$lib/components/mods/InstallGuideModal.svelte";
@@ -43,10 +55,11 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte';
 	import { fade } from 'svelte/transition';
     import { pageMotion } from '$lib/actions/pageMotion';
+    import { catalogTypes } from "$lib/utils/catalogTypes";
+	import GlassSelect from "$lib/components/ui/GlassSelect.svelte";
 
 	let targetInstanceId = $state<string>(profiles.activeId ?? profiles.list[0]?.id ?? "default");
 	let catalogSearchInput = $state<HTMLInputElement | null>(null);
-	const activeTargetProfile = $derived(profiles.list.find((p) => p.id === targetInstanceId) ?? null);
 
 	onMount(() => {
 		function handleCatalogShortcut(event: KeyboardEvent) {
@@ -58,14 +71,34 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			catalogSearchInput.focus();
 		}
 		window.addEventListener("keydown", handleCatalogShortcut);
-		return () => window.removeEventListener("keydown", handleCatalogShortcut);
+		const refreshUpdates = () => {
+			if (!document.hidden && targetInstanceId && targetInstanceId !== "default") void refreshInstalledUpdates(targetInstanceId);
+			if (!document.hidden) void modpackUpdates.checkLibrary();
+		};
+		const updateTimer = window.setInterval(refreshUpdates, 300_000);
+		window.addEventListener("focus", refreshUpdates);
+		document.addEventListener("visibilitychange", refreshUpdates);
+		void modpackUpdates.checkLibrary();
+		return () => {
+			window.removeEventListener("keydown", handleCatalogShortcut);
+			window.removeEventListener("focus", refreshUpdates);
+			document.removeEventListener("visibilitychange", refreshUpdates);
+			window.clearInterval(updateTimer);
+		};
 	});
 
 	$effect(() => {
-		if ((!targetInstanceId || targetInstanceId === "default") && profiles.list.length > 0) {
-			targetInstanceId = profiles.activeId ?? profiles.list[0].id;
-		}
+		const active = profiles.activeId ?? profiles.list[0]?.id;
+		if (active && active !== untrack(() => targetInstanceId)) untrack(() => { targetInstanceId = active; });
 	});
+
+	function normalizedCatalogType(type = selectedType): string {
+		return type.toLowerCase().replace(/\s+/g, "");
+	}
+
+	function installedKey(profileId: string, item: { source: string; sourceId: string }, type = selectedType): string {
+		return `${profileId}:${normalizedCatalogType(type)}:${item.source}:${item.sourceId}`;
+	}
 
 	let showModpackInstallModal = $state(false);
 	let modpackToInstall = $state<ModSearchResultItem | null>(null);
@@ -84,7 +117,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 
 	let curseforgeActive = $state(true);
 	let searchQuery = $state("");
-	let selectedSource = $state<"all" | "modrinth" | "curseforge" | "ftb">("all");
+	let selectedSource = $state<"all" | "modrinth" | "curseforge" | "ftb" | "atlauncher" | "technic">("all");
 	let selectedType = $state("Modpack");
 	$effect(() => {
 		const next = catalogTypeState.value;
@@ -94,16 +127,69 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		const current = selectedType;
 		if (current !== untrack(() => catalogTypeState.value)) untrack(() => { setCatalogType(current); });
 	});
-    $effect(() => { if (selectedType === "World") untrack(() => { selectedSource = "curseforge"; }); if (selectedType !== "Modpack" && selectedSource === "ftb") untrack(() => { selectedSource = "all"; }); });
+    $effect(() => { if (selectedType !== "Modpack" && (selectedSource === "ftb" || selectedSource === "atlauncher" || selectedSource === "technic")) untrack(() => { selectedSource = "all"; }); });
 	let selectedLoader = $state<string | null>(null);
 	let selectedCategory = $state<string | null>(null);
 	let selectedVersion = $state("Qualquer Versão");
+	let selectedCompatibility = $state<"all" | "compatible">("all");
 	let selectedSort = $state<"downloads" | "relevance" | "updated" | "newest">("downloads");
+	const pageSize = $derived(settings.value.catalogPageSize || 36);
+	const isServers = $derived(selectedType === "Servers");
+	let serverSort = $state<PublicServerSort>("relevance");
+	let serverVersion = $state("");
+	let serverTypeFilter = $state<PublicServerType>("all");
+	let serverCategories = $state<string[]>([]);
+	let serverResults = $state<PublicServer[]>([]);
+	let serverTotal = $state(0);
+	let serverLoading = $state(false);
+	let serverError = $state<string | null>(null);
+	let serverPage = $state(1);
+	let serverHasSearched = $state(false);
+	let serverToPlay = $state<PublicServer | null>(null);
+	let pendingServerJoin = $state<{ projectId: string; address: string; server: PublicServer } | null>(null);
+	let serverLibraryView = $state<ServerLibraryView>("all");
+	let serverLibrary = $state<ServerLibraryEntry[]>([]);
+	let serverLibraryLoaded = $state(false);
+	const serverLibraryById = $derived(new Map(serverLibrary.map(entry => [entry.projectId, entry])));
+	const favoriteServers = $derived(serverLibrary.filter(entry => entry.favorite)
+		.sort((a, b) => a.name.localeCompare(b.name)));
+	const historyServers = $derived(serverLibrary.filter(entry => entry.lastPlayedAt)
+		.sort((a, b) => (b.lastPlayedAt ?? "").localeCompare(a.lastPlayedAt ?? "")));
+	const libraryServers = $derived.by(() => {
+		const source = serverLibraryView === "favorites" ? favoriteServers : historyServers;
+		const query = searchQuery.trim().toLowerCase();
+		return source.filter(entry =>
+			(!query || entry.name.toLowerCase().includes(query) || entry.address.toLowerCase().includes(query)) &&
+			(!serverVersion || entry.gameVersions.includes(serverVersion)) &&
+			(serverTypeFilter === "all" || (serverTypeFilter === "modded") === (entry.contentKind === "modpack")) &&
+			serverCategories.every(category => entry.categories.includes(category)));
+	});
+	const showServerSections = $derived(serverLibraryView === "all" && serverPage === 1 && !searchQuery.trim() &&
+		!serverVersion && serverTypeFilter === "all" && serverCategories.length === 0 &&
+		(historyServers.length > 0 || favoriteServers.length > 0));
+	async function refreshServerLibrary() {
+		try {
+			serverLibrary = await loadServerLibrary();
+		} catch {
+			serverLibrary = [];
+		} finally {
+			serverLibraryLoaded = true;
+		}
+	}
+	$effect(() => {
+		if (selectedType === "Servers" && !serverLibraryLoaded) void refreshServerLibrary();
+	});
+	const serverTotalPages = $derived(Math.max(1, Math.ceil(serverTotal / pageSize)));
+	const serverPageNumbers = $derived.by(() => {
+		const windowSize = Math.min(4, serverTotalPages);
+		const start = Math.max(1, Math.min(serverPage - 1, serverTotalPages - windowSize + 1));
+		return Array.from({ length: windowSize }, (_, index) => start + index);
+	});
 	$effect(() => {
 		const query = page.url.search;
 		untrack(() => {
 			const params = new URLSearchParams(query);
-			const contentTypes: Record<string, string> = { mod: "Mod", modpack: "Modpack", resourcepack: "Resource Pack", shader: "Shader", datapack: "Data Pack", world: "World" };
+			const contentTypes: Record<string, string> = { mod: "Mod", modpack: "Modpack", resourcepack: "Resource Pack", shader: "Shader", datapack: "Data Pack", world: "World", servers: "Servers" };
 			selectedType = contentTypes[params.get("type") ?? ""] ?? "Modpack";
 			searchQuery = params.get("search") ?? "";
 			const profile = profiles.list.find(profile => profile.id === params.get("instance"));
@@ -116,6 +202,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		});
 	});
 	let sortMenuOpen = $state(false);
+	let overflowMenuOpen = $state(false);
 	let viewMode = $state<"grid" | "compact" | "large" | "interactive">(settings.value.catalogViewMode ?? "grid");
 	let viewModeChanged = false;
 	$effect(() => {
@@ -128,7 +215,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		settings.patch({ catalogViewMode: mode });
 	}
 	type CatalogViewShape = "square" | "row";
-	let viewShape = $state<CatalogViewShape>(settings.value.catalogViewShape === "row" ? "row" : "square");
+	let viewShape = $state<CatalogViewShape>(settings.value.catalogViewShape === "square" ? "square" : "row");
 	let viewShapeChanged = false;
 	$effect(() => {
 		const savedShape = settings.value.catalogViewShape;
@@ -143,7 +230,11 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		viewShape = shape;
 		settings.patch({ catalogViewShape: shape });
 	}
-    let favoritesOnly = $state(false);
+	let favoritesOnly = $state(false);
+	let hideAlreadyInstalled = $state(false);
+	let selectedEnvironment = $state<CatalogEnvironment>("all");
+	let excludedLoaders = $state<string[]>([]);
+	let excludedCategories = $state<string[]>([]);
 	let interactiveOrder = $state<string[]>([]);
 	let draggedCatalogItemId = $state<string | null>(null);
 
@@ -161,21 +252,47 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		{ id: "newest", label: uiText("ui.ade822bf50f985e6") }
 	] as const;
 
-	const currentSortLabel = $derived(sortOptions.find(s => s.id === selectedSort)?.label ?? "Downloads");
-	const activeFilters = $derived([
+	const serverSortOptions = $derived([
+		{ id: "relevance", label: uiText("catalogServers.sort.relevance") },
+		{ id: "downloads", label: uiText("catalogServers.sort.downloads") },
+		{ id: "follows", label: uiText("catalogServers.sort.follows") },
+		{ id: "newest", label: uiText("catalogServers.sort.newest") },
+		{ id: "updated", label: uiText("catalogServers.sort.updated") }
+	] as const);
+	const currentSortLabel = $derived(isServers
+		? serverSortOptions.find(s => s.id === serverSort)?.label ?? uiText("catalogServers.sort.relevance")
+		: sortOptions.find(s => s.id === selectedSort)?.label ?? "Downloads");
+	const activeFilters = $derived(isServers ? [
+		...(serverLibraryView !== "all" ? [{ label: uiText(serverLibraryView === "favorites" ? "mods.favorites" : "catalogServers.library.history"), clear: () => serverLibraryView = "all" as const }] : []),
+		...(serverVersion ? [{ label: serverVersion, clear: () => serverVersion = "" }] : []),
+		...(serverTypeFilter !== "all" ? [{ label: uiText(serverTypeFilter === "vanilla" ? "catalogServers.vanilla" : "catalogServers.modded"), clear: () => serverTypeFilter = "all" as const }] : []),
+		...serverCategories.map(category => ({ label: uiText(`catalogServers.categories.${category}`), clear: () => serverCategories = serverCategories.filter(entry => entry !== category) }))
+	] : [
         ...(selectedSource !== "all" ? [{ label: contentSourceLabel(selectedSource), clear: () => selectedSource = "all" as const }] : []),
 		...(selectedVersion !== "Qualquer Versão" ? [{ label: selectedVersion, clear: () => selectedVersion = "Qualquer Versão" }] : []),
 		...(selectedLoader ? [{ label: selectedLoader, clear: () => selectedLoader = null }] : []),
-		...(selectedCategory ? [{ label: selectedCategory, clear: () => selectedCategory = null }] : [])
+		...(selectedCategory ? [{ label: selectedCategory, clear: () => selectedCategory = null }] : []),
+		...(selectedCompatibility === "compatible" ? [{ label: uiText("catalogFilters.compatible"), clear: () => selectedCompatibility = "all" as const }] : []),
+		...(hideAlreadyInstalled ? [{ label: uiText("catalogFilters.hideInstalled"), clear: () => hideAlreadyInstalled = false }] : []),
+		...(selectedEnvironment !== "all" ? [{ label: uiText(`catalogFilters.environment.${selectedEnvironment}`), clear: () => selectedEnvironment = "all" as const }] : []),
+		...excludedLoaders.map(name => ({ label: uiText("catalogFilters.excluded", { name }), clear: () => excludedLoaders = excludedLoaders.filter(entry => entry !== name) })),
+		...excludedCategories.map(name => ({ label: uiText("catalogFilters.excluded", { name }), clear: () => excludedCategories = excludedCategories.filter(entry => entry !== name) })),
+		...(favoritesOnly ? [{ label: uiText("mods.favorites"), clear: () => favoritesOnly = false }] : [])
 	]);
 
 	function resetFilters() {
 		searchQuery = "";
+		if (isServers) { serverVersion = ""; serverTypeFilter = "all"; serverCategories = []; serverLibraryView = "all"; return; }
 		selectedVersion = "Qualquer Versão";
 		selectedLoader = null;
 		selectedCategory = null;
 		selectedSource = "all";
+		selectedCompatibility = "all";
 		favoritesOnly = false;
+		hideAlreadyInstalled = false;
+		selectedEnvironment = "all";
+		excludedLoaders = [];
+		excludedCategories = [];
 	}
 
 	let results = $state<Array<ModSearchResultItem>>([]);
@@ -184,23 +301,124 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 	let filtersOpen = $state(false);
 	let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 	let currentPage = $state(1);
-	const pageSize = $derived(settings.value.catalogPageSize || 36);
+	let catalogPageSizeSelection = $state("36");
+	$effect(() => {
+		const value = String(settings.value.catalogPageSize || 36);
+		if (value !== untrack(() => catalogPageSizeSelection)) untrack(() => catalogPageSizeSelection = value);
+	});
+	function changeCatalogPageSize(value: string) {
+		const size = Number(value);
+		if (size !== 24 && size !== 36 && size !== 48) return;
+		settings.patch({ catalogPageSize: size });
+		currentPage = 1;
+	}
 	let installingIds = $state<Set<string>>(new Set());
 	let installedIds = $state<Set<string>>(new Set());
+	let installedUpdates = $state<ModUpdateItem[]>([]);
+	let updatingIds = $state<Set<string>>(new Set());
+	let updateCheckProfile = "";
+	let updateCheckAt = 0;
+	let updateCheckRequest: Promise<void> | null = null;
 	let hasSearched = $state(false);
+
+	async function refreshInstalledUpdates(profileId: string, force = false): Promise<void> {
+		if (!profileId || profileId === "default") { installedUpdates = []; updateCheckProfile = profileId; return; }
+		if (!force && updateCheckProfile === profileId && Date.now() - updateCheckAt < 300_000) return;
+		if (updateCheckRequest) {
+			await updateCheckRequest;
+			if (profileId !== targetInstanceId) return;
+			if (!force && updateCheckProfile === profileId && Date.now() - updateCheckAt < 300_000) return;
+		}
+		let request!: Promise<void>;
+		request = modsCheckUpdates(profileId)
+			.then((updates) => {
+				if (profileId === targetInstanceId) {
+					installedUpdates = updates;
+					updateCheckProfile = profileId;
+					updateCheckAt = Date.now();
+				}
+			})
+			.catch(() => {})
+			.finally(() => { if (updateCheckRequest === request) updateCheckRequest = null; });
+		updateCheckRequest = request;
+		return request;
+	}
+
+	$effect(() => {
+		const profileId = targetInstanceId;
+		if (profileId && profileId !== "default") void refreshInstalledUpdates(profileId);
+	});
+
+	function updateFor(item: ModSearchResultItem, contentType = selectedType): ModUpdateItem | undefined {
+		const normalizedType = contentType.toLowerCase().replace(/\s+|_/g, "");
+		return installedUpdates.find((update) => update.projectId === item.sourceId && update.source === item.source && update.contentType.toLowerCase().replace(/\s+|_/g, "") === normalizedType);
+	}
+
+	function modpackUpdateFor(item: ModSearchResultItem) {
+		if (selectedType !== "Modpack" || !targetInstanceId || targetInstanceId === "default") return undefined;
+		const info = modpackUpdates.forProfile(targetInstanceId)?.info;
+		return info?.projectId === item.sourceId && info.source === item.source ? info : undefined;
+	}
+
+	function itemIsInstalled(item: ModSearchResultItem): boolean {
+		return installedIds.has(installedKey(targetInstanceId, item)) || Boolean(modpackUpdateFor(item));
+	}
+
+	function itemHasUpdate(item: ModSearchResultItem): boolean {
+		return Boolean(updateFor(item) || (modpackUpdateFor(item)?.hasUpdate && modpackUpdateFor(item)?.versionId));
+	}
+
+	function itemIsUpdating(item: ModSearchResultItem): boolean {
+		return updatingIds.has(installedKey(targetInstanceId, item));
+	}
+
+	async function applyCatalogUpdate(item: ModSearchResultItem): Promise<void> {
+		const profileId = targetInstanceId;
+		const contentUpdate = updateFor(item);
+		if (!profileId || profileId === "default") return;
+		const key = installedKey(profileId, item);
+		if (updatingIds.has(key)) return;
+		updatingIds = new Set([...updatingIds, key]);
+		try {
+			if (selectedType === "Modpack") {
+				const info = modpackUpdateFor(item);
+				if (!info?.versionId || !info.projectId) throw new Error(uiText("contentInstall.updateUnavailable"));
+				await modpackUpdates.apply(profileId, info.versionId, info.source, info.projectId, info.latestVersion ?? info.versionId);
+				await modpackUpdates.check(profileId, true).catch(() => {});
+				return;
+			}
+			if (!contentUpdate) throw new Error(uiText("contentInstall.updateUnavailable"));
+			const kind = (contentUpdate.contentType === "resourcepack" ? "resourcepack" : contentUpdate.contentType) as DownloadKind;
+			downloadActivity.beginLocal(item.title, { kind, iconUrl: item.iconUrl || "" });
+			await modsUpdate(contentUpdate.projectId, contentUpdate.latestVersionId, profileId, contentUpdate.contentType, contentUpdate.worldName);
+			downloadActivity.completeInstall(item.title, `${contentUpdate.contentType}:${item.source}:${item.sourceId}`, item.iconUrl || "", kind);
+			installedUpdates = installedUpdates.filter((entry) => entry.projectId !== contentUpdate.projectId || entry.source !== contentUpdate.source || entry.contentType !== contentUpdate.contentType);
+			toast(uiText("contentInstall.updated", { instance: profiles.list.find((profile) => profile.id === profileId)?.name || profileId }), "success");
+			void profiles.refresh();
+		} catch (error) {
+			downloadActivity.finishLocal();
+			toast(String(error), "error");
+		} finally {
+			const next = new Set(updatingIds);
+			next.delete(key);
+			updatingIds = next;
+		}
+	}
 
 	$effect(() => {
 		const pid = targetInstanceId;
-		if (!pid || pid === "default") return;
+		const type = normalizedCatalogType();
+		if (!pid || pid === "default") { installedIds = new Set(); return; }
 		let cancelled = false;
+		installedIds = new Set();
 		void modsList(pid)
 			.then((installed) => {
-				if (cancelled) return;
-				const next = new Set(untrack(() => installedIds));
+				if (cancelled || pid !== untrack(() => targetInstanceId) || type !== untrack(() => normalizedCatalogType())) return;
+				const next = new Set<string>();
 				for (const m of installed) {
-					if (m.projectId && m.source) {
-						next.add(`${pid}:${m.source}:${m.projectId}`);
-					}
+					if (!m.projectId || !m.source) continue;
+					const contentType = (m.contentType || "mod").toLowerCase().replace(/\s+|_/g, "");
+					if (contentType === type) next.add(`${pid}:${type}:${m.source}:${m.projectId}`);
 				}
 				installedIds = next;
 			})
@@ -211,7 +429,16 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 	});
 
 	const favoriteItems = $derived(favorites.forType(selectedType));
-	const displayResults = $derived(favoritesOnly ? favoriteItems : results);
+	const displayResults = $derived.by(() => {
+		let items = favoritesOnly ? favoriteItems : results;
+		if (hideAlreadyInstalled) items = items.filter((item) => !itemIsInstalled(item));
+		if (selectedEnvironment !== "all") items = items.filter((item) => itemMatchesEnvironment(item, selectedEnvironment));
+		if (excludedLoaders.length || excludedCategories.length) items = items.filter((item) => !itemHasExcludedTag(item, [...excludedLoaders, ...excludedCategories]));
+		if (selectedCompatibility !== "compatible") return items;
+		const profile = profiles.list.find(entry => entry.id === targetInstanceId);
+		if (!profile) return items;
+		return items.filter(item => !catalogCompatibility(item, profile, selectedType, true));
+	});
 	const catalogItems = $derived.by(() => {
 		if (viewMode !== "interactive" || interactiveOrder.length === 0) return displayResults;
 		const itemsById = new Map(displayResults.map(item => [`${item.source}:${item.sourceId}`, item]));
@@ -290,17 +517,41 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 	let lightboxImage = $state<{ url: string; title?: string | null; description?: string | null } | null>(null);
 	let showInstallGuide = $state(false);
 
+	let markdownTools = $state<{
+		parse: (content: string) => string;
+		sanitize: (html: string) => string;
+	} | null>(null);
+	let markdownToolsPromise: Promise<void> | null = null;
+
+	function loadMarkdownTools(): Promise<void> {
+		markdownToolsPromise ??= Promise.all([import("marked"), import("$lib/utils/sanitizeHtml")])
+			.then(([markedModule, sanitizeModule]) => {
+				markdownTools = {
+					parse: (content) => markedModule.marked.parse(content, { breaks: true, gfm: true }) as string,
+					sanitize: sanitizeModule.sanitizeHtml
+				};
+			})
+			.catch(() => {
+				markdownToolsPromise = null;
+			});
+		return markdownToolsPromise;
+	}
+
 	function renderMarkdown(content: string): string {
 		if (!content) return "";
+		if (!markdownTools) return content;
 		try {
-			return marked.parse(content, { breaks: true, gfm: true }) as string;
+			return markdownTools.parse(content);
 		} catch {
 			return content;
 		}
 	}
 
 	function createYouTubeVideoCard(vid: string): string {
-		return uiText("ui.423dbb1457a25e45", {arg0: (vid), arg1: (vid), arg2: (vid), arg3: (vid)});
+		if (!YOUTUBE_ID_PATTERN.test(vid)) return "";
+		const preview = `https://img.youtube.com/vi/${vid}/hqdefault.jpg`;
+		const watchUrl = `https://www.youtube.com/watch?v=${vid}`;
+		return `<section class="lux-video-card"><div class="video-player-container lux-video-player" data-video-id="${vid}"><img src="${preview}" alt="${uiText("contentMedia.previewAlt")}" loading="lazy" decoding="async"><button type="button" class="btn-play-video lux-video-play" data-video-id="${vid}" aria-label="${uiText("contentMedia.playVideo")}"><span aria-hidden="true">▶</span><span>${uiText("contentMedia.playVideo")}</span></button></div><div class="lux-video-footer"><span>${uiText("contentMedia.demoVideo")}</span><a class="btn-browser-link" href="${watchUrl}" target="_blank" rel="noopener noreferrer">${uiText("contentMedia.watchInBrowser")}</a></div></section>`;
 	}
 
 	const YOUTUBE_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
@@ -322,7 +573,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			"allow",
 			"accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
 		);
-		iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation allow-popups");
+		iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation allow-popups allow-forms");
 		iframe.setAttribute("allowfullscreen", "");
 		container.replaceChildren(iframe);
 		return true;
@@ -330,6 +581,10 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 
 	function processDescription(body: string, isHtml: boolean): string {
 		if (!body) return "";
+		if (!markdownTools) {
+			void loadMarkdownTools();
+			return body.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+		}
 		let html = isHtml ? body : renderMarkdown(body);
 
 		html = html.replace(
@@ -357,17 +612,17 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			}
 		);
 
-		html = html.replace(/<iframe[^>]*src=["']([^"']+)["'][^>]*>[\s\S]*?<\/iframe>/gi, (_m, src) => uiText("ui.9a48920d166a8b5c", {arg0: (src)})
-		);
-
-		html = html.replace(/<video[^>]*src=["']([^"']+)["'][^>]*>[\s\S]*?<\/video>/gi, (_m, src) => uiText("ui.02ee3107a0e16bc0", {arg0: (src), arg1: (src)})
-		);
-		html = html.replace(/<video[^>]*>[\s\S]*?<source[^>]*src=["']([^"']+)["'][^>]*>[\s\S]*?<\/video>/gi, (_m, src) => uiText("ui.02ee3107a0e16bc0", {arg0: (src), arg1: (src)})
-		);
+		html = html.replace(/<iframe[^>]*src=["']([^"']+)["'][^>]*>[\s\S]*?<\/iframe>/gi, (_m, rawUrl) => {
+			let url: URL;
+			try { url = new URL(rawUrl, window.location.href); } catch { return ""; }
+			if (url.protocol !== "https:" && url.protocol !== "http:") return "";
+			const href = url.href.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+			return `<div class="lux-video-card lux-video-external"><p>${uiText("contentMedia.externalEmbed")}</p><a href="${href}" target="_blank" rel="noopener noreferrer">${uiText("contentMedia.openInBrowser")}</a></div>`;
+		});
 
 		html = html.replace(/<a\s+(?![^>]*\btarget=)([^>]+)>/gi, '<a target="_blank" rel="noopener noreferrer" $1>');
 
-		return sanitizeHtml(html);
+		return markdownTools.sanitize(html);
 	}
 
 	let searchToken = 0;
@@ -400,6 +655,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 	}
 
 	$effect(() => {
+		if (selectedType === "Servers") return;
 		searchQuery; selectedVersion; selectedType; selectedSource;
 		selectedLoader; selectedCategory; selectedSort; pageSize;
         const typing = previousQuery !== undefined && previousQuery !== searchQuery;
@@ -445,9 +701,169 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
         } catch (error) { toast(uiText("ui.67ea146a2d807fae", {arg0: (String(error))}), "error"); }
     }
 
+	let serverSearchToken = 0;
+	let serverDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+	let previousServerQuery: string | undefined;
+	async function doServerSearch(page = 1) {
+		const token = ++serverSearchToken;
+		const root = document.querySelector<HTMLElement>("[data-scroll-root]");
+		if (root) root.scrollTop = 0;
+		serverLoading = true; serverError = null; serverHasSearched = true; serverPage = page;
+		try {
+			const found = await catalogServersSearch({
+				query: searchQuery.trim(),
+				gameVersion: serverVersion || null,
+				serverType: serverTypeFilter,
+				categories: serverCategories,
+				limit: pageSize,
+				offset: (page - 1) * pageSize,
+				sortBy: serverSort
+			});
+			if (token !== serverSearchToken) return;
+			serverResults = found.items;
+			serverTotal = found.totalHits;
+		} catch (e) {
+			if (token !== serverSearchToken) return;
+			serverError = e instanceof Error ? e.message : String(e);
+			serverResults = []; serverTotal = 0;
+		} finally { if (token === serverSearchToken) serverLoading = false; }
+	}
+	function goToServerPage(page: number) {
+		if (page < 1 || page > serverTotalPages || serverLoading) return;
+		void doServerSearch(page);
+	}
+	$effect(() => {
+		if (selectedType !== "Servers") return;
+		searchQuery; serverVersion; serverTypeFilter; serverCategories; serverSort; pageSize; serverLibraryView;
+		if (serverLibraryView !== "all") { serverLoading = false; return; }
+		const typing = previousServerQuery !== undefined && previousServerQuery !== searchQuery;
+		previousServerQuery = searchQuery;
+		serverSearchToken++;
+		serverLoading = true;
+		if (serverDebounceTimer) clearTimeout(serverDebounceTimer);
+		serverDebounceTimer = setTimeout(() => void doServerSearch(1), typing ? 250 : 0);
+		return () => { serverSearchToken++; if (serverDebounceTimer) clearTimeout(serverDebounceTimer); };
+	});
+	function serverPlayContext(server: PublicServer): ServerPlayContext {
+		return {
+			activeId: profiles.activeId,
+			lastInstanceId: serverLibraryById.get(server.projectId)?.lastInstanceId ?? null,
+			modpackProjectByProfile: new Map(profiles.list.map(profile => [profile.id, modpackUpdates.forProfile(profile.id)?.info?.projectId ?? null]))
+		};
+	}
+	function handleServerPlay(server: PublicServer) {
+		const context = serverPlayContext(server);
+		const choice = obviousInstance(server, compatibleInstances(server, profiles.list, context), context);
+		if (choice) {
+			joinServer(server, choice.id);
+			return;
+		}
+		serverToPlay = server;
+	}
+	onMount(() =>
+		onCatalogCacheUpdate((update) => {
+			if (update.namespace === "mods-search") {
+				const ver = selectedVersion === "Qualquer Versão" ? "" : selectedVersion;
+				const expected = catalogCacheKey({
+					cmd: "mods_search",
+					query: searchQuery.trim(),
+					mcVersion: ver,
+					limit: pageSize,
+					offset: (currentPage - 1) * pageSize,
+					contentType: selectedType.toLowerCase().replace(/\s+/g, ""),
+					sortBy: selectedSort,
+					loader: selectedLoader ?? undefined,
+					category: selectedCategory ?? undefined,
+					source: selectedSource
+				});
+				if (update.key === expected && Array.isArray(update.value)) {
+					results = update.value as ModSearchResultItem[];
+					interactiveOrder = results.map(catalogItemId);
+				}
+			} else if (update.namespace === "catalog-servers") {
+				const expected = catalogCacheKey({
+					cmd: "catalog_servers_search",
+					query: searchQuery.trim(),
+					gameVersion: serverVersion || null,
+					serverType: serverTypeFilter && serverTypeFilter !== "all" ? serverTypeFilter : null,
+					categories: serverCategories,
+					limit: pageSize,
+					offset: (serverPage - 1) * pageSize,
+					sortBy: serverSort
+				});
+				if (update.key === expected && update.value && typeof update.value === "object") {
+					const found = update.value as { items: PublicServer[]; totalHits: number };
+					serverResults = found.items;
+					serverTotal = found.totalHits;
+				}
+			}
+		})
+	);
+
+	async function toggleServerFavorite(server: PublicServer) {
+		const previous = serverLibrary;
+		const current = serverLibraryById.get(server.projectId);
+		const favorite = !(current?.favorite ?? false);
+		serverLibrary = upsertLibraryEntry(serverLibrary, current
+			? { ...current, favorite }
+			: entryFromServer(server, { favorite }));
+		try {
+			serverLibrary = upsertLibraryEntry(serverLibrary, await setServerFavorite(server, favorite));
+		} catch (error) {
+			serverLibrary = previous;
+			toast(uiText("catalogServers.library.updateError", { error: String(error) }), "error");
+		}
+	}
+	async function joinServer(server: PublicServer, profileId: string) {
+		serverToPlay = null;
+		const profile = profiles.list.find(entry => entry.id === profileId);
+		try {
+			await joinWorld(server.address, undefined, profileId);
+			toast(uiText("catalogServers.library.joiningWith", { name: server.name, instance: profile?.name ?? "" }), "success");
+			try {
+				serverLibrary = upsertLibraryEntry(serverLibrary, await recordServerPlay(server, profileId));
+			} catch {
+				const current = serverLibraryById.get(server.projectId);
+				serverLibrary = upsertLibraryEntry(serverLibrary, current
+					? { ...current, lastPlayedAt: new Date().toISOString(), playCount: current.playCount + 1, lastInstanceId: profileId }
+					: entryFromServer(server, { lastPlayedAt: new Date().toISOString(), playCount: 1, lastInstanceId: profileId }));
+			}
+		} catch (error) {
+			toast(String(error), "error");
+		}
+	}
+	function installServerModpackAndPlay(server: PublicServer) {
+		if (!server.modpackProjectId) return;
+		pendingServerJoin = { projectId: server.modpackProjectId, address: server.address, server };
+		serverToPlay = null;
+		openModpackInstall({
+			sourceId: server.modpackProjectId,
+			source: "modrinth",
+			slug: server.slug,
+			title: server.modpackName ?? server.name,
+			description: server.summary,
+			downloads: server.downloads,
+			iconUrl: server.iconUrl,
+			bannerUrl: null,
+			author: server.author,
+			categories: server.categories,
+			versions: server.gameVersions
+		}, server.modpackVersionId ?? undefined);
+	}
+	$effect(() => {
+		const pending = pendingServerJoin;
+		const installation = modpackInstallation.state;
+		if (!pending || installation.busy || installation.item?.sourceId !== pending.projectId) return;
+		if (installation.error) { pendingServerJoin = null; return; }
+		if (!installation.profileId) return;
+		pendingServerJoin = null;
+		void joinServer(pending.server, installation.profileId);
+	});
+
 	let detailsToken = 0;
 	const detailCache = new Map<string, { detail: Awaited<ReturnType<typeof modsProjectDetails>>; versions: ModVersion[]; nextOffset: number | null; time: number }>();
 	async function openDetails(item: ModSearchResultItem) {
+		void loadMarkdownTools();
 		const token = ++detailsToken;
 		const key = `${item.source}:${item.sourceId}`;
 		const cached = detailCache.get(key);
@@ -507,9 +923,12 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		if (isItemModpack(item)) { openModpackInstall(item, versionId); return; }
 		if (profiles.list.length === 0) { toast(uiText("ui.f00ac39128b9de9d"), "error"); return; }
 		const compatible = profiles.list.filter(profile => !catalogCompatibility(item, profile, selectedType, false));
-		
+		const currentIsInstalled = installedIds.has(installedKey(targetInstanceId, item));
+		const alternate = compatible.find(profile => profile.id !== targetInstanceId);
 		itemToInstall = { item, versionId };
-		chosenInstanceId = compatible.find(profile => profile.id === targetInstanceId)?.id ?? compatible.find(profile => profile.id === profiles.activeId)?.id ?? compatible[0]?.id ?? "";
+		chosenInstanceId = currentIsInstalled && normalizedCatalogType() !== "datapack" && alternate
+			? alternate.id
+			: compatible.find(profile => profile.id === targetInstanceId)?.id ?? compatible.find(profile => profile.id === profiles.activeId)?.id ?? compatible[0]?.id ?? "";
 		showInstancePickerModal = true;
 	}
 
@@ -521,7 +940,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 
     function confirmModpackInstall() {
         if (!modpackToInstall) return;
-        void modpackInstallation.start(modpackToInstall, modpackInstanceName.trim() || modpackToInstall.title, modpackRamMb, selectedVersion, modpackVersionId, selectedLoader ?? undefined);
+        void modpackInstallation.start(modpackToInstall, modpackInstanceName.trim() || modpackToInstall.title, modpackRamMb, pendingServerJoin ? "Qualquer Versão" : selectedVersion, modpackVersionId, pendingServerJoin ? undefined : selectedLoader ?? undefined);
         showModpackInstallModal = false;
     }
     function cancelModpackInstall() { return modpackInstallation.cancel(); }
@@ -529,20 +948,22 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 	async function confirmInstanceInstall() {
 		if (!itemToInstall) return;
 		const { item, versionId } = itemToInstall;
+		const targetProfileId = chosenInstanceId;
 		showInstancePickerModal = false;
-		await executeInstallItem(item, chosenInstanceId, versionId);
+		targetInstanceId = targetProfileId;
+		await executeInstallItem(item, targetProfileId, versionId);
 		chosenWorldName = "";
 		itemToInstall = null;
 	}
 
 	async function executeInstallItem(item: ModSearchResultItem, profileId: string, versionId?: string) {
-		const id = `${item.source}:${item.sourceId}`;
 		const installType = selectedType;
 		const installWorld = chosenWorldName;
-		if (installingIds.has(id)) return;
-		installingIds = new Set([...installingIds, id]);
+		const pid = profileId || targetInstanceId || profiles.activeId || profiles.list[0]?.id || "default";
+		const key = installedKey(pid, item, installType);
+		if (installingIds.has(key)) return;
+		installingIds = new Set([...installingIds, key]);
 		try {
-			const pid = profileId || targetInstanceId || profiles.activeId || profiles.list[0]?.id || "default";
 			const prof = profiles.list.find(p => p.id === pid);
 			if (!prof) throw new Error(uiText("ui.57d70370f60875d9"));
 			const incompatibility = catalogCompatibility(item, prof, installType, false);
@@ -560,17 +981,21 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
             const vid = chosenVersion.id;
 
 			const ct = installType.toLowerCase().replace(/\s+/g, "");
+			const kind = (["mod", "resourcepack", "shader", "datapack", "world"].includes(ct) ? ct : "content") as DownloadKind;
+			downloadActivity.beginLocal(item.title, { kind, iconUrl: item.iconUrl || "" });
 			await modsInstall({ profileId: pid, projectId: item.sourceId, versionId: vid, source: item.source, contentType: ct, worldName: ct === "datapack" ? installWorld : undefined, iconUrl: item.iconUrl });
+			downloadActivity.completeInstall(item.title, `${ct}:${item.sourceId}`, item.iconUrl || "", kind);
 			if (pid && pid !== "default") { void profiles.refresh(); }
 			targetInstanceId = pid;
-			installedIds = new Set([...installedIds, `${pid}:${id}`]);
+			installedIds = new Set([...installedIds, installedKey(pid, item, installType)]);
 			const pn = profiles.list.find(p => p.id === pid)?.name;
 			const installedMessage = pn ? uiText("contentInstall.inInstance", {name: item.title, instance: pn}) : uiText("ui.8cb332040d3078ab", {arg0: item.title});
 			const activationKey = ({resourcepack: "contentInstall.resourcepack", shader: "contentInstall.shader", datapack: "contentInstall.datapack", world: "contentInstall.world"} as Record<string, string>)[ct];
 			toast(activationKey ? `${installedMessage} ${uiText(activationKey)}` : installedMessage, "success");
 		} catch (e) {
+			downloadActivity.finishLocal();
 			toast(uiText("ui.523804d745b0d9e4", {arg0: (item.title), arg1: (e instanceof Error ? e.message : String(e))}), "error");
-		} finally { const n = new Set(installingIds); n.delete(id); installingIds = n; }
+		} finally { const n = new Set(installingIds); n.delete(key); installingIds = n; }
 	}
 </script>
 
@@ -586,23 +1011,26 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			versions={modVersionsList}
 			{loadingDetails}
 			bind:activeTab={activeDetailTab}
-			isInstalling={installingIds.has(id)}
-			isInstalled={installedIds.has(`${targetInstanceId}:${id}`)}
+			isInstalling={installingIds.has(installedKey(targetInstanceId, selectedItem))}
+			isUpdating={itemIsUpdating(selectedItem)}
+			isInstalled={itemIsInstalled(selectedItem)}
+			updateAvailable={itemHasUpdate(selectedItem)}
 			contentType={selectedType}
 			onBack={closeDetails}
 			onInstall={() => (selectedItem && isItemModpack(selectedItem)) ? openModpackInstall(selectedItem) : promptInstall(selectedItem!)}
+			onUpdate={() => selectedItem && void applyCatalogUpdate(selectedItem)}
 			onOpenGuide={() => showInstallGuide = true}
 			onInstallVersion={(verId) => promptInstall(selectedItem!, verId)}
 			onToggleFavorite={() => selectedItem && favorites.toggle(selectedItem, selectedType)}
 		>
 			{#if loadingDetails}
-				<div class="bg-bg-elevated border border-fg/[0.06] rounded-3xl p-12 flex flex-col items-center justify-center gap-3">
+				<div class="bg-bg-elevated/95 border border-fg/[0.08] rounded-2xl p-12 flex flex-col items-center justify-center gap-3">
 					<Loader2 class="w-8 h-8 text-brand-500 animate-spin" />
-					<p class="text-xs text-fg/35 font-medium">{uiText("ui.271713677d349e0f")}</p>
+					<p class="text-xs text-fg-muted font-medium">{uiText("ui.271713677d349e0f")}</p>
 				</div>
 			{:else if modDetails}
 				{#if activeDetailTab === 'overview'}
-					<div class="bg-bg-elevated border border-fg/[0.06] rounded-3xl p-6 shadow-sm overflow-hidden">
+					<div class="bg-bg-elevated/95 border border-fg/[0.08] rounded-2xl p-6 shadow-sm overflow-hidden">
 						<!-- svelte-ignore a11y_click_events_have_key_events -->
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div
@@ -635,7 +1063,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 					</div>
 				{:else if activeDetailTab === 'gallery'}
 					{#if modDetails.gallery.length === 0}
-						<div class="bg-bg-elevated border border-fg/[0.06] rounded-3xl p-12 text-center text-fg/35 text-xs">
+						<div class="bg-bg-elevated/95 border border-fg/[0.08] rounded-2xl p-12 text-center text-fg-muted text-xs">
 							<p>{uiText("ui.eff657a1305cfb79")}</p>
 						</div>
 					{:else}
@@ -643,7 +1071,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 							{#each modDetails.gallery as img}
 								<!-- svelte-ignore a11y_click_events_have_key_events -->
 								<!-- svelte-ignore a11y_no_static_element_interactions -->
-								<div class="group relative bg-bg-elevated border border-fg/[0.06] rounded-2xl overflow-hidden cursor-pointer hover:border-brand-500/30 transition-[color,background-color,border-color,box-shadow,transform,opacity] shadow-sm" onclick={() => lightboxImage = img}>
+								<div class="group relative bg-bg-elevated/95 border border-fg/[0.08] rounded-2xl overflow-hidden cursor-pointer hover:border-brand-400/35 hover:-translate-y-0.5 transition-[border-color,transform] duration-150 shadow-sm" onclick={() => lightboxImage = img}>
 									<div class="h-44 w-full bg-bg-subtle overflow-hidden">
 										<img decoding="async"
 											src={img.url}
@@ -683,147 +1111,251 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		</ModDetailView>
 
 	{:else}
-        <header use:pageMotion={'catalog-header'} class="catalog-hero flex flex-wrap items-center justify-between gap-3" data-motion-surface>
-            <div><p class="page-eyebrow">Luxmc / Discover</p><h1 class="page-title mt-2">{uiText('catalogDesign.title')}</h1></div>
-            <div class="flex flex-wrap items-center gap-2">
-                {#if selectedType !== "Modpack" && profiles.list.length > 0}
-                    <div class="flex items-center gap-1.5 rounded-sm border border-fg/12 bg-bg-elevated/80 px-2.5 py-1.5 text-xs">
-                        <span class="text-[11px] font-semibold text-fg-muted">Instância:</span>
-                        <select
-                            bind:value={targetInstanceId}
-                            aria-label="Instância de destino"
-                            class="max-w-[180px] cursor-pointer truncate bg-transparent font-bold text-fg outline-none"
-                        >
-                            {#each profiles.list as p (p.id)}
-                                <option value={p.id} class="bg-bg-elevated text-fg">{p.name} ({p.mcVersion})</option>
-                            {/each}
-                        </select>
-                        {#if activeTargetProfile && (selectedVersion !== activeTargetProfile.mcVersion || (selectedType === "Mod" && activeTargetProfile.loader !== "vanilla" && selectedLoader !== activeTargetProfile.loader))}
-                            <button
-                                type="button"
-                                onclick={() => {
-                                    if (!activeTargetProfile) return;
-                                    selectedVersion = activeTargetProfile.mcVersion;
-                                    if (selectedType === "Mod" && activeTargetProfile.loader !== "vanilla") {
-                                        selectedLoader = activeTargetProfile.loader;
-                                    }
-                                    toast(`Filtros sincronizados com ${activeTargetProfile.name}`, "info");
-                                }}
-                                class="ml-1 cursor-pointer rounded-xs bg-brand-500/15 px-2 py-0.5 text-[10px] font-bold text-brand-300 transition-colors hover:bg-brand-500/25"
-                            >
-                                Filtrar {activeTargetProfile.mcVersion}
-                            </button>
-                        {/if}
-                    </div>
-                {/if}
-                <button type="button" class="catalog-library" aria-label={uiText('catalogDesign.openLibrary')} onclick={() => { void goto('/instances'); }}><Package class="h-4 w-4" /><span>{uiText('catalogDesign.library')} · {profiles.list.length}</span><ArrowUpRight class="h-4 w-4" /></button>
-            </div>
-        </header>
+		<header use:pageMotion={'catalog-header'} class="catalog-hero" data-motion-surface>
+			<nav class="catalog-type-tabs custom-scrollbar" aria-label={uiText("ui.659ee868fc163d0e")}>
+				{#each catalogTypes as type}
+					{@const selected = selectedType === type.id}
+					<button type="button" class="catalog-type" class:catalog-type--active={selected} aria-pressed={selected} onclick={() => { selectedType = type.id; favoritesOnly = false; excludedCategories = []; currentPage = 1; if (type.id !== "Mod" && type.id !== "Modpack") { selectedLoader = null; excludedLoaders = []; selectedCategory = null; } else if (selectedCategory) { const valid = type.id === "Mod" ? ["adventure","technology","magic","utility","optimization","worldgen","equipment","food","storage","transportation"] : ["Adventure","Challenging","Combat","Kitchen-Sink","Lightweight","Magic","Multiplayer","Optimization","Quests","Technology"]; selectedCategory = valid.find(entry => entry.toLowerCase() === selectedCategory!.toLowerCase()) ?? null; } }}>
+						<type.icon class="h-[18px] w-[18px] shrink-0" />
+						<span>{uiText(type.labelKey)}</span>
+					</button>
+				{/each}
+			</nav>
+			<a href="/instances" class="catalog-library" aria-label={uiText('catalogDesign.openLibrary')}><Package class="h-[18px] w-[18px]" /><span>{uiText('catalogDesign.library')} · {profiles.list.length}</span><ArrowUpRight class="h-[18px] w-[18px]" /></a>
+		</header>
         <div class="catalog-layout">
         <div class="catalog-content">
         <div class="catalog-main flex flex-col min-w-0" class:catalog-compact={viewMode === "compact" || settings.value.catalogCompactCards === true}>
-            <div class="catalog-search-row">
-            <div class="catalog-search relative w-full mb-4">
-				<Search class="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-fg/30 pointer-events-none" />
+            <div class="catalog-toolbar-row flex flex-wrap items-center gap-2 mb-3">
+            <div class="catalog-search relative min-w-44 flex-1">
+				<Search class="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-fg-subtle pointer-events-none" />
 				{#if loading}
 					<Loader2 class="catalog-search-spinner absolute right-11 top-1/2 -translate-y-1/2 w-4 h-4 animate-spin text-brand-400" />
 				{/if}
 				{#if searchQuery}
-					<button type="button" class="catalog-search-clear" aria-label="Limpar pesquisa" onclick={() => (searchQuery = '')}>
-						<X class="h-3.5 w-3.5" />
+					<button type="button" class="catalog-search-clear" aria-label={uiText("mods.clearSearch")} onclick={() => (searchQuery = '')}>
+						<X class="h-4 w-4" />
 					</button>
 				{/if}
-				<input bind:this={catalogSearchInput} type="search" aria-label={uiText("ui.659ee868fc163d0e")} bind:value={searchQuery} placeholder={uiText("ui.859c2b032a83e5c7", {arg0: (selectedType.toLowerCase())})}
-					class="w-full h-10 bg-fg/[0.07] border border-fg/[0.08] focus:border-brand-400/60 rounded-sm py-2.5 pl-11 pr-11 text-sm text-fg placeholder-fg/30 focus:outline-none transition-[color,background-color,border-color,box-shadow]" />
+				<input bind:this={catalogSearchInput} type="search" aria-label={uiText("ui.659ee868fc163d0e")} bind:value={searchQuery} placeholder={isServers ? uiText("catalogServers.searchPlaceholder") : uiText("ui.859c2b032a83e5c7", {arg0: (selectedType.toLowerCase())})}
+					class="h-11 w-full rounded-[10px] border border-border bg-bg-subtle py-2 pl-12 pr-12 text-[15px] text-fg placeholder:text-fg-subtle transition-[border-color,box-shadow] duration-150 focus:border-brand-500 focus:outline-none" />
 			</div>
+			<GlassSelect size="md" bind:value={catalogPageSizeSelection} label={uiText("settings.catalog.pageSize")} options={[{value:"24",label:"24"},{value:"36",label:"36"},{value:"48",label:"48"}]} onchange={changeCatalogPageSize} />
+			{#if !isServers || serverLibraryView === "all"}
+			<div class="relative">
+				<button type="button" class={button({ variant: "secondary", size: "xl", class: "px-5 text-sm" })} aria-haspopup="menu" aria-expanded={sortMenuOpen} onclick={() => { sortMenuOpen = !sortMenuOpen; overflowMenuOpen = false; }}>
+					<span>{currentSortLabel}</span>
+					<ChevronDown class="w-4 h-4 text-fg-subtle transition-transform duration-200 {sortMenuOpen ? 'rotate-180' : ''}" />
+				</button>
+				{#if sortMenuOpen}
+					<button type="button" aria-label={uiText("ui.7ff31408d36adf67")} class="fixed inset-0 z-20 border-0 bg-transparent outline-none" onclick={() => sortMenuOpen = false}></button>
+					<div class="lux-floating-menu catalog-dropdown absolute right-0 mt-2 w-60 rounded-xl border border-border bg-bg-elevated p-2 shadow-elevated z-30 space-y-0.5" role="menu">
+						{#each (isServers ? serverSortOptions : sortOptions) as opt}
+							{@const active = isServers ? serverSort === opt.id : selectedSort === opt.id}
+							<button type="button" role="menuitemradio" aria-checked={active} class="flex min-h-11 w-full cursor-pointer items-center justify-between rounded-lg px-3.5 py-2.5 text-left text-sm transition-[background-color,color,transform] duration-150 active:scale-[0.98] {active ? 'bg-brand-500/15 font-bold text-brand-300' : 'text-fg-muted hover:bg-fg/[0.06] hover:text-fg'}" onclick={() => { if (isServers) serverSort = opt.id as PublicServerSort; else selectedSort = opt.id as typeof selectedSort; sortMenuOpen = false; }}>
+								<span>{opt.label}</span>
+								{#if active}<Check class="w-4 h-4 text-brand-400" />{/if}
+							</button>
+						{/each}
+					</div>
+				{/if}
+			</div>
+			{/if}
+			{#if isServers && serverLibraryView === "all" && serverHasSearched && serverTotal > 0}
+				<div class="flex items-center gap-1.5" aria-label={uiText("ui.8f63f4d7594a823e")}>
+					<button type="button" aria-label={uiText("ui.9bcad734827a849a")} class={button({ variant: "secondary", size: "icon", class: "h-11 w-11" })} onclick={() => goToServerPage(serverPage - 1)} disabled={serverPage <= 1 || serverLoading}><ChevronLeft class="w-5 h-5" /></button>
+					<span class="min-w-10 text-center text-sm font-semibold text-fg">{serverPage} / {serverTotalPages}</span>
+					<button type="button" aria-label={uiText("ui.d537f9b442ea6fa2")} class={button({ variant: "secondary", size: "icon", class: "h-11 w-11" })} onclick={() => goToServerPage(serverPage + 1)} disabled={serverPage >= serverTotalPages || serverLoading}><ChevronRight class="w-5 h-5" /></button>
+				</div>
+			{:else if showPager && !favoritesOnly}
+				<div class="flex items-center gap-1.5" aria-label={uiText("ui.8f63f4d7594a823e")}>
+					<button type="button" aria-label={uiText("ui.9bcad734827a849a")} class={button({ variant: "secondary", size: "icon", class: "h-11 w-11" })} onclick={() => goToPage(currentPage - 1)} disabled={currentPage <= 1 || loading}><ChevronLeft class="w-5 h-5" /></button>
+					<span class="min-w-8 text-center text-sm font-semibold text-fg" title={totalEstimate}>{currentPage}</span>
+					<button type="button" aria-label={uiText("ui.d537f9b442ea6fa2")} class={button({ variant: "secondary", size: "icon", class: "h-11 w-11" })} onclick={() => goToPage(currentPage + 1)} disabled={currentPage >= totalPages || loading}><ChevronRight class="w-5 h-5" /></button>
+				</div>
+			{/if}
+			<button type="button" class="catalog-filter-toggle" aria-expanded={filtersOpen} aria-controls="catalog-filter-panel" onclick={() => (filtersOpen = !filtersOpen)}><SlidersHorizontal class="h-[18px] w-[18px]" />{uiText('ui.57ac13ce3d5bedff')}{#if activeFilters.length}<span>{activeFilters.length}</span>{/if}</button>
+			{#if !isServers}
+			<div class="relative">
+				<button type="button" class={button({ variant: favoritesOnly ? "primary" : "secondary", size: "icon", class: "h-11 w-11" })} aria-haspopup="menu" aria-expanded={overflowMenuOpen} aria-label={uiText("catalogDesign.views.label")} title={uiText("catalogDesign.views.label")} onclick={() => { overflowMenuOpen = !overflowMenuOpen; sortMenuOpen = false; }}>
+					<MoreHorizontal class="h-5 w-5" />
+				</button>
+				{#if overflowMenuOpen}
+					<button type="button" aria-label={uiText("ui.7ff31408d36adf67")} class="fixed inset-0 z-20 border-0 bg-transparent outline-none" onclick={() => overflowMenuOpen = false}></button>
+					<div class="lux-floating-menu catalog-dropdown absolute right-0 z-30 mt-2 w-64 space-y-3 rounded-lg border border-border bg-bg-elevated p-3 shadow-elevated" role="menu">
+						<button type="button" class="catalog-favorites-toggle w-full justify-start" aria-pressed={favoritesOnly} onclick={() => (favoritesOnly = !favoritesOnly)} title={uiText("mods.favorites")}>
+							<Heart class="h-4 w-4 {favoritesOnly ? 'filled-heart' : ''}" />
+							<span>{uiText("mods.favorites")}</span>
+							{#if favorites.items.length}<span class="fav-count">{favorites.forType(selectedType).length}</span>{/if}
+						</button>
+						<div>
+							<p class="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-fg-subtle">{uiText("catalogDesign.views.label")}</p>
+							<div class="catalog-view-modes" role="group" aria-label={uiText("catalogDesign.views.label")}>
+								<button type="button" class={button({ variant: viewMode === "compact" ? "primary" : "ghost", size: "icon" })} aria-pressed={viewMode === "compact"} onclick={() => selectViewMode("compact")} title={uiText("catalogDesign.views.compact")} aria-label={uiText("catalogDesign.views.compact")}><Grid2X2 class="w-3.5 h-3.5" /></button>
+								<button type="button" class={button({ variant: viewMode === "grid" ? "primary" : "ghost", size: "icon" })} aria-pressed={viewMode === "grid"} onclick={() => selectViewMode("grid")} title={uiText("catalogDesign.views.grid")} aria-label={uiText("catalogDesign.views.grid")}><LayoutGrid class="w-3.5 h-3.5" /></button>
+								<button type="button" class={button({ variant: viewMode === "large" ? "primary" : "ghost", size: "icon" })} aria-pressed={viewMode === "large"} onclick={() => selectViewMode("large")} title={uiText("catalogDesign.views.large")} aria-label={uiText("catalogDesign.views.large")}><Image class="w-3.5 h-3.5" /></button>
+								<button type="button" class={button({ variant: viewMode === "interactive" ? "primary" : "ghost", size: "icon" })} aria-pressed={viewMode === "interactive"} onclick={() => selectViewMode("interactive")} title={uiText("catalogDesign.views.interactive")} aria-label={uiText("catalogDesign.views.interactive")}><Grip class="w-3.5 h-3.5" /></button>
+							</div>
+						</div>
+						<div>
+							<p class="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-fg-subtle">{uiText("catalogDesign.views.shapeLabel")}</p>
+							<div class="catalog-view-shapes" role="group" aria-label={uiText("catalogDesign.views.shapeLabel")}>
+								<button type="button" class={button({ variant: viewShape === "row" ? "primary" : "ghost", size: "icon" })} aria-pressed={viewShape === "row"} onclick={() => selectViewShape("row")} title={uiText("catalogDesign.views.row")} aria-label={uiText("catalogDesign.views.row")}><Rows3 class="w-3.5 h-3.5" /></button>
+								<button type="button" class={button({ variant: viewShape === "square" ? "primary" : "ghost", size: "icon" })} aria-pressed={viewShape === "square"} onclick={() => selectViewShape("square")} title={uiText("catalogDesign.views.square")} aria-label={uiText("catalogDesign.views.square")}><Square class="w-3.5 h-3.5" /></button>
+							</div>
+						</div>
+					</div>
+				{/if}
+			</div>
+			{/if}
             </div>
-                <button type="button" class="catalog-filter-toggle" aria-expanded={filtersOpen} aria-controls="catalog-filter-panel" onclick={() => (filtersOpen = !filtersOpen)}><SlidersHorizontal class="h-4 w-4" />{uiText('ui.57ac13ce3d5bedff')}{#if activeFilters.length}<span>{activeFilters.length}</span>{/if}</button>
 			{#if activeFilters.length > 0 || searchQuery}
 				<div class="mb-4 flex flex-wrap items-center gap-2" aria-label={uiText("ui.505d23a2b73a2c49")}>
 					{#each activeFilters as filter}
-						<button type="button" class={button({ variant: "secondary", size: "sm" })} aria-label={uiText("ui.1333e427c3efc526", {arg0: (filter.label)})} onclick={filter.clear}>{filter.label} ×</button>
+						<button type="button" class={button({ variant: "secondary", size: "lg", class: "px-4 text-sm" })} aria-label={uiText("ui.1333e427c3efc526", {arg0: (filter.label)})} onclick={filter.clear}>{filter.label} ×</button>
 					{/each}
-					<button type="button" class={button({ variant: "ghost", size: "sm" })} onclick={resetFilters}>{uiText("ui.937f8ee080a9f405")}</button>
+					<button type="button" class={button({ variant: "ghost", size: "lg", class: "px-4 text-sm" })} onclick={resetFilters}>{uiText("ui.937f8ee080a9f405")}</button>
 				</div>
 			{/if}
 
-			<div class="catalog-toolbar flex flex-wrap items-center justify-between gap-3 mb-5">
-				<div class="flex items-center gap-2">
-					<span class="text-xs font-extrabold text-fg">{favoritesOnly ? 'Favoritos' : selectedType}</span>
-					<span class="text-xs text-fg/35 font-medium">({displayResults.length} {uiText("ui.a30d8d35304a5476")}</span>
-					{#if loading}
-						<span class="text-[10px] text-brand-500 font-mono font-medium flex items-center gap-1 ml-2">
-							<Loader2 class="w-3 h-3 animate-spin text-brand-500" /> {uiText("ui.5f0db2a236d0014f")}
-						</span>
-					{/if}
+			{#if searchError && !isServers}
+				<div class="flex items-center gap-3 bg-danger/10 border border-danger/25 rounded-lg p-4 mb-4">
+					<AlertTriangle class="w-5 h-5 text-danger shrink-0" />
+					<div>
+						<p class="text-xs font-bold text-danger">{uiText("ui.d134bad3ef637359")}</p>
+						<p class="text-[11px] text-danger/80 mt-0.5">{searchError}</p>
+					</div>
 				</div>
-				<div class="flex flex-wrap items-center justify-end gap-2.5">
-					<button type="button" class="catalog-favorites-toggle" aria-pressed={favoritesOnly} onclick={() => (favoritesOnly = !favoritesOnly)} title="Favoritos">
-						<Heart class="h-4 w-4 {favoritesOnly ? 'filled-heart' : ''}" />
-						<span>Favoritos</span>
-						{#if favorites.items.length}<span class="fav-count">{favorites.forType(selectedType).length}</span>{/if}
-					</button>
-					<div class="relative">
-						<button type="button" class={button({ variant: "secondary", size: "sm" })} onclick={() => sortMenuOpen = !sortMenuOpen}>
-							<span>{currentSortLabel}</span>
-							<ChevronDown class="w-3.5 h-3.5 text-fg/35 transition-transform duration-300 {sortMenuOpen ? 'rotate-180' : ''}" />
-						</button>
-						{#if sortMenuOpen}
-							<button type="button" aria-label={uiText("ui.7ff31408d36adf67")} class="fixed inset-0 z-20 border-0 bg-transparent outline-none" onclick={() => sortMenuOpen = false}></button>
-							<div class="absolute right-0 mt-1.5 w-52 bg-bg-elevated border border-fg/[0.06] rounded-xl shadow-2xl py-1 z-30 divide-y divide-white/5">
-								{#each sortOptions as opt}
-									<button type="button" class="w-full text-left px-3 py-2 text-xs transition-colors flex items-center justify-between cursor-pointer {selectedSort === opt.id ? 'bg-brand-500/20 text-brand-500 font-bold' : 'text-fg/70 hover:bg-fg/5 hover:text-fg'}" onclick={() => { selectedSort = opt.id; sortMenuOpen = false; }}>
-										<span>{opt.label}</span>
-										{#if selectedSort === opt.id}<Check class="w-3.5 h-3.5 text-brand-500" />{/if}
-									</button>
+			{/if}
+
+			{#if isServers}
+				{#key `servers-${serverPage}`}
+				<div in:fade={{ duration: 160 }}>
+					{#if serverLibraryView !== "all"}
+						<div class="mb-4 flex flex-wrap items-center gap-3">
+							<h2 class="flex items-center gap-2.5 text-lg font-bold tracking-tight text-fg">
+								{#if serverLibraryView === "favorites"}<Star class="h-5 w-5 fill-current text-brand-400" />{uiText("mods.favorites")}{:else}<History class="h-5 w-5 text-brand-400" />{uiText("catalogServers.library.history")}{/if}
+								<span class="server-section-count">{libraryServers.length}</span>
+							</h2>
+							<button type="button" class={button({ variant: "secondary", size: "lg", class: "ml-auto px-5 text-sm" })} onclick={() => serverLibraryView = "all"}>{uiText("catalogServers.library.explore")}</button>
+						</div>
+						{#if libraryServers.length === 0}
+							<div class="flex flex-1 items-center justify-center py-20">
+								<div class="flex flex-col items-center gap-3 text-center">
+									{#if serverLibraryView === "favorites"}<Star class="h-10 w-10 text-fg/20" />{:else}<History class="h-10 w-10 text-fg/20" />{/if}
+									<p class="text-sm font-medium text-fg-muted">{uiText(serverLibraryView === "favorites" ? "catalogServers.library.emptyFavorites" : "catalogServers.library.emptyHistory")}</p>
+									<p class="max-w-sm text-[13px] text-fg-subtle">{uiText(serverLibraryView === "favorites" ? "catalogServers.library.emptyFavoritesHint" : "catalogServers.library.emptyHistoryHint")}</p>
+									<button type="button" class={button({ variant: "primary", size: "lg", class: "mt-1 px-5 text-sm" })} onclick={() => serverLibraryView = "all"}>{uiText("catalogServers.library.explore")}</button>
+								</div>
+							</div>
+						{:else}
+							<div class="space-y-3 pb-8">
+								{#each libraryServers as entry, index (entry.projectId)}
+									<ServerCard server={serverFromEntry(entry)} {index} favorite={entry.favorite} lastPlayedAt={entry.lastPlayedAt} playCount={entry.playCount} onPlay={handleServerPlay} onToggleFavorite={(server) => void toggleServerFavorite(server)} />
 								{/each}
 							</div>
 						{/if}
-					</div>
-					<div class="catalog-view-modes" role="group" aria-label={uiText("catalogDesign.views.label")}>
-						<button type="button" class={button({ variant: viewMode === "compact" ? "primary" : "ghost", size: "icon" })} aria-pressed={viewMode === "compact"} onclick={() => selectViewMode("compact")} title={uiText("catalogDesign.views.compact")} aria-label={uiText("catalogDesign.views.compact")}><Grid2X2 class="w-3.5 h-3.5" /></button>
-						<button type="button" class={button({ variant: viewMode === "grid" ? "primary" : "ghost", size: "icon" })} aria-pressed={viewMode === "grid"} onclick={() => selectViewMode("grid")} title={uiText("catalogDesign.views.grid")} aria-label={uiText("catalogDesign.views.grid")}><LayoutGrid class="w-3.5 h-3.5" /></button>
-						<button type="button" class={button({ variant: viewMode === "large" ? "primary" : "ghost", size: "icon" })} aria-pressed={viewMode === "large"} onclick={() => selectViewMode("large")} title={uiText("catalogDesign.views.large")} aria-label={uiText("catalogDesign.views.large")}><Image class="w-3.5 h-3.5" /></button>
-						<button type="button" class={button({ variant: viewMode === "interactive" ? "primary" : "ghost", size: "icon" })} aria-pressed={viewMode === "interactive"} onclick={() => selectViewMode("interactive")} title={uiText("catalogDesign.views.interactive")} aria-label={uiText("catalogDesign.views.interactive")}><Grip class="w-3.5 h-3.5" /></button>
-					</div>
-					<div class="catalog-view-shapes" role="group" aria-label={uiText("catalogDesign.views.shapeLabel")}>
-						<button type="button" class={button({ variant: viewShape === "row" ? "primary" : "ghost", size: "icon" })} aria-pressed={viewShape === "row"} onclick={() => selectViewShape("row")} title={uiText("catalogDesign.views.row")} aria-label={uiText("catalogDesign.views.row")}><Rows3 class="w-3.5 h-3.5" /></button>
-						<button type="button" class={button({ variant: viewShape === "square" ? "primary" : "ghost", size: "icon" })} aria-pressed={viewShape === "square"} onclick={() => selectViewShape("square")} title={uiText("catalogDesign.views.square")} aria-label={uiText("catalogDesign.views.square")}><Square class="w-3.5 h-3.5" /></button>
-					</div>
+					{:else if serverError}
+						<div class="flex items-center gap-4 rounded-xl border border-danger/25 bg-danger/10 p-5">
+							<AlertTriangle class="h-6 w-6 shrink-0 text-danger" />
+							<div class="min-w-0 flex-1">
+								<p class="text-sm font-bold text-danger">{uiText("catalogServers.error")}</p>
+								<p class="mt-0.5 break-words text-[13px] text-danger/80">{serverError}</p>
+							</div>
+							<button type="button" class={button({ variant: "secondary", size: "lg", class: "px-5 text-sm" })} onclick={() => void doServerSearch(serverPage)}>{uiText("catalogServers.retry")}</button>
+						</div>
+					{:else if serverLoading && serverResults.length === 0}
+						<div role="status" aria-label={uiText("ui.268872b3efb06a70")} class="space-y-3">
+							{#each Array(5) as _}<div class="catalog-server-skeleton" aria-hidden="true"><div class="catalog-skeleton-art"></div><div class="flex-1 space-y-3 p-1"><div class="h-5 w-1/3 rounded-lg bg-fg/10"></div><div class="h-3.5 w-full rounded bg-fg/5"></div><div class="h-3.5 w-2/3 rounded bg-fg/5"></div></div></div>{/each}
+						</div>
+					{:else if serverResults.length === 0 && serverHasSearched}
+						<div class="flex flex-1 items-center justify-center py-20">
+							<div class="flex flex-col items-center gap-3 text-center">
+								<Server class="h-10 w-10 text-fg/20" />
+								<p class="text-sm font-medium text-fg-muted">{uiText("catalogServers.empty")}</p>
+								<p class="text-[13px] text-fg-subtle">{uiText("catalogServers.emptyHint")}</p>
+								<button type="button" class={button({ variant: "secondary", size: "lg", class: "mt-1 px-5 text-sm" })} onclick={resetFilters}>{uiText("ui.937f8ee080a9f405")}</button>
+							</div>
+						</div>
+					{:else}
+						{#if serverLoading}
+							<div class="catalog-loading-track" role="progressbar" aria-label={uiText("ui.268872b3efb06a70")} aria-valuetext={uiText("ui.5f0db2a236d0014f")}><span></span></div>
+						{/if}
+						{#if showServerSections}
+							{#if historyServers.length}
+								<h2 class="server-section-title"><History class="h-5 w-5 text-brand-400" />{uiText("catalogServers.library.continuePlaying")}</h2>
+								<div class="mb-7 space-y-3">
+									{#each historyServers.slice(0, 3) as entry, index (entry.projectId)}
+										<ServerCard server={serverFromEntry(entry)} {index} favorite={entry.favorite} lastPlayedAt={entry.lastPlayedAt} playCount={entry.playCount} onPlay={handleServerPlay} onToggleFavorite={(server) => void toggleServerFavorite(server)} />
+									{/each}
+								</div>
+							{/if}
+							{#if favoriteServers.length}
+								<div class="flex flex-wrap items-center gap-3">
+									<h2 class="server-section-title !mb-0"><Star class="h-5 w-5 fill-current text-brand-400" />{uiText("mods.favorites")}</h2>
+									{#if favoriteServers.length > 3}
+										<button type="button" class={button({ variant: "ghost", size: "lg", class: "ml-auto px-4 text-sm" })} onclick={() => serverLibraryView = "favorites"}>{uiText("catalogServers.library.viewAll")}</button>
+									{/if}
+								</div>
+								<div class="mb-7 mt-3.5 space-y-3">
+									{#each favoriteServers.slice(0, 3) as entry, index (entry.projectId)}
+										<ServerCard server={serverFromEntry(entry)} {index} favorite={entry.favorite} lastPlayedAt={entry.lastPlayedAt} playCount={entry.playCount} onPlay={handleServerPlay} onToggleFavorite={(server) => void toggleServerFavorite(server)} />
+									{/each}
+								</div>
+							{/if}
+							<h2 class="server-section-title"><Server class="h-5 w-5 text-brand-400" />{uiText("catalogServers.library.explore")}</h2>
+						{/if}
+						<div aria-busy={serverLoading} class="space-y-3 {serverLoading ? 'opacity-75 transition-opacity duration-150' : ''}">
+							{#each serverResults as server, index (server.projectId)}
+								<ServerCard {server} {index} favorite={serverLibraryById.get(server.projectId)?.favorite ?? false} lastPlayedAt={serverLibraryById.get(server.projectId)?.lastPlayedAt ?? null} playCount={serverLibraryById.get(server.projectId)?.playCount ?? 0} onPlay={handleServerPlay} onToggleFavorite={(entry) => void toggleServerFavorite(entry)} />
+							{/each}
+						</div>
+						{#if serverTotal > 0}
+							<div class="flex flex-wrap items-center justify-between gap-3 border-t border-fg/[0.08] pb-8 pt-5">
+								<div class="text-sm font-medium text-fg-muted">
+									{uiText("catalogServers.results", { from: (serverPage - 1) * pageSize + 1, to: (serverPage - 1) * pageSize + serverResults.length, total: serverTotal.toLocaleString(currentUiLocale()) })}
+								</div>
+								<div class="flex items-center gap-1.5">
+									<button type="button" aria-label={uiText("ui.9bcad734827a849a")} class={button({ variant: "secondary", size: "icon", class: "h-11 w-11" })} onclick={() => goToServerPage(serverPage - 1)} disabled={serverPage <= 1 || serverLoading}><ChevronLeft class="h-5 w-5" /></button>
+									{#if serverPageNumbers[0] > 1}
+										<button type="button" class="catalog-page-number" onclick={() => goToServerPage(1)}>1</button>
+										{#if serverPageNumbers[0] > 2}<span class="px-1 text-fg-subtle">...</span>{/if}
+									{/if}
+									{#each serverPageNumbers as pageNumber (pageNumber)}
+										<button type="button" class="catalog-page-number" class:catalog-page-number--active={serverPage === pageNumber} aria-current={serverPage === pageNumber ? "page" : undefined} onclick={() => goToServerPage(pageNumber)}>{pageNumber}</button>
+									{/each}
+									{#if serverPageNumbers[serverPageNumbers.length - 1] < serverTotalPages}
+										{#if serverPageNumbers[serverPageNumbers.length - 1] < serverTotalPages - 1}<span class="px-1 text-fg-subtle">...</span>{/if}
+										<button type="button" class="catalog-page-number" onclick={() => goToServerPage(serverTotalPages)}>{serverTotalPages}</button>
+									{/if}
+									<button type="button" aria-label={uiText("ui.d537f9b442ea6fa2")} class={button({ variant: "secondary", size: "icon", class: "h-11 w-11" })} onclick={() => goToServerPage(serverPage + 1)} disabled={serverPage >= serverTotalPages || serverLoading}><ChevronRight class="h-5 w-5" /></button>
+								</div>
+							</div>
+						{/if}
+					{/if}
 				</div>
-			</div>
-
-
-			{#if searchError}
-				<div class="flex items-center gap-3 bg-red-500/10 border border-red-500/20 rounded-2xl p-4 mb-4">
-					<AlertTriangle class="w-5 h-5 text-red-400 shrink-0" />
-					<div>
-						<p class="text-xs font-bold text-red-400">{uiText("ui.d134bad3ef637359")}</p>
-						<p class="text-[10px] text-red-300/60 mt-0.5">{searchError}</p>
-					</div>
-				</div>
-			{/if}
-
+				{/key}
+			{:else}
 			{#key selectedType + (favoritesOnly ? ':favorites' : '')}
 			<div in:fade={{ duration: 160 }}>
 			{#if favoritesOnly && favoriteItems.length === 0}
 				<div class="flex-1 flex items-center justify-center py-20">
 					<div class="flex flex-col items-center gap-3">
 						<Heart class="w-8 h-8 text-fg/20" />
-						<p class="text-xs text-fg/35 font-medium">Nenhum favorito em {selectedType.toLowerCase()} ainda.</p>
-						<p class="text-[10px] text-fg/30">Toque no coração dos cartões para guardar aqui.</p>
-						<button type="button" class={button({ variant: "secondary", size: "sm" })} onclick={() => (favoritesOnly = false)}>Explorar {selectedType.toLowerCase()}</button>
+						<p class="text-xs text-fg/35 font-medium">{uiText("mods.noFavoritesInType", { type: selectedType.toLowerCase() })}</p>
+						<p class="text-[10px] text-fg/30">{uiText("mods.favoritesHint")}</p>
+						<button type="button" class={button({ variant: "secondary", size: "sm" })} onclick={() => (favoritesOnly = false)}>{uiText("mods.exploreType", { type: selectedType.toLowerCase() })}</button>
 					</div>
 				</div>
 			{:else if loading && results.length === 0}
                 <div role="status" aria-label={uiText('ui.268872b3efb06a70')} class="catalog-skeleton-grid" class:catalog-skeleton-compact={viewMode === "compact"} class:catalog-skeleton-large={viewMode === "large"} style:grid-template-columns={`repeat(${resultColumns}, minmax(0, 1fr))`}>
                     {#each Array(6) as _}<div class="catalog-skeleton" aria-hidden="true"><div class="catalog-skeleton-art"></div><div class="p-5 space-y-3"><div class="h-5 w-3/4 rounded-lg bg-fg/10"></div><div class="h-3 w-full rounded bg-fg/5"></div><div class="h-3 w-2/3 rounded bg-fg/5"></div></div></div>{/each}
                 </div>
-            {:else if results.length === 0 && hasSearched}
+			{:else if displayResults.length === 0 && hasSearched}
 				<div class="flex-1 flex items-center justify-center py-20">
 					<div class="flex flex-col items-center gap-3">
 						<Search class="w-8 h-8 text-fg/20" />
-						<p class="text-xs text-fg/35 font-medium">{uiText("ui.61c53e10c67742dc")}</p>
+						<p class="text-xs text-fg/35 font-medium">{selectedCompatibility === "compatible" && results.length > 0 ? uiText("catalogFilters.noCompatibleResults") : (selectedEnvironment !== "all" || excludedLoaders.length || excludedCategories.length) && results.length > 0 ? uiText("catalogFilters.noFilteredResults") : uiText("ui.61c53e10c67742dc")}</p>
 						<p class="text-[10px] text-fg/30">{uiText("ui.08061693739daef1")}</p>
 						<button type="button" class={button({ variant: "secondary", size: "sm" })} onclick={resetFilters}>{uiText("ui.937f8ee080a9f405")}</button>
 					</div>
@@ -832,19 +1364,22 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
                 {#if loading}
                     <div class="catalog-loading-track" role="progressbar" aria-label={uiText('ui.268872b3efb06a70')} aria-valuetext={uiText("ui.5f0db2a236d0014f")}><span></span></div>
                 {/if}
-                <div bind:clientWidth={resultsWidth} inert={loading} aria-busy={loading}>
-                    <CatalogResults items={catalogItems} columns={resultColumns} layout={viewShape === "row" ? "rows" : "grid"} rowHeight={viewMode === "compact" ? 400 : viewMode === "large" ? 520 : 480}>
+                <div bind:clientWidth={resultsWidth} aria-busy={loading} class={loading ? "opacity-75 transition-opacity duration-150" : ""}>
+                    <CatalogResults items={catalogItems} columns={resultColumns} layout={viewShape === "row" ? "rows" : "grid"} listRowHeight={144} rowHeight={viewMode === "compact" ? 400 : viewMode === "large" ? 520 : 480}>
                         {#snippet children(item)}
                             {@const id = `${item.source}:${item.sourceId}`}
                             {#if viewShape === "row"}
                                 <ModCardList
                                     {item}
-                                    isInstalling={installingIds.has(id)}
-                                    isInstalled={installedIds.has(`${targetInstanceId}:${id}`)}
+                                    isInstalling={installingIds.has(installedKey(targetInstanceId, item))}
+									isUpdating={itemIsUpdating(item)}
+									isInstalled={itemIsInstalled(item)}
+									updateAvailable={itemHasUpdate(item)}
                                     contentType={selectedType}
                                     cardSize={viewMode}
                                     onOpenDetails={openDetails}
                                     onInstall={promptInstall}
+									onUpdate={(entry) => void applyCatalogUpdate(entry)}
                                     interactive={viewMode === "interactive"}
                                     isDragging={draggedCatalogItemId === id}
                                     onCatalogDragStart={(event) => startCatalogItemDrag(event, id)}
@@ -856,13 +1391,16 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
                             {:else}
                                 <ModCard
                                     {item}
-                                    isInstalling={installingIds.has(id)}
-                                    isInstalled={installedIds.has(`${targetInstanceId}:${id}`)}
+                                    isInstalling={installingIds.has(installedKey(targetInstanceId, item))}
+									isUpdating={itemIsUpdating(item)}
+									isInstalled={itemIsInstalled(item)}
+									updateAvailable={itemHasUpdate(item)}
                                     contentType={selectedType}
 									presentation={viewShape}
 									cardSize={viewMode}
                                     onOpenDetails={openDetails}
                                     onInstall={promptInstall}
+									onUpdate={(entry) => void applyCatalogUpdate(entry)}
                                     interactive={viewMode === "interactive"}
                                     isDragging={draggedCatalogItemId === id}
                                     onCatalogDragStart={(event) => startCatalogItemDrag(event, id)}
@@ -878,10 +1416,11 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			{/if}
 			</div>
 			{/key}
+			{/if}
 
-			{#if showPager && !favoritesOnly}
-				<div class="flex items-center justify-between pt-3 pb-8 border-t border-fg/[0.06]">
-					<div class="text-xs text-fg/35 font-medium">
+			{#if showPager && !favoritesOnly && !isServers}
+				<div class="flex items-center justify-between pt-4 pb-8 border-t border-fg/[0.08]">
+					<div class="text-xs text-fg-muted font-medium">
 						{#if results.length > 0}
 							{uiText("ui.7c1679025ff67cf0")} <span class="text-fg font-bold">{(currentPage - 1) * pageSize + 1} - {(currentPage - 1) * pageSize + results.length}</span> {uiText("ui.959a45d44e6fcf58")} <span class="text-fg font-bold">{totalEstimate}</span>
 						{:else}
@@ -889,30 +1428,34 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 						{/if}
 					</div>
 					<div class="flex items-center gap-1 text-xs">
-						<button type="button" aria-label={uiText("ui.9bcad734827a849a")} class={button({ variant: "secondary", size: "icon" })} onclick={() => goToPage(currentPage - 1)} disabled={currentPage <= 1 || loading}><ChevronLeft class="w-4 h-4" /></button>
+						<button type="button" aria-label={uiText("ui.9bcad734827a849a")} class={button({ variant: "secondary", size: "icon", class: "h-11 w-11" })} onclick={() => goToPage(currentPage - 1)} disabled={currentPage <= 1 || loading}><ChevronLeft class="w-4 h-4" /></button>
 						{#if pageNumbers[0] > 1}
 							<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "" })} onclick={() => goToPage(1)}>1</button>
 							{#if pageNumbers[0] > 2}
-								<span class="px-1 text-fg/35">...</span>
+								<span class="px-1 text-fg-subtle">...</span>
 							{/if}
 						{/if}
 						{#each pageNumbers as p}
-							<button type="button" class="h-8 w-8 rounded-sm font-semibold transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {currentPage === p ? 'bg-bg-subtle text-fg border border-fg/[0.1] shadow-sm' : 'text-fg/60 hover:text-fg hover:bg-fg/5'}" onclick={() => goToPage(p)}>{p}</button>
+							<button type="button" class="catalog-page-number" class:catalog-page-number--active={currentPage === p} onclick={() => goToPage(p)}>{p}</button>
 						{/each}
 						{#if pageNumbers[pageNumbers.length - 1] < totalPages}
 							{#if pageNumbers[pageNumbers.length - 1] < totalPages - 1}
-								<span class="px-1 text-fg/35">...</span>
+								<span class="px-1 text-fg-subtle">...</span>
 							{/if}
-							<button type="button" class="h-8 w-8 rounded-sm font-semibold transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer {currentPage === totalPages ? 'bg-bg-subtle text-fg border border-fg/[0.1] shadow-sm' : 'text-fg/60 hover:text-fg hover:bg-fg/5'}" onclick={() => goToPage(totalPages)}>{totalPages}</button>
+							<button type="button" class="catalog-page-number" class:catalog-page-number--active={currentPage === totalPages} onclick={() => goToPage(totalPages)}>{totalPages}</button>
 						{/if}
-						<button type="button" aria-label={uiText("ui.d537f9b442ea6fa2")} class={button({ variant: "secondary", size: "icon" })} onclick={() => goToPage(currentPage + 1)} disabled={currentPage >= totalPages || loading}><ChevronRight class="w-4 h-4" /></button>
+						<button type="button" aria-label={uiText("ui.d537f9b442ea6fa2")} class={button({ variant: "secondary", size: "icon", class: "h-11 w-11" })} onclick={() => goToPage(currentPage + 1)} disabled={currentPage >= totalPages || loading}><ChevronRight class="w-4 h-4" /></button>
 					</div>
 				</div>
 			{/if}
 		</div>
 		</div>
 		<aside class="catalog-rail" class:open={filtersOpen} aria-label={uiText('ui.57ac13ce3d5bedff')}>
-			<ModSearchBar bind:selectedType bind:selectedSource bind:selectedVersion bind:selectedLoader bind:selectedCategory />
+			{#if isServers}
+				<ServerFilters bind:selectedVersion={serverVersion} bind:serverType={serverTypeFilter} bind:selectedCategories={serverCategories} bind:libraryView={serverLibraryView} favoriteCount={favoriteServers.length} historyCount={historyServers.length} />
+			{:else}
+				<ModSearchBar bind:selectedType bind:selectedSource bind:selectedVersion bind:selectedLoader bind:selectedCategory bind:selectedCompatibility bind:hideAlreadyInstalled bind:selectedEnvironment bind:excludedLoaders bind:excludedCategories targetProfileId={targetInstanceId} />
+			{/if}
 		</aside>
 		</div>
 	{/if}
@@ -922,7 +1465,11 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 {/if}
 
 {#if showModpackInstallModal && modpackToInstall}
-	<ModpackInstaller modpack={modpackToInstall} bind:instanceName={modpackInstanceName} bind:ramMb={modpackRamMb} isInstalling={false} queueMode={isInstallingModpack} progressText={modpackProgressText} progressPercent={modpackProgressPercent} onConfirm={confirmModpackInstall} onCancel={cancelModpackInstall} cancelling={cancelRequested} onClose={() => { showModpackInstallModal = false; }} />
+	<ModpackInstaller modpack={modpackToInstall} bind:instanceName={modpackInstanceName} bind:ramMb={modpackRamMb} isInstalling={false} queueMode={isInstallingModpack} progressText={modpackProgressText} progressPercent={modpackProgressPercent} onConfirm={confirmModpackInstall} onCancel={cancelModpackInstall} cancelling={cancelRequested} onClose={() => { showModpackInstallModal = false; pendingServerJoin = null; }} />
+{/if}
+
+{#if serverToPlay}
+	<ServerPlayModal server={serverToPlay} favorite={serverLibraryById.get(serverToPlay.projectId)?.favorite ?? false} lastInstanceId={serverLibraryById.get(serverToPlay.projectId)?.lastInstanceId ?? null} onClose={() => serverToPlay = null} onJoin={(profileId) => serverToPlay && void joinServer(serverToPlay, profileId)} onInstallAndPlay={() => serverToPlay && installServerModpackAndPlay(serverToPlay)} onToggleFavorite={(server) => void toggleServerFavorite(server)} />
 {/if}
 
 {#if showInstancePickerModal && itemToInstall}
@@ -934,52 +1481,75 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 {/if}
 
 <style>
-    .catalog-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; min-width: 0; }
+    .catalog-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; min-width: 0; }
     .catalog-content { position: relative; min-width: 0; }
     .catalog-layout { position: relative; }
     .catalog-rail { min-width: 0; }
-    @media (min-width: 1101px) { .catalog-layout { grid-template-columns: minmax(0, 1fr) 300px; } }
+    @media (min-width: 1101px) { .catalog-layout { grid-template-columns: minmax(0, 1fr) 300px; }  .catalog-content { grid-column: 1; grid-row: 1; } .catalog-rail { grid-column: 2; grid-row: 1; position: sticky; top: 16px; max-height: calc(100dvh - 32px); overflow-y: auto; scrollbar-width: thin; } }
     @media (max-width: 1100px) {
         .catalog-rail { position: absolute; top: 10px; right: 0; z-index: 40; width: min(340px, calc(100vw - 48px)); display: none; border-radius: 18px; box-shadow: 0 24px 64px rgb(0 0 0 / .5); }
         .catalog-rail.open { display: block; }
     }
-    .catalog-main { margin-top: 22px; }
+    .catalog-main { margin-top: 0; }
     :global(.catalog-item-dragging) { opacity: .42; }
     .catalog-compact :global(.catalog-card:not(.catalog-list-card) .catalog-cover) { height:156px; }
     .catalog-compact :global(.catalog-card:not(.catalog-list-card) .catalog-logo) { top:128px; height:48px; width:48px; }
-    .catalog-search-clear { position: absolute; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 12px; border: 1px solid rgb(var(--border)); background: rgb(var(--fg) / .04); color: rgb(var(--fg-muted)); right: 12px; top: 50%; translate: 0 -50%; }
-    .catalog-filter-toggle { display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; margin: 2px 0 10px; padding: 8px 13px; border: 1px solid rgb(var(--border)); border-radius: 14px; background: rgb(var(--bg-elevated) / .9); color: rgb(var(--fg-muted)); font-size: 12px; font-weight: 650; transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease; }
-    .catalog-filter-toggle:hover { color: rgb(var(--fg)); border-color: rgb(var(--brand-400) / .4); box-shadow: 0 4px 14px rgb(0 0 0 / .18); }
-    .catalog-filter-toggle[aria-expanded="true"] { color: rgb(var(--brand-action)); border-color: rgb(var(--brand-400) / .45); background: rgb(var(--brand-500) / .1); }
+    .catalog-search-clear { position: absolute; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; border: 1px solid rgb(var(--border)); background: rgb(var(--bg-subtle)); color: rgb(var(--fg-muted)); right: 8px; top: 50%; translate: 0 -50%; transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease, transform 120ms ease; }
+    .catalog-search-clear:active { transform: scale(.94); }
+    .catalog-filter-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: 0; padding: 10px 18px; border: 1px solid rgb(var(--border)); border-radius: 10px; background: rgb(var(--bg-elevated)); color: rgb(var(--fg-muted)); font-size: 14px; font-weight: 650; transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease, transform 120ms ease; }
+    .catalog-filter-toggle:active { transform: scale(.97); }
+    .catalog-filter-toggle:hover { color: rgb(var(--fg)); border-color: rgb(var(--border-strong)); }
+    .catalog-filter-toggle[aria-expanded="true"] { color: rgb(var(--brand-action)); border-color: rgb(var(--brand-400) / .45); background: rgb(var(--brand-500) / .12); }
     .catalog-filter-toggle:focus-visible { outline: 2px solid rgb(var(--brand-action)); outline-offset: 2px; }
-    .catalog-filter-toggle span { padding: 1px 6px; border-radius: 8px; background: rgb(var(--brand-500) / .16); color: rgb(var(--brand-action)); font-size: 10px; font-weight: 700; }
+    .catalog-filter-toggle span { padding: 1px 7px; border-radius: 8px; background: rgb(var(--brand-500) / .16); color: rgb(var(--brand-action)); font-size: 11px; font-weight: 700; }
     @media (min-width: 1101px) { .catalog-filter-toggle { display: none; } }
-    .catalog-search-clear:hover { color: rgb(var(--fg)); border-color: rgb(var(--brand-400) / .4); }
+    .catalog-search-clear:hover { color: rgb(var(--fg)); border-color: rgb(var(--brand-400) / .4); background: rgb(var(--fg) / .09); }
     .catalog-search-clear:focus-visible { outline: 2px solid rgb(var(--brand-action)); outline-offset: 2px; }
     .catalog-search-spinner { pointer-events: none; }
-    .catalog-favorites-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 8px 13px; border: 1px solid rgb(var(--border)); border-radius: 14px; background: rgb(var(--bg-elevated) / .9); color: rgb(var(--fg-muted)); font-size: 12px; font-weight: 650; transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease; }
-    .catalog-favorites-toggle:hover { color: rgb(var(--fg)); border-color: rgb(var(--danger) / .4); }
-    .catalog-favorites-toggle[aria-pressed="true"] { color: rgb(var(--danger)); border-color: rgb(var(--danger) / .45); background: rgb(var(--danger) / .08); }
+    .catalog-favorites-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 10px 14px; border: 1px solid rgb(var(--border)); border-radius: 9px; background: rgb(var(--bg-subtle)); color: rgb(var(--fg-muted)); font-size: 14px; font-weight: 650; transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease, transform 120ms ease; }
+    .catalog-favorites-toggle:active { transform: scale(.98); }
+    .catalog-favorites-toggle:hover { color: rgb(var(--fg)); border-color: rgb(var(--border-strong)); }
+    .catalog-favorites-toggle[aria-pressed="true"] { color: rgb(var(--danger)); border-color: rgb(var(--danger) / .45); background: rgb(var(--danger) / .1); }
     .catalog-favorites-toggle:focus-visible { outline: 2px solid rgb(var(--brand-action)); outline-offset: 2px; }
-    .catalog-favorites-toggle .fav-count { padding: 1px 6px; border-radius: 8px; background: rgb(var(--fg) / .07); font-size: 10px; font-weight: 700; }
+    .catalog-favorites-toggle .fav-count { padding: 1px 6px; border-radius: 8px; background: rgb(var(--fg) / .08); font-size: 10px; font-weight: 700; }
     .catalog-favorites-toggle[aria-pressed="true"] :global(.filled-heart) { fill: rgb(var(--danger)); color: rgb(var(--danger)); }
-    .catalog-hero { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 22px; padding: 4px 0; }
+    .catalog-hero { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; padding: 0; }
     .catalog-hero :global(.page-title) { font-size: clamp(24px, 2.2vw, 32px); letter-spacing: -.045em; }
-    .catalog-library { display: flex; align-items: center; gap: 9px; padding: 12px 14px; border: 1px solid rgb(var(--border)); border-radius: 14px; color: rgb(var(--fg-muted)); font-size: 11px; background: rgb(var(--bg-elevated) / .9); }
-    .catalog-library:hover { color: rgb(var(--brand-action)); border-color: rgb(var(--brand-400) / .4); }
-    .catalog-search-row { display: flex; align-items: stretch; gap: 8px; margin-bottom: 12px; }
-    .catalog-search { flex: 1; min-width: 0; margin: 0; border-radius: 14px; }
-    .catalog-search:focus-within { box-shadow: 0 0 0 4px rgb(var(--brand-500) / .07); }
+    .catalog-type-tabs { display:inline-flex; align-items:center; gap:4px; max-width:100%; min-width:0; overflow-x:auto; padding:5px; border:1px solid rgb(var(--border)); border-radius:14px; background:rgb(var(--bg-subtle)); scrollbar-width:none; }
+    .catalog-type-tabs button { display:inline-flex; min-height:44px; flex:none; align-items:center; justify-content:center; gap:9px; padding:0 18px; border:1px solid transparent; border-radius:10px; color:rgb(var(--fg-muted)); font-size:14.5px; font-weight:600; white-space:nowrap; cursor:pointer; transition:background-color 180ms ease,color 180ms ease,border-color 180ms ease,transform 120ms ease; }
+    .catalog-type-tabs button:hover { color:rgb(var(--fg)); background:rgb(var(--fg) / .055); }
+    .catalog-type-tabs button:active { transform:scale(.97); }
+    .catalog-type-tabs button[aria-pressed="true"] { color:rgb(var(--brand-400)); background:rgb(var(--brand-700) / .32); border-color:rgb(var(--brand-500) / .35); }
+    .catalog-type--active { animation:catalog-tab-active 240ms cubic-bezier(.16,1,.3,1); }
+    @keyframes catalog-tab-active { from { opacity:.35; transform:scale(.96); } to { opacity:1; transform:scale(1); } }
+    .catalog-type-tabs :global(svg) { opacity:.9; }
+    .catalog-type-tabs button:focus-visible { outline:2px solid rgb(var(--brand-action)); outline-offset:1px; }
+    .catalog-dropdown { transform-origin:top right; animation:catalog-dropdown-in 180ms cubic-bezier(.16,1,.3,1); }
+    @keyframes catalog-dropdown-in { from { opacity:0; transform:translateY(-6px) scale(.98); } to { opacity:1; transform:translateY(0) scale(1); } }
+    .catalog-page-number { display:grid; place-items:center; min-width:44px; height:44px; padding:0 10px; border:1px solid transparent; border-radius:10px; color:rgb(var(--fg-muted)); font-size:14px; font-weight:600; cursor:pointer; transition:background-color 150ms ease,color 150ms ease,border-color 150ms ease,transform 120ms ease; }
+    .catalog-page-number:hover { color:rgb(var(--fg)); background:rgb(var(--fg) / .06); }
+    .catalog-page-number:active { transform:scale(.95); }
+    .catalog-page-number--active { color:rgb(var(--brand-300)); background:rgb(var(--brand-500) / .15); border-color:rgb(var(--brand-400) / .35); }
+    .server-section-title { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; font-size: 17px; font-weight: 700; letter-spacing: -.01em; color: rgb(var(--fg)); }
+    .server-section-count { padding: 2px 9px; border-radius: 999px; background: rgb(var(--brand-500) / .15); color: rgb(var(--brand-400)); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .catalog-server-skeleton { display:flex; gap:16px; align-items:flex-start; padding:18px; border:1px solid rgb(var(--border)); border-radius:14px; background:rgb(var(--bg-elevated)); }
+    .catalog-server-skeleton .catalog-skeleton-art { width:96px; height:96px; flex-shrink:0; border-radius:12px; }
+    .catalog-library { display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 12px 18px; border: 1px solid rgb(var(--border)); border-radius: 10px; color: rgb(var(--fg-muted)); font-size: 14px; font-weight: 600; background: rgb(var(--bg-elevated)); transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease, transform 120ms ease; }
+    .catalog-library:active { transform: scale(.97); }
+    .catalog-library:hover { color: rgb(var(--fg)); border-color: rgb(var(--border-strong)); background: rgb(var(--bg-elevated)); }
+    .catalog-toolbar-row { min-width: 0; }
+    .catalog-search { margin: 0; }
+    .catalog-search:focus-within { box-shadow: 0 0 0 3px rgb(var(--brand-500) / .08); }
     .catalog-library:focus-visible { outline: 2px solid rgb(var(--brand-action)); outline-offset: 3px; }
     
-    .catalog-toolbar { padding: 0 2px; }
-    .catalog-view-modes { display: flex; gap: 3px; padding: 3px; border: 1px solid rgb(var(--border)); border-radius: 14px; background: rgb(var(--bg-elevated) / .9); }
-    .catalog-view-shapes { display: flex; gap: 3px; padding: 3px; border: 1px solid rgb(var(--border)); border-radius: 14px; background: rgb(var(--bg-elevated) / .9); }
-    .catalog-view-modes :global(button) { border-radius: 10px; }
-    .catalog-view-shapes :global(button) { border-radius: 10px; }
+    .catalog-toolbar-row { padding: 0; }
+    .catalog-view-modes { display: flex; gap: 3px; padding: 3px; border: 1px solid rgb(var(--fg) / .08); border-radius: 8px; background: rgb(var(--bg-subtle)); }
+    .catalog-view-shapes { display: flex; gap: 3px; padding: 3px; border: 1px solid rgb(var(--fg) / .08); border-radius: 8px; background: rgb(var(--bg-subtle)); }
+    .catalog-view-modes :global(button) { border-radius: 6px; }
+    .catalog-view-shapes :global(button) { border-radius: 6px; }
     .catalog-skeleton-grid { display: grid; gap: 16px; }
-    .catalog-skeleton { height: 480px; border: 1px solid rgb(var(--border)); border-radius: 24px; overflow: hidden; background: rgb(var(--bg-elevated)); }
-    .catalog-skeleton-art { height: 224px; background: linear-gradient(120deg, rgb(var(--bg-subtle)), rgb(var(--brand-500) / .06), rgb(var(--bg-subtle))); }
+    .catalog-skeleton { height: 480px; border: 1px solid rgb(var(--border)); border-radius: 12px; overflow: hidden; background: rgb(var(--bg-elevated)); }
+    .catalog-skeleton-art { height: 224px; background: rgb(var(--bg-subtle)); }
     .catalog-skeleton-compact .catalog-skeleton { height: 384px; }
     .catalog-skeleton-compact .catalog-skeleton-art { height: 156px; }
     .catalog-skeleton-large .catalog-skeleton { height: 520px; }
@@ -987,13 +1557,21 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
     .catalog-loading-track { position: relative; height: 3px; margin: -7px 2px 14px; overflow: hidden; border-radius: 999px; background: rgb(var(--brand-500) / .14); }
     .catalog-loading-track span { position: absolute; inset: 0 auto 0 -35%; width: 35%; border-radius: inherit; background: rgb(var(--brand-action)); animation: catalog-loading-sweep 1.15s ease-in-out infinite; }
     @keyframes catalog-loading-sweep { to { transform: translateX(390%); } }
+    :global(html.has-custom-wallpaper) .catalog-type-tabs { background-color: rgb(var(--bg-subtle)) !important; backdrop-filter: none !important; }
     :global(html.has-custom-wallpaper) .catalog-view-modes,
     :global(html.has-custom-wallpaper) .catalog-view-shapes,
-    :global(html.has-custom-wallpaper) .catalog-favorites-toggle,
-    :global(html.has-custom-wallpaper) .catalog-search input { background-color: rgb(var(--bg-elevated) / var(--interface-opacity, .34)) !important; backdrop-filter: blur(12px); }
-    @media (prefers-reduced-motion: no-preference) { :global(html:not(.no-anim):not(.no-ui-motion)) .catalog-skeleton-art { animation: catalog-pulse 1.8s ease-in-out infinite alternate; } @keyframes catalog-pulse { from { opacity: .45; } to { opacity: 1; } } }
+    :global(html.has-custom-wallpaper) .catalog-favorites-toggle { background-color: rgb(var(--bg-subtle)) !important; backdrop-filter: none !important; }
+    :global(html.has-custom-wallpaper) .catalog-search input { background-color: rgb(var(--bg-subtle)) !important; backdrop-filter: none !important; }
+    :global(html.has-custom-wallpaper) .catalog-library { background-color: rgb(var(--bg-elevated)) !important; backdrop-filter: none !important; }
+    @media (max-width: 1100px) { .catalog-rail { border-radius: 12px; box-shadow: var(--shadow-elevated); } }
     @media (max-width: 760px) {
         .catalog-layout { gap: 14px; }
     }
-    @media (max-width: 420px) { .catalog-search-row { gap: 6px; } }
+    @media (max-width: 420px) { .catalog-toolbar-row { gap: 6px; } }
+    @media (max-width: 700px) { .catalog-hero { align-items:stretch; } .catalog-type-tabs { width:100%; } .catalog-library { min-height:48px; } }
+    @media (prefers-reduced-motion: reduce) {
+        .catalog-type--active, .catalog-dropdown { animation:none; }
+        .catalog-type-tabs button, .catalog-library, .catalog-filter-toggle, .catalog-favorites-toggle, .catalog-page-number, .catalog-search-clear { transition:none; }
+        .catalog-type-tabs button:active, .catalog-library:active, .catalog-filter-toggle:active, .catalog-favorites-toggle:active, .catalog-page-number:active { transform:none; }
+    }
 </style>

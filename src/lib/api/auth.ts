@@ -121,16 +121,26 @@ export async function authSaveAppearance(uuid: string, skinUrl: string, variant:
     return api.invoke("auth_save_appearance", { uuid, skinUrl, variant, capeUrl });
 }
 
-const textureRequests = new Map<string, Promise<string>>();
+const textureRequests = new Map<string, { at: number; promise: Promise<string> }>();
+export function invalidateTextureCache(urlSubstring?: string): void {
+	if (!urlSubstring) {
+		textureRequests.clear();
+		return;
+	}
+	const needle = urlSubstring.toLowerCase();
+	for (const key of textureRequests.keys()) {
+		if (key.toLowerCase().includes(needle)) textureRequests.delete(key);
+	}
+}
 export function authResolveTexture(url: string): Promise<string> {
     const existing = textureRequests.get(url);
-    if (existing) return existing;
-    if (textureRequests.size >= 8) textureRequests.delete(textureRequests.keys().next().value!);
+    if (existing && Date.now() - existing.at < 30000) return existing.promise;
+    if (textureRequests.size >= 16) textureRequests.delete(textureRequests.keys().next().value!);
     const request = api.invoke<string>("auth_resolve_texture", { url }).then(data => {
         if (!data?.startsWith("data:image/png;base64,")) throw new Error(uiText("ui.148b815ec3c7b49a"));
         return data;
     }).catch(error => { textureRequests.delete(url); throw error; });
-    textureRequests.set(url, request);
+    textureRequests.set(url, { at: Date.now(), promise: request });
     return request;
 }
 

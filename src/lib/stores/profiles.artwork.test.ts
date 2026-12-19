@@ -28,10 +28,10 @@ describe("profile artwork recovery", () => {
  it("recovers and persists an installed FO cover using its CurseForge reference", async () => {
   mocks.reference.mockResolvedValue({source:"curseforge",projectId:"396246",versionId:"test",name:"Fabulously Optimized"});
   profiles.list = [profile("fo-cover", "https://media.forgecdn.net/avatars/official-fo.png")];
-  await vi.waitFor(() => expect(profiles.list[0].banner).toBe("/modpack_fo.webp"));
-  expect(localStorage.getItem("luxmc_catalog_banner_fo-cover")).toBe("/modpack_fo.webp");
+  await vi.waitFor(() => expect(profiles.list[0].banner).toBe("https://cdn.modrinth.com/data/1KVo5zza/images/044a5b9cb85394be95656a1ebcfe135466420da9.png"));
+  expect(localStorage.getItem("luxmc_catalog_banner_fo-cover")).toBe("https://cdn.modrinth.com/data/1KVo5zza/images/044a5b9cb85394be95656a1ebcfe135466420da9.png");
   profiles.list = [profile("fo-cover", "https://media.forgecdn.net/avatars/official-fo.png")];
-  expect(profiles.list[0].banner).toBe("/modpack_fo.webp");
+  expect(profiles.list[0].banner).toBe("https://cdn.modrinth.com/data/1KVo5zza/images/044a5b9cb85394be95656a1ebcfe135466420da9.png");
  });
 
  it("preserves a custom cover chosen while recovery is pending", async () => {

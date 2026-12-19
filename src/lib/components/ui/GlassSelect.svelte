@@ -3,7 +3,7 @@
     import { onMount, tick } from "svelte";
     import { Portal } from 'bits-ui';
     import { ChevronDown, Check, type Icon } from "lucide-svelte";
-    let { value = $bindable(""), options, label, icon: IconComponent, disabled = false, onchange }: { value?: string; options: {value: string; label: string}[]; label: string; icon?: typeof Icon; disabled?: boolean; onchange?: (value:string)=>void } = $props();
+    let { value = $bindable(""), options, label, icon: IconComponent, disabled = false, size = "sm", onchange }: { value?: string; options: {value: string; label: string}[]; label: string; icon?: typeof Icon; disabled?: boolean; size?: "sm" | "md"; onchange?: (value:string)=>void } = $props();
     let open = $state(false);
     let root: HTMLDivElement;
     let button: HTMLButtonElement;
@@ -51,15 +51,15 @@
     });
 </script>
 <div class="relative min-w-24" bind:this={root}>
-    <button bind:this={button} type="button" {disabled} class={launcherButton({ variant: "secondary", size: "sm", class: "glass-select-trigger w-full justify-between text-left" })} aria-label={label} aria-haspopup="listbox" aria-expanded={open} onclick={() => open = !open} onkeydown={(event) => {
+    <button bind:this={button} type="button" {disabled} class={launcherButton({ variant: "secondary", size, class: "glass-select-trigger w-full justify-between text-left" })} aria-label={label} aria-haspopup="listbox" aria-expanded={open} onclick={() => open = !open} onkeydown={(event) => {
         if (event.key === "Escape") open = false;
         if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); const index = options.findIndex(option => option.value === value); const next = (index + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length; if (options[next]) choose(options[next].value); }
-    }}>{#if IconComponent}<IconComponent class="h-4 w-4 shrink-0 text-brand-400" />{/if}<span class="min-w-0 flex-1 truncate">{selected}</span><ChevronDown class="h-4 w-4 shrink-0 text-fg-muted" /></button>
+    }}>{#if IconComponent}<IconComponent class="h-4 w-4 shrink-0 text-brand-400" />{/if}<span class="min-w-0 flex-1 truncate">{selected}</span><ChevronDown class="h-[17px] w-[17px] shrink-0 text-fg-muted transition-transform duration-[180ms] ease-out motion-reduce:transition-none {open ? 'rotate-180' : ''}" /></button>
     <Portal to={portalTarget}>
-        <div bind:this={popup} popover={supportsPopover ? 'auto' : undefined} role="listbox" aria-label={label} tabindex="-1" style:display={!open ? 'none' : undefined} style:left={`${placement.left}px`} style:top={`${placement.top}px`} style:width={`${placement.width}px`} style:max-height={`${placement.height}px`} class="glass-select-popup fixed z-[1200] m-0 overflow-y-auto rounded-sm border border-fg/[0.08] bg-bg-elevated p-1 shadow-elevated custom-scrollbar" onkeydown={listKey} ontoggle={event => { if ((event as ToggleEvent).newState === 'closed') open = false; }}>
+        <div bind:this={popup} popover={supportsPopover ? 'auto' : undefined} role="listbox" aria-label={label} tabindex="-1" style:display={!open ? 'none' : undefined} style:left={`${placement.left}px`} style:top={`${placement.top}px`} style:width={`${placement.width}px`} style:max-height={`${placement.height}px`} class="glass-select-popup fixed z-[1200] m-0 overflow-y-auto rounded-xl border border-fg/[0.08] bg-bg-elevated p-1.5 shadow-elevated custom-scrollbar" onkeydown={listKey} ontoggle={event => { if ((event as ToggleEvent).newState === 'closed') open = false; }}>
             {#if open}
             {#each options as option}
-                <button type="button" role="option" {disabled} aria-selected={value === option.value} class={launcherButton({ variant: value === option.value ? "ghostBrand" : "ghost", size: "sm", class: "h-auto min-h-9 w-full justify-between py-2 text-left rounded-xs" })} onclick={() => choose(option.value)}><span class="min-w-0 break-words leading-5">{option.label}</span>{#if value === option.value}<Check class="h-4 w-4 shrink-0" />{/if}</button>
+                <button type="button" role="option" {disabled} aria-selected={value === option.value} class={launcherButton({ variant: value === option.value ? "ghostBrand" : "ghost", size: "sm", class: "h-auto min-h-10 w-full justify-between px-3.5 py-2 text-left text-[13px] rounded-lg" })} onclick={() => choose(option.value)}><span class="min-w-0 break-words leading-5">{option.label}</span>{#if value === option.value}<Check class="h-4 w-4 shrink-0" />{/if}</button>
             {/each}
             {/if}
         </div>
@@ -67,8 +67,9 @@
 </div>
 
 <style>
-    .glass-select-popup:popover-open { animation: select-reveal 130ms ease-out; }
-    @keyframes select-reveal { from { opacity:0; translate:0 -4px; } to { opacity:1; translate:0 0; } }
+    .glass-select-popup { transform-origin: top center; will-change: transform, opacity; }
+    .glass-select-popup:popover-open { animation: select-reveal 190ms cubic-bezier(0.16,1,0.3,1) both; }
+    @keyframes select-reveal { from { opacity:0; transform: translate3d(0,-4px,0) scale(0.99); } to { opacity:1; transform: translate3d(0,0,0) scale(1); } }
     :global(.no-ui-motion) .glass-select-popup,:global(.no-anim) .glass-select-popup { animation:none; }
     @media(prefers-reduced-motion:reduce) { :global(html:not(.force-ui-motion)) .glass-select-popup { animation:none; } }
 </style>

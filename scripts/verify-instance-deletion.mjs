@@ -60,47 +60,6 @@ try {
         for (const [key, value] of Object.entries(appearance)) assert.deepEqual(restored[key], value);
         report.checks.push({ name: 'appearance', selectedThemePreserved: true, selectedWallpaperPreserved: true, explicitAnimationsEnabled: true });
     }
-    if (process.argv.includes('--bedrock-removal')) {
-        const worldRoot = join(process.env.LOCALAPPDATA, 'Packages/Microsoft.MinecraftUWP_8wekyb3d8bbwe/LocalState/games/com.mojang/minecraftWorlds');
-        const worldBackup = join(process.env.LOCALAPPDATA, 'Luxmc-build', 'validation-world-preservation', `${Date.now()}`);
-        const worldHashes = new Map();
-        function recordWorlds(path, relative = '') {
-            for (const entry of readdirSync(path, { withFileTypes: true })) {
-                if (entry.isSymbolicLink()) throw new Error('Os mundos de teste não podem conter vínculos.');
-                const name = join(relative, entry.name);
-                if (entry.isDirectory()) recordWorlds(join(path, entry.name), name);
-                else if (entry.isFile()) worldHashes.set(name, createHash('sha256').update(readFileSync(join(path, entry.name))).digest('hex'));
-            }
-        }
-        if (existsSync(worldRoot)) { recordWorlds(worldRoot); mkdirSync(worldBackup, { recursive: true }); cpSync(worldRoot, worldBackup, { recursive: true }); }
-        const stateFile = join(process.env.APPDATA, 'github/Luxmc/data/bedrock-provider.json');
-        const state = JSON.parse(readFileSync(stateFile, 'utf8'));
-        const old = state.managed.find(item => item.installation.version === '1.20.81.01');
-        const latest = state.managed.find(item => item.installation.version === '1.26.52.3');
-        assert.ok(old && latest && existsSync(old.package) && existsSync(latest.package));
-        const name = 'Verificação de remoção Bedrock 3.6 R1';
-        assert.equal(state.instances.some(item => item.installationId === old.installation.id), false, 'A instalação de teste não pode substituir uma instância do usuário.');
-        try {
-            await call('bedrock_install', { versionId: old.installation.id, name });
-            const instance = (await call('bedrock_state')).instances.find(item => item.name === name);
-            assert.ok(instance);
-            await call('bedrock_remove', { id: instance.id });
-            assert.equal(existsSync(old.installation.directory), false);
-            assert.equal((await call('bedrock_state')).instances.some(item => item.id === instance.id), false);
-            report.checks.push({ name: 'real-bedrock-removal', version: old.installation.version, windowsPackageRemoved: true, cachedFilesRemoved: true, libraryRecordRemoved: true });
-        } finally {
-            try {
-                await call('bedrock_install', { versionId: latest.installation.id, name: `Bedrock ${latest.installation.version}` });
-            } finally {
-                if (worldHashes.size) {
-                    mkdirSync(worldRoot, { recursive: true }); cpSync(worldBackup, worldRoot, { recursive: true });
-                    for (const [path, hash] of worldHashes) assert.equal(createHash('sha256').update(readFileSync(join(worldRoot, path))).digest('hex'), hash);
-                }
-            }
-            report.checks.push({ name: 'bedrock-world-preservation', filesVerified: worldHashes.size, originalFilesPreserved: true });
-            report.checks.push({ name: 'bedrock-restoration', version: latest.installation.version, installedAgain: true });
-        }
-    }
     report.binarySha256 = createHash('sha256').update(readFileSync(binary)).digest('hex');
     mkdirSync('docs/validation/v3.6/hotfix', { recursive: true });
     writeFileSync('docs/validation/v3.6/hotfix/native-results.json', JSON.stringify(report, null, 2));

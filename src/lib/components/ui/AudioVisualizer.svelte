@@ -2,7 +2,8 @@
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { button as launcherButton } from "$lib/components/ui/button";
 	import { Play, Pause, RotateCcw } from "lucide-svelte";
-	import WaveSurfer from "wavesurfer.js";
+	import type WaveSurfer from "wavesurfer.js";
+	import LoadingSpinner from "./LoadingSpinner.svelte";
 
 	type Props = {
 		url: string;
@@ -16,52 +17,76 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let duration = $state(0);
 	let currentTime = $state(0);
 	let wavesurfer: WaveSurfer | null = null;
+	let loading = $state(true);
+	let failed = $state(false);
 
 	$effect(() => {
-		if (!container || !url) return;
+		const el = container;
+		const targetUrl = url;
+		if (!el || !targetUrl) return;
+		let cancelled = false;
+		let ws: WaveSurfer | null = null;
+		loading = true;
+		failed = false;
+		isPlaying = false;
+		duration = 0;
+		currentTime = 0;
 
-		const colors = getComputedStyle(document.documentElement);
-        const accent = colors.getPropertyValue("--brand-400").trim();
-        const foreground = colors.getPropertyValue("--fg").trim();
-		const ws = WaveSurfer.create({
-			container,
-			waveColor: `rgb(${accent} / 0.25)`,
-			progressColor: `rgb(${accent})`,
-			cursorColor: `rgb(${foreground})`,
-			barWidth: 2,
-			barGap: 3,
-			barRadius: 2,
-			height: 48,
-			url
-		});
+		void (async () => {
+			try {
+				const { default: WaveSurferCtor } = await import("wavesurfer.js");
+				if (cancelled) return;
+				const colors = getComputedStyle(document.documentElement);
+				const accent = colors.getPropertyValue("--brand-400").trim();
+				const foreground = colors.getPropertyValue("--fg").trim();
+				ws = WaveSurferCtor.create({
+					container: el,
+					waveColor: `rgb(${accent} / 0.25)`,
+					progressColor: `rgb(${accent})`,
+					cursorColor: `rgb(${foreground})`,
+					barWidth: 2,
+					barGap: 3,
+					barRadius: 2,
+					height: 48,
+					url: targetUrl
+				});
 
-		ws.on("ready", () => {
-			duration = ws.getDuration();
-		});
+				ws.on("ready", () => {
+					duration = ws?.getDuration() ?? 0;
+				});
 
-		ws.on("timeupdate", (time) => {
-			currentTime = time;
-		});
+				ws.on("timeupdate", (time) => {
+					currentTime = time;
+				});
 
-		ws.on("play", () => {
-			isPlaying = true;
-		});
+				ws.on("play", () => {
+					isPlaying = true;
+				});
 
-		ws.on("pause", () => {
-			isPlaying = false;
-		});
+				ws.on("pause", () => {
+					isPlaying = false;
+				});
 
-		ws.on("finish", () => {
-			isPlaying = false;
-		});
+				ws.on("finish", () => {
+					isPlaying = false;
+				});
 
-		wavesurfer = ws;
+				wavesurfer = ws;
+				loading = false;
+			} catch {
+				if (!cancelled) {
+					loading = false;
+					failed = true;
+				}
+			}
+		})();
 
 		return () => {
+			cancelled = true;
 			try {
-				ws.destroy();
+				ws?.destroy();
 			} catch {}
-			wavesurfer = null;
+			if (wavesurfer === ws) wavesurfer = null;
 		};
 	});
 
@@ -86,13 +111,20 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		<span class="font-mono text-fg/50">{formatTime(currentTime)} / {formatTime(duration)}</span>
 	</div>
 
-	<div bind:this={container} class="w-full h-12"></div>
+	<div bind:this={container} class="relative w-full h-12">
+		{#if loading}
+			<div class="absolute inset-0 flex items-center justify-center">
+				<LoadingSpinner size="sm" />
+			</div>
+		{/if}
+	</div>
 
 	<div class="flex items-center gap-2">
 		<button
 			type="button"
 			class={launcherButton({ variant: "ghostBrand", size: "sm", class: "flex items-center gap-1.5" })}
 			onclick={togglePlay}
+			disabled={loading || failed}
 		>
 			{#if isPlaying}
 				<Pause class="w-3.5 h-3.5" />
@@ -107,6 +139,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			type="button"
 			class={launcherButton({ variant: "secondary", size: "icon", class: "" })}
 			onclick={restart}
+			disabled={loading || failed}
 			aria-label={uiText("ui.0b81a13d6a01cb50")}
 		>
 			<RotateCcw class="w-3.5 h-3.5" />

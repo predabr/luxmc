@@ -21,9 +21,17 @@
   
   $effect(() => {
     src;
-    const current = untrack(() => image);
-    loaded = current?.getAttribute('src') === src && current.complete && current.naturalWidth > 0;
     error = false;
+    const current = untrack(() => image);
+    loaded = Boolean(current && current.getAttribute('src') === src && current.complete && current.naturalWidth > 0);
+  });
+
+  $effect(() => {
+    image;
+    if (image && image.complete && image.naturalWidth > 0) {
+      const attrSrc = image.getAttribute('src');
+      if (attrSrc === src) loaded = true;
+    }
   });
 
   function handleLoad() {

@@ -743,6 +743,99 @@ impl DownloadManager {
         Ok(true)
     }
 
+    pub fn fast_validate_version(&self, detail: &VersionDetail) -> bool {
+        if let Some(ref downloads) = detail.downloads {
+            let client_path = self
+                .versions_dir()
+                .join(&detail.id)
+                .join(format!("{}.jar", detail.id));
+            let Ok(meta) = std::fs::metadata(&client_path) else {
+                return false;
+            };
+            if meta.len() != downloads.client.size {
+                return false;
+            }
+        }
+
+        let lib_dir = self.libraries_dir();
+        let os_name = crate::core::launcher::platform_mojang_name(crate::core::launcher::current_platform());
+        for lib in &detail.libraries {
+            if !crate::core::launcher::is_library_allowed(lib) {
+                continue;
+            }
+            if let Some(ref downloads) = lib.downloads {
+                if downloads.artifact.is_some() && !lib_path_from_name(&lib_dir, &lib.name).exists() {
+                    return false;
+                }
+                if let Some(ref classifiers) = downloads.classifiers {
+                    for (classifier_key, _) in classifiers {
+                        let matches_os = match os_name {
+                            "windows" => classifier_key.starts_with("natives-windows"),
+                            "linux" => classifier_key.starts_with("natives-linux"),
+                            "osx" => classifier_key.starts_with("natives-osx") || classifier_key.starts_with("natives-macos"),
+                            _ => false,
+                        };
+                        if matches_os && crate::core::launcher::is_native_classifier_allowed(classifier_key) {
+                            let native_lib_name = format!("{}:{}", lib.name, classifier_key);
+                            if !lib_path_from_name(&lib_dir, &native_lib_name).exists() {
+                                return false;
+                            }
+                        }
+                    }
+                }
+            } else if let Some(ref natives_map) = lib.natives {
+                if let Some(native_key) = natives_map.get(os_name) {
+                    let arch = if cfg!(target_arch = "x86") { "32" } else { "64" };
+                    let native_key = native_key.replace("${arch}", arch);
+                    let native_lib_name = format!("{}:{}", lib.name, native_key);
+                    if !lib_path_from_name(&lib_dir, &native_lib_name).exists() {
+                        return false;
+                    }
+                }
+            } else if !lib_path_from_name(&lib_dir, &lib.name).exists() {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub async fn fast_validate_assets(&self, detail: &VersionDetail) -> bool {
+        let assets_dir = self.assets_dir();
+        let detail = detail.clone();
+        tokio::task::spawn_blocking(move || Self::fast_validate_assets_at(&assets_dir, &detail))
+            .await
+            .unwrap_or(false)
+    }
+
+    fn fast_validate_assets_at(assets_dir: &std::path::Path, detail: &VersionDetail) -> bool {
+        let Some(asset_index) = detail.asset_index.as_ref() else {
+            return true;
+        };
+        let index_path = assets_dir.join("indexes").join(format!("{}.json", asset_index.id));
+        let Ok(bytes) = std::fs::read(index_path) else {
+            return false;
+        };
+        let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+            return false;
+        };
+        let Some(objects) = value.get("objects").and_then(serde_json::Value::as_object) else {
+            return false;
+        };
+        objects.values().all(|object| {
+            let Some(hash) = object.get("hash").and_then(serde_json::Value::as_str) else {
+                return false;
+            };
+            if hash.len() < 2 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                return false;
+            }
+            let path = assets_dir.join("objects").join(&hash[..2]).join(hash);
+            let Some(size) = object.get("size").and_then(serde_json::Value::as_u64) else {
+                return path.is_file();
+            };
+            std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.len() == size)
+        })
+    }
+
     pub async fn validate_version(&self, detail: &VersionDetail) -> AppResult<()> {
         if let Some(ref downloads) = detail.downloads {
             let client_path = self

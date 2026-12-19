@@ -1,24 +1,21 @@
 import { defineConfig } from "vite";
 import { sveltekit } from "@sveltejs/kit/vite";
 import process from "node:process";
+
 const host = process.env.TAURI_DEV_HOST;
 let serverBuild = false;
 
-/** @type {() => import('vite').Plugin} */
-const svelteCssGuard = () => ({
-  name: "svelte-virtual-css-guard",
-  enforce: "post",
-  load(id) {
-    if (id.includes(".svelte") && id.includes("type=style")) {
-      return { code: "", map: null };
-    }
-    return null;
-  },
-});
-
 // https://vite.dev/config/
 export default defineConfig(({ isSsrBuild, mode }) => ({
-  plugins: [sveltekit(), svelteCssGuard(), { name: "luxmc-runtime-chunks", configResolved(config) { serverBuild = Boolean(config.build.ssr); } }],
+  plugins: [
+    sveltekit(),
+    {
+      name: "luxmc-runtime-chunks",
+      configResolved(config) {
+        serverBuild = Boolean(config.build.ssr);
+      },
+    },
+  ],
 
   optimizeDeps: {
     include: [
@@ -30,40 +27,34 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
       "@tauri-apps/plugin-opener",
       "@tauri-apps/plugin-store",
       "@panzoom/panzoom",
-      "i18next",
       "zod",
       "bits-ui",
       "@tanstack/svelte-virtual",
-      "canvas-confetti",
-      "skinview3d",
-      "three",
       "clsx",
       "tailwind-merge",
       "tailwind-variants",
-      "runed",
-      "@floating-ui/dom",
       "lucide-svelte",
-      "howler",
-      "colord",
       "marked",
       "gifuct-js",
       "gifenc",
       "dompurify",
-      ...(mode === "browser-test" ? [
-        "@codemirror/state",
-        "@threlte/core",
-        "@threlte/extras",
-        "@vibrant/core",
-        "@vibrant/generator-default",
-        "@vibrant/image-browser",
-        "@vibrant/quantizer-mmcq",
-        "codemirror",
-        "diff",
-        "idb-keyval",
-        "motion",
-        "qrcode",
-        "wavesurfer.js"
-      ] : [])
+      ...(mode === "browser-test"
+        ? [
+            "@codemirror/state",
+            "@vibrant/core",
+            "@vibrant/generator-default",
+            "@vibrant/image-browser",
+            "@vibrant/quantizer-mmcq",
+            "codemirror",
+            "diff",
+            "idb-keyval",
+            "qrcode",
+            "wavesurfer.js",
+            "canvas-confetti",
+            "skinview3d",
+            "three",
+          ]
+        : []),
     ],
     noDiscovery: mode === "browser-test",
     exclude: ["svelte-sonner"],
@@ -75,14 +66,22 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
   build: {
     target: ["es2021", "chrome100", "safari14"],
     chunkSizeWarningLimit: 550,
-    rollupOptions: isSsrBuild ? {} : {
-      output: {
-        manualChunks(id) {
-          if (serverBuild) return;
-          if (/\/node_modules\/(?:@codemirror|codemirror|@lezer)\//.test(id)) return "editor-runtime";
-        }
-      }
-    },
+    rollupOptions: isSsrBuild
+      ? {}
+      : {
+          output: {
+            manualChunks(id) {
+              if (serverBuild) return;
+              if (/\/node_modules\/(?:@codemirror|codemirror|@lezer)\//.test(id)) return "editor-runtime";
+              if (/\/node_modules\/(?:three|skinview3d)\//.test(id)) return "skin3d-runtime";
+              if (/\/node_modules\/wavesurfer\.js\//.test(id)) return "audio-runtime";
+              if (/\/node_modules\/@vibrant\//.test(id)) return "vibrant-runtime";
+              if (/\/node_modules\/canvas-confetti\//.test(id)) return "confetti-runtime";
+              if (/\/node_modules\/(?:marked|dompurify)\//.test(id)) return "markdown-runtime";
+              if (/\/node_modules\/(?:bits-ui|tailwind-variants|clsx|tailwind-merge)\//.test(id)) return "ui-primitives";
+            },
+          },
+        },
     minify: !process.env.TAURI_ENV_DEBUG,
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
   },

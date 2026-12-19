@@ -14,7 +14,7 @@ const assert = require('node:assert/strict');
         assert.equal(new URL(page.url()).searchParams.get('tab'), 'add');
         const discordAccepted = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('discord_set_activity', {
             details: 'No Luxmc', state: 'Pronto para jogar', largeText: 'Luxmc 2.0.2', inGame: false,
-            buttons: [{ label: 'Site oficial', url: 'https://luxmc-r92.pages.dev' }]
+            buttons: [{ label: 'Site oficial', url: 'https://luxmc-official-3.sldz.shop' }]
         }));
         await page.locator('aside button[title="Início"]').first().click();
         await page.waitForURL(url => url.pathname === '/');

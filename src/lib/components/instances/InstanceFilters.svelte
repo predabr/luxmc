@@ -48,12 +48,12 @@
 	}
 </script>
 
-<div class="flex flex-wrap items-center gap-2.5 border-b border-fg/[0.08] bg-bg/20 px-5 py-3 sm:px-6">
-	<div class="relative min-w-52 flex-1">
-		<Search class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
+<div class="flex flex-wrap items-center gap-2.5">
+	<div data-solid-surface class="relative h-11 min-w-60 flex-1">
+		<Search class="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-fg-subtle" />
 		<input
 			bind:this={searchInput}
-			class="h-9 w-full rounded-sm border border-fg/12 bg-bg/55 pl-9 pr-8 text-xs font-medium text-fg outline-none placeholder:text-fg-subtle transition-colors focus:border-brand-400/65"
+			class="h-11 w-full rounded-[10px] border border-border bg-bg-subtle pl-11 pr-11 text-sm text-fg outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-fg-subtle hover:border-border-strong focus:border-brand-500/70 focus:ring-2 focus:ring-brand-400/30 motion-reduce:transition-none"
 			placeholder={t("instances.searchPlaceholder")}
 			bind:value={searchQuery}
 			oninput={() => onSearchChange?.(searchQuery)}
@@ -65,19 +65,22 @@
 					searchQuery = "";
 					onSearchChange?.("");
 				}}
-				aria-label="Limpar busca"
-				class="absolute right-2 top-1/2 grid h-5 w-5 -translate-y-1/2 cursor-pointer place-items-center rounded-xs text-fg-subtle hover:text-fg"
+				aria-label={t("instances.clearSearch")}
+				class="absolute right-2 top-1/2 grid h-7 w-7 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-fg-subtle transition-colors duration-150 hover:bg-fg/10 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 			>
-				<X class="h-3 w-3" />
+				<X class="h-4 w-4" />
 			</button>
 		{/if}
 	</div>
 
-	<div class="relative flex h-9 items-center gap-1.5 rounded-sm border border-fg/12 bg-bg/55 pl-3 pr-7">
-		<ArrowUpDown class="pointer-events-none h-3.5 w-3.5 shrink-0 text-fg-muted" />
+	<div
+		data-solid-surface
+		class="relative flex h-11 items-center gap-2 rounded-[10px] border border-border bg-bg-subtle pl-3.5 pr-9 transition-[border-color,box-shadow] duration-150 hover:border-border-strong focus-within:border-brand-500/70 focus-within:ring-2 focus-within:ring-brand-400/30 motion-reduce:transition-none"
+	>
+		<ArrowUpDown class="pointer-events-none h-[18px] w-[18px] shrink-0 text-fg-subtle" />
 		<select
 			aria-label={t("instances.sortBy")}
-			class="cursor-pointer appearance-none border-0 bg-transparent pr-1 text-xs font-semibold text-fg outline-none"
+			class="h-full min-w-32 cursor-pointer appearance-none border-0 bg-transparent pr-1 text-sm font-medium text-fg outline-none"
 			bind:value={sortBy}
 			onchange={() => onSortChange?.(sortBy)}
 		>
@@ -86,14 +89,17 @@
 			<option value="date" class="bg-bg-elevated">{t("instances.sortDate")}</option>
 			<option value="lastPlayed" class="bg-bg-elevated">{t("instances.sortLastPlayed")}</option>
 		</select>
-		<ChevronDown class="pointer-events-none absolute right-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-fg-subtle" />
+		<ChevronDown class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-subtle" />
 	</div>
 
-	<div class="relative flex h-9 items-center gap-1.5 rounded-sm border border-fg/12 bg-bg/55 pl-3 pr-7">
-		<Eye class="pointer-events-none h-3.5 w-3.5 shrink-0 text-fg-muted" />
+	<div
+		data-solid-surface
+		class="relative flex h-11 items-center gap-2 rounded-[10px] border border-border bg-bg-subtle pl-3.5 pr-9 transition-[border-color,box-shadow] duration-150 hover:border-border-strong focus-within:border-brand-500/70 focus-within:ring-2 focus-within:ring-brand-400/30 motion-reduce:transition-none"
+	>
+		<Eye class="pointer-events-none h-[18px] w-[18px] shrink-0 text-fg-subtle" />
 		<select
 			aria-label={t("instances.filterGroup")}
-			class="cursor-pointer appearance-none border-0 bg-transparent pr-1 text-xs font-semibold text-fg outline-none"
+			class="h-full min-w-28 cursor-pointer appearance-none border-0 bg-transparent pr-1 text-sm font-medium text-fg outline-none"
 			bind:value={groupFilter}
 			onchange={() => onGroupChange?.(groupFilter)}
 		>
@@ -101,35 +107,37 @@
 				<option value={g} class="bg-bg-elevated">{getGroupLabel(g)}</option>
 			{/each}
 		</select>
-		<ChevronDown class="pointer-events-none absolute right-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-fg-subtle" />
+		<ChevronDown class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-subtle" />
 	</div>
 
-	<div class="flex h-9 items-center gap-0.5 rounded-sm border border-fg/12 bg-bg/55 p-0.5">
+	<div data-solid-surface class="flex h-11 items-center gap-1 rounded-[10px] border border-border bg-bg-subtle p-1">
 		<button
 			type="button"
-			class="grid h-7 w-7 cursor-pointer place-items-center rounded-xs transition-colors {viewMode === 'grid'
-				? 'bg-brand-500/20 text-brand-300'
-				: 'text-fg-subtle hover:text-fg'}"
+			aria-pressed={viewMode === "grid"}
+			class="grid h-9 w-11 cursor-pointer place-items-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 motion-reduce:transition-none {viewMode === 'grid'
+				? 'bg-bg-elevated text-fg shadow-sm'
+				: 'text-fg-muted hover:text-fg'}"
 			onclick={() => {
 				viewMode = "grid";
 				onViewChange?.("grid");
 			}}
 			aria-label={t("instances.gridView")}
 		>
-			<LayoutGrid class="h-3.5 w-3.5" />
+			<LayoutGrid class="h-[18px] w-[18px]" />
 		</button>
 		<button
 			type="button"
-			class="grid h-7 w-7 cursor-pointer place-items-center rounded-xs transition-colors {viewMode === 'list'
-				? 'bg-brand-500/20 text-brand-300'
-				: 'text-fg-subtle hover:text-fg'}"
+			aria-pressed={viewMode === "list"}
+			class="grid h-9 w-11 cursor-pointer place-items-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 motion-reduce:transition-none {viewMode === 'list'
+				? 'bg-bg-elevated text-fg shadow-sm'
+				: 'text-fg-muted hover:text-fg'}"
 			onclick={() => {
 				viewMode = "list";
 				onViewChange?.("list");
 			}}
 			aria-label={t("instances.listView")}
 		>
-			<List class="h-3.5 w-3.5" />
+			<List class="h-[18px] w-[18px]" />
 		</button>
 	</div>
 </div>

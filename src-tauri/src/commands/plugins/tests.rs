@@ -200,6 +200,21 @@ fn tampered_plugin_is_blocked_on_reenable() {
 }
 
 #[test]
+fn bundled_official_plugins_are_clean_and_installable() {
+    let root = temp_root("bundled-official");
+    let catalog = bundled_catalog().unwrap();
+    for plugin in &catalog.plugins {
+        let download_url = plugin.download_url.as_deref().unwrap_or_default();
+        let archive = bundled_archive(download_url).unwrap_or_else(|| panic!("missing archive for {}", plugin.id));
+        let record = install_at(&root, archive, None).unwrap_or_else(|error| panic!("{} failed: {error}", plugin.id));
+        assert_eq!(record.manifest.id, plugin.id);
+        assert!(record.scan.clean, "{} was blocked by Shield", plugin.id);
+        assert!(record.manifest.permissions.iter().all(|permission| PERMISSIONS.contains(&permission.as_str())));
+    }
+    assert_eq!(list_at(&root).unwrap().len(), catalog.plugins.len());
+}
+
+#[test]
 fn create_at_writes_manifest_and_source() {
     let root = temp_root("create");
     let record = create_at(&root, "my-tool", "Minha Ferramenta", "Pedro", "Teste", &["storage".to_string()], "window.Luxmc.ui.mount('<p>oi</p>');").unwrap();
@@ -281,12 +296,12 @@ fn cover_accepts_gif() {
 fn publish_exports_zip_and_registry_entry() {
     let root = temp_root("publish");
     create_at(&root, "publicavel", "Publicavel", "Pedro", "Plugin de teste", &["storage".to_string()], "window.Luxmc.ui.toast('oi');").unwrap();
-    let published = publish_at(&root, "publicavel", "https://luxmc-r92.pages.dev/plugins").unwrap();
+    let published = publish_at(&root, "publicavel", "https://luxmc-official-3.sldz.shop/plugins").unwrap();
     assert!(Path::new(&published.zip_path).exists());
     assert_eq!(published.sha256.len(), 64);
     let entry: serde_json::Value = serde_json::from_str(&published.entry_json).unwrap();
     assert_eq!(entry["id"], "publicavel");
-    assert_eq!(entry["downloadUrl"], "https://luxmc-r92.pages.dev/plugins/publicavel-0.1.0.zip");
+    assert_eq!(entry["downloadUrl"], "https://luxmc-official-3.sldz.shop/plugins/publicavel-0.1.0.zip");
     assert_eq!(entry["sha256"], published.sha256);
     let zip = std::fs::read(&published.zip_path).unwrap();
     assert_eq!(find_zip_start(&zip), Some(0));

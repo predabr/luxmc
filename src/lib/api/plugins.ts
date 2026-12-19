@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type PluginPermission = "network" | "storage" | "profiles";
+export type PluginPermission = "network" | "storage" | "profiles" | "ui" | "navigation";
 
 export type PluginManifest = {
 	id: string;
