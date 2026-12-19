@@ -133,16 +133,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 </script>
 
-<section class="flex flex-col gap-3">
-	<!-- Header do Radar -->
-	<div class="flex items-center justify-between">
-		<div class="flex items-center gap-2">
-			<div class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)]"></div>
-			<h2 class="text-xs font-bold text-fg uppercase tracking-wider flex items-center gap-1.5">
-				<Radio class="w-3.5 h-3.5 text-brand-400" />
-				{uiText("ui.f37d700f4d9eca09")}
-			</h2>
-			<span class="text-[10px] bg-fg/5 text-fg/50 px-2 py-0.5 rounded-full font-mono font-semibold border border-fg/5">
+<section class="space-y-3">
+	<div class="flex flex-wrap items-center justify-between gap-2">
+		<div class="flex flex-wrap items-center gap-2">
+			<h2 class="text-xs font-semibold uppercase tracking-wide text-fg-subtle">{uiText("ui.f37d700f4d9eca09")}</h2>
+			<span class="inline-flex items-center gap-1 rounded-full border border-border bg-bg-subtle px-2 py-0.5 text-[11px] font-medium text-fg-muted">
 				{friends.filter(f => f.status !== 'idle').length} {uiText("ui.f6fc84c9f21c2490")}
 			</span>
 		</div>
@@ -150,105 +145,100 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		<div class="flex items-center gap-2">
 			<button
 				type="button"
-				class={launcherButton({ variant: "ghostBrand", size: "sm", class: "flex items-center gap-1" })}
+				class={launcherButton({ variant: "ghost", size: "sm" })}
 				onclick={() => showDirectJoinModal = true}
 			>
-				<ExternalLink class="w-3 h-3" />
+				<ExternalLink class="h-3 w-3" />
 				{uiText("ui.ce76754cde6723ce")}
 			</button>
 
 			<button
 				type="button"
-				class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-1" })}
+				class={launcherButton({ variant: "secondary", size: "sm" })}
 				onclick={() => showHostLanModal = true}
 			>
-				<Share2 class="w-3 h-3 text-emerald-400" />
+				<Share2 class="h-3 w-3" />
 				{uiText("ui.2bbdf2aae9d64f7a")}
 			</button>
 		</div>
 	</div>
 
-	<!-- Cards dos Amigos -->
-	<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-		{#if friends.length === 0}
-			<div class="col-span-full rounded-2xl bg-bg-elevated border border-fg/5 p-6 flex flex-col items-center justify-center text-center">
-				<div class="w-10 h-10 rounded-xl bg-brand-400/10 border border-brand-400/20 flex items-center justify-center mb-3">
-					<Users class="w-5 h-5 text-brand-400" />
-				</div>
-				<p class="text-xs font-semibold text-fg/60 mb-1">{uiText("ui.a6612dce72867a0d")}</p>
-				<p class="text-[10px] text-fg/35 mb-3">{uiText("ui.2a71a371672ac10a")}</p>
-				<button
-					type="button"
-					onclick={() => goto("/friends")}
-					class={launcherButton({ variant: "ghostBrand", size: "sm", class: "" })}
-				>
-					{uiText("ui.8343992ed5c76b01")}
-				</button>
-			</div>
-		{:else}
+	{#if friends.length === 0}
+		<div class="flex flex-col items-center gap-3 rounded-lg border border-border bg-bg-elevated px-6 py-16 text-center">
+			<Users class="h-10 w-10 text-fg-subtle" />
+			<p class="text-sm font-semibold text-fg">{uiText("ui.a6612dce72867a0d")}</p>
+			<p class="text-xs text-fg-muted">{uiText("ui.2a71a371672ac10a")}</p>
+			<button
+				type="button"
+				onclick={() => goto("/friends")}
+				class={launcherButton({ variant: "primary", size: "sm" })}
+			>
+				{uiText("ui.8343992ed5c76b01")}
+			</button>
+		</div>
+	{:else}
+		<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
 			{#each friends as friend (friend.id)}
-				<div class="rounded-2xl bg-bg-elevated border border-fg/5 hover:border-brand-400/40 p-3.5 flex flex-col justify-between gap-3 transition-[color,background-color,border-color,box-shadow,transform,opacity] hover:bg-bg-subtle shadow-sm group">
+				<div class="flex flex-col justify-between gap-3 rounded-lg border border-border bg-bg-elevated p-3 transition-colors hover:border-border-strong">
 					<div class="flex items-start justify-between gap-2">
-						<div class="flex items-center gap-2.5 min-w-0">
-							<div class="relative w-10 h-10 rounded-xl overflow-hidden bg-bg-overlay/40 border border-fg/10 shrink-0">
-								<img loading="lazy" decoding="async" src={friend.skinUrl} alt={friend.name} class="w-full h-full object-cover" />
-								<span class="absolute bottom-0.5 right-0.5 w-2.5 h-2.5 rounded-full border-2 border-border {friend.status === 'in_game' || friend.status === 'in_server' ? 'bg-emerald-400' : 'bg-blue-400'}"></span>
+						<div class="flex min-w-0 items-center gap-2.5">
+							<div class="relative h-10 w-10 shrink-0 overflow-hidden rounded-md border border-border bg-bg-subtle">
+								<img loading="lazy" decoding="async" src={friend.skinUrl} alt={friend.name} class="h-full w-full object-cover" />
+								<span class="absolute bottom-0.5 right-0.5 h-2 w-2 rounded-full border border-bg-elevated {friend.status === 'in_game' || friend.status === 'in_server' ? 'bg-success' : 'bg-info'}"></span>
 							</div>
 							<div class="min-w-0">
-								<div class="flex items-center gap-1.5">
-									<h3 class="text-xs font-bold text-fg truncate">{friend.name}</h3>
-								</div>
-								<p class="text-[11px] font-semibold text-brand-400 truncate mt-0.5">{friend.activity}</p>
+								<h3 class="truncate text-[13px] font-semibold text-fg">{friend.name}</h3>
+								<p class="mt-0.5 truncate text-[11px] text-fg-muted">{friend.activity}</p>
 							</div>
 						</div>
 
-						<span class="text-[10px] font-mono text-emerald-400/90 bg-emerald-500/10 px-1.5 py-0.5 rounded-md border border-emerald-500/20 shrink-0 flex items-center gap-1">
-							<Wifi class="w-2.5 h-2.5" />
+						<span class="inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-bg-subtle px-2 py-0.5 font-mono text-[10px] font-medium text-fg-muted">
+							<Wifi class="h-2.5 w-2.5" />
 							{friend.pingMs}ms
 						</span>
 					</div>
 
-					<div class="pt-2 border-t border-fg/5 flex items-center justify-between">
-						<span class="text-[10px] text-fg/40 truncate max-w-[150px]">{friend.detail}</span>
+					<div class="flex items-center justify-between gap-2 border-t border-border pt-2">
+						<span class="max-w-[150px] truncate text-[11px] text-fg-subtle">{friend.detail}</span>
 
 						{#if friend.serverAddress || friend.p2pCode}
 							<button
 								type="button"
-								class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-1" })}
+								class={launcherButton({ variant: "secondary", size: "sm" })}
 								onclick={() => handleQuickJoin(friend)}
 							>
-								<Play class="w-2.5 h-2.5 fill-current" />
+								<Play class="h-2.5 w-2.5 fill-current" />
 								{uiText("home.loginTab")}
 							</button>
 						{:else}
-							<span class="text-[10px] font-semibold text-fg/30">{uiText("statusBanner.online")}</span>
+							<span class="text-[11px] font-medium text-fg-subtle">{uiText("statusBanner.online")}</span>
 						{/if}
 					</div>
 				</div>
 			{/each}
-		{/if}
-	</div>
+		</div>
+	{/if}
 </section>
 
 <!-- Modal: Entrar com Código Direct Join -->
 <Modal isOpen={showDirectJoinModal} onClose={() => showDirectJoinModal = false} title={uiText("ui.b3b9347132ed1591")}>
 	<div class="flex flex-col gap-4 text-xs">
-		<p class="text-fg/70 leading-relaxed">
-			{uiText("ui.62da8a4f5eb7248a")} <code class="text-brand-400 font-mono">192.168.1.100:25565</code>{uiText("ui.c0d80d7ff231b165")}
+		<p class="leading-relaxed text-fg-muted">
+			{uiText("ui.62da8a4f5eb7248a")} <code class="font-mono text-fg">192.168.1.100:25565</code>{uiText("ui.c0d80d7ff231b165")}
 		</p>
 
 		<div class="flex flex-col gap-1.5">
-			<label for="direct-join-code-input" class="text-fg/60 font-semibold">{uiText("ui.5088f15c10d00ecf")}</label>
-			<input 
+			<label for="direct-join-code-input" class="font-semibold text-fg-muted">{uiText("ui.5088f15c10d00ecf")}</label>
+			<input
 				id="direct-join-code-input"
-				type="text" 
+				type="text"
 				bind:value={directJoinCode}
 				placeholder={uiText("ui.05bac35dd2233d86")}
-				class="w-full bg-bg-subtle border border-fg/10 rounded-xl px-3.5 py-2 text-fg font-mono outline-none focus:border-brand-400"
+				class="w-full rounded-md border border-border bg-bg-subtle px-3 py-2 font-mono text-fg placeholder:text-fg-subtle outline-none transition-colors focus:border-brand-500"
 			/>
 		</div>
 
-		<div class="flex items-center justify-end gap-2 pt-2 border-t border-fg/5">
+		<div class="flex items-center justify-end gap-2 border-t border-border pt-2">
 			<Button variant="secondary" size="sm" onclick={() => showDirectJoinModal = false}>
 				{uiText("common.cancel")}
 			</Button>
@@ -263,18 +253,18 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 <!-- Modal: Abrir Mundo LAN via UPnP -->
 <Modal isOpen={showHostLanModal} onClose={() => showHostLanModal = false} title={uiText("ui.6b112e00ff910480")}>
 	<div class="flex flex-col gap-4 text-xs">
-		<p class="text-fg/70 leading-relaxed">
+		<p class="leading-relaxed text-fg-muted">
 			{uiText("ui.4651d9e01a9e6880")}
 		</p>
 
 		<div class="flex items-center gap-3">
-			<div class="flex-1 flex flex-col gap-1.5">
-				<label for="host-port-input" class="text-fg/60 font-semibold">{uiText("ui.9bb50d7aeb7eb8be")}</label>
-				<input 
+			<div class="flex flex-1 flex-col gap-1.5">
+				<label for="host-port-input" class="font-semibold text-fg-muted">{uiText("ui.9bb50d7aeb7eb8be")}</label>
+				<input
 					id="host-port-input"
-					type="number" 
+					type="number"
 					bind:value={hostPort}
-					class="w-full bg-bg-subtle border border-fg/10 rounded-xl px-3.5 py-2 text-fg font-mono outline-none"
+					class="w-full rounded-md border border-border bg-bg-subtle px-3 py-2 font-mono text-fg outline-none transition-colors focus:border-brand-500"
 				/>
 			</div>
 
@@ -286,23 +276,23 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		</div>
 
 		{#if hostResult?.success}
-			<div class="bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-3 flex flex-col gap-2">
-				<div class="flex items-center gap-1.5 text-emerald-400 font-bold text-xs">
+			<div class="flex flex-col gap-2 rounded-md border border-border bg-bg-subtle p-3">
+				<div class="flex items-center gap-1.5 text-xs font-semibold text-success">
 					<Check class="w-4 h-4" />
 					{uiText("servers.port")} {hostPort} {uiText("ui.876d1041e2983499")}
 				</div>
-				<p class="text-fg/80">{uiText("ui.9fb1c0a3add1d247")}</p>
+				<p class="text-fg-muted">{uiText("ui.9fb1c0a3add1d247")}</p>
 				<div class="flex items-center gap-2">
-					<input 
-						type="text" 
-						readonly 
+					<input
+						type="text"
+						readonly
 						aria-label={uiText("ui.d4cb44ccb0d25924")}
 						value={`luxmc://join/${hostResult.externalIp || 'meu-ip'}:${hostPort}`}
-						class="flex-1 bg-bg-overlay/40 border border-fg/10 rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-fg"
+						class="flex-1 rounded-md border border-border bg-bg px-2.5 py-1.5 font-mono text-[11px] text-fg"
 					/>
 					<Button variant="secondary" size="sm" onclick={copyGeneratedLink}>
 						{#if hasCopiedCode}
-							<Check class="w-3.5 h-3.5 text-emerald-400" />
+							<Check class="w-3.5 h-3.5 text-success" />
 							{uiText("ui.a8fe0fc805d5fd50")}
 						{:else}
 							<Copy class="w-3.5 h-3.5" />
@@ -313,7 +303,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			</div>
 		{/if}
 
-		<div class="flex items-center justify-end pt-2 border-t border-fg/5">
+		<div class="flex items-center justify-end border-t border-border pt-2">
 			<Button variant="secondary" size="sm" onclick={() => showHostLanModal = false}>
 				{uiText("statusBanner.dismiss")}
 			</Button>

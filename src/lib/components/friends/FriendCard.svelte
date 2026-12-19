@@ -128,7 +128,7 @@
 
 <article
 	class="friend-row group relative isolate flex flex-col justify-between gap-3.5 overflow-visible rounded-2xl border p-4 transition-all {playing
-		? 'border-purple-400/35 bg-gradient-to-br from-purple-500/[0.08] via-bg-elevated to-bg-subtle/80'
+		? 'border-brand-400/40 bg-bg-elevated'
 		: online
 			? 'border-fg/12 bg-bg-elevated hover:border-brand-400/40'
 			: 'border-fg/[0.07] bg-bg-subtle/40 hover:border-fg/18 hover:bg-bg-elevated/80'}"
@@ -137,7 +137,7 @@
 	<span
 		aria-hidden="true"
 		class="pointer-events-none absolute bottom-3 left-0 top-3 w-[3px] rounded-r-full {playing
-			? 'bg-purple-400 shadow-[0_0_10px_rgba(192,132,252,0.7)]'
+			? 'bg-brand-400'
 			: online
 				? 'bg-success shadow-[0_0_8px_rgba(34,197,94,0.55)]'
 				: 'bg-fg/10'}"
@@ -182,13 +182,19 @@
 					</button>
 				</h3>
 				{#if playing}
-					<span class="inline-flex items-center gap-1 rounded-full border border-purple-400/35 bg-purple-500/15 px-2 py-0.5 text-[10px] font-bold text-purple-300">
-						<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-purple-400"></span>
+					<span class="inline-flex items-center gap-1 rounded-full border border-brand-400/40 bg-brand-500/12 px-2 py-0.5 text-[10px] font-bold text-brand-300">
+						<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-brand-400"></span>
 						{uiText("ui.982d4bbcc310b45d")}
 					</span>
 				{:else if online}
-					<span class="rounded-full border border-success/25 bg-success/10 px-2 py-0.5 text-[10px] font-semibold text-success">
-						Online
+					<span class="inline-flex items-center gap-1 rounded-full border border-success/25 bg-success/10 px-2 py-0.5 text-[10px] font-semibold text-success">
+						<span aria-hidden="true" class="h-1.5 w-1.5 rounded-full bg-success"></span>
+						{uiText("rightSidebar.online")}
+					</span>
+				{:else}
+					<span class="inline-flex items-center gap-1 rounded-full border border-fg/15 bg-fg/[0.05] px-2 py-0.5 text-[10px] font-semibold text-fg-muted">
+						<span aria-hidden="true" class="h-1.5 w-1.5 rounded-full border border-fg-subtle"></span>
+						{uiText("rightSidebar.offline")}
 					</span>
 				{/if}
 			</div>
@@ -203,9 +209,9 @@
 				</div>
 			{/if}
 
-			<p class="mt-2 flex min-w-0 items-center gap-1.5 text-xs {playing ? 'font-medium text-purple-200' : 'text-fg-muted'}">
+			<p class="mt-2 flex min-w-0 items-center gap-1.5 text-xs {playing ? 'font-medium text-brand-300' : 'text-fg-muted'}">
 				{#if playing}
-					<Gamepad2 class="h-3.5 w-3.5 shrink-0 text-purple-400" />
+					<Gamepad2 class="h-3.5 w-3.5 shrink-0 text-brand-400" />
 				{:else if friend.status === "offline"}
 					<Clock3 class="h-3.5 w-3.5 shrink-0 text-fg-subtle" />
 				{/if}
@@ -220,7 +226,7 @@
 		<div class="flex shrink-0 items-center gap-0.5">
 			<button
 				type="button"
-				class="grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-fg-subtle transition-colors hover:bg-fg/10 hover:text-warning"
+				class="grid h-10 w-10 cursor-pointer place-items-center rounded-lg text-fg-subtle transition-colors hover:bg-fg/10 hover:text-warning"
 				aria-label={uiText("friendsDesign.favourite", { name: friend.username })}
 				aria-pressed={favourite}
 				title={uiText("friendsDesign.favourite", { name: friend.username })}
@@ -244,7 +250,7 @@
 				<div class="friend-menu absolute right-0 top-full z-30 mt-1.5 flex w-52 flex-col gap-1 rounded-xl border border-fg/15 bg-bg-elevated p-1.5 shadow-xl">
 					<button
 						type="button"
-						class={button({ variant: "ghost", size: "sm", block: true, class: "justify-start" })}
+						class={button({ variant: "ghost", size: "lg", block: true, class: "justify-start" })}
 						onclick={() => action(() => publicProfile.show(friend))}
 					>
 						<User class="h-3.5 w-3.5" />
@@ -253,7 +259,7 @@
 					{#if friend.serverIp}
 						<button
 							type="button"
-							class={button({ variant: "ghost", size: "sm", block: true, class: "justify-start" })}
+							class={button({ variant: "ghost", size: "lg", block: true, class: "justify-start" })}
 							onclick={() => {
 								if (menu) menu.open = false;
 								void copyIp();
@@ -269,7 +275,7 @@
 					{/if}
 					<button
 						type="button"
-						class={button({ variant: "ghostDanger", size: "sm", block: true, class: "justify-start" })}
+						class={button({ variant: "ghostDanger", size: "lg", block: true, class: "justify-start" })}
 						aria-label={uiText("ui.dbcc6acb9e61a47c", { arg0: friend.username })}
 						onclick={() => action(onRemove)}
 						disabled={busy}
@@ -280,7 +286,7 @@
 					{#if onBlock}
 						<button
 							type="button"
-							class={button({ variant: "ghostDanger", size: "sm", block: true, class: "justify-start" })}
+							class={button({ variant: "ghostDanger", size: "lg", block: true, class: "justify-start" })}
 							onclick={() => onBlock && action(onBlock)}
 							disabled={busy}
 						>
@@ -299,7 +305,7 @@
 			{#if playing && friend.serverIp}
 				<button
 					type="button"
-					class="inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-brand-500 px-3 text-xs font-bold text-brand-foreground shadow-sm transition-colors hover:bg-brand-400"
+					class="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-brand-500 px-3 text-xs font-bold text-brand-foreground shadow-sm transition-colors hover:bg-brand-400"
 					onclick={onJoin}
 					disabled={busy}
 				>
@@ -309,7 +315,7 @@
 			{:else if online && onInvite}
 				<button
 					type="button"
-					class="inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-brand-400/35 bg-brand-500/10 px-3 text-xs font-semibold text-brand-300 transition-colors hover:border-brand-400/60 hover:bg-brand-500/18"
+					class="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-brand-400/35 bg-brand-500/10 px-3 text-xs font-semibold text-brand-300 transition-colors hover:border-brand-400/60 hover:bg-brand-500/18"
 					onclick={onInvite}
 					disabled={busy}
 				>

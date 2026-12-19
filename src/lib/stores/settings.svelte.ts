@@ -1,7 +1,7 @@
 import { detectBrowserLocale } from "$lib/i18n/locale";
 
 export type ThemeName = "default-dark" | "default-light" | "oled" | "system";
-export type AccentTheme = "gold" | "cyan" | "emerald" | "rose" | "violet" | "orange" | "blue";
+export type AccentTheme = "gold" | "cyan" | "emerald" | "rose" | "violet" | "orange" | "blue" | "purple";
 
 export interface AppSettings {
 	settingsSavedAt?: number;
@@ -58,6 +58,7 @@ export interface AppSettings {
 	waylandNative?: boolean;
 	hugeTlb?: boolean;
 	autoBackup?: boolean;
+	backupRetentionCount?: number;
     backupLimitGb?: number;
 	streamerMode?: boolean;
 	sfxVolume?: number;

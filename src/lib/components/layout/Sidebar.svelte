@@ -18,8 +18,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		Settings as SettingsIcon,
 		Github,
 		Globe,
-		Server as ServerIcon,
-		ChevronRight
+		Server as ServerIcon
 	} from "lucide-svelte";
 	import { openUrl } from "@tauri-apps/plugin-opener";
 	import { friendsState } from "$lib/stores/friends.svelte";
@@ -39,20 +38,18 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { handlePostLaunchActions } from "$lib/utils/launcherLifecycle";
 	import { prefetchInstanceContent } from '$lib/utils/contentPrefetch';
 	import { preloadRoute } from '$lib/utils/preloadRoute';
-	import { catalogTypes } from '$lib/utils/catalogTypes';
-	import { catalogTypeState, setCatalogType, catalogTypeQuery } from '$lib/stores/catalogType.svelte';
 	import { downloadActivity } from '$lib/stores/downloadActivity.svelte';
 	import { modpackInstallation } from '$lib/stores/modpackInstallation.svelte';
 	import { formatSpeed } from '$lib/utils/downloadFormat';
 
 	let { notificationCount = 0 }: { notificationCount?: number } = $props();
 	const { t } = useTranslation();
-	let expanded = $state(false);
+	let expanded = $state(true);
 
 	onMount(() => {
 		downloadActivity.start();
 		void modpackInstallation.initialize().then(() => modpackInstallation.continueQueue()).catch(() => {});
-		try { expanded = localStorage.getItem("luxmc_sidebar_expanded") === "true"; } catch {}
+		try { const stored = localStorage.getItem("luxmc_sidebar_expanded"); expanded = stored === null ? true : stored === "true"; } catch {}
 		const media = matchMedia("(max-width: 700px)");
 		const adapt = () => { if (media.matches) expanded = false; };
 		adapt();
@@ -65,14 +62,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		try { localStorage.setItem("luxmc_sidebar_expanded", String(expanded)); } catch {}
 	}
 
-	type Item = { href: string; labelKey: string; icon: typeof import("lucide-svelte").Circle; title: string; fx: string };
+	type Item = { href: string; labelKey: string; icon: typeof import("lucide-svelte").Circle; title: string };
 
 	const items: Item[] = $derived([
-		{ href: "/hosting/server", labelKey: "nav.serverManager", title: uiText("nav.serverManager"), icon: ServerIcon, fx: "nav-fx-server" },
-		{ href: "/mods", labelKey: "nav.mods", title: uiText("home.browseMods"), icon: Compass, fx: "nav-fx-mods" },
-		{ href: "/skins", labelKey: "nav.skins", title: uiText("ui.786fa4f02a1a0dfc"), icon: Shirt, fx: "nav-fx-skins" },
-		{ href: "/friends", labelKey: "nav.friends", title: uiText("ui.30b21c1ed5a0967b"), icon: Users, fx: "nav-fx-friends" },
-		{ href: "/instances", labelKey: "nav.instances", title: uiText("library.title"), icon: Layers, fx: "nav-fx-instances" },
+		{ href: "/hosting/server", labelKey: "nav.serverManager", title: uiText("nav.serverManager"), icon: ServerIcon },
+		{ href: "/mods", labelKey: "nav.mods", title: uiText("home.browseMods"), icon: Compass },
+		{ href: "/skins", labelKey: "nav.skins", title: uiText("ui.786fa4f02a1a0dfc"), icon: Shirt },
+		{ href: "/friends", labelKey: "nav.friends", title: uiText("ui.30b21c1ed5a0967b"), icon: Users },
+		{ href: "/instances", labelKey: "nav.instances", title: uiText("library.title"), icon: Layers },
 	]);
 
 	const isHomeActive = $derived(page.url.pathname === "/" && !appState.showSettingsModal);
@@ -81,6 +78,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	const isOwner = $derived(
 		isOwnerRole(friendsState.ownProfile?.role ?? friendsState.me?.role, friendsState.ownProfile ?? friendsState.me ?? account.value)
 	);
+
+	function navItemClass(active: boolean): string {
+		if (expanded) {
+			return `launcher-nav-link relative flex h-11 w-full cursor-pointer items-center justify-start gap-3 rounded-[11px] border px-3 text-left text-sm ${active ? "border-fg/[0.08] bg-surface-active font-semibold text-fg before:absolute before:left-0 before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-brand-500" : "border-transparent font-medium text-fg-muted hover:border-border hover:bg-fg/[0.07] hover:text-fg"}`;
+		}
+		return `launcher-nav-link relative flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-[11px] border border-transparent ${active ? "border-fg/[0.08] bg-surface-active font-semibold text-fg before:absolute before:left-0 before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-brand-500" : "text-fg-muted hover:border-border hover:bg-fg/[0.07] hover:text-fg"}`;
+	}
 
 	function getAccountStatus(acc: typeof account.value) {
 		if (!acc) return { type: "none", label: uiText("ui.879b012449c1fd87"), dotColor: "bg-zinc-500" };
@@ -91,14 +95,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 
 	const accountStatus = $derived(getAccountStatus(account.value));
-
-	function loaderAccent(loader?: string): string {
-		const l = (loader || "").toLowerCase();
-		if (l.includes("fabric")) return "text-amber-300/90 bg-amber-400/[0.1] border-amber-400/[0.18]";
-		if (l.includes("forge") || l.includes("neoforge")) return "text-sky-300/90 bg-sky-400/[0.1] border-sky-400/[0.18]";
-		if (l.includes("quilt")) return "text-fuchsia-300/90 bg-fuchsia-400/[0.1] border-fuchsia-400/[0.18]";
-		return "text-emerald-300/90 bg-emerald-400/[0.1] border-emerald-400/[0.18]";
-	}
+	const sortedProfiles = $derived([...profiles.list].sort((a, b) => Number(Boolean(b.favorite)) - Number(Boolean(a.favorite)) || (b.lastPlayed || 0) - (a.lastPlayed || 0)));
 
 	async function quickLaunchProfile(e: MouseEvent, prof: Profile) {
 		e.preventDefault();
@@ -174,56 +171,41 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 </script>
 
 <aside
-	class="launcher-sidebar relative z-40 flex h-full min-h-0 shrink-0 select-none flex-col bg-[rgb(var(--bg-frame))] pb-2.5 pt-1.5 transition-[width] duration-150 ease-[cubic-bezier(0.2,0,0,1)] {expanded ? 'w-[240px]' : 'w-[64px]'}"
+	class="launcher-sidebar relative z-40 flex h-full min-h-0 shrink-0 select-none flex-col bg-surface-sidebar py-2 transition-[width] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] {expanded ? 'w-[248px]' : 'w-[68px]'}"
 >
-	<!-- Compact Header / Collapse Row -->
-	<div class="mb-1.5 flex items-center {expanded ? 'justify-between px-3.5' : 'justify-center px-2'}">
-		{#if expanded}
-			<span class="text-[11px] font-semibold tracking-[-0.01em] text-fg-subtle">
-				{t("nav.home") || uiText("nav.home")}
-			</span>
-		{/if}
+	<div class="mb-2 flex h-7 shrink-0 items-center {expanded ? 'justify-end px-2' : 'justify-center'}">
 		<button
 			type="button"
-			class="sb-icon-toggle grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-[8px] text-fg-muted transition-[background-color,color] duration-150 hover:bg-fg/[0.08] hover:text-fg"
+			class="lux-press grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg text-fg-muted transition-colors duration-[120ms] hover:bg-fg/[0.08] hover:text-fg"
 			aria-label={uiText(expanded ? "design.collapseMenu" : "design.expandMenu")}
 			aria-expanded={expanded}
 			title={uiText(expanded ? "design.collapseMenu" : "design.expandMenu")}
 			onclick={toggleSidebar}
 		>
-			{#if expanded}<PanelLeftClose class="h-3.5 w-3.5" />{:else}<PanelLeftOpen class="h-3.5 w-3.5" />{/if}
+			{#if expanded}<PanelLeftClose class="h-[18px] w-[18px]" />{:else}<PanelLeftOpen class="h-[18px] w-[18px]" />{/if}
 		</button>
 	</div>
 
-	<!-- Primary Navigation -->
-	<nav class="custom-scrollbar flex min-h-0 flex-1 w-full flex-col overflow-y-auto overflow-x-hidden">
-		<div class="flex flex-col gap-0.5 {expanded ? 'px-2.5' : 'items-center px-2'}">
-			<!-- Home -->
-			<div class="group relative flex w-full justify-center">
+	<nav class="custom-scrollbar flex min-h-0 w-full flex-1 flex-col overflow-y-auto overflow-x-hidden">
+		<div class="flex flex-col gap-0.5 {expanded ? 'px-2' : 'items-center px-2'}">
+			<div class="relative flex w-full {expanded ? 'justify-start' : 'justify-center'}">
 				<button
 					type="button"
 					onclick={() => { appState.closeSettings(); goto("/"); }}
-					class="lux-nav-btn nav-fx-home relative flex cursor-pointer items-center {expanded ? 'h-9 w-full justify-start gap-2.5 px-2.5' : 'h-10 w-10 justify-center'}"
-					class:is-active={isHomeActive}
+					class={navItemClass(isHomeActive)}
 					aria-current={isHomeActive ? "page" : undefined}
 					title={t("nav.home") || uiText("nav.home")}
 				>
-					<span class="lux-active-rail" aria-hidden="true"></span>
-					<span class="lux-icon-well grid h-6 w-6 shrink-0 place-items-center rounded-[7px]">
-						<Play class="lux-nav-icon ml-0.5 h-3.5 w-3.5 fill-current" />
-					</span>
+					<Play class="ml-0.5 h-[18px] w-[18px] shrink-0 fill-current" />
 					{#if expanded}
-						<span class="truncate text-[13px] font-medium tracking-[-0.01em]">{t("nav.home") || uiText("nav.home")}</span>
+						<span class="min-w-0 flex-1 truncate text-left">{t("nav.home") || uiText("nav.home")}</span>
 					{/if}
 				</button>
-				<div class="{expanded ? 'hidden' : ''} sb-tooltip">
-					{t("nav.home") || uiText("nav.home")}
-				</div>
 			</div>
 
 			{#each items as item}
 				{@const active = !appState.showSettingsModal && (page.url.pathname.startsWith(item.href) || (item.href === "/friends" && page.url.pathname === "/hosting"))}
-				<div class="group relative flex w-full justify-center">
+				<div class="relative flex w-full {expanded ? 'justify-start' : 'justify-center'}">
 					<a
 						href={item.href}
 						onpointerenter={() => preloadRoute(item.href)}
@@ -236,82 +218,56 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						}}
 						aria-label={t(item.labelKey) || item.title}
 						aria-current={active ? "page" : undefined}
-						class="lux-nav-btn {item.fx} relative flex cursor-pointer items-center {expanded ? 'h-9 w-full justify-start gap-2.5 px-2.5' : 'h-10 w-10 justify-center'}"
-						class:is-active={active}
+						title={t(item.labelKey) || item.title}
+						class={navItemClass(active)}
 					>
-						<span class="lux-active-rail" aria-hidden="true"></span>
-						<span class="lux-icon-well grid h-6 w-6 shrink-0 place-items-center rounded-[7px]">
-							<item.icon class="lux-nav-icon h-[16px] w-[16px]" strokeWidth={active ? 2.15 : 1.85} />
-						</span>
+						<item.icon class="h-[18px] w-[18px] shrink-0" strokeWidth={active ? 2.1 : 1.85} />
 						{#if expanded}
-							<span class="min-w-0 flex-1 truncate text-[13px] font-medium tracking-[-0.01em]">{t(item.labelKey) || item.title}</span>
+							<span class="min-w-0 flex-1 truncate text-left">{t(item.labelKey) || item.title}</span>
 						{/if}
 						{#if item.href === "/downloads" && downloadActivity.active}
 							{#if expanded}
-								<span class="ml-auto rounded-md border border-brand-400/30 bg-brand-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-brand-300 tabular-nums">{formatSpeed(downloadActivity.speedBps)}</span>
+								<span class="ml-auto shrink-0 font-mono text-[10px] font-semibold text-fg-muted tabular-nums">{formatSpeed(downloadActivity.speedBps)}</span>
 							{:else}
-								<span class="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-[rgb(var(--bg-frame))] bg-brand-400 animate-pulse"></span>
+								<span class="absolute -right-2 -top-1 h-2 w-2 rounded-full bg-brand-400 ring-2 ring-[rgb(var(--surface-sidebar))]"></span>
 							{/if}
 						{/if}
 						{#if item.href === "/friends"}
 							{#if incomingFriendCount > 0}
 								{#if expanded}
-									<span class="ml-auto grid h-[18px] min-w-[18px] place-items-center rounded-md bg-warning/90 px-1 font-mono text-[10px] font-bold text-bg">
+									<span class="ml-auto grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-brand-500 px-1.5 text-[10px] font-bold leading-none text-brand-foreground tabular-nums">
 										{incomingFriendCount}
 									</span>
 								{:else}
-									<span class="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-warning px-1 font-mono text-[9px] font-bold text-bg shadow-sm">
-										{incomingFriendCount}
-									</span>
+									<span class="absolute -right-2 -top-1 h-2 w-2 rounded-full bg-brand-400 ring-2 ring-[rgb(var(--surface-sidebar))]"></span>
 								{/if}
 							{:else if voiceChat.active}
 								{#if expanded}
-									<span class="ml-auto flex items-center gap-1 rounded-md bg-success/15 px-1.5 py-0.5 text-[10px] font-semibold text-success">
+									<span class="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-bg-subtle px-2 py-0.5 text-[10px] font-medium text-fg-muted">
 										<span class="h-1.5 w-1.5 rounded-full bg-success"></span>
 										Live
 									</span>
 								{:else}
-									<span class="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-[rgb(var(--bg-frame))] bg-success"></span>
+									<span class="absolute -right-2 -top-1 h-2 w-2 rounded-full bg-success ring-2 ring-[rgb(var(--surface-sidebar))]"></span>
 								{/if}
 							{/if}
 						{/if}
 					</a>
-
-					<div class="{expanded ? 'hidden' : ''} sb-tooltip">
-						{t(item.labelKey) || item.title}
-					</div>
 				</div>
 
-				{#if item.href === "/mods" && expanded && page.url.pathname.startsWith("/mods")}
-					<div class="catalog-subnav">
-						{#each catalogTypes as type (type.id)}
-							<button
-								type="button"
-								class="catalog-subnav-item"
-								aria-current={catalogTypeState.value === type.id ? "page" : undefined}
-								onclick={() => { setCatalogType(type.id); void goto(`/mods?type=${catalogTypeQuery(type.id)}`); }}
-							>
-								<type.icon class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-								<span>{uiText(type.labelKey)}</span>
-							</button>
-						{/each}
-					</div>
-				{/if}
 			{/each}
 		</div>
 
-		<!-- Hairline Section Divider -->
-		<div class="my-2.5 {expanded ? 'mx-3.5' : 'mx-auto w-7'} h-px bg-fg/[0.08]"></div>
+		<div class="mt-2.5 h-px shrink-0 {expanded ? 'mx-3' : 'mx-auto w-6'} bg-border"></div>
 
-		<!-- Instances Dock (Hero Section) -->
 		{#if expanded}
-			<div class="mb-1.5 flex items-center justify-between px-3.5">
-				<div class="flex items-center gap-1.5">
-					<span class="text-[11px] font-semibold tracking-[-0.01em] text-fg-subtle">
+			<div class="mb-1 mt-2.5 flex shrink-0 items-center justify-between gap-2 px-3">
+				<div class="flex min-w-0 items-center gap-1.5">
+					<span class="truncate text-[11px] font-semibold uppercase tracking-wide text-fg-subtle">
 						{t("nav.instances") || uiText("library.title")}
 					</span>
 					{#if profiles.list.length > 0}
-						<span class="rounded-md bg-fg/[0.06] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-fg-muted tabular-nums">
+						<span class="shrink-0 font-mono text-[10px] text-fg-muted tabular-nums">
 							{profiles.list.length}
 						</span>
 					{/if}
@@ -322,220 +278,179 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						e.preventDefault();
 						goto("/instances?new=true");
 					}}
-					class="grid h-6 w-6 cursor-pointer place-items-center rounded-[7px] text-fg-muted transition-[background-color,color,transform] duration-150 hover:bg-brand-500/18 hover:text-brand-300 active:scale-95"
+					class="lux-press grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg text-fg-muted transition-colors duration-[120ms] hover:bg-fg/[0.08] hover:text-fg"
 					title={uiText("instances.newInstance")}
 					aria-label={uiText("instances.newInstance")}
 				>
-					<Plus class="h-3.5 w-3.5" strokeWidth={2.4} />
+					<Plus class="h-[18px] w-[18px]" strokeWidth={2.2} />
 				</a>
 			</div>
 		{/if}
 
 		{#if profiles.list.length > 0}
-			<div class="custom-scrollbar flex max-h-[38vh] w-full flex-col gap-1 overflow-y-auto overflow-x-hidden {expanded ? 'px-2.5' : 'items-center px-2'} py-0.5">
-				{#each profiles.list as prof (prof.id)}
+			<div class="custom-scrollbar flex max-h-[38vh] w-full flex-col gap-0.5 overflow-y-auto overflow-x-hidden {expanded ? 'px-2' : 'items-center px-2'} py-0.5">
+				{#each sortedProfiles as prof (prof.id)}
 					{@const active = page.url.pathname === `/instances/${prof.id}` || (page.url.pathname === "/instances" && profiles.activeId === prof.id)}
 					{@const isRunningThis = appState.isGameRunning && appState.activeGameDetails?.profileId === prof.id}
 					{@const iconSrc = getIconSrc(prof.icon)}
-					<div class="group relative flex w-full justify-center">
-						<a
-							href={`/instances/${prof.id}`}
-							onpointerenter={() => void prefetchInstanceContent(prof.id)}
-							onfocus={() => void prefetchInstanceContent(prof.id)}
-							onclick={(e) => {
-								e.preventDefault();
-								goto(`/instances/${prof.id}`);
-							}}
-							class="sb-instance-row relative flex cursor-pointer items-center overflow-hidden {expanded ? 'h-[48px] w-full justify-start gap-2.5 rounded-[11px] px-2' : 'h-10 w-10 justify-center rounded-[11px] p-0'}"
-							class:is-active={active}
-							class:is-running={isRunningThis}
-							aria-current={active ? "page" : undefined}
-							aria-label={prof.name}
+					<a
+						href={`/instances/${prof.id}`}
+						onpointerenter={() => void prefetchInstanceContent(prof.id)}
+						onfocus={() => void prefetchInstanceContent(prof.id)}
+						onclick={(e) => {
+							e.preventDefault();
+							goto(`/instances/${prof.id}`);
+						}}
+						class="group relative flex cursor-pointer items-center overflow-hidden text-left transition-colors duration-150 {expanded ? 'h-14 w-full justify-start gap-3 rounded-[11px] border px-3' : 'h-11 w-11 shrink-0 justify-center rounded-[11px] p-0'} {active ? 'border-fg/[0.08] bg-surface-active text-fg before:absolute before:left-0 before:top-1/2 before:h-6 before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-brand-500' : 'border-transparent text-fg-muted hover:border-border hover:bg-fg/[0.07] hover:text-fg'}"
+						aria-current={active ? "page" : undefined}
+						aria-label={prof.name}
+						title={`${prof.name} · ${prof.mcVersion} · ${prof.loader}`}
+					>
+						<div
+							class="relative shrink-0 overflow-hidden bg-bg-subtle {expanded ? 'h-9 w-9 rounded-md border border-border' : 'h-10 w-10 rounded-md'}"
 						>
-							{#if isRunningThis || active}
-								<span
-									class="pointer-events-none absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full {isRunningThis ? 'bg-success' : 'bg-brand-400'}"
-									aria-hidden="true"
-								></span>
+							{#if iconSrc !== "/grass_block.png"}
+								<img
+									loading="lazy"
+									decoding="async"
+									src={iconSrc}
+									alt={prof.name}
+									class="h-full w-full object-cover"
+									onerror={(e) => {
+										(e.currentTarget as HTMLImageElement).src = '/grass_block.png';
+										(e.currentTarget as HTMLImageElement).className = 'h-6 w-6 object-contain';
+									}}
+								/>
+							{:else}
+								<div class="grid h-full w-full place-items-center">
+									<img loading="eager" decoding="async" src="/grass_block.png" alt={prof.name} class={expanded ? 'h-6 w-6 object-contain' : 'h-6 w-6 object-contain'} />
+								</div>
 							{/if}
+							{#if !expanded && isRunningThis}
+								<span class="absolute bottom-0 right-0 h-2 w-2 rounded-full bg-success ring-2 ring-[rgb(var(--surface-sidebar))]"></span>
+							{/if}
+						</div>
 
-							<div class="relative shrink-0 overflow-hidden bg-bg-subtle/90 transition-transform duration-150 group-hover:scale-[1.04] {expanded ? 'h-[34px] w-[34px] rounded-[9px] ring-1 ring-fg/[0.1]' : 'h-full w-full flex items-center justify-center'}">
-								{#if iconSrc !== "/grass_block.png"}
-									<img
-										loading="lazy"
-										decoding="async"
-										src={iconSrc}
-										alt={prof.name}
-										class="h-full w-full object-cover"
-										onerror={(e) => {
-											(e.currentTarget as HTMLImageElement).src = '/grass_block.png';
-											(e.currentTarget as HTMLImageElement).className = 'h-6 w-6 object-contain';
-										}}
-									/>
-								{:else}
-									<div class="grid h-full w-full place-items-center">
-										<img loading="eager" decoding="async" src="/grass_block.png" alt={prof.name} class="h-6 w-6 object-contain" />
-									</div>
-								{/if}
-								{#if !expanded && isRunningThis}
-									<span class="absolute bottom-0.5 right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[rgb(var(--bg-frame))] bg-success"></span>
-								{/if}
+						{#if expanded}
+							<div class="min-w-0 flex-1 text-left">
+								<div class="truncate text-[13px] font-semibold leading-tight text-fg">
+									{prof.name}
+								</div>
+								<div class="mt-0.5 truncate text-[11px] capitalize text-fg-muted">
+									{prof.mcVersion} · {prof.loader}
+								</div>
 							</div>
 
-							{#if expanded}
-								<div class="min-w-0 flex-1 text-left">
-									<div class="truncate text-[12.5px] font-semibold leading-tight text-fg transition-colors group-hover:text-brand-200">
-										{prof.name}
-									</div>
-									<div class="mt-0.5 flex items-center gap-1.5">
-										<span class="font-mono text-[10px] text-fg-muted">{prof.mcVersion}</span>
-										<span class="rounded-[4px] border px-1 py-[0.5px] text-[9px] font-semibold capitalize leading-tight {loaderAccent(prof.loader)}">
-											{prof.loader}
-										</span>
-									</div>
-								</div>
-
-								{#if isRunningThis}
-									<button
-										type="button"
-										onclick={quickStopProfile}
-										disabled={appState.isStopping}
-										title={uiText("sidebarQuick.stopNow")}
-										aria-label={`${uiText("sidebarQuick.stopNow")} ${prof.name}`}
-										class="grid h-6 w-6 shrink-0 cursor-pointer place-items-center rounded-[7px] bg-danger/18 text-danger transition-colors hover:bg-danger/30 disabled:opacity-50"
-									>
-										{#if appState.isStopping}
-											<Loader2 class="h-3 w-3 animate-spin" />
-										{:else}
-											<Square class="h-2.5 w-2.5 fill-current" />
-										{/if}
-									</button>
-								{:else if appState.isLaunching && appState.launchingProfileId === prof.id}
-									<span class="grid h-6 w-6 shrink-0 place-items-center rounded-[7px] bg-brand-500/18 text-brand-300" title={uiText("sidebarQuick.launching")}>
+							{#if isRunningThis}
+								<button
+									type="button"
+									onclick={quickStopProfile}
+									disabled={appState.isStopping}
+									title={uiText("sidebarQuick.stopNow")}
+									aria-label={`${uiText("sidebarQuick.stopNow")} ${prof.name}`}
+									class="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg text-danger transition-colors duration-150 hover:bg-danger/10 disabled:opacity-50"
+								>
+									{#if appState.isStopping}
 										<Loader2 class="h-3 w-3 animate-spin" />
-									</span>
-								{:else}
-									<button
-										type="button"
-										onclick={(e) => void quickLaunchProfile(e, prof)}
-										disabled={appState.isLaunching || appState.isGameRunning}
-										title={uiText("sidebarQuick.playNow")}
-										aria-label={`${uiText("sidebarQuick.playNow")} ${prof.name}`}
-										class="grid h-6 w-6 shrink-0 cursor-pointer place-items-center rounded-[7px] bg-brand-500/18 text-brand-300 opacity-0 transition-[opacity,background-color,transform] duration-150 hover:bg-brand-500 hover:text-brand-foreground active:scale-95 group-hover:opacity-100 disabled:pointer-events-none disabled:opacity-0"
-									>
-										<Play class="ml-0.5 h-3 w-3 fill-current" />
-									</button>
-								{/if}
+									{:else}
+										<Square class="h-2.5 w-2.5 fill-current" />
+									{/if}
+								</button>
+							{:else if appState.isLaunching && appState.launchingProfileId === prof.id}
+								<span class="grid h-6 w-6 shrink-0 place-items-center text-fg-muted" title={uiText("sidebarQuick.launching")}>
+									<Loader2 class="h-3 w-3 animate-spin" />
+								</span>
+							{:else}
+								<button
+									type="button"
+									onclick={(e) => void quickLaunchProfile(e, prof)}
+									disabled={appState.isLaunching || appState.isGameRunning}
+									title={uiText("sidebarQuick.playNow")}
+									aria-label={`${uiText("sidebarQuick.playNow")} ${prof.name}`}
+									class="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg text-fg-subtle opacity-0 transition-[opacity,background-color,color] duration-150 hover:bg-fg/[0.08] hover:text-fg focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 disabled:pointer-events-none"
+								>
+									<Play class="ml-0.5 h-3.5 w-3.5 fill-current" />
+								</button>
 							{/if}
-						</a>
-
-						<div class="{expanded ? 'hidden' : ''} sb-tooltip flex flex-col gap-0.5 py-2">
-							<span class="font-bold text-fg">{prof.name}</span>
-							<span class="font-mono text-[10px] font-normal text-fg-muted">{prof.mcVersion} · {prof.loader}</span>
-						</div>
-					</div>
+						{/if}
+					</a>
 				{/each}
 			</div>
 		{/if}
 
-		<!-- New Instance Action -->
-		<div class="group relative mt-1.5 flex w-full justify-center {expanded ? 'px-2.5' : 'px-2'}">
+		<div class="mt-1 flex w-full shrink-0 {expanded ? 'justify-start' : 'justify-center'} px-2">
 			<a
 				href="/instances?new=true"
 				onclick={(e) => {
 					e.preventDefault();
 					goto("/instances?new=true");
 				}}
-				class="lux-new-instance-btn group/new relative inline-flex cursor-pointer items-center overflow-hidden rounded-[10px] text-[12px] font-semibold {expanded ? 'h-9 w-full justify-start gap-2.5 px-2.5' : 'h-10 w-10 justify-center'}"
-				title={uiText("instances.newInstance")}
+				class="flex cursor-pointer items-center transition-colors duration-150 {expanded ? 'h-11 w-full justify-start gap-3 rounded-[11px] border border-dashed border-border px-3 text-left text-sm font-semibold text-fg-muted hover:border-border-strong hover:bg-fg/[0.07] hover:text-fg' : 'h-11 w-11 justify-center rounded-full border border-border text-fg-muted hover:bg-fg/[0.07] hover:text-fg'}"
+				title={expanded ? uiText("instances.newInstance") : (t("home.createInstance") || uiText("instances.newInstance"))}
+				aria-label={uiText("instances.newInstance")}
 			>
-				<span class="lux-new-instance-badge grid shrink-0 place-items-center {expanded ? 'h-5 w-5 rounded-[6px]' : 'h-full w-full'}">
-					<Plus class="{expanded ? 'h-3.5 w-3.5' : 'h-4 w-4'} transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/new:rotate-90" strokeWidth={2.4} />
-				</span>
+				<Plus class="h-[18px] w-[18px] shrink-0" strokeWidth={2} />
 				{#if expanded}
-					<span class="flex-1 truncate text-left tracking-[-0.01em]">{uiText("instances.newInstance")}</span>
-					<ChevronRight class="h-3.5 w-3.5 shrink-0 -translate-x-0.5 opacity-45 transition-[opacity,transform] duration-200 group-hover/new:translate-x-0.5 group-hover/new:opacity-90" strokeWidth={2.2} />
+					<span class="min-w-0 flex-1 truncate text-left">{uiText("instances.newInstance")}</span>
 				{/if}
 			</a>
-			<div class="{expanded ? 'hidden' : ''} sb-tooltip">
-				{t("home.createInstance") || uiText("instances.newInstance")}
-			</div>
 		</div>
 	</nav>
 
-	<!-- Bottom Utility & Profile Dock -->
-	<div class="mt-auto flex w-full shrink-0 flex-col gap-1.5 border-t border-fg/[0.08] pt-2 {expanded ? 'px-2.5' : 'items-center px-2'}">
+	<div class="mt-auto flex w-full shrink-0 flex-col gap-1.5 border-t border-border pt-2 {expanded ? 'px-2' : 'items-center px-2'}">
 		<LaunchCancelButton {expanded} />
 
-		<!-- Settings Primary Row -->
-		<div class="group relative flex w-full justify-center">
+		<div class="relative flex w-full justify-center">
 			<button
 				type="button"
 				onclick={() => {
 					if (appState.showSettingsModal) appState.closeSettings();
 					else appState.openSettings();
 				}}
-				class="lux-nav-btn nav-fx-settings relative flex cursor-pointer items-center {expanded ? 'h-9 w-full justify-start gap-2.5 px-2.5' : 'h-10 w-10 justify-center'}"
-				class:is-active={settingsActive}
+				class={navItemClass(settingsActive)}
 				aria-pressed={settingsActive}
 				aria-label={t("nav.settings") || uiText("ui.76b0fb6ad18939ac")}
+				title={t("nav.settings") || uiText("ui.76b0fb6ad18939ac")}
 			>
-				<span class="lux-active-rail" aria-hidden="true"></span>
-				<span class="lux-icon-well grid h-6 w-6 shrink-0 place-items-center rounded-[7px]">
-					<SettingsIcon class="lux-nav-icon h-[16px] w-[16px]" strokeWidth={settingsActive ? 2.15 : 1.85} />
-				</span>
+				<SettingsIcon class="h-[18px] w-[18px] shrink-0" strokeWidth={settingsActive ? 2.1 : 1.85} />
 				{#if expanded}
-					<span class="truncate text-[13px] font-medium tracking-[-0.01em]">{t("nav.settings") || uiText("ui.76b0fb6ad18939ac")}</span>
+					<span class="min-w-0 flex-1 truncate text-left">{t("nav.settings") || uiText("ui.76b0fb6ad18939ac")}</span>
 				{/if}
 			</button>
-			<div class="{expanded ? 'hidden' : ''} sb-tooltip">
-				{t("nav.settings") || uiText("ui.76b0fb6ad18939ac")}
-			</div>
 		</div>
 
-		<!-- Compact External Links Strip (Side-by-side when expanded, stacked icons when collapsed) -->
-		<div class="flex w-full {expanded ? 'grid grid-cols-2 gap-1.5' : 'flex-col items-center gap-1'}">
-			<div class="group relative flex w-full justify-center">
-				<button
-					type="button"
-					onclick={() => { void openPortal().catch(error => toast(String(error), "error")); }}
-					class="sb-util-pill flex cursor-pointer items-center justify-center gap-1.5 rounded-[9px] text-[11.5px] font-medium text-fg-muted {expanded ? 'h-8 w-full px-2' : 'h-9 w-9'}"
-					aria-label={uiText("ui.bccbcc41cb5cb8a9")}
-				>
-					<Globe class="h-3.5 w-3.5 shrink-0" strokeWidth={1.85} />
-					{#if expanded}<span class="truncate">{uiText("design.webPortal")}</span>{/if}
-				</button>
-				<div class="{expanded ? 'hidden' : ''} sb-tooltip flex items-center gap-1.5">
-					<span>{uiText("ui.bccbcc41cb5cb8a9")}</span>
-					<span class="font-mono text-[10px] text-brand-400">{uiText("ui.2c47c5da0bb95417")}</span>
-				</div>
-			</div>
+		<div class="flex w-full flex-col gap-0.5">
+			<button
+				type="button"
+				onclick={() => { void openPortal().catch(error => toast(String(error), "error")); }}
+				class="flex cursor-pointer items-center text-[13px] font-medium text-fg-muted transition-colors duration-[120ms] hover:bg-fg/[0.07] hover:text-fg {expanded ? 'h-10 w-full justify-start gap-3 rounded-[11px] px-3 text-left' : 'mx-auto h-11 w-11 justify-center rounded-full'}"
+				aria-label={uiText("ui.bccbcc41cb5cb8a9")}
+				title={expanded ? uiText("ui.bccbcc41cb5cb8a9") : `${uiText("ui.bccbcc41cb5cb8a9")} · ${uiText("ui.2c47c5da0bb95417")}`}
+			>
+				<Globe class="h-[18px] w-[18px] shrink-0" strokeWidth={1.85} />
+				{#if expanded}<span class="min-w-0 flex-1 truncate text-left">{uiText("design.webPortal")}</span>{/if}
+			</button>
 
-			<div class="group relative flex w-full justify-center">
-				<button
-					type="button"
-					onclick={() => openUrl("https://github.com/predabr/luxmc")}
-					class="sb-util-pill flex cursor-pointer items-center justify-center gap-1.5 rounded-[9px] text-[11.5px] font-medium text-fg-muted {expanded ? 'h-8 w-full px-2' : 'h-9 w-9'}"
-					aria-label={uiText("ui.a1db67212cb86502")}
-				>
-					<Github class="h-3.5 w-3.5 shrink-0" strokeWidth={1.85} />
-					{#if expanded}<span class="truncate">GitHub</span>{/if}
-				</button>
-				<div class="{expanded ? 'hidden' : ''} sb-tooltip">
-					<span>{uiText("ui.9f7dd2ab68dc081b")}</span>
-				</div>
-			</div>
+			<button
+				type="button"
+				onclick={() => openUrl("https://github.com/predabr/luxmc")}
+				class="flex cursor-pointer items-center text-[13px] font-medium text-fg-muted transition-colors duration-[120ms] hover:bg-fg/[0.07] hover:text-fg {expanded ? 'h-10 w-full justify-start gap-3 rounded-[11px] px-3 text-left' : 'mx-auto h-11 w-11 justify-center rounded-full'}"
+				aria-label={uiText("ui.a1db67212cb86502")}
+				title={expanded ? "GitHub" : uiText("ui.9f7dd2ab68dc081b")}
+			>
+				<Github class="h-[18px] w-[18px] shrink-0" strokeWidth={1.85} />
+				{#if expanded}<span class="min-w-0 flex-1 truncate text-left">GitHub</span>{/if}
+			</button>
 		</div>
 
-		<!-- Sculpted Profile Dock Card -->
 		<button
 			type="button"
 			title={`${uiText("ui.93e27c44e7cbee87")}${accountStatus.label})`}
-			class="sb-profile-dock group relative mt-0.5 flex cursor-pointer items-center {expanded ? 'w-full justify-start gap-2.5 rounded-[12px] p-2' : 'h-11 w-11 justify-center rounded-[12px] p-1'}"
+			class="mt-0.5 flex cursor-pointer items-center text-left transition-colors duration-150 hover:bg-fg/[0.07] {expanded ? 'h-12 w-full justify-start gap-3 rounded-[11px] px-2.5' : 'h-11 w-11 justify-center rounded-full'}"
 			onclick={() => (appState.showProfileModal = true)}
 		>
-			<div class="relative h-8 w-8 shrink-0">
-				<div class="h-full w-full overflow-hidden rounded-[9px] border border-fg/[0.12] bg-fg/[0.05] transition-colors group-hover:border-brand-400/40">
+			<div class="relative shrink-0 {expanded ? 'h-7 w-7' : 'h-9 w-9'}">
+				<div class="h-full w-full overflow-hidden rounded-md border border-border bg-bg-subtle">
 					<img
 						loading="lazy"
 						decoding="async"
@@ -551,272 +466,21 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					/>
 				</div>
 				<span
-					class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[rgb(var(--bg-frame))] {friendsState.connected ? 'bg-success' : friendsState.error || friendsState.busy ? 'bg-warning' : 'bg-fg-subtle'}"
+					class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[rgb(var(--surface-sidebar))] {friendsState.connected ? 'bg-success' : friendsState.error || friendsState.busy ? 'bg-warning' : 'bg-fg-subtle'}"
 					title={uiText(`socialPresence.${friendsState.connectionStatus}`)}
 				></span>
 			</div>
 
 			{#if expanded}
 				<div class="min-w-0 flex-1 text-left">
-					<div class="truncate text-[12.5px] font-semibold leading-tight text-fg">
+					<div class="truncate text-[12px] font-semibold leading-tight text-fg">
 						{friendsState.ownProfile?.displayName || account.value?.username || uiText("ui.bab0dd5d766ccc9a")}
 					</div>
-					<div class="mt-0.5 flex items-center gap-1.5">
-						<span class="truncate text-[10px] font-medium {isOwner ? 'text-warning' : 'text-fg-muted'}">
-							{isOwner ? uiText("ownerTools.badge") : accountStatus.label}
-						</span>
+					<div class="mt-0.5 truncate text-[10px] font-medium text-fg-muted">
+						{isOwner ? uiText("ownerTools.badge") : accountStatus.label}
 					</div>
 				</div>
-				<ChevronRight class="h-3.5 w-3.5 shrink-0 text-fg-subtle transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-fg" />
 			{/if}
-
-			<div class="{expanded ? 'hidden' : ''} sb-tooltip flex items-center gap-2">
-				<span>{friendsState.ownProfile?.displayName || account.value?.username || uiText("ui.bab0dd5d766ccc9a")}</span>
-				<span class="text-[10px] font-normal text-fg-muted">({accountStatus.label})</span>
-			</div>
 		</button>
 	</div>
 </aside>
-
-<style>
-.lux-nav-btn {
-	position: relative;
-	border-radius: 10px;
-	border: 1px solid transparent;
-	background: transparent;
-	color: rgb(var(--fg) / 0.66);
-	transition:
-		background-color 140ms cubic-bezier(0.2, 0, 0, 1),
-		border-color 140ms cubic-bezier(0.2, 0, 0, 1),
-		color 140ms cubic-bezier(0.2, 0, 0, 1),
-		transform 100ms cubic-bezier(0.2, 0, 0, 1);
-}
-
-.lux-nav-btn:hover {
-	color: rgb(var(--fg));
-	background: rgb(var(--fg) / 0.055);
-}
-
-.lux-nav-btn:active {
-	transform: scale(0.985);
-}
-
-.lux-nav-btn.is-active {
-	color: rgb(var(--fg));
-	background: rgb(var(--brand-500) / 0.14);
-	border-color: rgb(var(--brand-400) / 0.24);
-	font-weight: 600;
-}
-
-.lux-nav-btn.is-active:hover {
-	background: rgb(var(--brand-500) / 0.2);
-}
-
-.lux-active-rail {
-	position: absolute;
-	left: 0;
-	top: 50%;
-	width: 3px;
-	height: 0;
-	border-radius: 0 999px 999px 0;
-	background: rgb(var(--brand-400));
-	transform: translateY(-50%);
-	opacity: 0;
-	transition: height 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease;
-}
-
-.lux-nav-btn.is-active .lux-active-rail {
-	height: 18px;
-	opacity: 1;
-}
-
-.lux-nav-btn.is-active .lux-icon-well {
-	background: rgb(var(--brand-500) / 0.18);
-	color: rgb(var(--brand-300));
-}
-
-.lux-nav-btn:hover :global(.lux-nav-icon) {
-	color: rgb(var(--fg));
-}
-
-.lux-nav-btn.is-active :global(.lux-nav-icon) {
-	color: rgb(var(--brand-300));
-}
-
-.lux-nav-btn :global(.lux-nav-icon) {
-	transition: transform 170ms cubic-bezier(0.2, 0, 0, 1), color 140ms ease;
-}
-
-.nav-fx-home:hover :global(.lux-nav-icon) { transform: translateX(1.5px); }
-.nav-fx-mods:hover :global(.lux-nav-icon) { transform: rotate(35deg); }
-.nav-fx-skins:hover :global(.lux-nav-icon) { transform: translateY(-1px); }
-.nav-fx-friends:hover :global(.lux-nav-icon) { transform: scale(1.07); }
-.nav-fx-instances:hover :global(.lux-nav-icon) { transform: translateY(-1.5px); }
-.nav-fx-settings:hover :global(.lux-nav-icon),
-.nav-fx-settings.is-active :global(.lux-nav-icon) { transform: rotate(90deg); }
-
-.sb-instance-row {
-	border: 1px solid transparent;
-	background: rgb(var(--fg) / 0.025);
-	transition:
-		background-color 140ms cubic-bezier(0.2, 0, 0, 1),
-		border-color 140ms cubic-bezier(0.2, 0, 0, 1),
-		transform 120ms cubic-bezier(0.2, 0, 0, 1);
-}
-
-.sb-instance-row:hover {
-	background: rgb(var(--fg) / 0.065);
-	border-color: rgb(var(--fg) / 0.1);
-}
-
-.sb-instance-row:active {
-	transform: scale(0.985);
-}
-
-.sb-instance-row.is-active {
-	background: rgb(var(--brand-500) / 0.13);
-	border-color: rgb(var(--brand-400) / 0.34);
-}
-
-.sb-instance-row.is-running {
-	background: rgb(var(--success) / 0.12);
-	border-color: rgb(var(--success) / 0.38);
-}
-
-.lux-new-instance-btn {
-	border: 1px dashed rgb(var(--fg) / 0.14);
-	background: rgb(var(--fg) / 0.02);
-	color: rgb(var(--fg-muted));
-	transition:
-		background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
-		border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
-		transform 130ms cubic-bezier(0.22, 1, 0.36, 1),
-		color 140ms ease;
-}
-
-.lux-new-instance-btn:hover {
-	border-style: solid;
-	border-color: rgb(var(--brand-400) / 0.5);
-	background: rgb(var(--brand-500) / 0.16);
-	color: rgb(var(--fg));
-}
-
-.lux-new-instance-btn:active {
-	transform: scale(0.98);
-}
-
-.lux-new-instance-badge {
-	color: rgb(var(--brand-300));
-}
-
-.sb-util-pill {
-	border: 1px solid rgb(var(--fg) / 0.07);
-	background: rgb(var(--fg) / 0.025);
-	transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
-}
-
-.sb-util-pill:hover {
-	border-color: rgb(var(--fg) / 0.14);
-	background: rgb(var(--fg) / 0.07);
-	color: rgb(var(--fg));
-}
-
-.sb-profile-dock {
-	border: 1px solid rgb(var(--fg) / 0.08);
-	background: rgb(var(--fg) / 0.035);
-	transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
-}
-
-.sb-profile-dock:hover {
-	border-color: rgb(var(--brand-400) / 0.36);
-	background: rgb(var(--fg) / 0.065);
-}
-
-.sb-profile-dock:active {
-	transform: scale(0.985);
-}
-
-.sb-tooltip {
-	pointer-events: none;
-	position: absolute;
-	left: 62px;
-	top: 50%;
-	transform: translate(-6px, -50%);
-	opacity: 0;
-	z-index: 9999;
-	white-space: nowrap;
-	border-radius: 10px;
-	border: 1px solid rgb(var(--fg) / 0.12);
-	background: rgb(var(--bg-elevated));
-	padding: 6px 11px;
-	font-size: 12px;
-	font-weight: 600;
-	color: rgb(var(--fg));
-	box-shadow: 0 12px 28px -8px rgb(0 0 0 / 0.55);
-	transition: opacity 110ms ease, transform 110ms ease;
-}
-
-.group:hover > .sb-tooltip {
-	opacity: 1;
-	transform: translate(0, -50%);
-}
-
-.catalog-subnav {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	width: 100%;
-	margin: 2px 0 4px;
-	padding-left: 30px;
-}
-
-.catalog-subnav-item {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	min-height: 26px;
-	padding: 0 8px;
-	border: 1px solid transparent;
-	border-radius: 7px;
-	background: transparent;
-	color: rgb(var(--fg) / 0.55);
-	font-size: 11.5px;
-	font-weight: 600;
-	text-align: left;
-	cursor: pointer;
-	transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
-}
-
-.catalog-subnav-item:hover {
-	color: rgb(var(--fg));
-	background: rgb(var(--fg) / 0.06);
-}
-
-.catalog-subnav-item[aria-current="page"] {
-	color: rgb(var(--brand-action));
-	background: rgb(var(--brand-500) / 0.14);
-	border-color: rgb(var(--brand-500) / 0.28);
-}
-
-.catalog-subnav-item:focus-visible,
-.lux-nav-btn:focus-visible,
-.sb-instance-row:focus-visible,
-.sb-util-pill:focus-visible,
-.sb-profile-dock:focus-visible {
-	outline: 2px solid rgb(var(--brand-400));
-	outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.lux-nav-btn,
-	.lux-active-rail,
-	.sb-instance-row,
-	.lux-new-instance-btn,
-	.sb-util-pill,
-	.sb-profile-dock,
-	.sb-tooltip,
-	.catalog-subnav-item {
-		transition: none;
-	}
-}
-</style>

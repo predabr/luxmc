@@ -11,6 +11,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { appState } from "$lib/stores/app.svelte";
     import { settings } from "$lib/stores/settings.svelte";
 	import { fade, slide, fly } from "svelte/transition";
+	import { flip } from "svelte/animate";
 	import { onMount } from "svelte";
 	import { listenDownloadProgress } from "$lib/api/events";
 	import { getSystemSpecs } from "$lib/api";
@@ -19,17 +20,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import {
 		Play,
 		Plus,
-		Clock,
 		Users,
 		ArrowRight,
-		Gamepad2,
 		Loader2,
 		Lock,
 		ExternalLink,
 		CheckCircle2,
 		FolderOpen,
-		ChevronDown,
-		ChevronUp,
 		Search,
 		Trash2,
 		User,
@@ -39,6 +36,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		Layers,
 		ArrowLeft,
 		ChevronRight,
+		ChevronDown,
 		FolderPlus,
 		SlidersHorizontal,
 		Filter,
@@ -50,7 +48,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		Package,
 		Terminal
 	} from "lucide-svelte";
-	import { resolveProfileBanner } from "$lib/utils/curatedBanners";
 	import { getIconSrc } from "$lib/utils/icons";
 	import GlassSelect from "$lib/components/ui/GlassSelect.svelte";
 	import MicrosoftLogo from "$lib/components/ui/MicrosoftLogo.svelte";
@@ -122,8 +119,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		void api.invoke("profiles_update", { input: { id: inst.id, favorite: nextFav } }).catch(() => {});
 	}
 	let selectedGroup = $state<string | null>(null);
+	let favoritesOnly = $state(false);
+	let jumpCollapsed = $state(typeof localStorage !== "undefined" && localStorage.getItem("luxmc_home_jump_collapsed") === "1");
+	function toggleJumpCollapsed() {
+		jumpCollapsed = !jumpCollapsed;
+		try { localStorage.setItem("luxmc_home_jump_collapsed", jumpCollapsed ? "1" : "0"); } catch {}
+	}
 	let sortBy = $state<"lastPlayed" | "name" | "version">("lastPlayed");
-	let jumpInExpanded = $state(true);
 	let isLaunching = $derived(appState.isLaunching);
 	let launchingProfileId = $derived(appState.launchingProfileId);
 	let launchStatusText = $derived(appState.launchStatusText);
@@ -598,7 +600,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			.filter(p => {
 				const matchesSearch = !searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase()) || p.mcVersion.includes(searchQuery);
 				const matchesGroup = selectedGroup === null ? (!!searchQuery || !p.group || !libraryGroups.includes(p.group)) : p.group === selectedGroup;
-				return matchesSearch && matchesGroup;
+				const matchesFavorite = !favoritesOnly || !!p.favorite;
+				return matchesSearch && matchesGroup && matchesFavorite;
 			})
 			.sort((a, b) => {
 				if (sortBy === "lastPlayed") {
@@ -610,11 +613,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				return b.mcVersion.localeCompare(a.mcVersion);
 			})
 	);
-
-	const jumpInInstances = $derived(
+	const jumpInProfiles = $derived(
 		[...profiles.list]
-			.sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0))
-			.slice(0, 3)
+			.sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0) || (b.createdAt || 0) - (a.createdAt || 0))
+			.slice(0, 2)
 	);
 </script>
 
@@ -627,7 +629,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		<div class="login-stars pointer-events-none" aria-hidden="true"></div>
 
 		<div
-			class="auth-surface relative z-10 w-full max-w-[420px] rounded-3xl px-8 py-10 flex flex-col items-center text-center gap-6"
+			class="auth-surface relative z-10 w-full max-w-[420px] rounded-xl px-8 py-10 flex flex-col items-center text-center gap-6"
 			in:fly={{ easing: backOut, y: 16, duration: 240 }}
 		>
 			<img src="/logo.png" alt="Luxmc" class="h-16 w-16 object-contain" />
@@ -682,7 +684,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				</div>
 			{/if}
 
-			<p class="text-[11px] leading-relaxed text-fg/45">{uiText('ui.d11a68d4702c8eab')}</p>
+			<p class="text-[11px] leading-relaxed text-fg-subtle">{uiText('ui.d11a68d4702c8eab')}</p>
 
 			<div class="login-footer">
 				<button type="button" class="login-icon-btn" onclick={() => (showMsClientIdModal = true)} title={uiText('ui.563dfb14d03e1d7f')}>
@@ -692,15 +694,15 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			</div>
 		</div>
 
-		<span class="absolute bottom-3 right-4 z-10 text-[11px] font-medium text-fg/35">{appVersion ? `v${appVersion}` : ''}</span>
+		<span class="absolute bottom-3 right-4 z-10 text-[11px] font-medium text-fg-subtle">{appVersion ? `v${appVersion}` : ''}</span>
 
 	{#if showMsClientIdModal}
-		<div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-bg-overlay/80 backdrop-blur-sm" in:fade={{ easing: quintOut, duration: 220 }}>
-			<div class="w-full max-w-md rounded-3xl bg-bg-elevated/90 border border-amber-500/30 p-6 shadow-2xl space-y-4" in:fly={{ easing: backOut, y: 20, duration: 260 }}>
+		<div class="fixed inset-0 z-50 flex items-center justify-center bg-bg-overlay/80 p-4" in:fade={{ easing: quintOut, duration: 220 }}>
+			<div class="w-full max-w-md space-y-4 rounded-lg border border-border bg-bg-elevated p-6 shadow-elevated" in:fly={{ easing: backOut, y: 20, duration: 260 }}>
 				<div class="flex items-center justify-between">
-					<div class="flex items-center gap-2.5">
-						<Lock class="w-4 h-4 text-amber-400" />
-						<h3 class="text-sm font-bold text-fg">{uiText("ui.8321c188043638f2")}</h3>
+					<div class="flex items-center gap-2">
+						<Lock class="w-4 h-4 text-fg-muted" />
+						<h3 class="text-[13px] font-semibold text-fg">{uiText("ui.8321c188043638f2")}</h3>
 					</div>
 					<button
 						type="button"
@@ -711,15 +713,15 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					</button>
 				</div>
 
-				<p class="text-xs text-fg/60 leading-relaxed">
-					{uiText("ui.99f83892f7beaf79")} <span class="text-amber-400 font-bold">{uiText("ui.8726db013948f070")}</span> {uiText("ui.5100f327ab279e1d")} <code class="text-amber-300">http://localhost:8453/callback</code>).
+				<p class="text-xs leading-relaxed text-fg-muted">
+					{uiText("ui.99f83892f7beaf79")} <span class="font-semibold text-fg">{uiText("ui.8726db013948f070")}</span> {uiText("ui.5100f327ab279e1d")} <code class="font-mono text-[11px] text-fg">http://localhost:8453/callback</code>).
 				</p>
 
 				<input
 					type="text"
 					placeholder={uiText("ui.8fc44ad7924e6bda")}
 					bind:value={msClientIdInput}
-					class="w-full bg-bg-overlay/40 border border-fg/10 rounded-xl px-4 py-2.5 text-xs text-fg font-mono outline-none focus:border-amber-500/50"
+					class="w-full rounded-md border border-border bg-bg-subtle px-3 py-2 font-mono text-xs text-fg placeholder:text-fg-subtle outline-none transition-colors focus:border-brand-500"
 				/>
 
 				<div class="flex items-center gap-2 pt-1">
@@ -732,7 +734,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					</button>
 					<button
 						type="button"
-						class={launcherButton({ variant: "secondary", size: "sm", class: "flex-1" })}
+						class={launcherButton({ variant: "primary", size: "sm", class: "flex-1" })}
 						onclick={saveAndLoginWithClientId}
 						disabled={isSavingClientId}
 					>
@@ -748,50 +750,45 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	<div class="flex min-h-full w-full select-none" in:fade={{ easing: quintOut, duration: 220 }}>
 
-		<div class="flex-1 flex flex-col min-w-0 space-y-6 p-6">
+		<div class="flex-1 flex flex-col min-w-0 space-y-8 px-6 py-6 lg:px-8">
 
-			<header class="home-toolbar flex flex-wrap items-center justify-between gap-4 py-1">
-				<div class="flex items-center gap-3">
-					<div class="home-nav" role="group" aria-label={uiText("common.back")}>
-						<button type="button" class="home-nav-btn" title={uiText("common.back")} aria-label={uiText("common.back")} onclick={() => history.back()}>
-							<ArrowLeft class="h-4 w-4" />
-						</button>
-						<span class="home-nav-sep" aria-hidden="true"></span>
-						<button type="button" class="home-nav-btn" title={uiText("ui.859e48c3c9333657")} aria-label={uiText("ui.859e48c3c9333657")} onclick={() => history.forward()}>
-							<ChevronRight class="h-4 w-4" />
-						</button>
-					</div>
-					<div class="home-crumb">
-						<span class="home-crumb-icon"><Home class="h-3.5 w-3.5" /></span>
-						<span class="home-crumb-label">{t("nav.home")}</span>
+			<header class="home-toolbar flex flex-wrap items-start justify-between gap-3">
+				<div class="flex min-w-0 items-start gap-3">
+					<div class="min-w-0">
+						<h1 class="text-[22px] font-bold tracking-tight text-fg">{t("nav.home")}</h1>
+						<p class="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm text-fg-muted">
+							<span>{uiText("library.totalInLuxmc")} <span class="font-semibold text-fg">{gamingStats.formattedTotalTime}</span></span>
+							<span class="text-fg-subtle" aria-hidden="true">·</span>
+							<span><span class="font-semibold text-fg">{profiles.list.length}</span> {profiles.list.length === 1 ? uiText("library.instanceSingular") : uiText("library.instancePlural")}</span>
+						</p>
 					</div>
 				</div>
 
-				<div class="flex items-center gap-2">
+				<div class="flex flex-wrap items-center justify-end gap-2">
 					{#if isLaunching || appState.isGameRunning}
 						{@const playingLabel = t("home.playingNow") !== "home.playingNow" ? t("home.playingNow") : uiText("ui.476e526adee711e8")}
 						<div
 							role="status"
-							class="inline-flex items-center gap-2.5 rounded-xl border border-fg/[0.1] bg-bg-elevated/95 px-3 py-1.5 text-xs shadow-sm"
+							class="inline-flex items-center gap-2 rounded-xl border border-border bg-bg-elevated px-3.5 py-2 text-[13px]"
 						>
 							{#if isLaunching}
-								<span class="h-2 w-2 shrink-0 rounded-full bg-warning animate-pulse" aria-hidden="true"></span>
+								<span class="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true"></span>
 								<span class="max-w-[220px] truncate font-medium text-fg-muted">
 									{launchStatusText || uiText("instanceSettingsNav.startingGame")}
 								</span>
 							{:else}
-								<span class="h-2 w-2 shrink-0 rounded-full bg-success animate-pulse" aria-hidden="true"></span>
+								<span class="h-1.5 w-1.5 shrink-0 rounded-full bg-success" aria-hidden="true"></span>
 								<span class="inline-flex min-w-0 items-center gap-1.5">
 									<span class="font-medium text-fg-muted">{playingLabel}</span>
 									<span class="max-w-[180px] truncate font-semibold text-fg">
 										{appState.activeGameDetails?.name || "Minecraft"}
 									</span>
 								</span>
-								<span class="h-3.5 w-px bg-fg/[0.1]" aria-hidden="true"></span>
+								<span class="h-3.5 w-px bg-border" aria-hidden="true"></span>
 								<a
 									href="/logs"
 									onpointerenter={() => preloadRoute("/logs")}
-									class="inline-flex h-6 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-fg-muted transition-colors hover:bg-fg/[0.07] hover:text-fg"
+									class="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-fg-muted transition-[background-color,color,transform] duration-150 hover:bg-fg/[0.06] hover:text-fg active:scale-95"
 									title={uiText("ui.87ec6e29dbf3075c")}
 								>
 									<Terminal class="h-3 w-3" />
@@ -801,7 +798,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 									type="button"
 									disabled={appState.isStopping}
 									onclick={handleStopGame}
-									class="inline-flex h-6 cursor-pointer items-center gap-1 rounded-lg border border-danger/25 bg-danger/10 px-2 text-[11px] font-semibold text-danger transition-colors hover:bg-danger/18 disabled:opacity-50"
+									class="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-danger/30 px-2 text-xs font-semibold text-danger transition-[background-color,transform] duration-150 hover:bg-danger/10 active:scale-95 disabled:opacity-50"
 									title={uiText("ui.6e69939266949462")}
 								>
 									{#if appState.isStopping}
@@ -818,395 +815,152 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				</div>
 			</header>
 
-			{#if jumpInInstances.length > 0}
-				{@const heroInst = jumpInInstances[0]}
-				{@const heroBanner = resolveProfileBanner(heroInst)}
-				{@const heroIconSrc = getIconSrc(heroInst.icon)}
-				{@const heroIsPixel = heroIconSrc === "/grass_block.png" || heroIconSrc.includes("/branding/loaders/fabric") || heroIconSrc.includes("/branding/loaders/neoforge")}
-				{@const heroRunning = appState.isGameRunning && appState.activeGameDetails?.profileId === heroInst.id}
-				{@const heroLaunching = (isLaunching || appState.isLaunching) && (launchingProfileId === heroInst.id || appState.launchingProfileId === heroInst.id)}
-				{@const heroMins = gamingStats.profileMinutes(heroInst.id)}
-				<section class="relative overflow-hidden rounded-2xl border border-fg/[0.08] bg-bg-elevated/95 shadow-soft transition-[border-color] duration-150 hover:border-fg/[0.15]">
-					<img
-						src={heroBanner}
-						alt=""
-						aria-hidden="true"
-						decoding="async"
-						class="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-40"
-					/>
-					<div class="pointer-events-none absolute inset-0 bg-gradient-to-r from-bg-elevated/96 via-bg-elevated/84 to-bg-elevated/60"></div>
-					<div class="relative z-10 flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center">
-						<div class="flex min-w-0 items-center gap-4">
-							<a
-								href={`/instances/${heroInst.id}`}
-								onpointerenter={() => preloadRoute(`/instances/${heroInst.id}`)}
-								class="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[14px] border border-fg/[0.1] bg-bg-subtle/80 shadow-soft transition-transform duration-150 hover:scale-[1.03]"
-							>
-								<img
-									src={heroIconSrc}
-									alt={heroInst.name}
-									decoding="async"
-									class={heroIsPixel ? "h-full w-full p-1.5 object-contain [image-rendering:pixelated]" : "h-full w-full object-cover"}
-									onerror={(e) => { (e.currentTarget as HTMLImageElement).src = "/grass_block.png"; (e.currentTarget as HTMLImageElement).className = "h-full w-full p-1.5 object-contain [image-rendering:pixelated]"; }}
-								/>
-							</a>
-							<div class="min-w-0 space-y-1">
-								<div class="flex flex-wrap items-center gap-2">
-									<span class="rounded-lg border border-brand-400/30 bg-brand-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand-300">
-										Continuar jogando
-									</span>
-									{#if heroMins > 0}
-										<span class="inline-flex items-center gap-1 text-[11px] font-medium text-fg-muted">
-											<Clock class="h-3 w-3" />
-											{heroMins >= 60 ? `${Math.floor(heroMins / 60)}h ${heroMins % 60}m` : `${heroMins}m`}
-										</span>
-									{/if}
-								</div>
-								<a
-									href={`/instances/${heroInst.id}`}
-									onpointerenter={() => preloadRoute(`/instances/${heroInst.id}`)}
-									class="block truncate text-xl font-black tracking-tight text-fg transition-colors hover:text-brand-400"
-								>
-									{heroInst.name}
-								</a>
-								<div class="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-fg-muted">
-									<span>Total no Luxmc: <strong class="text-fg">{gamingStats.formattedTotalTime}</strong></span>
-									<span>·</span>
-									<span><strong class="text-fg">{profiles.list.length}</strong> {profiles.list.length === 1 ? "instância" : "instâncias"}</span>
-									{#if heroInst.ramMb && heroInst.ramMb > 0}
-										<span>·</span>
-										<span>{(heroInst.ramMb / 1024).toFixed(1)} GB RAM</span>
-									{/if}
-								</div>
-							</div>
-						</div>
 
-						<div class="flex flex-wrap items-center gap-2 shrink-0">
-							{#if heroRunning}
-								<button
-									type="button"
-									disabled={appState.isStopping}
-									onclick={handleStopGame}
-									class={launcherButton({ variant: "danger", size: "lg", class: "gap-2" })}
-								>
-									{#if appState.isStopping}
-										<Loader2 class="h-4 w-4 animate-spin" />
-										<span>{uiText("ui.ea90df15a5385905")}</span>
-									{:else}
-										<Square class="h-4 w-4 fill-current" />
-										<span>{uiText("ui.d36c5e504eb7c04c")}</span>
-									{/if}
-								</button>
-							{:else}
-								<button
-									type="button"
-									disabled={isLaunching || appState.isLaunching}
-									onclick={() => handleLaunch(heroInst)}
-									class={launcherButton({ variant: "primary", size: "lg", class: "gap-2 px-6" })}
-								>
-									{#if heroLaunching}
-										<Loader2 class="h-4 w-4 animate-spin" />
-										<span>{appState.launchStatusText || "Iniciando..."}</span>
-									{:else}
-										<Play class="h-4 w-4 fill-current" />
-										<span>{uiText("instances.play")}</span>
-									{/if}
-								</button>
-							{/if}
-							<a
-								href="/mods"
-								class={launcherButton({ variant: "secondary", size: "md", class: "gap-1.5" })}
-							>
-								<Package class="h-3.5 w-3.5 text-brand-400" />
-								<span>Mods</span>
-							</a>
-							<a
-								href="/friends"
-								class={launcherButton({ variant: "secondary", size: "md", class: "gap-1.5" })}
-							>
-								<Users class="h-3.5 w-3.5 text-success" />
-								<span>Amigos & LAN</span>
-							</a>
-							<a
-								href={`/hosting/server?profile=${encodeURIComponent(heroInst.id)}`}
-								class={launcherButton({ variant: "secondary", size: "md", class: "gap-1.5" })}
-								title="Criar ou abrir servidor local para esta instância"
-							>
-								<Server class="h-3.5 w-3.5 text-amber-400" />
-								<span>Servidor</span>
-							</a>
+			{#snippet instanceMenu(inst: Profile, menuId: string, triggerClass: string)}
+				<div class="relative shrink-0">
+					<button type="button" class={launcherButton({ variant: "ghost", size: "icon", class: triggerClass })} aria-label={uiText("socialUi.moreOptionsFor", {name: inst.name})} aria-haspopup="menu" aria-expanded={activeContextMenuId === menuId} onclick={event => { event.stopPropagation(); activeContextMenuId = activeContextMenuId === menuId ? null : menuId; }}><MoreVertical class="h-[18px] w-[18px]" /></button>
+					{#if activeContextMenuId === menuId}
+						<div role="menu" class="home-menu-in lux-floating-menu absolute bottom-full right-0 z-40 mb-2 w-56 rounded-xl border border-border bg-bg-elevated p-1.5 shadow-elevated">
+							<button type="button" role="menuitem" class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium text-fg-muted transition-colors duration-150 hover:bg-bg-subtle hover:text-fg" onclick={() => { activeContextMenuId = null; void goto(`/instances/${inst.id}`); }}><Package class="h-4 w-4 shrink-0" />{uiText("instances.openInstance")}</button>
+							<button type="button" role="menuitem" class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium text-fg-muted transition-colors duration-150 hover:bg-bg-subtle hover:text-fg" onclick={() => { activeContextMenuId = null; void instancesOpenFolder(inst.id).catch(error => toast(String(error), "error")); }}><FolderOpen class="h-4 w-4 shrink-0" />{uiText("screenshots.openFolderBtn")}</button>
+							<button type="button" role="menuitem" class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium text-fg-muted transition-colors duration-150 hover:bg-bg-subtle hover:text-fg" onclick={() => { activeContextMenuId = null; void toggleHomeFavorite(inst); }}><Star class="h-4 w-4 shrink-0 {inst.favorite ? 'fill-warning text-warning' : ''}" />{inst.favorite ? uiText("library.removeFavorite") : uiText("library.addFavorite")}</button>
+							<div class="mx-2 my-1.5 h-px bg-border" aria-hidden="true"></div>
+							<button type="button" role="menuitem" class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium text-danger transition-colors duration-150 hover:bg-danger/10" onclick={() => { activeContextMenuId = null; deletingInstance = inst; deletingInstanceError = ''; }}><Trash2 class="h-4 w-4 shrink-0" />{uiText("library.deleteInstanceTitle")}</button>
 						</div>
-					</div>
-				</section>
-			{/if}
-
-			<section class="space-y-3">
-				<div class="flex items-center justify-between">
-					<button
-						type="button"
-						onclick={() => jumpInExpanded = !jumpInExpanded}
-						class={launcherButton({ variant: "ghost", size: "sm", class: "flex items-center gap-2 uppercase tracking-wider" })}
-					>
-						<span>{t("library.jumpIn")}</span>
-						{#if jumpInExpanded}
-							<ChevronUp class="w-4 h-4 text-fg/40" />
-						{:else}
-							<ChevronDown class="w-4 h-4 text-fg/40" />
-						{/if}
-					</button>
+					{/if}
 				</div>
+			{/snippet}
 
-				{#if jumpInExpanded}
-					{#if jumpInInstances.length === 0}
-						<div class="p-6 rounded-2xl bg-bg-elevated/95 border border-fg/[0.08] text-center space-y-2.5">
-							<p class="text-xs text-fg-muted">{uiText("ui.88282960c9bdaa99")}</p>
-							<button
-								type="button"
-								onclick={() => showCreateModal = true}
-								class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border border-brand-400/40 bg-brand-500 px-3.5 text-xs font-bold text-brand-foreground shadow-sm transition-[background-color,border-color,transform] duration-150 hover:-translate-y-0.5 hover:border-brand-300/65 hover:bg-brand-400 active:scale-[0.98]"
-							>
-								<Plus class="h-4 w-4 stroke-[2.5]" />
-								<span>{uiText("ui.8f652a01b5f78123")}</span>
-							</button>
-						</div>
-					{:else}
-						<div class="space-y-2.5" transition:slide={{ easing: quintOut, duration: 240 }}>
-							{#each jumpInInstances as inst (inst.id)}
-								{@const tileCol = getInstanceTileColor(inst.id || inst.name)}
-								{@const instIconSrc = getIconSrc(inst.icon)}
-								<div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-bg-elevated/95 hover:bg-bg-elevated border border-fg/[0.08] hover:border-brand-400/35 transition-[background-color,border-color,transform] duration-150 hover:-translate-y-0.5 group shadow-sm">
-									<a href={`/instances/${inst.id}`} onpointerenter={() => preloadRoute(`/instances/${inst.id}`)} class="flex flex-1 items-center gap-3.5 min-w-[220px] rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
-										<div class="w-12 h-12 rounded-[12px] overflow-hidden shrink-0 flex items-center justify-center shadow-inner {instIconSrc !== '/grass_block.png' ? 'bg-bg-subtle border border-fg/[0.08]' : tileCol.bg}">
-											{#if instIconSrc !== '/grass_block.png'}
-											{@const listIsPixel = instIconSrc.includes("/branding/loaders/fabric") || instIconSrc.includes("/branding/loaders/neoforge")}
-												<img loading="eager" decoding="async"
-													src={instIconSrc}
-													alt={inst.name}
-													class={listIsPixel ? "h-full w-full object-contain p-1.5 [image-rendering:pixelated]" : "h-full w-full object-cover"}
-													onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; (e.currentTarget as HTMLImageElement).className = 'h-full w-full p-1.5 object-contain [image-rendering:pixelated]'; }}
-												/>
-											{:else}
-												<img loading="eager" decoding="async"
-													src="/grass_block.png"
-													alt={inst.name}
-													class="h-full w-full p-1.5 object-contain [image-rendering:pixelated]"
-												/>
-											{/if}
-										</div>
-
-										<div class="min-w-0 space-y-0.5">
-											<div class="flex flex-wrap items-center gap-2">
-												<h3 class="text-sm font-bold text-fg truncate leading-tight group-hover:text-brand-500 transition-colors">
-													{inst.name}
-												</h3>
-												{#if !inst.lastPlayed}
-													<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-brand-500/15 text-brand-500 border border-brand-500/30">
-														<Sparkles class="w-2.5 h-2.5" /> {t("library.newInstanceBadge")}
-													</span>
-												{/if}
-											</div>
-
-											<div class="flex flex-wrap items-center gap-2 text-[11px] text-fg/50">
-												<span class="font-semibold text-fg/70">
-													{inst.loader} {inst.mcVersion}
-												</span>
-												<span>•</span>
-												{#if inst.lastPlayed}
-													<span>{lastSeenLabel(new Date(inst.lastPlayed > 1e11 ? inst.lastPlayed : inst.lastPlayed * 1000).toISOString())}</span>
-												{:else}
-													<span>{t("library.neverPlayed")}</span>
-												{/if}
-											</div>
-										</div>
-									</a>
-
-									<div class="ml-auto flex items-center gap-2 shrink-0">
-										{#if isLaunching && launchingProfileId === inst.id}
-											<button
-												type="button"
-												disabled
-												class={launcherButton({ variant: "primary", size: "sm", class: "flex items-center gap-1.5 opacity-70" })}
-											>
-												<Loader2 class="w-3.5 h-3.5 animate-spin text-brand-foreground" />
-												<span aria-live="polite">{launchStatusText || "Iniciando…"}</span>
-											</button>
-										{:else if appState.isGameRunning && appState.activeGameDetails?.profileId === inst.id}
-											<button
-												type="button"
-												disabled={appState.isStopping}
-												onclick={handleStopGame}
-												class={launcherButton({ variant: "danger", size: "sm", class: "flex items-center gap-1.5 disabled:opacity-50" })}
-												title={uiText("ui.e4027f055ce88dd0")}
-											>
-												{#if appState.isStopping}
-													<Loader2 class="w-3.5 h-3.5 animate-spin" />
-													<span>{uiText("ui.ea90df15a5385905")}</span>
-												{:else}
-													<Square class="w-3.5 h-3.5 fill-current" />
-													<span>{uiText("ui.d36c5e504eb7c04c")}</span>
-												{/if}
-											</button>
+			{#if jumpInProfiles.length > 0 && selectedGroup === null && !searchQuery}
+				<section class="space-y-3.5" aria-labelledby="home-jump-in-title">
+					<button type="button" class="group flex cursor-pointer items-center gap-1.5 rounded-lg text-left transition-transform duration-150 active:scale-[0.99]" aria-expanded={!jumpCollapsed} aria-controls="home-jump-in-cards" onclick={toggleJumpCollapsed}>
+						<h2 id="home-jump-in-title" class="text-xl font-semibold tracking-tight text-fg">{uiText("library.jumpIn")}</h2>
+						<ChevronDown class="h-5 w-5 text-fg-muted transition-transform duration-200 ease-out group-hover:text-fg {!jumpCollapsed ? 'rotate-180' : ''}" />
+					</button>
+					{#if !jumpCollapsed}
+						<div id="home-jump-in-cards" class="grid gap-4 xl:grid-cols-2" transition:slide={{ easing: quintOut, duration: 220 }}>
+							{#each jumpInProfiles as jumpProfile, jumpIndex (jumpProfile.id)}
+								{@const jumpIcon = getIconSrc(jumpProfile.icon)}
+								{@const jumpMeta = `${jumpProfile.loader} · ${jumpProfile.mcVersion} · ${jumpProfile.lastPlayed ? lastSeenLabel(new Date(jumpProfile.lastPlayed).toISOString()) : uiText("library.neverPlayed")}`}
+								<div class="home-card-in flex min-w-0 items-center gap-4 rounded-2xl border border-border bg-bg-elevated px-5 py-4 transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-border-strong hover:shadow-soft active:scale-[0.995] motion-reduce:transform-none" style="animation-delay: {jumpIndex * 45}ms">
+									<button type="button" class="flex min-w-0 flex-1 cursor-pointer items-center gap-4 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70" onclick={() => void goto(`/instances/${jumpProfile.id}`)} aria-label={uiText("library.openInstance", {name: jumpProfile.name})}>
+										<span class="grid h-[52px] w-[52px] shrink-0 place-items-center overflow-hidden rounded-xl border border-border bg-bg-subtle">
+											<img src={jumpIcon} alt="" loading="eager" decoding="async" class="h-full w-full object-cover" onerror={event => { (event.currentTarget as HTMLImageElement).src = "/grass_block.png"; }} />
+										</span>
+										<span class="min-w-0">
+											<span class="flex min-w-0 items-center gap-2"><span class="truncate text-base font-semibold text-fg" title={jumpProfile.name}>{jumpProfile.name}</span>{#if !jumpProfile.lastPlayed}<span class="inline-flex shrink-0 items-center gap-1 rounded-full border border-brand-500/35 bg-brand-500/10 px-2 py-0.5 text-[11px] font-medium text-brand-400"><Sparkles class="h-3 w-3" />{t("library.newInstanceBadge")}</span>{/if}</span>
+											<span class="mt-1 block truncate text-[13px] capitalize text-fg-muted" title={jumpMeta}>{jumpMeta}</span>
+										</span>
+									</button>
+									<div class="flex shrink-0 items-center gap-1.5">
+										{#if appState.isGameRunning && appState.activeGameDetails?.profileId === jumpProfile.id}
+											<button type="button" class={launcherButton({ variant: "danger", size: "xl", class: "min-w-[94px] px-6" })} disabled={appState.isStopping} onclick={() => void handleStopGame()} aria-label={uiText("library.stopInstance", {name: jumpProfile.name})}><Square class="h-4 w-4 fill-current" /><span>{uiText("ui.d36c5e504eb7c04c")}</span></button>
 										{:else}
-											{@const isThisLaunching = (isLaunching || appState.isLaunching) && (launchingProfileId === inst.id || appState.launchingProfileId === inst.id)}
-											<button
-												type="button"
-												onclick={() => handleLaunch(inst)}
-												disabled={isLaunching || appState.isLaunching}
-												class={launcherButton({ variant: "primary", size: "sm", class: "flex items-center gap-1.5 disabled:opacity-50" })}
-												title={isThisLaunching ? (appState.launchStatusText || uiText("ui.dc0546b3e22c8f9e")) : uiText("instances.play")}
-											>
-												{#if isThisLaunching}
-													<Loader2 class="w-3.5 h-3.5 animate-spin" />
-													<span>{appState.launchStatusText || uiText("ui.dc0546b3e22c8f9e")}</span>
-												{:else}
-													<Play class="w-3.5 h-3.5 fill-current" />
-													<span>{uiText("instances.play")}</span>
-												{/if}
-											</button>
+											<button type="button" class={launcherButton({ variant: "play", size: "xl", class: "min-w-[94px] px-6" })} disabled={isLaunching || appState.isLaunching} onclick={() => void handleLaunch(jumpProfile)} aria-label={`${uiText("instances.play")} ${jumpProfile.name}`}>{#if (isLaunching || appState.isLaunching) && (launchingProfileId === jumpProfile.id || appState.launchingProfileId === jumpProfile.id)}<Loader2 class="h-[18px] w-[18px] animate-spin" />{:else}<Play class="h-[18px] w-[18px] fill-current" />{/if}<span>{uiText("instances.play")}</span></button>
 										{/if}
-
-										<div class="relative">
-											<button
-												type="button"
-												onclick={(e) => {
-													e.stopPropagation();
-													activeContextMenuId = activeContextMenuId === inst.id ? null : inst.id;
-												}}
-												aria-label={uiText("ui.1bf82bb374333f9d", {arg0: (inst.name)})}
-                                                aria-expanded={activeContextMenuId === inst.id}
-                                                class={launcherButton({ variant: "secondary", size: "icon", class: "" })}
-											>
-												<MoreVertical class="w-4 h-4" />
-											</button>
-
-											{#if activeContextMenuId === inst.id}
-												<div
-													class="home-instance-menu absolute right-0 top-full z-50 mt-2 flex w-56 flex-col gap-1 rounded-2xl border border-border bg-bg-elevated p-2 shadow-elevated"
-													transition:fly={{ easing: backOut, y: -6, duration: 180 }}
-												>
-													<button
-														type="button"
-														onpointerenter={() => preloadRoute(`/instances/${inst.id}`)}
-														onpointerdown={() => preloadRoute(`/instances/${inst.id}`, true)}
-														onclick={() => { activeContextMenuId = null; void goto(`/instances/${inst.id}`); }}
-														class={launcherButton({ variant: "ghost", size: "sm", class: "w-full justify-start text-left gap-2 whitespace-nowrap" })}
-													>
-														<Settings class="w-3.5 h-3.5 text-fg/60" /> {uiText("ui.286eb0604961b4d1")}
-													</button>
-													<button
-														type="button"
-														onclick={() => void instancesOpenFolder(inst.id).catch((e) => toast(String(e), "error"))}
-														class={launcherButton({ variant: "ghost", size: "sm", class: "w-full justify-start text-left gap-2 whitespace-nowrap" })}
-													>
-														<FolderOpen class="w-3.5 h-3.5 text-fg/60" /> {uiText("screenshots.openFolder")}
-													</button>
-													<button
-														type="button"
-														onclick={() => {
-                                                        activeContextMenuId = null;
-                                                        deletingInstanceError = '';
-                                                        deletingInstance = inst;
-														}}
-														class={launcherButton({ variant: "ghostDanger", size: "sm", class: "w-full justify-start text-left gap-2 whitespace-nowrap" })}
-													>
-														<Trash2 class="w-3.5 h-3.5" /> {uiText("instances.deleteConfirmTitle")}
-													</button>
-												</div>
-											{/if}
-										</div>
+										{@render instanceMenu(jumpProfile, `jump-${jumpProfile.id}`, "h-11 w-11")}
 									</div>
 								</div>
 							{/each}
 						</div>
 					{/if}
-				{/if}
-			</section>
+				</section>
+			{/if}
 
-			<section class="space-y-4 pb-8">
+
+			<section class="space-y-4 pb-8" aria-labelledby="home-library-title">
 
 				<div class="space-y-3">
-					<h2 class="text-lg font-black text-fg tracking-tight">
-						{t("library.title")}
-					</h2>
+					<div class="flex flex-wrap items-center justify-between gap-3">
+						<h2 id="home-library-title" class="text-xl font-semibold tracking-tight text-fg">{t("library.title")}</h2>
+						<div class="flex flex-wrap items-center gap-2">
+							<button type="button" onclick={() => showNewGroupPrompt = true} class={launcherButton({ variant: "secondary", size: "xl", class: "px-5" })}>
+								<FolderPlus class="h-[18px] w-[18px]" />
+								{t("library.newGroup")}
+							</button>
+							<button type="button" onclick={() => showCreateModal = true} class={launcherButton({ variant: "primary", size: "xl", class: "px-5" })}>
+								<Plus class="h-[18px] w-[18px]" />
+								{t("library.newInstance")}
+							</button>
+						</div>
+					</div>
 
-					<div class="flex flex-wrap items-center gap-2.5">
+					<div class="flex flex-wrap items-center gap-2">
 						<div class="relative min-w-[180px] flex-1">
-							<Search class="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-fg-subtle pointer-events-none" />
+							<Search class="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-fg-subtle" />
 							<input
 								bind:this={homeSearchInput}
 								type="text"
-								placeholder={`${t("common.search")} (Ctrl+F)`}
+								placeholder={uiText("library.searchCount", {count: profiles.list.length})}
 								bind:value={searchQuery}
-								class="w-full bg-bg-elevated/95 border border-fg/[0.1] rounded-xl pl-9 pr-8 py-2.5 text-xs text-fg placeholder:text-fg-subtle outline-none focus:border-brand-500/70 focus:bg-bg-elevated transition-[background-color,border-color] duration-150"
+								class="h-11 w-full rounded-xl border border-border bg-bg-subtle pl-11 pr-10 text-sm text-fg placeholder:text-fg-subtle outline-none transition-[border-color,box-shadow] duration-200 ease-out focus:border-brand-500 focus:ring-2 focus:ring-brand-500/25"
 							/>
 							{#if searchQuery}
 								<button
 									type="button"
-									aria-label="Limpar busca"
+									aria-label={uiText("library.clearSearch")}
 									onclick={() => (searchQuery = "")}
-									class="absolute right-2 top-1/2 grid h-5 w-5 -translate-y-1/2 cursor-pointer place-items-center rounded-lg text-fg-subtle hover:bg-fg/[0.08] hover:text-fg transition-colors"
+									class="absolute right-2 top-1/2 grid h-7 w-7 -translate-y-1/2 cursor-pointer place-items-center rounded-lg text-fg-subtle transition-[background-color,color,transform] duration-150 hover:bg-fg/[0.08] hover:text-fg active:scale-95"
 								>
-									<X class="h-3 w-3" />
+									<X class="h-3.5 w-3.5" />
 								</button>
 							{/if}
 						</div>
 
-						<button
-							type="button"
-							onclick={() => showNewGroupPrompt = true}
-							class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-1.5 shrink-0" })}
-						>
-							<FolderPlus class="w-4 h-4 text-fg" />
-							<span class="font-semibold text-fg">{t("library.newGroup")}</span>
-						</button>
+						<div class="[&_.glass-select-trigger]:h-11 [&_.glass-select-trigger]:rounded-xl [&_.glass-select-trigger]:px-4 [&_.glass-select-trigger]:text-sm">
+							<GlassSelect icon={ArrowUpDown} size="md" bind:value={sortBy} label={uiText("ui.bffb787c611dc6a7")} options={[{value:"lastPlayed",label:uiText("ui.3068eba03d591c16")},{value:"name",label:uiText("instances.sortName")},{value:"version",label:uiText("instances.sortVersion")}]} />
+						</div>
+						{#if customGroups.length > 0}
+							<div class="[&_.glass-select-trigger]:h-11 [&_.glass-select-trigger]:rounded-xl [&_.glass-select-trigger]:px-4 [&_.glass-select-trigger]:text-sm">
+								<GlassSelect icon={Layers} size="md" value={selectedGroup ?? ""} onchange={(value) => { selectedGroup = value || null; }} label={uiText("library.groups")} options={[{value:"",label:uiText("library.allFolders")}, ...customGroups.map(group => ({value: group, label: group}))]} />
+							</div>
+						{/if}
 
-						<button
-							type="button"
-							onclick={() => showCreateModal = true}
-							class="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-[10px] border border-brand-400/40 bg-brand-500 px-3.5 text-xs font-bold text-brand-foreground shadow-sm transition-[background-color,border-color,transform] duration-150 hover:-translate-y-0.5 hover:border-brand-300/65 hover:bg-brand-400 active:scale-[0.98]"
-						>
-							<Plus class="h-4 w-4 stroke-[2.5]" />
-							<span>{t("library.newInstance")}</span>
-						</button>
-					</div>
-
-					<div class="flex items-center gap-2 flex-wrap">
-                        <GlassSelect icon={ArrowUpDown} bind:value={sortBy} label={uiText("ui.bffb787c611dc6a7")} options={[{value:"lastPlayed",label:uiText("ui.3068eba03d591c16")},{value:"name",label:uiText("instances.sortName")},{value:"version",label:uiText("instances.sortVersion")}]} />
 					</div>
 				</div>
 
 
+				{#if profiles.list.some(profile => profile.favorite) || favoritesOnly}
+					<div in:fade={{ easing: quintOut, duration: 180 }}>
+						<button type="button" aria-pressed={favoritesOnly} onclick={() => { playClick(); favoritesOnly = !favoritesOnly; }} class="inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-[13px] font-medium transition-[background-color,border-color,color,transform] duration-200 ease-out active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 {favoritesOnly ? 'border-brand-500/50 bg-brand-500/10 text-brand-400' : 'border-border bg-bg-subtle text-fg-muted hover:border-border-strong hover:text-fg'}">
+							<Filter class="h-3.5 w-3.5" />
+							<Star class="h-3.5 w-3.5 {favoritesOnly ? 'fill-warning text-warning' : ''}" />
+							{uiText("library.favoritesOnly")}
+						</button>
+					</div>
+				{/if}
+
                 <input bind:this={folderImageInput} data-folder-image-input type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" tabindex="-1" onchange={uploadFolderImage} />
                 {#if selectedGroup !== null}
-                    <div class="flex items-center gap-3" aria-label={uiText('library.folderPath')}>
-                        <button type="button" data-library-back class={launcherButton({variant:'secondary',size:'sm'})}
+                    <div class="flex flex-wrap items-center gap-2" aria-label={uiText('library.folderPath')}>
+                        <button type="button" data-library-back class={launcherButton({variant:'secondary',size:'lg'})}
                             ondragover={event => { if (event.dataTransfer?.types.includes('application/x-luxmc-instance')) { event.preventDefault(); event.dataTransfer.dropEffect='move'; } }}
                             ondrop={event => dropIntoGroup(event,'')} onclick={() => selectedGroup=null}><ArrowLeft class="h-4 w-4" />{uiText('library.title')}</button>
-                        <ChevronRight class="h-4 w-4 text-fg-muted" /><span class="truncate text-sm font-semibold text-fg">{selectedGroup}</span>
-                        <button type="button" class={launcherButton({variant:'ghostDanger',size:'icon',class:'ml-auto'})} aria-label={`Excluir pasta ${selectedGroup}`} onclick={() => { deletingFolder = selectedGroup || ''; deletingFolderError = ''; }}><Trash2 class="h-4 w-4" /></button>
+                        <ChevronRight class="h-4 w-4 text-fg-subtle" /><span class="truncate text-sm font-semibold text-fg">{selectedGroup}</span>
+                        <button type="button" class={launcherButton({variant:'ghostDanger',size:'icon',class:'ml-auto h-10 w-10'})} aria-label={uiText('library.deleteFolder', {name: selectedGroup})} onclick={() => { deletingFolder = selectedGroup || ''; deletingFolderError = ''; }}><Trash2 class="h-4 w-4" /></button>
                     </div>
                 {/if}
 
 				{#if showNewGroupPrompt}
-					<div class="p-3.5 rounded-2xl bg-bg-elevated/90 border border-brand-500/30 flex items-center gap-2.5" in:slide={{ easing: quintOut, duration: 220 }}>
+					<div class="flex flex-wrap items-center gap-2.5 rounded-2xl border border-border bg-bg-elevated p-3.5" in:slide={{ easing: quintOut, duration: 220 }} out:slide={{ easing: quintOut, duration: 180 }}>
 						<input
 							type="text"
 							placeholder={uiText("ui.bf96010119f10b2f")}
 							bind:value={newGroupName}
-							class="flex-1 bg-black/40 border border-fg/10 rounded-xl px-3 py-2 text-xs text-fg outline-none focus:border-brand-500"
+							class="h-11 min-w-[160px] flex-1 rounded-xl border border-border bg-bg-subtle px-4 text-sm text-fg placeholder:text-fg-subtle outline-none transition-[border-color,box-shadow] duration-200 ease-out focus:border-brand-500 focus:ring-2 focus:ring-brand-500/25"
 							onkeydown={(e) => { if (e.key === "Enter") handleAddGroup(); }}
 						/>
 						<button
 							type="button"
 							onclick={handleAddGroup}
-							class={launcherButton({ variant: "primary", size: "sm", class: "" })}
+							class={launcherButton({ variant: "primary", size: "xl", class: "px-5" })}
 						>
 							{uiText("ui.967bcf34a9138e10")}
 						</button>
 						<button
 							type="button"
 							onclick={() => showNewGroupPrompt = false}
-							class={launcherButton({ variant: "secondary", size: "sm", class: "" })}
+							class={launcherButton({ variant: "secondary", size: "xl", class: "px-5" })}
 						>
 							{uiText("common.cancel")}
 						</button>
@@ -1214,138 +968,138 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				{/if}
 
 				{#if filteredProfiles.length === 0 && !visibleFolders.length}
-					<div class="p-12 rounded-2xl bg-bg-elevated/95 border border-fg/[0.08] text-center space-y-3">
-						<Layers class="w-8 h-8 text-fg-subtle mx-auto" />
-						<p class="text-sm text-fg-muted">{uiText("ui.7c552b2c03b6eb16")}</p>
-						<button
-							type="button"
-							onclick={() => { searchQuery = ""; selectedGroup = null; }}
-							class={launcherButton({ variant: "ghost", size: "sm", class: "hover:underline" })}
-						>
-							{uiText("ui.fade927f9c6169bd")}
-						</button>
+					<div class="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-bg-elevated px-6 py-16 text-center" in:fade={{ easing: quintOut, duration: 200 }}>
+						<Layers class="h-10 w-10 text-fg-subtle" />
+						{#if profiles.list.length === 0}
+							<p class="text-sm font-semibold text-fg">{t("home.emptyInstancesTitle")}</p>
+							<p class="-mt-1 max-w-sm text-xs text-fg-muted">{t("home.emptyInstancesSub")}</p>
+							<button type="button" onclick={() => showCreateModal = true} class={launcherButton({ variant: "primary", size: "xl", class: "px-5" })}>
+								<Plus class="h-[18px] w-[18px]" />
+								{t("library.newInstance")}
+							</button>
+						{:else}
+							<p class="text-sm font-semibold text-fg">{uiText("ui.7c552b2c03b6eb16")}</p>
+							<button
+								type="button"
+								onclick={() => { searchQuery = ""; selectedGroup = null; favoritesOnly = false; }}
+								class={launcherButton({ variant: "secondary", size: "lg" })}
+							>
+								{uiText("ui.fade927f9c6169bd")}
+							</button>
+						{/if}
 					</div>
 				{:else}
-					<div class="home-instance-grid grid grid-cols-[repeat(auto-fill,minmax(min(220px,100%),1fr))] gap-5">
+					<div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,164px),176px))] gap-4">
                         {#if selectedGroup === null}
-                            {#each visibleFolders as folder (folder)}
-                                <div class="relative">
+                            {#each visibleFolders as folder, folderIndex (folder)}
+                                <div animate:flip={{ duration: 220, easing: quintOut }} out:fade={{ duration: 160 }} style="animation-delay: {Math.min(folderIndex, 11) * 35}ms" class="home-card-in group relative flex flex-col rounded-[18px] border border-border bg-bg-elevated p-3 transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-border-strong hover:shadow-soft active:scale-[0.99] motion-reduce:transform-none {groupHover === folder ? 'border-brand-400/70 ring-1 ring-brand-400/40' : ''}">
                                 <button type="button" data-library-folder={folder} aria-label={uiText('library.openFolder', {name:folder})}
-                                    class="library-folder-card h-full w-full min-h-[232px] rounded-2xl border p-5 text-center shadow-soft transition-[background-color,border-color,transform] duration-150 {groupHover === folder ? 'border-brand-500 bg-brand-500/10' : 'border-fg/[0.08] bg-bg-elevated/95 hover:border-brand-400/40 hover:bg-bg-elevated'}"
+                                    class="block w-full flex-1 cursor-pointer text-left disabled:cursor-default"
                                     disabled={!!movingProfile} ondragover={event => { if (event.dataTransfer?.types.includes('application/x-luxmc-instance')) { event.preventDefault(); groupHover=folder; event.dataTransfer.dropEffect='move'; } }}
                                     ondragleave={() => groupHover=null} ondrop={event => dropIntoGroup(event,folder)} onclick={() => selectedGroup=folder}>
-                                    <div class="relative mx-auto flex h-28 w-28 items-center justify-center overflow-hidden rounded-[14px] bg-brand-500/10">
-                                        <FolderOpen class="h-16 w-16 text-brand-400" />
+                                    <span class="relative grid aspect-square w-full place-items-center overflow-hidden rounded-[14px] border border-border bg-bg-subtle">
+                                        <FolderOpen class="h-12 w-12 text-fg-subtle" strokeWidth={1.4} />
                                         {#if folderImage(folder)}<img data-folder-image src={folderImage(folder)} alt="" loading="eager" decoding="async" class="absolute inset-0 h-full w-full bg-bg-elevated object-cover" onload={event => { (event.currentTarget as HTMLImageElement).style.visibility='visible'; }} onerror={event => { (event.currentTarget as HTMLImageElement).style.visibility='hidden'; }} />{/if}
-                                    </div>
-                                    <span class="mt-5 block line-clamp-2 text-base font-bold text-fg">{folder}</span>
-                                    <span class="mt-2 block text-xs text-fg-muted">{groupMembers(folder).length} · {uiText('library.folderItems')}</span>
-                                    <span class="mt-2 block text-[10px] text-fg-subtle">{uiText('library.dropHere')}</span>
+                                    </span>
+                                    <span class="block min-w-0 px-0.5 pb-0.5 pt-3">
+                                        <span class="block truncate text-[15px] font-semibold leading-snug text-fg" title={folder}>{folder}</span>
+                                        <span class="mt-1 block truncate text-[13px] text-fg-muted" title={`${groupMembers(folder).length} · ${uiText('library.folderItems')}`}>{groupMembers(folder).length} · {uiText('library.folderItems')}</span>
+                                    </span>
                                 </button>
-                                <div class="absolute right-2 top-2 flex gap-1">
-                                    <button type="button" class={launcherButton({variant:'ghostDanger',size:'icon',class:'h-9 w-9'})} aria-label={`Excluir pasta ${folder}`} title={`Excluir pasta ${folder}`} onclick={() => { deletingFolder = folder; deletingFolderError = ''; }}><Trash2 class="h-4 w-4" /></button>
-                                    <button type="button" class={launcherButton({variant:'secondary',size:'icon',class:'h-9 w-9'})} disabled={folderImageBusy} aria-label={uiText('library.chooseFolderImage', {name:folder})} title={uiText('library.chooseFolderImage', {name:folder})} onclick={() => chooseFolderImage(folder)}>{#if folderImageBusy && folderImageTarget === folder}<LoaderCircle class="h-4 w-4 animate-spin" />{:else}<ImagePlus class="h-4 w-4" />{/if}</button>
-                                    {#if folderImage(folder)}<button type="button" class={launcherButton({variant:'ghostDanger',size:'icon',class:'h-9 w-9'})} disabled={folderImageBusy} aria-label={uiText('library.removeFolderImage', {name:folder})} title={uiText('library.removeFolderImage', {name:folder})} onclick={() => removeFolderImage(folder)}><X class="h-4 w-4" /></button>{/if}
+                                <div class="pointer-events-none absolute right-5 top-5 flex items-center gap-1 opacity-0 transition-[opacity,transform] duration-200 ease-out translate-y-0.5 group-hover:translate-y-0 group-focus-within:translate-y-0 focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
+                                    <button type="button" class={launcherButton({variant:'ghost',size:'iconSm',class:'border-border bg-bg-elevated/95 hover:bg-bg-subtle'})} disabled={folderImageBusy} aria-label={uiText('library.chooseFolderImage', {name:folder})} title={uiText('library.chooseFolderImage', {name:folder})} onclick={() => chooseFolderImage(folder)}>{#if folderImageBusy && folderImageTarget === folder}<LoaderCircle class="h-4 w-4 animate-spin" />{:else}<ImagePlus class="h-4 w-4" />{/if}</button>
+                                    {#if folderImage(folder)}<button type="button" class={launcherButton({variant:'ghostDanger',size:'iconSm',class:'border-border bg-bg-elevated/95 hover:bg-bg-subtle'})} disabled={folderImageBusy} aria-label={uiText('library.removeFolderImage', {name:folder})} title={uiText('library.removeFolderImage', {name:folder})} onclick={() => removeFolderImage(folder)}><X class="h-4 w-4" /></button>{/if}
+                                    <button type="button" class={launcherButton({variant:'ghostDanger',size:'iconSm',class:'border-border bg-bg-elevated/95 hover:bg-bg-subtle'})} aria-label={uiText('library.deleteFolder', {name:folder})} title={uiText('library.deleteFolder', {name:folder})} onclick={() => { deletingFolder = folder; deletingFolderError = ''; }}><Trash2 class="h-4 w-4" /></button>
                                 </div>
-                                {#if folderImageBusy && folderImageTarget === folder}<p role="status" class="absolute inset-x-3 bottom-2 rounded-lg bg-bg-elevated px-2 py-1 text-center text-[10px] text-fg-muted">{uiText('publicProfile.processingImage')}</p>{/if}
+                                {#if folderImageBusy && folderImageTarget === folder}<p role="status" class="pointer-events-none absolute inset-x-3 bottom-1 rounded-md bg-bg/95 px-2 py-0.5 text-center text-[10px] text-fg-muted">{uiText('publicProfile.processingImage')}</p>{/if}
                                 </div>
                             {/each}
                         {/if}
-						{#each filteredProfiles as inst (inst.id)}
+						{#each filteredProfiles as inst, instIndex (inst.id)}
 							{@const tileCol = getInstanceTileColor(inst.id || inst.name)}
 							{@const cardIconSrc = getIconSrc(inst.icon)}
 							{@const isThisLaunching = (isLaunching || appState.isLaunching) && (launchingProfileId === inst.id || appState.launchingProfileId === inst.id)}
 							<div
 								role="button"
 								tabindex="0"
+								aria-label={uiText("library.openInstance", {name: inst.name})}
 								draggable={!movingProfile}
                                 ondragstart={event => { if (event.dataTransfer) { event.dataTransfer.setData('application/x-luxmc-instance',inst.id); event.dataTransfer.effectAllowed='move'; } }}
                                 ondragend={() => groupHover=null}
-                                class="home-instance-card focus-within:z-30 rounded-2xl bg-bg-elevated/95 hover:bg-bg-elevated border border-fg/[0.08] hover:border-brand-400/40 transition-[background-color,border-color,transform] duration-150 p-5 flex flex-col justify-between group relative shadow-soft cursor-pointer min-h-[232px]"
+                                animate:flip={{ duration: 220, easing: quintOut }} out:fade={{ duration: 160 }} style="animation-delay: {Math.min(instIndex, 11) * 35}ms" class="home-card-in group relative flex cursor-pointer flex-col rounded-[18px] border border-border bg-bg-elevated p-3 text-left transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-border-strong hover:shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 focus-within:z-30 active:scale-[0.99] motion-reduce:transform-none"
 								onpointerenter={() => preloadRoute(`/instances/${inst.id}`)}
 								onpointerdown={event => { if (!(event.target instanceof Element && event.target.closest('button,a,input,select,textarea'))) preloadRoute(`/instances/${inst.id}`, true); }}
 								onclick={event => { if (event.target instanceof Element && event.target.closest("button,select,label,input,a")) return; void goto(`/instances/${inst.id}`); }}
 								onkeydown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); void goto(`/instances/${inst.id}`); } }}
 							>
+								<div class="relative aspect-square w-full shrink-0 overflow-hidden rounded-[14px] border border-border {cardIconSrc !== '/grass_block.png' ? 'bg-bg-subtle' : tileCol.bg}">
+									{#if cardIconSrc !== '/grass_block.png'}
+										{@const tileIsPixel = cardIconSrc.includes("/branding/loaders/fabric") || cardIconSrc.includes("/branding/loaders/neoforge")}
+										<img loading="lazy" decoding="async"
+											src={cardIconSrc}
+											alt=""
+											class={tileIsPixel ? "h-full w-full object-contain p-7 [image-rendering:pixelated]" : "h-full w-full object-cover"}
+											onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; (e.currentTarget as HTMLImageElement).className = 'h-full w-full p-7 object-contain [image-rendering:pixelated]'; }}
+										/>
+									{:else}
+										<img loading="lazy" decoding="async"
+											src="/grass_block.png"
+											alt=""
+											class="h-full w-full p-7 object-contain [image-rendering:pixelated]"
+										/>
+									{/if}
+									<button
+										type="button"
+										aria-label={inst.favorite ? uiText("library.removeFavorite") : uiText("library.addFavorite")}
+										aria-pressed={inst.favorite}
+										title={inst.favorite ? uiText("library.removeFavorite") : uiText("library.addFavorite")}
+										onclick={(e) => {
+											e.stopPropagation();
+											void toggleHomeFavorite(inst);
+										}}
+										class="absolute right-2 top-2 grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-border bg-bg-elevated/95 transition-[opacity,background-color,transform] duration-200 ease-out hover:bg-bg-subtle active:scale-95 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 {inst.favorite ? 'text-warning opacity-100' : 'pointer-events-none text-fg-subtle opacity-0 hover:text-fg focus-visible:pointer-events-auto group-focus-within:pointer-events-auto group-hover:pointer-events-auto'}"
+									>
+										<Star class="h-4 w-4 {inst.favorite ? 'fill-warning text-warning' : ''}" />
+									</button>
 
-								<button
-									type="button"
-									aria-label={inst.favorite ? "Remover dos favoritos" : "Favoritar instância"}
-									title={inst.favorite ? "Remover dos favoritos" : "Favoritar instância"}
-									onclick={(e) => {
-										e.stopPropagation();
-										void toggleHomeFavorite(inst);
-									}}
-									class="absolute right-3 top-3 z-10 grid h-7 w-7 cursor-pointer place-items-center rounded-full border border-fg/[0.1] bg-bg/65 text-fg-muted transition-colors hover:border-warning/45 hover:text-warning {inst.favorite ? 'text-warning' : 'opacity-0 group-hover:opacity-100'}"
-								>
-									<Star class="h-3.5 w-3.5 {inst.favorite ? 'fill-warning text-warning' : ''}" />
-								</button>
-
-								<div class="w-full flex-1 flex items-center justify-center relative my-2">
-									<div class="home-instance-icon w-28 h-28 rounded-[14px] flex items-center justify-center overflow-hidden {cardIconSrc !== '/grass_block.png' ? 'bg-bg-subtle border border-fg/[0.08]' : tileCol.bg}">
-										{#if cardIconSrc !== '/grass_block.png'}
-									{@const tileIsPixel = cardIconSrc.includes("/branding/loaders/fabric") || cardIconSrc.includes("/branding/loaders/neoforge")}
-											<img loading="eager" decoding="async"
-												src={cardIconSrc}
-												alt={inst.name}
-												class={tileIsPixel ? "h-full w-full object-contain p-2.5 [image-rendering:pixelated]" : "h-full w-full object-cover"}
-												onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; (e.currentTarget as HTMLImageElement).className = 'w-24 h-24 object-contain drop-shadow-md'; }}
-											/>
-										{:else}
-											<img loading="eager" decoding="async"
-												src="/grass_block.png"
-												alt={inst.name}
-												class="w-24 h-24 object-contain drop-shadow-md"
-											/>
-										{/if}
-									</div>
-
+									{#if !inst.lastPlayed}
+										<span class="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border border-brand-500/30 bg-bg-elevated/95 px-2 py-0.5 text-[11px] font-medium text-brand-400">
+											<Sparkles class="h-2.5 w-2.5" /> {t("library.newInstanceBadge")}
+										</span>
+									{/if}
 									{#if appState.isGameRunning && appState.activeGameDetails?.profileId === inst.id}
 										<button
 											type="button"
 											disabled={appState.isStopping}
-											onclick={(e) => {
-												e.stopPropagation();
-												void handleStopGame();
-											}}
-											class={launcherButton({ variant: "danger", size: "icon", class: "absolute bottom-0 right-0 z-10 h-10 w-10 rounded-full shadow-md" })}
-											aria-label={`Parar ${inst.name}`}
+											onclick={(e) => { e.stopPropagation(); void handleStopGame(); }}
+											class={launcherButton({ variant: "danger", size: "md", class: "absolute bottom-2 right-2 h-10 px-4 text-sm bg-bg-elevated/95 opacity-100 shadow-soft disabled:opacity-100" })}
+											aria-label={uiText("library.stopInstance", {name: inst.name})}
 											title={uiText("ui.d36c5e504eb7c04c")}
 										>
-											{#if appState.isStopping}
-												<Loader2 class="w-4 h-4 animate-spin" />
-											{:else}
-												<Square class="w-4 h-4 fill-current" />
-											{/if}
+											{#if appState.isStopping}<Loader2 class="h-3.5 w-3.5 animate-spin" />{:else}<Square class="h-3 w-3 fill-current" />{/if}
+											<span>{uiText("ui.d36c5e504eb7c04c")}</span>
 										</button>
 									{:else}
 										<button
 											type="button"
-											onclick={(e) => {
-												e.stopPropagation();
-												handleLaunch(inst);
-											}}
+											onclick={(e) => { e.stopPropagation(); handleLaunch(inst); }}
 											disabled={isLaunching || appState.isLaunching}
-											class={launcherButton({ variant: "play", size: "icon", class: "absolute bottom-0 right-0 z-10 h-10 w-10 rounded-full shadow-md" })}
+											class={launcherButton({ variant: "play", size: "md", class: `absolute bottom-2 right-2 h-10 px-4 text-sm shadow-soft transition-[opacity,transform,background-color] duration-200 ease-out focus-visible:pointer-events-auto focus-visible:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100 ${isThisLaunching ? "translate-y-0 opacity-100 disabled:opacity-100" : "pointer-events-none translate-y-1 opacity-0 disabled:opacity-0"}` })}
 											aria-label={`${uiText("instances.play")} ${inst.name}`}
 											title={isThisLaunching ? (appState.launchStatusText || uiText("ui.dc0546b3e22c8f9e")) : uiText("instances.play")}
 										>
-											{#if isThisLaunching}
-												<Loader2 class="w-4 h-4 animate-spin" />
-											{:else}
-												<Play class="w-4 h-4 fill-current ml-0.5" />
-											{/if}
+											{#if isThisLaunching}<Loader2 class="h-3.5 w-3.5 animate-spin" />{:else}<Play class="h-3.5 w-3.5 fill-current" />{/if}
+											<span>{uiText("instances.play")}</span>
 										</button>
 									{/if}
 								</div>
 
-								<div class="w-full space-y-1 text-center mt-2 px-1">
-									<h3 title={inst.name} class="text-base font-bold text-fg transition-colors line-clamp-2 leading-snug">
-										{inst.name}
-									</h3>
-									<p class="text-xs text-fg-muted truncate font-medium">
-										{inst.loader} • {inst.mcVersion}
-									</p>
+								<div class="min-w-0 px-0.5 pb-0.5 pt-3">
+									<div class="flex items-start gap-1">
+										<h3 title={inst.name} class="min-w-0 flex-1 truncate text-[15px] font-semibold leading-snug text-fg">{inst.name}</h3>
+										{@render instanceMenu(inst, `card-${inst.id}`, "-mr-1.5 -mt-1.5 h-8 w-8 transition-[opacity,background-color,color,transform] duration-200 ease-out " + (activeContextMenuId === `card-${inst.id}` ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"))}
+									</div>
+									<p class="mt-1 truncate text-[13px] capitalize text-fg-muted" title={`${inst.loader} · ${inst.mcVersion}`}>{inst.loader} · {inst.mcVersion}</p>
 								</div>
 							</div>
 						{/each}
@@ -1370,10 +1124,25 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		onCreate={handleCreateInstance}
 	/>
 
-    <Modal isOpen={!!deletingFolder} title="Excluir pasta da biblioteca" showClose={!deletingFolderBusy} onClose={() => { if (!deletingFolderBusy) deletingFolder = ''; }}>
-        <div class="space-y-5"><p class="text-sm text-fg">Excluir a pasta <strong>{deletingFolder}</strong>?</p><p class="text-sm leading-relaxed text-fg-muted">As {groupMembers(deletingFolder).length} instâncias desta pasta voltam para a biblioteca. Seus arquivos, mods e mundos são preservados.</p>{#if deletingFolderError}<p role="alert" class="text-sm text-danger">{deletingFolderError}</p>{/if}<div class="flex justify-end gap-3"><button class={launcherButton({variant:'secondary'})} disabled={deletingFolderBusy} onclick={() => deletingFolder = ''}>Cancelar</button><button class={launcherButton({variant:'danger'})} disabled={deletingFolderBusy} aria-busy={deletingFolderBusy} onclick={deleteLibraryFolder}>{#if deletingFolderBusy}<LoaderCircle class="h-4 w-4 animate-spin" />{/if}Excluir pasta</button></div></div>
+    <Modal isOpen={!!deletingFolder} title={uiText("library.deleteFolderTitle")} showClose={!deletingFolderBusy} onClose={() => { if (!deletingFolderBusy) deletingFolder = ''; }}>
+        <div class="space-y-5"><p class="text-sm text-fg">{uiText("library.deleteFolderQuestion", {name: deletingFolder})}</p><p class="text-sm leading-relaxed text-fg-muted">{uiText("library.deleteFolderDesc", {count: groupMembers(deletingFolder).length})}</p>{#if deletingFolderError}<p role="alert" class="text-sm text-danger">{deletingFolderError}</p>{/if}<div class="flex justify-end gap-3"><button class={launcherButton({variant:'secondary'})} disabled={deletingFolderBusy} onclick={() => deletingFolder = ''}>{uiText("common.cancel")}</button><button class={launcherButton({variant:'danger'})} disabled={deletingFolderBusy} aria-busy={deletingFolderBusy} onclick={deleteLibraryFolder}>{#if deletingFolderBusy}<LoaderCircle class="h-4 w-4 animate-spin" />{/if}{uiText("library.deleteFolderConfirm")}</button></div></div>
     </Modal>
-    <Modal isOpen={!!deletingInstance} title="Excluir instância" showClose={!deletingInstanceBusy} onClose={() => { if (!deletingInstanceBusy) deletingInstance = null; }}>
-        <div class="space-y-5"><p class="text-sm text-fg">Excluir definitivamente <strong>{deletingInstance?.name}</strong>?</p><p class="text-sm leading-relaxed text-danger">Os mundos, mods e arquivos desta instância serão removidos do disco.</p>{#if deletingInstanceError}<p role="alert" class="text-sm text-danger">{deletingInstanceError}</p>{/if}<div class="flex justify-end gap-3"><button class={launcherButton({variant:'secondary'})} disabled={deletingInstanceBusy} onclick={() => deletingInstance = null}>Cancelar</button><button class={launcherButton({variant:'danger'})} disabled={deletingInstanceBusy} aria-busy={deletingInstanceBusy} onclick={deleteInstance}>{#if deletingInstanceBusy}<LoaderCircle class="h-4 w-4 animate-spin" />{/if}Excluir definitivamente</button></div></div>
+    <Modal isOpen={!!deletingInstance} title={uiText("library.deleteInstanceTitle")} showClose={!deletingInstanceBusy} onClose={() => { if (!deletingInstanceBusy) deletingInstance = null; }}>
+        <div class="space-y-5"><p class="text-sm text-fg">{uiText("library.deleteInstanceQuestion", {name: deletingInstance?.name ?? ""})}</p><p class="text-sm leading-relaxed text-danger">{uiText("library.deleteInstanceDesc")}</p>{#if deletingInstanceError}<p role="alert" class="text-sm text-danger">{deletingInstanceError}</p>{/if}<div class="flex justify-end gap-3"><button class={launcherButton({variant:'secondary'})} disabled={deletingInstanceBusy} onclick={() => deletingInstance = null}>{uiText("common.cancel")}</button><button class={launcherButton({variant:'danger'})} disabled={deletingInstanceBusy} aria-busy={deletingInstanceBusy} onclick={deleteInstance}>{#if deletingInstanceBusy}<LoaderCircle class="h-4 w-4 animate-spin" />{/if}{uiText("library.deleteInstanceConfirm")}</button></div></div>
     </Modal>
 {/if}
+
+
+
+<style>
+	.home-card-in { animation: home-card-in 240ms cubic-bezier(0.2, 0, 0, 1) both; }
+	.home-menu-in { animation: home-menu-in 160ms cubic-bezier(0.2, 0, 0, 1) both; transform-origin: bottom right; }
+	@keyframes home-card-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+	@keyframes home-menu-in { from { opacity: 0; transform: translateY(4px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+	:global(.no-ui-motion) .home-card-in, :global(.no-ui-motion) .home-menu-in,
+	:global(.no-anim) .home-card-in, :global(.no-anim) .home-menu-in { animation: none; }
+	@media (prefers-reduced-motion: reduce) {
+		:global(html:not(.force-ui-motion)) .home-card-in,
+		:global(html:not(.force-ui-motion)) .home-menu-in { animation: none; }
+	}
+</style>

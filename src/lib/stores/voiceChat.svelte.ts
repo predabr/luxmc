@@ -353,29 +353,49 @@ let httpRelayPendingScreenStop = false;
 let httpRelayFailures = 0;
 let relayLastSpeechAt = 0;
 
+const pendingUrlRevokes = new Map<string, ReturnType<typeof setTimeout>>();
+const FRAME_URL_REVOKE_DELAY_MS = 900;
+
+function scheduleUrlRevoke(url: string | null) {
+	if (!url || !url.startsWith("blob:")) return;
+	const existing = pendingUrlRevokes.get(url);
+	if (existing) clearTimeout(existing);
+	pendingUrlRevokes.set(
+		url,
+		setTimeout(() => {
+			pendingUrlRevokes.delete(url);
+			try { URL.revokeObjectURL(url); } catch {}
+		}, FRAME_URL_REVOKE_DELAY_MS)
+	);
+}
+
+function revokeUrlNow(url: string) {
+	if (!url || !url.startsWith("blob:")) return;
+	const existing = pendingUrlRevokes.get(url);
+	if (existing) {
+		clearTimeout(existing);
+		pendingUrlRevokes.delete(url);
+	}
+	try { URL.revokeObjectURL(url); } catch {}
+}
+
 function setLocalScreenFrame(blob: Blob) {
 	const nextUrl = URL.createObjectURL(blob);
 	const prev = localScreenFrameUrl;
 	localScreenFrameUrl = nextUrl;
-	if (prev && prev.startsWith("blob:")) {
-		try { URL.revokeObjectURL(prev); } catch {}
-	}
+	scheduleUrlRevoke(prev);
 }
 
 function setLocalScreenDirectUrl(url: string) {
 	const prev = localScreenFrameUrl;
 	if (prev === url) return;
 	localScreenFrameUrl = url;
-	if (prev && prev.startsWith("blob:")) {
-		try { URL.revokeObjectURL(prev); } catch {}
-	}
+	scheduleUrlRevoke(prev);
 }
 
 function clearLocalScreenFrame() {
 	if (localScreenFrameUrl) {
-		if (localScreenFrameUrl.startsWith("blob:")) {
-			try { URL.revokeObjectURL(localScreenFrameUrl); } catch {}
-		}
+		revokeUrlNow(localScreenFrameUrl);
 		localScreenFrameUrl = null;
 	}
 }
@@ -384,15 +404,13 @@ function setRemoteScreenFrame(peerId: string, blob: Blob) {
 	const nextUrl = URL.createObjectURL(blob);
 	const prev = remoteScreenFrameUrls[peerId];
 	remoteScreenFrameUrls = { ...remoteScreenFrameUrls, [peerId]: nextUrl };
-	if (prev) {
-		try { URL.revokeObjectURL(prev); } catch {}
-	}
+	scheduleUrlRevoke(prev);
 }
 
 function clearRemoteScreenFrame(peerId: string) {
 	const prev = remoteScreenFrameUrls[peerId];
 	if (prev) {
-		try { URL.revokeObjectURL(prev); } catch {}
+		revokeUrlNow(prev);
 		const next = { ...remoteScreenFrameUrls };
 		delete next[peerId];
 		remoteScreenFrameUrls = next;
@@ -400,9 +418,7 @@ function clearRemoteScreenFrame(peerId: string) {
 }
 
 function clearAllRemoteScreenFrames() {
-	for (const url of Object.values(remoteScreenFrameUrls)) {
-		try { URL.revokeObjectURL(url); } catch {}
-	}
+	for (const url of Object.values(remoteScreenFrameUrls)) revokeUrlNow(url);
 	remoteScreenFrameUrls = {};
 }
 
@@ -814,6 +830,7 @@ function playRelayScreenAudio(peerId: string, pcmBytes: Uint8Array) {
 	if (!linuxWebKit && isPeerP2PConnected(peerId) && hasActiveWebRtcScreenAudio && peerReceivingP2PAudio.has(peerId)) {
 		return;
 	}
+	relayScreenLastFrameAt.set(peerId, performance.now());
 	if (linuxWebKit) {
 		for (const [key, audio] of remoteScreenAudioElements.entries()) {
 			if (key === peerId || key.startsWith(`${peerId}:`)) {
@@ -895,6 +912,7 @@ function playRelayScreenAudio(peerId: string, pcmBytes: Uint8Array) {
 function playRelayAudio(peerId: string, pcmBytes: Uint8Array) {
 	const linuxWebKit = isLinuxWebKitEnv();
 	if (deafened || (!linuxWebKit && isPeerP2PConnected(peerId) && peerReceivingP2PAudio.has(peerId))) return;
+	relayVoiceLastFrameAt.set(peerId, performance.now());
 	if (linuxWebKit) {
 		peerReceivingRelayVoiceAudio.add(peerId);
 		// Mute any WebRTC <audio> tag or WebRTC WebAudio sink for this peer on Linux WebKitGTK so relay playback never doubles up.
@@ -1278,6 +1296,10 @@ function disconnectVoiceRelay() {
 	relayScreenAudioCursor.clear();
 	peerReceivingRelayScreenAudio.clear();
 	peerReceivingRelayVoiceAudio.clear();
+	relayScreenLastFrameAt.clear();
+	relayVoiceLastFrameAt.clear();
+	for (const key of [...remoteSinkProbes.keys()]) clearRemoteSinkProbes(key);
+	confirmedWebAudioSinks.clear();
 	for (const g of relayPeerGainNodes.values()) {
 		try { g.disconnect(); } catch {}
 	}
@@ -1447,6 +1469,92 @@ const remoteAudioElements = new Map<string, HTMLAudioElement>();
 const remoteSourceNodes = new Map<string, MediaStreamAudioSourceNode>();
 const remoteGainNodes = new Map<string, GainNode>();
 const remoteAnalysers = new Map<string, { analyser: AnalyserNode; data: Uint8Array }>();
+const relayVoiceLastFrameAt = new Map<string, number>();
+const relayScreenLastFrameAt = new Map<string, number>();
+const remoteSinkProbes = new Map<string, ReturnType<typeof setTimeout>[]>();
+const confirmedWebAudioSinks = new Set<string>();
+const RELAY_LIVE_WINDOW_MS = 1400;
+
+function relayVoiceIsLive(peerId: string): boolean {
+	const at = relayVoiceLastFrameAt.get(peerId);
+	return typeof at === "number" && performance.now() - at < RELAY_LIVE_WINDOW_MS;
+}
+
+function relayScreenIsLive(peerId: string): boolean {
+	const at = relayScreenLastFrameAt.get(peerId);
+	return typeof at === "number" && performance.now() - at < RELAY_LIVE_WINDOW_MS;
+}
+
+function clearRemoteSinkProbes(trackKey: string) {
+	const timers = remoteSinkProbes.get(trackKey);
+	if (!timers) return;
+	for (const timer of timers) clearTimeout(timer);
+	remoteSinkProbes.delete(trackKey);
+}
+
+function probeRemoteSinkIsAudible(analyser: AnalyserNode): boolean {
+	const data = new Uint8Array(new ArrayBuffer(analyser.fftSize));
+	analyser.getByteTimeDomainData(data);
+	for (let i = 0; i < data.length; i++) {
+		if (Math.abs(data[i] - 128) > 2) return true;
+	}
+	return false;
+}
+
+function resolvePeerVolume(peerId: string): number {
+	const peer = participants.find((p) => p.id === peerId);
+	return Math.max(0, Math.min(2, (peer?.volume ?? savedPeerVolumes[peerId] ?? 100) / 100));
+}
+
+function startRemoteSinkWatchdog(trackKey: string, audio: HTMLAudioElement, peerId: string, analyser: AnalyserNode) {
+	clearRemoteSinkProbes(trackKey);
+	let sampleWindows = 0;
+	const timers: ReturnType<typeof setTimeout>[] = [];
+	const lockWebAudio = () => {
+		clearRemoteSinkProbes(trackKey);
+		confirmedWebAudioSinks.add(trackKey);
+		const gain = remoteGainNodes.get(trackKey);
+		if (gain) gain.gain.value = deafened ? 0 : resolvePeerVolume(peerId);
+		audio.muted = true;
+		void audio.play().catch(() => {});
+	};
+	const lockElement = () => {
+		clearRemoteSinkProbes(trackKey);
+		confirmedWebAudioSinks.delete(trackKey);
+		const gain = remoteGainNodes.get(trackKey);
+		if (gain) gain.gain.value = 0;
+		audio.muted = deafened;
+		void audio.play().catch(() => {});
+	};
+	const tick = () => {
+		if (!remoteGainNodes.has(trackKey) || !remoteAudioElements.has(trackKey)) {
+			clearRemoteSinkProbes(trackKey);
+			return;
+		}
+		sampleWindows += 1;
+		// WebAudio captured the remote WebRTC track and is producing signal: it is the primary sink.
+		if (probeRemoteSinkIsAudible(analyser)) {
+			lockWebAudio();
+			return;
+		}
+		// Relay PCM is delivering frames: it is audible, keep the native element muted.
+		if (relayVoiceIsLive(peerId)) {
+			const gain = remoteGainNodes.get(trackKey);
+			if (gain) gain.gain.value = 0;
+			audio.muted = true;
+			sampleWindows = 0;
+		} else if (sampleWindows >= 7) {
+			// WebAudio stayed silent and no relay frames arrived: fall back to the native element
+			// instead of leaving the peer permanently muted (one-way audio on Linux WebKitGTK).
+			lockElement();
+			return;
+		}
+		timers.push(setTimeout(tick, 1200));
+		remoteSinkProbes.set(trackKey, timers);
+	};
+	timers.push(setTimeout(tick, 700));
+	remoteSinkProbes.set(trackKey, timers);
+}
 let localSourceNode: MediaStreamAudioSourceNode | null = null;
 let localAnalyser: { analyser: AnalyserNode; data: Uint8Array } | null = null;
 let broadcastChannel: BroadcastChannel | null = null;
@@ -2391,11 +2499,15 @@ function cleanupPeer(peerId: string) {
 	pendingIceCandidates.delete(peerId);
 	for (const [key, audio] of Array.from(remoteAudioElements.entries())) {
 		if (key === peerId || key.startsWith(`${peerId}:`)) {
+			clearRemoteSinkProbes(key);
+			confirmedWebAudioSinks.delete(key);
 			audio.srcObject = null;
 			audio.remove();
 			remoteAudioElements.delete(key);
 		}
 	}
+	relayVoiceLastFrameAt.delete(peerId);
+	relayScreenLastFrameAt.delete(peerId);
 	for (const [key, audio] of Array.from(remoteScreenAudioElements.entries())) {
 		if (key === peerId || key.startsWith(`${peerId}:`)) {
 			audio.srcObject = null;
@@ -2558,8 +2670,8 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 					? 0
 					: Math.min(1, (currentPeer?.volume ?? 100) / 100);
 			const muteForRelayDup =
-				(isScreenAudio && isLinuxWebKitEnv() && peerReceivingRelayScreenAudio.has(peerId)) ||
-				(!isScreenAudio && isLinuxWebKitEnv() && peerReceivingRelayVoiceAudio.has(peerId));
+				(isScreenAudio && isLinuxWebKitEnv() && relayScreenIsLive(peerId)) ||
+				(!isScreenAudio && isLinuxWebKitEnv() && relayVoiceIsLive(peerId));
 			audio.srcObject = trackStream;
 			audio.muted = deafened || (isScreenAudio && Boolean(screenAudioMuted[peerId])) || muteForRelayDup;
 			audio.volume = desiredGain;
@@ -2598,12 +2710,15 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 								: Math.min(2, (currentPeer?.volume ?? 100) / 100);
 						src.connect(gain);
 						gain.connect(pCtx.destination);
-							routeNativeOutputWhenActive();
+						const sinkAnalyser = pCtx.createAnalyser();
+						sinkAnalyser.fftSize = 256;
+						gain.connect(sinkAnalyser);
+						routeNativeOutputWhenActive();
 						remoteSourceNodes.set(trackKey, src);
 						remoteGainNodes.set(trackKey, gain);
-						// Avoid double playback while WebAudio sink is active
+						void pCtx.resume().catch(() => {});
 						audio.muted = true;
-						if (pCtx.state === "suspended") void pCtx.resume().catch(() => {});
+						startRemoteSinkWatchdog(trackKey, audio, peerId, sinkAnalyser);
 					} catch {
 						// If WebAudio capture of WebRTC MediaStream throws on this WebKit build, keep <audio> unmuted as fallback
 					}
@@ -2632,6 +2747,8 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 				}
 			}
 			event.track.onended = () => {
+				clearRemoteSinkProbes(trackKey);
+				confirmedWebAudioSinks.delete(trackKey);
 				const el = targetMap.get(trackKey);
 				if (el) {
 					el.srcObject = null;
@@ -3116,7 +3233,7 @@ export const voiceChat = {
 			screenAudioMuted = { ...screenAudioMuted, [peerId]: false };
 		}
 		const gain = effectiveScreenAudioGain(peerId);
-		const muteForRelayDup = isLinuxWebKitEnv() && peerReceivingRelayScreenAudio.has(peerId);
+		const muteForRelayDup = isLinuxWebKitEnv() && relayScreenIsLive(peerId);
 		for (const [key, audio] of remoteScreenAudioElements.entries()) {
 			if (key === peerId || key.startsWith(`${peerId}:`)) {
 				audio.muted = deafened || Boolean(screenAudioMuted[peerId]) || muteForRelayDup;
@@ -3130,7 +3247,7 @@ export const voiceChat = {
 		const nextMuted = !screenAudioMuted[peerId];
 		screenAudioMuted = { ...screenAudioMuted, [peerId]: nextMuted };
 		const gain = effectiveScreenAudioGain(peerId);
-		const muteForRelayDup = isLinuxWebKitEnv() && peerReceivingRelayScreenAudio.has(peerId);
+		const muteForRelayDup = isLinuxWebKitEnv() && relayScreenIsLive(peerId);
 		for (const [key, audio] of remoteScreenAudioElements.entries()) {
 			if (key === peerId || key.startsWith(`${peerId}:`)) {
 				audio.muted = deafened || nextMuted || muteForRelayDup;
@@ -3282,14 +3399,14 @@ export const voiceChat = {
 		participants = participants.map((p) => (p.id === peerId ? { ...p, volume: clamped } : p));
 		for (const [key, audio] of remoteAudioElements.entries()) {
 			if (key === peerId || key.startsWith(`${peerId}:`)) {
-				const hasWebAudioRoute = isLinuxWebKitEnv() && remoteGainNodes.has(key);
-				audio.muted = deafened || hasWebAudioRoute || (isLinuxWebKitEnv() && peerReceivingRelayVoiceAudio.has(peerId));
+				const hasWebAudioRoute = isLinuxWebKitEnv() && confirmedWebAudioSinks.has(key);
+				audio.muted = deafened || hasWebAudioRoute || (isLinuxWebKitEnv() && relayVoiceIsLive(peerId));
 				audio.volume = deafened ? 0 : Math.min(1, clamped / 100);
 			}
 		}
 		for (const [key, gNode] of remoteGainNodes.entries()) {
 			if (key === peerId || key.startsWith(`${peerId}:`)) {
-				const mutedByRelay = isLinuxWebKitEnv() && peerReceivingRelayVoiceAudio.has(peerId);
+				const mutedByRelay = isLinuxWebKitEnv() && relayVoiceIsLive(peerId);
 				gNode.gain.value = deafened || mutedByRelay ? 0 : Math.min(2, clamped / 100);
 			}
 		}
@@ -3524,19 +3641,19 @@ export const voiceChat = {
 			for (const [key, audio] of remoteAudioElements.entries()) {
 				const peerId = key.split(":")[0];
 				const peer = participants.find((p) => p.id === peerId);
-				const hasWebAudioRoute = isLinuxWebKitEnv() && remoteGainNodes.has(key);
-				audio.muted = hasWebAudioRoute || (isLinuxWebKitEnv() && peerReceivingRelayVoiceAudio.has(peerId));
+				const hasWebAudioRoute = isLinuxWebKitEnv() && confirmedWebAudioSinks.has(key);
+				audio.muted = hasWebAudioRoute || (isLinuxWebKitEnv() && relayVoiceIsLive(peerId));
 				audio.volume = Math.min(1, (peer?.volume ?? 100) / 100);
 			}
 			for (const [key, gNode] of remoteGainNodes.entries()) {
 				const peerId = key.split(":")[0];
 				const peer = participants.find((p) => p.id === peerId);
-				const mutedByRelay = isLinuxWebKitEnv() && peerReceivingRelayVoiceAudio.has(peerId);
+				const mutedByRelay = isLinuxWebKitEnv() && relayVoiceIsLive(peerId);
 				gNode.gain.value = mutedByRelay ? 0 : Math.min(2, (peer?.volume ?? 100) / 100);
 			}
 			for (const [key, audio] of remoteScreenAudioElements.entries()) {
 				const peerId = key.split(":")[0];
-				const muteForRelayDup = isLinuxWebKitEnv() && peerReceivingRelayScreenAudio.has(peerId);
+				const muteForRelayDup = isLinuxWebKitEnv() && relayScreenIsLive(peerId);
 				audio.muted = Boolean(screenAudioMuted[peerId]) || muteForRelayDup;
 				audio.volume = Math.min(1, effectiveScreenAudioGain(peerId));
 			}
@@ -3562,19 +3679,19 @@ export const voiceChat = {
 		for (const [key, audio] of remoteAudioElements.entries()) {
 			const peerId = key.split(":")[0];
 			const peer = participants.find((p) => p.id === peerId);
-			const hasWebAudioRoute = isLinuxWebKitEnv() && remoteGainNodes.has(key);
-			audio.muted = deafened || hasWebAudioRoute || (isLinuxWebKitEnv() && peerReceivingRelayVoiceAudio.has(peerId));
+			const hasWebAudioRoute = isLinuxWebKitEnv() && confirmedWebAudioSinks.has(key);
+			audio.muted = deafened || hasWebAudioRoute || (isLinuxWebKitEnv() && relayVoiceIsLive(peerId));
 			audio.volume = deafened ? 0 : Math.min(1, (peer?.volume ?? 100) / 100);
 		}
 		for (const [key, gNode] of remoteGainNodes.entries()) {
 			const peerId = key.split(":")[0];
 			const peer = participants.find((p) => p.id === peerId);
-			const mutedByRelay = isLinuxWebKitEnv() && peerReceivingRelayVoiceAudio.has(peerId);
+			const mutedByRelay = isLinuxWebKitEnv() && relayVoiceIsLive(peerId);
 			gNode.gain.value = deafened || mutedByRelay ? 0 : Math.min(2, (peer?.volume ?? 100) / 100);
 		}
 		for (const [key, audio] of remoteScreenAudioElements.entries()) {
 			const peerId = key.split(":")[0];
-			const muteForRelayDup = isLinuxWebKitEnv() && peerReceivingRelayScreenAudio.has(peerId);
+			const muteForRelayDup = isLinuxWebKitEnv() && relayScreenIsLive(peerId);
 			audio.muted = deafened || Boolean(screenAudioMuted[peerId]) || muteForRelayDup;
 			audio.volume = Math.min(1, effectiveScreenAudioGain(peerId));
 		}

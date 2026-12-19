@@ -62,8 +62,7 @@
 		else showAudioConfig = true;
 	}
 
-	const isLinuxClient = typeof navigator !== "undefined" && /linux/i.test(navigator.userAgent || "");
-	let showLocalPreview = $state(!isLinuxClient);
+	let showLocalPreview = $state(true);
 	let theaterMode = $state(false);
 	let multiViewMode = $state<"grid" | "focus">("grid");
 
@@ -163,7 +162,7 @@
 	);
 
 	$effect(() => {
-		if (voiceChat.screenSharing && !isLinuxClient) {
+		if (voiceChat.screenSharing) {
 			showLocalPreview = true;
 		}
 		voiceChat.localPreviewVisible = voiceChat.screenSharing && showLocalPreview;

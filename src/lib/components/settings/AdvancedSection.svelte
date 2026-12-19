@@ -40,16 +40,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 </script>
 
-<div class="space-y-3">
+<div class="divide-y divide-border/60">
 	<!-- Performance Mode -->
-	<div class="bg-bg-subtle border border-fg/5 rounded-2xl p-3 flex items-center justify-between hover:border-fg/10 transition-[color,background-color,border-color,box-shadow,transform,opacity]">
+	<div class="flex items-center justify-between gap-6 py-4 text-left">
 		<div class="flex items-center gap-3">
-			<div class="w-9 h-9 rounded-xl bg-fg/5 flex items-center justify-center text-orange-400">
+			<div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-bg-subtle text-fg-muted">
 				<Zap class="w-4 h-4" />
 			</div>
 			<div>
-				<div class="text-xs font-bold text-fg">{uiText("ui.7cf5d0f1963a5634")}</div>
-				<div class="text-[10px] text-fg/40">{uiText("ui.192a4a5f179f5e06")}</div>
+				<div class="text-[13px] font-semibold text-fg">{uiText("ui.7cf5d0f1963a5634")}</div>
+				<div class="mt-0.5 text-xs text-fg-muted">{uiText("ui.192a4a5f179f5e06")}</div>
 			</div>
 		</div>
 		<button
@@ -57,7 +57,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			role="switch"
 			aria-label={uiText("ui.4e4fd99bf0431ab4")}
 			aria-checked={performanceMode}
-			class="w-11 h-6 rounded-full transition-colors duration-200 relative flex items-center px-0.5 cursor-pointer shrink-0 {performanceMode ? 'bg-brand-400' : 'bg-bg-subtle'}"
+			class="w-11 h-6 rounded-full transition-colors duration-200 relative flex items-center px-0.5 cursor-pointer shrink-0 {performanceMode ? 'bg-brand-500' : 'bg-fg/15'}"
 			onclick={() => onPerformanceModeChange(!performanceMode)}
 		>
 			<span class="w-5 h-5 rounded-full transition-transform duration-200 shadow-md {performanceMode ? 'translate-x-5 bg-bg-subtle' : 'translate-x-0 bg-fg'}"></span>
@@ -65,14 +65,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	</div>
 
 	<!-- Discord RPC -->
-	<div class="bg-bg-subtle border border-fg/5 rounded-2xl p-3 flex items-center justify-between hover:border-fg/10 transition-[color,background-color,border-color,box-shadow,transform,opacity]">
+	<div class="flex items-center justify-between gap-6 py-4 text-left">
 		<div class="flex items-center gap-3">
-			<div class="w-9 h-9 rounded-xl bg-fg/5 flex items-center justify-center text-indigo-400">
+			<div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-bg-subtle text-fg-muted">
 				<Gamepad2 class="w-4 h-4" />
 			</div>
 			<div>
-				<div class="text-xs font-bold text-fg">{uiText("settings.discordRpcTitle")}</div>
-				<div class="text-[10px] text-fg/40">{uiText("ui.097c7496deda1697")}</div>
+				<div class="text-[13px] font-semibold text-fg">{uiText("settings.discordRpcTitle")}</div>
+				<div class="mt-0.5 text-xs text-fg-muted">{uiText("ui.097c7496deda1697")}</div>
 			</div>
 		</div>
 		<button
@@ -80,7 +80,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			role="switch"
 			aria-label={uiText("settings.discordRpcTitle")}
 			aria-checked={discordRpc}
-			class="w-11 h-6 rounded-full transition-colors duration-200 relative flex items-center px-0.5 cursor-pointer shrink-0 {discordRpc ? 'bg-brand-400' : 'bg-bg-subtle'}"
+			class="w-11 h-6 rounded-full transition-colors duration-200 relative flex items-center px-0.5 cursor-pointer shrink-0 {discordRpc ? 'bg-brand-500' : 'bg-fg/15'}"
 			onclick={toggleDiscordRpc}
 		>
 			<span class="w-5 h-5 rounded-full transition-transform duration-200 shadow-md {discordRpc ? 'translate-x-5 bg-bg-subtle' : 'translate-x-0 bg-fg'}"></span>

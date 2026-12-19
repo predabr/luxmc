@@ -1,6 +1,4 @@
 <script lang="ts">
-	import { fade, fly } from "svelte/transition";
-	import { cubicOut } from "svelte/easing";
 	import {
 		Download,
 		ChevronDown,
@@ -132,11 +130,11 @@
 		aria-expanded={open}
 		aria-label={totalActiveCount > 0 && primaryTask ? `${uiText("tasksPopover.title")}: ${primaryTask.name} (${primaryTask.percent}%)` : uiText("tasksPopover.ariaIdle")}
 		title={totalActiveCount > 0 && primaryTask ? `${primaryTask.name} · ${primaryTask.percent}%` : uiText("tasksPopover.ariaIdle")}
-		class="group relative grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-[9px] border transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.94] {totalActiveCount > 0
-			? 'border-brand-400/45 bg-brand-500/14 text-brand-300 hover:border-brand-400/70 hover:bg-brand-500/20'
+		class="relative grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-md transition-colors duration-150 {totalActiveCount > 0
+			? 'bg-brand-500/12 text-fg hover:bg-brand-500/18'
 			: open
-				? 'border-fg/[0.18] bg-fg/[0.1] text-fg'
-				: 'border-fg/[0.09] bg-fg/[0.04] text-fg-muted hover:border-fg/[0.18] hover:bg-fg/[0.08] hover:text-fg'}"
+				? 'bg-fg/[0.08] text-fg'
+				: 'text-fg-muted hover:bg-fg/[0.06] hover:text-fg'}"
 	>
 		{#if totalActiveCount > 0 && primaryTask}
 			<svg
@@ -149,7 +147,7 @@
 					cy="14"
 					r="11.5"
 					fill="none"
-					stroke="rgb(var(--brand-500) / 0.18)"
+					stroke="rgb(var(--border))"
 					stroke-width="2"
 				/>
 				<circle
@@ -166,7 +164,7 @@
 				/>
 			</svg>
 			<Download class="h-3.5 w-3.5" strokeWidth={2.2} />
-			<span class="absolute -right-1 -top-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-brand-500 px-1 font-mono text-[9px] font-extrabold leading-none text-brand-foreground ring-2 ring-[rgb(var(--bg-frame))]">
+			<span class="absolute -right-1 -top-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-brand-500 px-1 font-mono text-[9px] font-bold leading-none text-brand-foreground tabular-nums ring-2 ring-[rgb(var(--bg-frame))]">
 				{totalActiveCount}
 			</span>
 		{:else}
@@ -180,28 +178,27 @@
 	{#if open}
 		<div
 			data-solid-popover
-			transition:fly={{ y: -6, duration: 140, easing: cubicOut }}
 			role="dialog"
 			aria-label={uiText("tasksPopover.title")}
-			class="tasks-popover absolute right-0 top-[calc(100%+8px)] z-[9500] w-[348px] overflow-hidden rounded-[14px] border border-fg/[0.12] bg-bg-elevated text-fg shadow-[0_24px_56px_-12px_rgb(0_0_0/0.68)]"
+			class="tasks-popover absolute right-0 top-[calc(100%+8px)] z-[9500] w-[348px] overflow-hidden rounded-lg border border-border bg-bg-elevated text-fg shadow-elevated"
 		>
-			<header class="flex items-center justify-between gap-2.5 border-b border-fg/[0.08] bg-[rgb(var(--bg-frame)/0.65)] px-3.5 py-2.5">
+			<header class="flex items-center justify-between gap-2.5 border-b border-border px-3.5 py-2.5">
 				<div class="flex items-center gap-2">
-					<span class="grid h-6 w-6 place-items-center rounded-[7px] bg-brand-500/14 text-brand-300">
-						<Download class="h-3.5 w-3.5" strokeWidth={2.2} />
+					<span class="grid h-6 w-6 place-items-center rounded-md bg-bg-subtle text-fg-muted">
+						<Download class="h-3.5 w-3.5" strokeWidth={2} />
 					</span>
-					<h3 class="text-[13px] font-semibold tracking-[-0.01em] text-fg">{uiText("tasksPopover.title")}</h3>
-					<span class="grid h-5 min-w-5 place-items-center rounded-[6px] px-1.5 font-mono text-[10.5px] font-bold leading-none tabular-nums {totalActiveCount > 0 ? 'border border-brand-400/40 bg-brand-500/16 text-brand-300' : 'border border-fg/[0.09] bg-fg/[0.05] text-fg-muted'}">
+					<h3 class="text-[13px] font-semibold text-fg">{uiText("tasksPopover.title")}</h3>
+					<span class="grid h-5 min-w-5 place-items-center rounded-full px-1.5 font-mono text-[10.5px] font-bold leading-none tabular-nums {totalActiveCount > 0 ? 'bg-brand-500 text-brand-foreground' : 'border border-border bg-bg-subtle text-fg-muted'}">
 						{totalActiveCount}
 					</span>
 				</div>
 
 				{#if totalActiveCount > 0 && downloadActivity.speedBps > 0}
-					<span class="rounded-[6px] border border-brand-400/25 bg-brand-500/10 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-brand-300 tabular-nums">
+					<span class="rounded-full border border-border bg-bg-subtle px-2 py-0.5 font-mono text-[10.5px] font-semibold text-fg-muted tabular-nums">
 						{formatSpeed(downloadActivity.speedBps)}
 					</span>
 				{:else}
-					<span class="inline-flex items-center gap-1.5 rounded-[6px] bg-fg/[0.045] px-2 py-0.5 text-[10.5px] font-medium text-fg-muted">
+					<span class="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg-subtle px-2 py-0.5 text-[10.5px] font-medium text-fg-muted">
 						<span class="h-1.5 w-1.5 rounded-full {totalActiveCount > 0 ? 'bg-brand-400' : 'bg-success'}"></span>
 						{totalActiveCount > 0 ? uiText("tasksPopover.statusRunning") : uiText("tasksPopover.statusIdle")}
 					</span>
@@ -213,35 +210,35 @@
 					<button
 						type="button"
 						onclick={() => (activeExpanded = !activeExpanded)}
-						class="mb-2 flex w-full cursor-pointer items-center justify-between px-1 text-left text-[11px] font-semibold text-fg-muted transition-colors hover:text-fg"
+						class="mb-2 flex w-full cursor-pointer items-center justify-between rounded-md px-1 text-left text-[11px] font-semibold text-fg-muted transition-colors duration-150 hover:text-fg"
 					>
 						<span class="inline-flex items-center gap-1.5">
-							<ChevronDown class="h-3.5 w-3.5 transition-transform duration-150 {activeExpanded ? '' : '-rotate-90'}" />
+							<ChevronDown class="h-3.5 w-3.5 {activeExpanded ? '' : '-rotate-90'}" />
 							<span>{uiText("tasksPopover.inProgress")}</span>
 						</span>
 						<span class="font-mono text-[10px] text-fg-subtle tabular-nums">{activeTasks.length}</span>
 					</button>
 
 					{#if activeExpanded}
-						<div class="space-y-2" transition:fade={{ duration: 100 }}>
+						<div class="space-y-2">
 							{#each activeTasks as task (task.id)}
-								<div class="rounded-[12px] border border-brand-400/20 bg-bg-subtle/75 p-2.5">
+								<div class="rounded-lg border border-border bg-bg-subtle p-2.5">
 									<div class="flex items-center gap-2.5">
 										{#if task.iconUrl}
 											<img
 												src={task.iconUrl}
 												alt={task.name}
-												class="h-9 w-9 shrink-0 rounded-[9px] border border-fg/[0.1] bg-bg object-cover"
+												class="h-9 w-9 shrink-0 rounded-md border border-border bg-bg object-cover"
 											/>
 										{:else}
-											<div class="grid h-9 w-9 shrink-0 place-items-center rounded-[9px] border border-fg/[0.1] bg-fg/[0.07] font-mono text-[11px] font-bold text-fg">
+											<div class="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-border bg-fg/[0.06] font-mono text-[11px] font-bold text-fg">
 												{initials(task.name)}
 											</div>
 										{/if}
 										<div class="min-w-0 flex-1">
 											<div class="flex items-center justify-between gap-2">
 												<p class="truncate text-[12.5px] font-semibold leading-tight text-fg">{task.name}</p>
-												<span class="shrink-0 font-mono text-[11px] font-bold text-brand-300 tabular-nums">{task.percent}%</span>
+												<span class="shrink-0 font-mono text-[11px] font-semibold text-fg-muted tabular-nums">{task.percent}%</span>
 											</div>
 											<p class="mt-0.5 truncate text-[11px] text-fg-muted">{task.subtitle}</p>
 										</div>
@@ -252,7 +249,7 @@
 														type="button"
 														onclick={task.onPause}
 														aria-label={task.paused ? uiText("tasksPopover.resume") : uiText("tasksPopover.pause")}
-														class="grid h-7 w-7 cursor-pointer place-items-center rounded-[8px] border border-fg/[0.08] bg-fg/[0.04] text-fg-muted transition-colors hover:border-fg/[0.16] hover:bg-fg/[0.1] hover:text-fg"
+														class="grid h-7 w-7 cursor-pointer place-items-center rounded-md border border-border bg-bg-elevated text-fg-muted transition-colors duration-150 hover:border-border-strong hover:bg-fg/[0.06] hover:text-fg"
 													>
 														{#if task.paused}
 															<Play class="h-3.5 w-3.5" />
@@ -266,7 +263,7 @@
 														type="button"
 														onclick={task.onCancel}
 														aria-label={uiText("tasksPopover.cancel")}
-														class="grid h-7 w-7 cursor-pointer place-items-center rounded-[8px] border border-fg/[0.08] bg-fg/[0.04] text-fg-muted transition-colors hover:border-danger/35 hover:bg-danger/15 hover:text-danger"
+														class="grid h-7 w-7 cursor-pointer place-items-center rounded-md border border-border bg-bg-elevated text-fg-muted transition-colors duration-150 hover:border-danger/40 hover:bg-danger/10 hover:text-danger"
 													>
 														<X class="h-3.5 w-3.5" />
 													</button>
@@ -274,9 +271,9 @@
 											</div>
 										{/if}
 									</div>
-									<div class="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-bg/90">
+									<div class="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-bg">
 										<div
-											class="h-full rounded-full bg-brand-400 transition-[width] duration-200 ease-out"
+											class="h-full rounded-full bg-brand-500 transition-[width] duration-200 ease-out"
 											style:width={`${task.percent}%`}
 										></div>
 									</div>
@@ -285,8 +282,8 @@
 						</div>
 					{/if}
 				{:else}
-					<div class="flex items-center gap-3 rounded-[12px] border border-fg/[0.07] bg-bg/45 px-3.5 py-3">
-						<span class="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] border border-fg/[0.08] bg-fg/[0.04] text-fg-subtle">
+					<div class="flex items-center gap-3 rounded-lg border border-border bg-bg px-3.5 py-3">
+						<span class="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-border bg-bg-subtle text-fg-subtle">
 							<Inbox class="h-4 w-4" strokeWidth={1.8} />
 						</span>
 						<div class="min-w-0">
@@ -297,18 +294,18 @@
 				{/if}
 
 				{#if queuedJobs.length > 0}
-					<div class="mt-3 border-t border-fg/[0.07] pt-2.5">
+					<div class="mt-3 border-t border-border pt-2.5">
 						<div class="mb-1.5 flex items-center justify-between px-1">
 							<span class="text-[11px] font-semibold text-fg-muted">{uiText("tasksPopover.queued")}</span>
 							<span class="font-mono text-[10px] text-fg-subtle tabular-nums">{queuedJobs.length}</span>
 						</div>
 						<div class="space-y-1">
 							{#each queuedJobs as job (job.id)}
-								<div class="flex items-center gap-2.5 rounded-[10px] border border-fg/[0.06] bg-bg-subtle/45 px-2.5 py-2">
+								<div class="flex items-center gap-2.5 rounded-md border border-border bg-bg-subtle px-2.5 py-2">
 									{#if job.item.iconUrl}
-										<img src={job.item.iconUrl} alt={job.name} class="h-7 w-7 shrink-0 rounded-[7px] border border-fg/[0.08] object-cover" />
+										<img src={job.item.iconUrl} alt={job.name} class="h-7 w-7 shrink-0 rounded-md border border-border object-cover" />
 									{:else}
-										<div class="grid h-7 w-7 shrink-0 place-items-center rounded-[7px] border border-fg/[0.08] bg-fg/[0.06] font-mono text-[10px] font-bold text-fg">
+										<div class="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-border bg-fg/[0.06] font-mono text-[10px] font-bold text-fg">
 											{initials(job.name)}
 										</div>
 									{/if}
@@ -324,23 +321,23 @@
 				{/if}
 
 				{#if recentHistory.length > 0}
-					<div class="mt-3 border-t border-fg/[0.07] pt-2.5">
+					<div class="mt-3 border-t border-border pt-2.5">
 						<div class="mb-1.5 flex items-center justify-between px-1">
 							<span class="text-[11px] font-semibold text-fg-muted">{uiText("tasksPopover.recentlyDone")}</span>
 							<span class="font-mono text-[10px] text-fg-subtle tabular-nums">{recentHistory.length}</span>
 						</div>
 						<div class="space-y-1">
 							{#each recentHistory as item (item.id)}
-								<div class="flex items-center gap-2.5 rounded-[10px] border border-transparent px-2 py-1.5 transition-[background-color,border-color] duration-120 hover:border-fg/[0.07] hover:bg-fg/[0.04]">
+								<div class="flex items-center gap-2.5 rounded-md px-2 py-1.5 transition-colors duration-150 hover:bg-fg/[0.04]">
 									{#if item.iconUrl}
-										<img src={item.iconUrl} alt={item.name} class="h-7 w-7 shrink-0 rounded-[8px] border border-fg/[0.1] bg-bg object-cover" />
+										<img src={item.iconUrl} alt={item.name} class="h-7 w-7 shrink-0 rounded-md border border-border bg-bg object-cover" />
 									{:else}
-										<div class="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] border border-fg/[0.1] bg-fg/[0.06] font-mono text-[10px] font-bold text-fg">
+										<div class="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-border bg-fg/[0.06] font-mono text-[10px] font-bold text-fg">
 											{initials(item.name)}
 										</div>
 									{/if}
 									<span class="min-w-0 flex-1 truncate text-[12px] font-medium text-fg">{item.name}</span>
-									<span class="grid h-5 w-5 shrink-0 place-items-center rounded-[6px] bg-brand-500/12 text-brand-300" aria-label={uiText("tasksPopover.completed")}>
+									<span class="grid h-5 w-5 shrink-0 place-items-center rounded-md text-success" aria-label={uiText("tasksPopover.completed")}>
 										<Check class="h-3 w-3" strokeWidth={2.5} />
 									</span>
 								</div>

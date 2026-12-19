@@ -28,20 +28,20 @@
         <h2 class="text-xl font-bold tracking-tight text-fg">{t('extendedSettings.catalog')}</h2>
         <p class="text-xs leading-relaxed text-fg-muted">{t('extendedSettings.catalogHelp')}</p>
     </header>
-    <div class="grid gap-4 sm:grid-cols-2">
-        <label class="space-y-2 rounded-2xl border border-fg/10 bg-bg/45 p-4 text-sm">
-            <span class="block text-xs font-semibold text-fg">{t('settings.concurrentDownloads')}</span>
-            <select class="w-full" value={settings.value.concurrentDownloads ?? 24} onchange={event => void downloads(Number(event.currentTarget.value))}>{#each [2,4,8,16,24] as count}<option value={count}>{count}</option>{/each}</select>
+    <div class="divide-y divide-border/60">
+        <label class="block space-y-2 py-4 text-left text-sm">
+            <span class="block text-sm font-semibold text-fg">{t('settings.concurrentDownloads')}</span>
+            <select class="h-[42px] w-full rounded-md border border-border bg-bg-subtle px-2.5 text-left text-[13px] text-fg outline-none transition-colors focus:border-brand-500" value={settings.value.concurrentDownloads ?? 24} onchange={event => void downloads(Number(event.currentTarget.value))}>{#each [2,4,8,16,24] as count}<option value={count}>{count}</option>{/each}</select>
             <small class="block text-[11px] leading-5 text-fg-muted">{t('settings.concurrentDownloadsDesc')}</small>
         </label>
-        <label class="space-y-2 rounded-2xl border border-fg/10 bg-bg/45 p-4 text-sm">
-            <span class="block text-xs font-semibold text-fg">{t('settings.catalog.pageSize')}</span>
-            <select class="w-full" value={settings.value.catalogPageSize || 36} onchange={event => update({catalogPageSize: Number(event.currentTarget.value) as 24|36|48})}>{#each [24,36,48] as count}<option value={count}>{count}</option>{/each}</select>
+        <label class="block space-y-2 py-4 text-left text-sm">
+            <span class="block text-sm font-semibold text-fg">{t('settings.catalog.pageSize')}</span>
+            <select class="h-[42px] w-full rounded-md border border-border bg-bg-subtle px-2.5 text-left text-[13px] text-fg outline-none transition-colors focus:border-brand-500" value={settings.value.catalogPageSize || 36} onchange={event => update({catalogPageSize: Number(event.currentTarget.value) as 24|36|48})}>{#each [24,36,48] as count}<option value={count}>{count}</option>{/each}</select>
             <small class="block text-[11px] leading-5 text-fg-muted">Quantidade de itens carregados por página no catálogo.</small>
         </label>
-        <div class="flex items-center justify-between gap-4 rounded-2xl border border-fg/10 bg-bg/45 p-4">
+        <div class="flex items-center justify-between gap-6 py-4 text-left">
             <div class="min-w-0">
-                <p class="text-xs font-semibold text-fg">{t('settings.catalog.compact')}</p>
+                <p class="text-sm font-semibold text-fg">{t('settings.catalog.compact')}</p>
                 <p class="mt-0.5 text-[11px] text-fg-muted">Cards menores para visualizar mais itens de uma vez.</p>
             </div>
             <button
@@ -55,9 +55,9 @@
                 <span></span>
             </button>
         </div>
-        <div class="flex items-center justify-between gap-4 rounded-2xl border border-fg/10 bg-bg/45 p-4">
+        <div class="flex items-center justify-between gap-6 py-4 text-left">
             <div class="min-w-0">
-                <p class="text-xs font-semibold text-fg">{t('extendedSettings.preload')}</p>
+                <p class="text-sm font-semibold text-fg">{t('extendedSettings.preload')}</p>
                 <p class="mt-0.5 text-[11px] text-fg-muted">Carrega capas em segundo plano para rolagem instantânea.</p>
             </div>
             <button
@@ -72,14 +72,14 @@
             </button>
         </div>
     </div>
-    <div class="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-fg/10 bg-bg/45 p-5">
+    <div class="flex flex-wrap items-center justify-between gap-6 border-t border-border/60 py-4 text-left">
         <div class="min-w-0 space-y-1">
             <h3 class="text-sm font-bold text-fg">{t('extendedSettings.minecraftCatalog')}</h3>
             <p class="text-xs leading-relaxed text-fg-muted">{t('extendedSettings.versionsHelp')}</p>
             {#if message}<p role="status" class="pt-1 text-xs font-medium text-brand-300">{message}</p>{/if}
         </div>
-        <button type="button" class={button({variant:'secondary', size:'sm', class:'shrink-0 rounded-xl'})} disabled={busy} onclick={() => void refresh()}>
-            <RefreshCw class="h-3.5 w-3.5 {busy ? 'animate-spin' : ''}" />
+        <button type="button" class={button({variant:'secondary', size:'md', class:'shrink-0'})} disabled={busy} onclick={() => void refresh()}>
+            <RefreshCw class="h-4 w-4 {busy ? 'animate-spin' : ''}" />
             {t('extendedSettings.refreshCatalog')}
         </button>
     </div>

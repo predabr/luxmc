@@ -108,7 +108,7 @@ export async function authenticate(request: any, db: Database) {
 export function preferences(value: any) {
     if (!value || typeof value !== "object" || Array.isArray(value))
         throw Object.assign(new Error("Preferências inválidas."), { status: 400 });
-    const options: Record<string, (string | boolean)[]> = { theme: ["default-dark", "default-light"], accentTheme: ["gold", "cyan", "emerald", "rose", "violet", "orange", "blue"], language: ["pt-BR", "en", "es"], animations: [true, false] };
+    const options: Record<string, (string | boolean)[]> = { theme: ["default-dark", "default-light"], accentTheme: ["gold", "cyan", "emerald", "rose", "violet", "orange", "blue", "purple"], language: ["pt-BR", "en", "es"], animations: [true, false] };
     const result: Record<string,string | boolean> = {};
     for (const [key, allowed] of Object.entries(options)) {
         if (Object.hasOwn(value, key)) {

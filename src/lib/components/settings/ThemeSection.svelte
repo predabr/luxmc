@@ -23,10 +23,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	const { t } = useTranslation();
 
 	function getThemeName(id: string): string {
-		if (id === "dark") return "Escuro";
-		if (id === "light") return "Claro";
+		if (id === "dark") return t("settings.appearanceOptions.themeDarkName");
+		if (id === "light") return t("settings.appearanceOptions.themeLightName");
 		if (id === "oled") return "OLED";
-		if (id === "system") return "Sistema";
+		if (id === "system") return t("settings.appearanceOptions.themeSystemName");
 		return THEMES[id]?.name ?? id;
 	}
 
@@ -199,20 +199,20 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 <div class="space-y-6">
     {#if section !== "wallpaper" && motionLimited}
-        <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-bg-subtle p-4">
+        <div class="flex flex-wrap items-center justify-between gap-6 border-t border-border/60 py-4 text-left">
             <div><p class="text-sm font-semibold">{uiText('refinement.motionTitle')}</p><p class="mt-1 text-xs text-fg-muted">{uiText('refinement.motionHelp')}</p></div>
-            <button type="button" class={launcherButton({variant:'secondary',size:'sm'})} onclick={enableMotion}><Sparkles class="h-4 w-4" />{uiText('refinement.motionEnable')}</button>
+            <button type="button" class={launcherButton({variant:'secondary',size:'md'})} onclick={enableMotion}><Sparkles class="h-4 w-4" />{uiText('refinement.motionEnable')}</button>
         </div>
     {/if}
     {#if section !== "wallpaper"}
 	<div>
 		<div class="flex items-baseline justify-between gap-3">
 			<div>
-				<h3 class="text-[13.5px] font-semibold tracking-[-0.01em] text-fg">Tema de cores</h3>
-				<p class="mt-0.5 text-xs text-fg-muted">Escolha o tema visual preferido para todo o Luxmc.</p>
+				<h3 class="text-[15px] font-semibold tracking-[-0.01em] text-fg">{t("settings.appearanceOptions.colorTheme")}</h3>
+				<p class="mt-0.5 text-[13px] text-fg-muted">{t("settings.appearanceOptions.colorThemeDesc")}</p>
 			</div>
 		</div>
-		<div class="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+		<div class="mt-3.5 grid grid-cols-2 gap-3 sm:grid-cols-4" role="radiogroup" aria-label={t("settings.appearanceOptions.colorTheme")}>
 			{#each Object.values(THEMES) as th (th.id)}
 				{@const selected = currentTheme === th.id}
 				{@const isLightCard = th.id === "light"}
@@ -220,14 +220,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				{@const isSystemCard = th.id === "system"}
 				<button
 					type="button"
+					role="radio"
+					aria-checked={selected}
 					onclick={() => selectTheme(th.id)}
 					class="group flex cursor-pointer flex-col overflow-hidden rounded-[13px] border text-left transition-[border-color,background-color,transform] duration-150 active:scale-[0.985] {selected
-						? 'border-brand-400/75 bg-brand-500/[0.07] ring-1 ring-brand-400/35'
-						: 'border-fg/[0.09] bg-bg-subtle/40 hover:border-fg/[0.22]'}"
+						? 'border-brand-400 bg-brand-500/[0.09] ring-2 ring-brand-400/45'
+						: 'border-fg/[0.09] bg-bg-subtle/40 hover:-translate-y-px hover:border-fg/[0.24]'}"
 				>
 					<!-- Authentic mini Luxmc shell preview -->
 					<div
-						class="relative flex h-[76px] w-full overflow-hidden p-2"
+						class="relative flex h-[92px] w-full overflow-hidden p-2.5"
 						style="background-color: {isLightCard ? '#eef1f6' : isOledCard ? '#000000' : isSystemCard ? '#14171d' : '#13151a'};"
 					>
 						{#if isSystemCard}
@@ -259,10 +261,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							</div>
 						</div>
 					</div>
-					<div class="flex items-center justify-between gap-2 border-t border-fg/[0.07] bg-bg-subtle/75 px-3 py-2">
-						<div class="flex min-w-0 items-center gap-2">
+					<div class="flex items-center justify-between gap-2 border-t border-fg/[0.07] bg-bg-subtle/75 px-3.5 py-3">
+						<div class="flex min-w-0 items-center gap-2.5">
 							<span
-								class="grid h-3.5 w-3.5 shrink-0 place-items-center rounded-full border transition-colors {selected
+								class="grid h-4 w-4 shrink-0 place-items-center rounded-full border transition-colors {selected
 									? 'border-brand-400 bg-brand-500/20'
 									: 'border-fg/25 bg-transparent'}"
 							>
@@ -270,7 +272,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 									<span class="h-1.5 w-1.5 rounded-full bg-brand-400"></span>
 								{/if}
 							</span>
-							<span class="truncate text-[12px] font-semibold text-fg">{getThemeName(th.id)}</span>
+							<span class="truncate text-sm font-semibold text-fg">{getThemeName(th.id)}</span>
 						</div>
 						{#if th.id === "dark"}
 							<Moon class="h-3 w-3 shrink-0 text-fg-subtle" />
@@ -294,21 +296,21 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			<!-- Botão Importar Wallpaper Personalizado -->
 			<button
 				type="button"
-				class="p-3 rounded-2xl border flex flex-col items-center gap-2 transition-[color,background-color,border-color,box-shadow,transform,opacity] active:scale-[0.98] cursor-pointer border-dashed border-fg/20 bg-bg-subtle/50 hover:border-brand-500/50 hover:bg-bg-subtle"
+				class="flex cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed border-border bg-bg-elevated p-3 transition-[border-color,background-color,transform] duration-150 hover:border-brand-400/60 hover:bg-brand-500/[0.06] active:scale-[0.985]"
 				onclick={handleImportWallpaper}
 				title={t("settings.appearanceOptions.importWallpaperTooltip")}
 			>
 				<div class="w-full aspect-video rounded-xl border border-fg/10 bg-fg/[0.04] shadow-inner flex items-center justify-center relative overflow-hidden text-brand-500">
 					<Upload class="w-5 h-5 stroke-[2]" />
 				</div>
-				<span class="block min-w-0 w-full text-[11px] font-bold text-fg/90 truncate">{t("settings.appearanceOptions.importWallpaper")}</span>
+				<span class="block min-w-0 w-full text-[12.5px] font-semibold text-fg/90 truncate">{t("settings.appearanceOptions.importWallpaper")}</span>
 			</button>
 
             {#each themeStore.wallpaperLibrary as wallpaper (wallpaper.url)}
 				<div class="relative min-w-0" title={wallpaper.url}>
 					<button
 						type="button"
-						class="w-full p-3 rounded-2xl border flex flex-col items-center gap-2 transition-[color,background-color,border-color,box-shadow,transform,opacity] active:scale-[0.98] cursor-pointer {currentBackground === 'custom' && themeStore.customWallpaperUrl === wallpaper.url ? 'border-brand-500 bg-bg-subtle shadow-lg ring-2 ring-brand-500/30' : 'border-fg/5 bg-bg-subtle hover:border-fg/20'}"
+						class="flex w-full cursor-pointer flex-col items-center gap-2 rounded-lg border bg-bg-elevated p-3 transition-colors duration-150 {currentBackground === 'custom' && themeStore.customWallpaperUrl === wallpaper.url ? 'border-brand-400 ring-2 ring-brand-400/40' : 'border-border hover:border-border-strong'}"
 						onclick={() => selectWallpaper(wallpaper.url)}
 						aria-label={uiText("ui.fa331a451c4e16e1", {arg0: (wallpaper.name)})}
 					>
@@ -322,7 +324,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								</div>
 							{/if}
 						</div>
-						<span class="w-full text-[11px] font-bold text-fg/90 truncate">{wallpaper.name}</span>
+						<span class="w-full text-[12.5px] font-semibold text-fg/90 truncate">{wallpaper.name}</span>
 					</button>
 					<button type="button" class={launcherButton({ variant: "danger", size: "icon", class: "absolute top-2 right-2 h-8 w-8 rounded-full" })} onclick={() => removeWallpaper(wallpaper.url)} aria-label={uiText("ui.b4732d72f959f8b2", {arg0: (wallpaper.name)})} title={uiText("ui.965aaaed9892ba29")}>
 						<Trash2 class="w-3.5 h-3.5" />
@@ -333,7 +335,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			{#each Object.values(BACKGROUNDS) as bg}
 				<button
 					type="button"
-					class="p-3 rounded-2xl border flex flex-col items-center gap-2 transition-[color,background-color,border-color,box-shadow,transform,opacity] active:scale-[0.98] cursor-pointer {currentBackground === bg.id ? 'border-brand-500 bg-bg-subtle shadow-lg ring-2 ring-brand-500/30' : 'border-fg/5 bg-bg-subtle hover:border-fg/20'}"
+					class="flex cursor-pointer flex-col items-center gap-2 rounded-lg border bg-bg-elevated p-3 transition-colors duration-150 {currentBackground === bg.id ? 'border-brand-400 ring-2 ring-brand-400/40' : 'border-border hover:border-border-strong'}"
 					onclick={() => selectBackground(bg.id)}
 				>
 					<div class="w-full aspect-video rounded-xl border border-fg/10 shadow-inner flex items-center justify-center relative overflow-hidden bg-cover bg-center" style="background: {bg.preview};">
@@ -343,26 +345,26 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							</div>
 						{/if}
 					</div>
-					<span class="block min-w-0 w-full text-[11px] font-bold text-fg/90 truncate">{getBgName(bg.id)}</span>
+					<span class="block min-w-0 w-full text-[12.5px] font-semibold text-fg/90 truncate">{getBgName(bg.id)}</span>
 				</button>
 			{/each}
 		</div>
 
 		{#if section === "wallpaper"}
-			<div class="mt-4 flex items-center justify-between gap-4 rounded-xl border border-fg/[0.08] bg-bg-subtle/55 px-4 py-3.5 transition-colors hover:border-fg/[0.15]">
+			<div class="mt-4 flex items-center justify-between gap-6 border-t border-border/60 py-4 text-left">
 				<div class="min-w-0 flex-1 space-y-0.5">
-					<div class="text-[13px] font-semibold text-fg">Animar wallpapers nativos do launcher</div>
-					<div class="text-xs leading-relaxed text-fg-muted">Ativa o movimento suave acelerado por GPU nos fundos integrados do Luxmc.</div>
+					<div class="text-[13px] font-semibold text-fg">{t("settings.appearanceOptions.animateNativeWallpaper")}</div>
+					<div class="text-xs leading-relaxed text-fg-muted">{t("settings.appearanceOptions.animateNativeWallpaperDesc")}</div>
 				</div>
 				<button
 					type="button"
 					role="switch"
-					aria-label="Animar wallpapers nativos do launcher"
+					aria-label={t("settings.appearanceOptions.animateNativeWallpaper")}
 					aria-checked={animatedNativeWallpaper}
 					class="relative h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors duration-150 {animatedNativeWallpaper ? 'bg-brand-500' : 'bg-fg/15'}"
 					onclick={toggleAnimatedNativeWallpaper}
 				>
-					<span class="h-5 w-5 rounded-full transition-transform duration-150 {animatedNativeWallpaper ? 'translate-x-5 bg-bg-overlay' : 'translate-x-0 bg-fg'}"></span>
+					<span class="block h-5 w-5 rounded-full transition-transform duration-150 {animatedNativeWallpaper ? 'translate-x-5 bg-bg-overlay' : 'translate-x-0 bg-fg'}"></span>
 				</button>
 			</div>
 		{/if}
@@ -380,18 +382,18 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				{@const isSelected = currentAccent === ac.id}
 				<button
 					type="button"
-					class="flex h-10 cursor-pointer items-center gap-2.5 rounded-[10px] border px-3 transition-[color,background-color,border-color,transform] duration-140 active:scale-[0.985] {isSelected
-						? 'border-brand-400/60 bg-brand-500/[0.12] text-fg'
+					class="flex h-[42px] cursor-pointer items-center gap-2.5 rounded-[11px] border px-3.5 transition-[color,background-color,border-color,transform] duration-140 active:scale-[0.985] {isSelected
+						? 'border-brand-400/70 bg-brand-500/[0.16] text-fg ring-1 ring-brand-400/40'
 						: 'border-fg/[0.08] bg-bg-subtle/45 text-fg-muted hover:border-fg/[0.18] hover:bg-bg-subtle/75 hover:text-fg'}"
 					onclick={() => selectAccent(ac.id)}
 				>
 					<span
-						class="h-3.5 w-3.5 shrink-0 rounded-full ring-2 ring-white/15"
+						class="h-4 w-4 shrink-0 rounded-full ring-2 ring-white/15"
 						style="background-color: {ac.hex};"
 					></span>
-					<span class="min-w-0 flex-1 truncate text-left text-[12px] font-semibold">{getAccentName(ac.id)}</span>
+					<span class="min-w-0 flex-1 truncate text-left text-[13px] font-semibold">{getAccentName(ac.id)}</span>
 					{#if isSelected}
-						<Check class="h-3.5 w-3.5 shrink-0 text-brand-300" strokeWidth={2.6} />
+						<Check class="h-4 w-4 shrink-0 text-brand-300" strokeWidth={2.6} />
 					{/if}
 				</button>
 			{/each}
@@ -399,19 +401,18 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	</div>
 
 	<!-- Efeitos & Otimizações Visuais -->
-	<div class="overflow-hidden rounded-[14px] border border-fg/[0.08] bg-bg-subtle/40 divide-y divide-fg/[0.06]">
+	<div class="divide-y divide-border/60 overflow-hidden rounded-xl border border-border bg-bg-elevated">
 		{#each [
-			{ title: "Animar wallpapers nativos do launcher", desc: "Ativa o movimento suave acelerado por GPU nos fundos integrados do Luxmc.", val: animatedNativeWallpaper, toggle: toggleAnimatedNativeWallpaper },
 			{ title: t("settings.appearanceOptions.liveWallpaper"), desc: t("settings.appearanceOptions.liveWallpaperDesc"), val: liveWallpaper, toggle: toggleLiveWallpaper },
 			{ title: t("settings.appearanceOptions.soundscapes"), desc: t("settings.appearanceOptions.soundscapesDesc"), val: soundscapesEnabled, toggle: toggleSoundscapes },
 			{ title: t("settings.appearanceOptions.blur"), desc: t("settings.appearanceOptions.blurDesc"), val: blurEffects, toggle: toggleBlur },
 			{ title: t("settings.appearanceOptions.animations"), desc: t("settings.appearanceOptions.animationsDesc"), val: smoothAnimations, toggle: toggleAnimations },
 			{ title: t("settings.appearanceOptions.perfMode"), desc: t("settings.appearanceOptions.perfModeDesc"), val: performanceMode, toggle: togglePerformanceMode }
 		] as opt}
-			<div class="flex items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-fg/[0.025]">
+			<div class="flex items-center justify-between gap-4 px-5 py-4 transition-colors hover:bg-fg/[0.03]">
 				<div class="min-w-0 flex-1">
-					<div class="text-[13px] font-semibold leading-snug text-fg">{opt.title}</div>
-					<div class="mt-0.5 text-[11.5px] leading-relaxed text-fg-muted">{opt.desc}</div>
+					<div class="text-[13.5px] font-semibold leading-snug text-fg">{opt.title}</div>
+					<div class="mt-0.5 text-[12.5px] leading-relaxed text-fg-muted">{opt.desc}</div>
 				</div>
 				<button
 					type="button"
@@ -421,7 +422,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					class="relative flex h-[22px] w-10 shrink-0 cursor-pointer items-center rounded-full border p-0.5 transition-colors duration-150 {opt.val ? 'border-brand-400/50 bg-brand-500' : 'border-fg/[0.14] bg-fg/[0.14] hover:bg-fg/[0.22]'}"
 					onclick={opt.toggle}
 				>
-					<span class="h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-150 {opt.val ? 'translate-x-[18px]' : 'translate-x-0'}"></span>
+					<span class="block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-150 {opt.val ? 'translate-x-[18px]' : 'translate-x-0'}"></span>
 				</button>
 			</div>
 		{/each}

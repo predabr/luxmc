@@ -196,7 +196,7 @@
 	<div class="lux-titlebar-left">
 		<button
 			type="button"
-			class="lux-titlebar-brand cursor-pointer rounded-lg px-1.5 py-1 transition-colors hover:bg-fg/[0.06]"
+			class="lux-titlebar-brand cursor-pointer rounded-md px-1.5 py-1 transition-colors duration-150 hover:bg-fg/[0.06]"
 			onclick={() => {
 				appState.closeSettings();
 				void goto("/");
@@ -208,10 +208,10 @@
 		</button>
 
 		{#if account.value}
-			<div class="ml-1 flex items-center gap-1" role="group" aria-label={safeUiText("common.back", "Voltar")}>
+			<div class="ml-1 flex items-center gap-0.5" role="group" aria-label={safeUiText("common.back", "Voltar")}>
 				<button
 					type="button"
-					class="grid h-6 w-6 cursor-pointer place-items-center rounded-full border border-fg/[0.08] bg-fg/[0.04] text-fg-muted transition-[background-color,border-color,color,transform] duration-150 hover:border-fg/[0.16] hover:bg-fg/[0.09] hover:text-fg active:scale-[0.93]"
+					class="grid h-6 w-6 cursor-pointer place-items-center rounded-md text-fg-muted transition-colors duration-150 hover:bg-fg/[0.06] hover:text-fg"
 					onclick={() => history.back()}
 					title={safeUiText("common.back", "Voltar")}
 					aria-label={safeUiText("common.back", "Voltar")}
@@ -220,7 +220,7 @@
 				</button>
 				<button
 					type="button"
-					class="grid h-6 w-6 cursor-pointer place-items-center rounded-full border border-fg/[0.08] bg-fg/[0.04] text-fg-muted transition-[background-color,border-color,color,transform] duration-150 hover:border-fg/[0.16] hover:bg-fg/[0.09] hover:text-fg active:scale-[0.93]"
+					class="grid h-6 w-6 cursor-pointer place-items-center rounded-md text-fg-muted transition-colors duration-150 hover:bg-fg/[0.06] hover:text-fg"
 					onclick={() => history.forward()}
 					title={safeUiText("ui.859e48c3c9333657", "Avançar")}
 					aria-label={safeUiText("ui.859e48c3c9333657", "Avançar")}
@@ -229,37 +229,37 @@
 				</button>
 			</div>
 
-			<span class="mx-1 hidden h-3.5 w-px shrink-0 bg-fg/[0.1] sm:block" aria-hidden="true"></span>
+			<span class="mx-1 hidden h-4 w-px shrink-0 bg-border sm:block" aria-hidden="true"></span>
 
-			<div class="lux-titlebar-crumb hidden min-w-0 max-w-[210px] items-center gap-1.5 rounded-md bg-[rgb(var(--bg-frame))] px-1 py-0.5 text-[12px] font-semibold text-fg/90 sm:inline-flex">
-					{#if routeCrumb.kind === "home"}
-						<Home class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
-					{:else if routeCrumb.kind === "instances"}
-						<Layers class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
-					{:else if routeCrumb.kind === "mods"}
-						<Compass class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
-					{:else if routeCrumb.kind === "skins"}
-						<Shirt class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
-					{:else if routeCrumb.kind === "server"}
-						<Server class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
-					{:else if routeCrumb.kind === "friends"}
-						<Users class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
-					{:else if routeCrumb.kind === "owner"}
-						<ShieldCheck class="h-3.5 w-3.5 shrink-0 text-warning" strokeWidth={2} />
-					{:else if routeCrumb.kind === "logs"}
-						<Terminal class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
-					{:else if routeCrumb.kind === "downloads"}
-						<Download class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
-					{:else if routeCrumb.kind === "settings"}
-						<Settings class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
-					{:else if routeCrumb.kind === "news"}
-						<Newspaper class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
-					{:else if routeCrumb.kind === "screenshots"}
-						<Image class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
-					{:else}
-						<Wrench class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
-					{/if}
-					<span class="truncate">{routeCrumb.label}</span>
+			<div class="lux-titlebar-crumb hidden min-w-0 max-w-[210px] items-center gap-1.5 px-1 text-[12px] font-medium text-fg sm:inline-flex">
+				{#if routeCrumb.kind === "home"}
+					<Home class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
+				{:else if routeCrumb.kind === "instances"}
+					<Layers class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
+				{:else if routeCrumb.kind === "mods"}
+					<Compass class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
+				{:else if routeCrumb.kind === "skins"}
+					<Shirt class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
+				{:else if routeCrumb.kind === "server"}
+					<Server class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
+				{:else if routeCrumb.kind === "friends"}
+					<Users class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
+				{:else if routeCrumb.kind === "owner"}
+					<ShieldCheck class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
+				{:else if routeCrumb.kind === "logs"}
+					<Terminal class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
+				{:else if routeCrumb.kind === "downloads"}
+					<Download class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
+				{:else if routeCrumb.kind === "settings"}
+					<Settings class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
+				{:else if routeCrumb.kind === "news"}
+					<Newspaper class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
+				{:else if routeCrumb.kind === "screenshots"}
+					<Image class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
+				{:else}
+					<Wrench class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
+				{/if}
+				<span class="truncate">{routeCrumb.label}</span>
 			</div>
 		{/if}
 	</div>
@@ -271,14 +271,14 @@
 			<button
 				type="button"
 				onclick={() => window.dispatchEvent(new CustomEvent("luxmc-toggle-palette"))}
-				class="lux-titlebar-search hidden h-[26px] w-[210px] cursor-pointer items-center justify-between gap-2.5 rounded-lg border border-fg/[0.08] bg-fg/[0.04] px-2.5 text-[11.5px] text-fg-muted hover:border-fg/[0.16] hover:bg-fg/[0.07] hover:text-fg lg:inline-flex xl:w-[244px]"
+				class="lux-titlebar-search hidden h-7 w-[210px] cursor-pointer items-center justify-between gap-2.5 rounded-md border border-border bg-bg-subtle px-2.5 text-[11.5px] text-fg-muted transition-colors duration-150 hover:border-border-strong hover:text-fg lg:inline-flex xl:w-[244px]"
 				title={uiText("commandPalette.triggerTitle")}
 			>
 				<span class="inline-flex min-w-0 items-center gap-2">
 					<Search class="h-3 w-3 shrink-0 text-fg-subtle" />
 					<span class="truncate">{uiText("commandPalette.triggerPlaceholder")}</span>
 				</span>
-				<kbd class="shrink-0 rounded border border-fg/[0.1] bg-fg/[0.05] px-1.5 py-0.5 font-mono text-[9.5px] leading-none text-fg-subtle">Ctrl+K</kbd>
+				<kbd class="shrink-0 rounded border border-border bg-bg-elevated px-1.5 py-0.5 font-mono text-[9.5px] leading-none text-fg-subtle">Ctrl+K</kbd>
 			</button>
 		</div>
 	{/if}
@@ -294,14 +294,11 @@
 						appState.closeSettings();
 						void goto("/logs");
 					}}
-					class="inline-flex h-[26px] max-w-[185px] cursor-pointer items-center gap-2 rounded-full border border-success/30 bg-success/12 px-2.5 text-[11.5px] font-semibold text-fg transition-[background-color,border-color,color] duration-150 hover:border-success/50 hover:bg-success/18"
+					class="inline-flex h-9 max-w-[220px] cursor-pointer items-center gap-2 rounded-md border border-border bg-bg-subtle px-3 text-xs font-medium text-fg transition-colors duration-150 hover:border-border-strong hover:bg-fg/[0.06]"
 					title={safeUiText("nav.logs", "Abrir console de logs")}
 					aria-label={`Instância em execução: ${appState.activeGameDetails?.name || "Minecraft"}`}
 				>
-					<span class="relative flex h-2 w-2 shrink-0 items-center justify-center">
-						<span class="lux-running-dot-ring absolute inline-flex h-full w-full rounded-full bg-success/65"></span>
-						<span class="relative inline-flex h-2 w-2 rounded-full bg-success"></span>
-					</span>
+					<span class="h-1.5 w-1.5 shrink-0 rounded-full bg-success"></span>
 					<span class="truncate">{appState.activeGameDetails?.name || "Minecraft"}</span>
 				</button>
 			{:else}
@@ -311,18 +308,18 @@
 						appState.closeSettings();
 						void goto("/instances");
 					}}
-					class="inline-flex h-[26px] max-w-[140px] cursor-pointer items-center gap-2 rounded-full border border-fg/[0.08] bg-fg/[0.04] px-2.5 text-[11px] font-medium text-fg-muted transition-[background-color,border-color,color] duration-150 hover:border-fg/[0.16] hover:bg-fg/[0.07] hover:text-fg/90 sm:max-w-[195px]"
+					class="inline-flex h-9 max-w-[220px] cursor-pointer items-center gap-2 rounded-md border border-border bg-bg-subtle px-3 text-xs font-medium text-fg-muted transition-colors duration-150 hover:border-border-strong hover:text-fg sm:max-w-[240px]"
 					title={safeUiText("nav.instances", "Instâncias")}
 					aria-label={noInstancesRunningLabel}
 				>
-					<span class="h-1.5 w-1.5 shrink-0 rounded-full bg-fg-subtle/75" aria-hidden="true"></span>
+					<span class="h-1.5 w-1.5 shrink-0 rounded-full bg-fg-subtle" aria-hidden="true"></span>
 					<span class="truncate">{noInstancesRunningLabel}</span>
 				</button>
 			{/if}
 		{/if}
 		{#if controls}
 			{#if account.value}
-				<span class="mx-0.5 h-4 w-px shrink-0 bg-fg/[0.08]" aria-hidden="true"></span>
+				<span class="mx-0.5 h-4 w-px shrink-0 bg-border" aria-hidden="true"></span>
 			{/if}
 			<div class="lux-titlebar-actions">
 				<button type="button" class="lux-titlebar-button is-minimize" onclick={minimize} title={uiText("window.minimize")} aria-label={uiText("window.minimize")}>

@@ -43,31 +43,30 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	}
 </script>
 
-<section>
-	<div class="flex items-center justify-between mb-3">
-		<h2 class="text-xs font-bold text-fg uppercase tracking-wider flex items-center gap-2">
-			<Camera class="w-3.5 h-3.5 text-brand-400" />
+<section class="space-y-3">
+	<div class="flex items-center justify-between gap-2">
+		<h2 class="text-xs font-semibold uppercase tracking-wide text-fg-subtle">
 			{uiText("files.screenshots")}
 		</h2>
 		{#if screenshots.length > 0}
 			<div class="flex items-center gap-1">
 				<button
 					type="button"
-					class={launcherButton({ variant: "secondary", size: "icon", class: "" })}
+					class={launcherButton({ variant: "ghost", size: "iconSm" })}
 					onclick={() => scroll("left")}
 				>
 					<ChevronLeft class="w-3 h-3" />
 				</button>
 				<button
 					type="button"
-					class={launcherButton({ variant: "secondary", size: "icon", class: "" })}
+					class={launcherButton({ variant: "ghost", size: "iconSm" })}
 					onclick={() => scroll("right")}
 				>
 					<ChevronRight class="w-3 h-3" />
 				</button>
 				<a
 					href="/screenshots"
-					class="text-xs text-brand-400 hover:underline font-bold ml-1"
+					class="ml-1 text-[11px] font-medium text-fg-muted transition-colors hover:text-fg"
 				>
 					{uiText("ui.1687a2e63017520d")}
 				</a>
@@ -78,16 +77,14 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	{#if loading}
 		<div class="flex gap-3 overflow-hidden">
 			{#each [1, 2, 3] as _}
-				<div class="h-28 w-40 rounded-2xl bg-bg-elevated border border-fg/5 animate-pulse shrink-0"></div>
+				<div class="h-28 w-40 shrink-0 rounded-md border border-border bg-bg-subtle"></div>
 			{/each}
 		</div>
 	{:else if screenshots.length === 0}
-		<div class="rounded-2xl bg-bg-elevated border border-fg/5 p-6 flex flex-col items-center justify-center text-center">
-			<div class="w-10 h-10 rounded-xl bg-fg/5 border border-fg/10 flex items-center justify-center mb-3">
-				<Image class="w-5 h-5 text-fg/30" />
-			</div>
-			<p class="text-xs font-semibold text-fg/50 mb-1">{uiText("ui.1c944f552cd8e61b")}</p>
-			<p class="text-[10px] text-fg/35">{uiText("ui.c91df366ae337aea")}</p>
+		<div class="flex flex-col items-center gap-3 rounded-lg border border-border bg-bg-elevated px-6 py-12 text-center">
+			<Image class="h-10 w-10 text-fg-subtle" />
+			<p class="text-sm font-semibold text-fg">{uiText("ui.1c944f552cd8e61b")}</p>
+			<p class="text-xs text-fg-muted">{uiText("ui.c91df366ae337aea")}</p>
 		</div>
 	{:else}
 		<div
@@ -96,17 +93,16 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 			style="scrollbar-width: none; -ms-overflow-style: none;"
 		>
 			{#each screenshots as shot (shot.id)}
-				<div class="relative h-28 w-40 rounded-2xl overflow-hidden bg-bg-elevated border border-fg/5 hover:border-brand-400/30 transition-[color,background-color,border-color,box-shadow,transform,opacity] shrink-0 group cursor-pointer">
+				<div class="group relative h-28 w-40 shrink-0 cursor-pointer overflow-hidden rounded-md border border-border bg-bg-elevated transition-colors hover:border-border-strong">
 					{#if shot.url}
-						<img loading="lazy" decoding="async" src={shot.url} alt={uiText("ui.029320ad166c1807")} class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+						<img loading="lazy" decoding="async" src={shot.url} alt={uiText("ui.029320ad166c1807")} class="h-full w-full object-cover" />
 					{:else}
-						<div class="w-full h-full flex items-center justify-center">
-							<Camera class="w-6 h-6 text-fg/15" />
+						<div class="flex h-full w-full items-center justify-center">
+							<Camera class="w-6 h-6 text-fg-subtle" />
 						</div>
 					{/if}
-					<div class="absolute inset-0 bg-gradient-to-t from-bg-overlay/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
 					{#if shot.timestamp}
-						<span class="absolute bottom-1.5 left-2 text-[9px] font-bold text-fg/70 bg-bg-overlay/40 px-1.5 py-0.5 rounded-md backdrop-blur-sm">
+						<span class="absolute bottom-1.5 left-2 rounded-full bg-bg-overlay/85 px-2 py-0.5 text-[10px] font-medium text-fg">
 							{shot.timestamp}
 						</span>
 					{/if}

@@ -221,7 +221,7 @@
 				{#if fullEditor}
 					<header class="flex shrink-0 items-center justify-between gap-3 border-b border-fg/[0.07] bg-bg/30 px-5 py-3.5 sm:px-6">
 						<div class="flex min-w-0 items-center gap-3">
-							<span class="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-brand-500/15 text-brand-400">
+							<span class="grid h-10 w-10 shrink-0 place-items-center rounded-[10px] bg-brand-500/15 text-brand-400">
 								<Sparkles class="h-4 w-4" />
 							</span>
 							<div class="flex min-w-0 flex-wrap items-center gap-2.5">
@@ -245,7 +245,7 @@
 							type="button"
 							disabled={busy && !!profile}
 							onclick={() => requestClose()}
-							class="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-[10px] bg-fg/[0.05] text-fg-muted transition-colors hover:bg-fg/10 hover:text-fg disabled:opacity-45"
+							class="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-[10px] bg-fg/[0.05] text-fg-muted transition-colors hover:bg-fg/10 hover:text-fg disabled:opacity-45"
 							aria-label={t("common.close")}
 						>
 							<X class="h-4 w-4" />
@@ -256,7 +256,7 @@
 						type="button"
 						disabled={busy && !!profile}
 						onclick={() => requestClose()}
-						class="absolute right-3.5 top-3.5 z-30 grid h-8 w-8 cursor-pointer place-items-center !rounded-full bg-black/55 text-white/85 transition-colors hover:bg-black/75 hover:text-white disabled:opacity-45"
+						class="absolute right-3.5 top-3.5 z-30 grid h-10 w-10 cursor-pointer place-items-center !rounded-full bg-black/55 text-white/85 transition-colors hover:bg-black/75 hover:text-white disabled:opacity-45"
 						aria-label={t("common.close")}
 					>
 						<X class="h-4 w-4" />
@@ -290,17 +290,18 @@
 							/>
 						{/if}
 					{:else}
-						<div class="relative isolate min-h-full overflow-hidden">
+						<div class="relative isolate min-h-full">
 							<div
 								data-profile-banner
-								class="pointer-events-none !absolute inset-0 -z-10 overflow-hidden bg-transparent"
+								aria-hidden="true"
+								class="h-36 w-full shrink-0 overflow-hidden border-b border-brand-500/20 bg-brand-500/10 sm:h-40"
 							>
 								{#if draft.banner}
 									<img src={draft.banner} alt="" aria-hidden="true" class="h-full w-full object-cover object-center" />
 								{/if}
 							</div>
 
-							<div class="relative z-10 space-y-4 px-5 pb-6 pt-24 sm:px-6 sm:pt-28">
+							<div class="profile-body relative z-10 space-y-4 px-5 pb-6 sm:px-6">
 								{#if error}
 									<p role="alert" class="rounded-[10px] border border-danger/25 bg-danger/10 p-3 text-xs font-medium text-danger">{error}</p>
 								{/if}
@@ -311,10 +312,10 @@
 									</p>
 								{/if}
 								{#if profile}
-									<div data-profile-heading class="relative flex flex-wrap items-end justify-between gap-4 pt-1">
+									<div data-profile-heading class="relative -mt-12 flex flex-wrap items-end justify-between gap-4">
 										<div class="flex min-w-0 items-end gap-4">
 											{#if draft.portrait}
-												<div data-profile-avatar class="h-24 w-24 shrink-0 rounded-[14px] border-4 border-bg-elevated bg-transparent shadow-elevated">
+												<div data-profile-avatar class="h-24 w-24 shrink-0 overflow-hidden rounded-[14px] border-4 border-bg-elevated bg-bg-subtle shadow-elevated">
 													<img src={draft.portrait} alt="" class="h-full w-full rounded-[inherit] object-cover" />
 												</div>
 											{:else}
@@ -380,14 +381,14 @@
 									{/if}
 
 									{#if draft.description}
-										<section class="rounded-[12px] border border-fg/[0.08] bg-bg-elevated/70 p-4">
+										<section class="rounded-[12px] border border-fg/[0.08] bg-bg-subtle p-4">
 											<h3 class="text-xs font-semibold text-fg-muted">{t("publicProfile.about")}</h3>
 											<p class="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-fg">{draft.description}</p>
 										</section>
 									{/if}
 
 									{#if draft.packs.length}
-										<section class="rounded-[12px] border border-fg/[0.08] bg-bg-elevated/70 p-4">
+										<section class="rounded-[12px] border border-fg/[0.08] bg-bg-subtle p-4">
 											<h3 class="text-xs font-semibold text-fg-muted">{t("publicProfile.packs")}</h3>
 											<div class="mt-3">
 												<ProfileFavourites
@@ -411,7 +412,7 @@
 									{#if publicProfile.own && !editing}
 										<button
 											type="button"
-											class="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-brand-400/30 bg-brand-500/15 px-4 text-xs font-semibold text-fg transition-colors hover:bg-brand-500/25 disabled:opacity-45"
+											class="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-brand-400/40 bg-brand-500/15 px-4 text-sm font-semibold text-fg transition-[background-color,translate] hover:-translate-y-px hover:bg-brand-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 motion-reduce:transition-none motion-reduce:hover:translate-y-0 disabled:opacity-45"
 											disabled={busy}
 											onclick={() => {
 												editing = true;
@@ -444,7 +445,7 @@
 								<button
 									type="button"
 									disabled={locked || pendingImage}
-									class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] bg-fg/[0.06] px-3.5 text-xs font-medium text-fg transition-colors hover:bg-fg/10 disabled:opacity-45"
+									class="inline-flex h-10 cursor-pointer items-center gap-2 rounded-[10px] bg-fg/[0.06] px-3.5 text-xs font-medium text-fg transition-colors hover:bg-fg/10 disabled:opacity-45"
 									onclick={() => (preview = false)}
 								>
 									<Pencil class="h-3.5 w-3.5 text-brand-400" />
@@ -453,7 +454,7 @@
 							{/if}
 							<button
 								type="button"
-								class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] px-3 text-xs font-medium text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-fg disabled:opacity-40"
+								class="inline-flex h-10 cursor-pointer items-center gap-2 rounded-[10px] px-3 text-xs font-medium text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-fg disabled:opacity-40"
 								disabled={locked || (!dirty && !pendingImage)}
 								onclick={discard}
 							>
@@ -463,7 +464,7 @@
 							<button
 								type="button"
 								disabled={locked || pendingImage || !dirty}
-								class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] bg-brand-500 px-4 text-xs font-semibold text-brand-foreground transition-colors hover:bg-brand-400 disabled:opacity-45"
+								class="inline-flex h-10 cursor-pointer items-center gap-2 rounded-[10px] bg-brand-500 px-4 text-xs font-semibold text-brand-foreground transition-colors hover:bg-brand-400 disabled:opacity-45"
 								onclick={() => void save()}
 							>
 								{#if busy}
@@ -494,14 +495,14 @@
 							<div class="mt-5 flex flex-wrap justify-end gap-2">
 								<button
 									type="button"
-									class="inline-flex h-9 cursor-pointer items-center rounded-[10px] bg-fg/[0.06] px-3.5 text-xs font-medium text-fg transition-colors hover:bg-fg/10"
+									class="inline-flex h-10 cursor-pointer items-center rounded-[10px] bg-fg/[0.06] px-3.5 text-xs font-medium text-fg transition-colors hover:bg-fg/10"
 									onclick={() => (confirmClose = false)}
 								>
 									{t("profileStudio.continueEditing")}
 								</button>
 								<button
 									type="button"
-									class="inline-flex h-9 cursor-pointer items-center rounded-[10px] bg-danger/15 px-3.5 text-xs font-semibold text-danger transition-colors hover:bg-danger/25"
+									class="inline-flex h-10 cursor-pointer items-center rounded-[10px] bg-danger/15 px-3.5 text-xs font-semibold text-danger transition-colors hover:bg-danger/25"
 									onclick={close}
 								>
 									{t("profileStudio.discardClose")}
@@ -531,12 +532,21 @@
 			scale: 1;
 		}
 	}
+	.profile-body > * { animation: profile-section-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+	.profile-body > *:nth-child(2) { animation-delay: 30ms; }
+	.profile-body > *:nth-child(3) { animation-delay: 60ms; }
+	.profile-body > *:nth-child(4) { animation-delay: 90ms; }
+	.profile-body > *:nth-child(n + 5) { animation-delay: 120ms; }
+	@keyframes profile-section-in { from { opacity: 0; translate: 0 6px; } to { opacity: 1; translate: 0 0; } }
+	:global(html.no-ui-motion) .profile-body > *,
+	:global(html.no-anim) .profile-body > * { animation: none; }
 	:global(html.no-ui-motion) .profile-dialog,
 	:global(html.no-anim) .profile-dialog {
 		animation: none;
 	}
 	@media (prefers-reduced-motion: reduce) {
-		:global(html:not(.force-ui-motion)) .profile-dialog {
+		:global(html:not(.force-ui-motion)) .profile-dialog,
+		:global(html:not(.force-ui-motion)) .profile-body > * {
 			animation: none;
 		}
 	}
