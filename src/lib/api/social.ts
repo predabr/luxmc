@@ -123,7 +123,7 @@ const voiceEventSchema = z.object({
 	senderName: z.string(),
 	senderAvatar: z.string().nullable().optional().transform((v) => v ?? null),
 	kind: z.enum(["invite", "accept", "decline", "offer", "answer", "ice", "leave", "screen_state", "room_peers"]),
-	payload: z.record(z.unknown()).default({}),
+	payload: z.record(z.string(), z.unknown()).default({}),
 	createdAt: z.number()
 });
 

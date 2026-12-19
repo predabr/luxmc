@@ -1,5 +1,5 @@
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
-import { browser } from "$app/environment";
+import { browser } from "$app/env";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import { settings, registerSettingsListener, type AppSettings, type ThemeName } from "./settings.svelte";
 import { profiles } from "./profiles.svelte";
