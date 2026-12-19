@@ -86,7 +86,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	$effect(() => {
 		if (page.url.searchParams.get("new") === "true") {
 			showCreate = true;
-			void goto("/instances", { replaceState: true, noScroll: true });
+			void goto("/instances", { replace: true, reset: false });
 		}
 	});
 	let showUniversalImport = $state(false);

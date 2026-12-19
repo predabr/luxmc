@@ -22,7 +22,7 @@ self.onmessage = async (event: MessageEvent<{bytes: ArrayBuffer; quality: 'high'
             outputContext.imageSmoothingQuality = 'high';
             const encoder = GIFEncoder();
             const cached = target.width * target.height * frames.length * 4 <= 96 * 1024 * 1024;
-            const images: Array<{ rgba: Uint8ClampedArray; delay: number; opaque: boolean }> = [];
+            const images: Array<{ rgba: Uint8ClampedArray<ArrayBuffer>; delay: number; opaque: boolean }> = [];
             const write = (rgba: Uint8ClampedArray, delay: number, previous: Uint8ClampedArray | null, nextOpaque: boolean) => {
                 const palette = [[0, 0, 0, 0], ...quantize(rgba, high ? 255 : 127, {format: 'rgba4444', oneBitAlpha: true}).filter(color => color[3] !== 0)];
                 const indices = applyPalette(rgba, palette, 'rgba4444');
@@ -44,7 +44,7 @@ self.onmessage = async (event: MessageEvent<{bytes: ArrayBuffer; quality: 'high'
                 const patch = new OffscreenCanvas(dims.width, dims.height);
                 const patchContext = patch.getContext('2d');
                 if (!patchContext) throw new Error('invalid');
-                patchContext.putImageData(new ImageData(frame.patch, dims.width, dims.height), 0, 0);
+                patchContext.putImageData(new ImageData(new Uint8ClampedArray(frame.patch), dims.width, dims.height), 0, 0);
                 context.drawImage(patch, dims.left, dims.top);
                 outputContext.clearRect(0, 0, target.width, target.height);
                 outputContext.drawImage(source, 0, 0, target.width, target.height);

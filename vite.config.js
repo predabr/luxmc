@@ -1,5 +1,7 @@
 import { defineConfig } from "vite";
 import { sveltekit } from "@sveltejs/kit/vite";
+import adapter from "@sveltejs/adapter-static";
+import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import process from "node:process";
 
 const host = process.env.TAURI_DEV_HOST;
@@ -8,7 +10,18 @@ let serverBuild = false;
 // https://vite.dev/config/
 export default defineConfig(({ isSsrBuild, mode }) => ({
   plugins: [
-    sveltekit(),
+    sveltekit({
+      preprocess: vitePreprocess(),
+      adapter: adapter({
+        fallback: "index.html",
+      }),
+      paths: {
+        relative: true,
+      },
+      alias: {
+        $lib: "src/lib",
+      },
+    }),
     {
       name: "luxmc-runtime-chunks",
       configResolved(config) {
@@ -66,7 +79,7 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
   build: {
     target: ["es2021", "chrome100", "safari14"],
     chunkSizeWarningLimit: 550,
-    rollupOptions: isSsrBuild
+    rolldownOptions: isSsrBuild
       ? {}
       : {
           output: {
