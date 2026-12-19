@@ -10,7 +10,7 @@ Free, open-source Minecraft launcher for **Windows, Linux, and macOS**, built wi
 - **Downloads (v4.2.0):** https://github.com/predabr/luxmc/releases/latest
 - **Official Discord:** https://discord.gg/MYd7HspVYv
 - **Security:** [SECURITY.md](SECURITY.md)
-- **License:** [GNU GPLv3](LICENSE)
+- **License:** [Luxmc License 2.0 — source-available, noncommercial use](LICENSE)
 
 ---
 
@@ -45,4 +45,4 @@ pnpm tauri build
 
 ## License
 
-Distributed under the **GNU General Public License v3.0 (GPLv3)**. See [LICENSE](LICENSE) for details.
+Original code is distributed under the **Luxmc Source-Available Noncommercial License 2.0**: personal use, study and free noncommercial forks are allowed; commercial exploitation by third parties requires written authorization from the rights holder. See [LICENSE](LICENSE) for the full text (in Portuguese). Earlier versions published under GPLv3 remain under the GPL for their recipients.

@@ -1,10 +1,10 @@
 # Code signing policy — LuxMC
 
-Status: LuxMC is an OSI-approved Open Source project licensed under the **GNU General Public License v3.0 (GPLv3)** (`LICENSE`). An earlier application to SignPath Foundation was declined while the project was still building public adoption and independent references. No Foundation certificate has been approved or issued yet. Windows releases remain without Authenticode signing until SignPath Foundation approves the project and all components are verified. The release's Ed25519 signatures verify download integrity and do not establish Windows publisher trust.
+Status: LuxMC is a source-available project; its original code is licensed under the **Luxmc Source-Available Noncommercial License 2.0** (`LICENSE`), which is not an OSI-approved Open Source license. Earlier versions published under GPLv3 remain under the GPL for their recipients. An earlier application to SignPath Foundation was declined while the project was still building public adoption and independent references. No Foundation certificate has been approved or issued yet. Windows releases remain without Authenticode signing until SignPath Foundation approves the project and all components are verified. The release's Ed25519 signatures verify download integrity and do not establish Windows publisher trust.
 
-## Open Source License
+## License
 
-LuxMC's original source code is licensed under **GNU GPLv3** (`GPL-3.0-or-later`), an OSI-approved Open Source license, in accordance with SignPath Foundation program requirements.
+LuxMC's original source code is licensed under the **Luxmc Source-Available Noncommercial License 2.0**. Because SignPath Foundation requires an OSI-approved license, the project no longer meets that program requirement under the current license.
 
 ## Intended signing provider
 

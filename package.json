@@ -78,7 +78,7 @@
       }
     ]
   },
-  "license": "GPL-3.0-or-later",
+  "license": "SEE LICENSE IN LICENSE",
   "dependencies": {
     "@codemirror/state": "^6.7.4",
     "@panzoom/panzoom": "^4.6.2",

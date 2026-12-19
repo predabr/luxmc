@@ -1,8 +1,9 @@
 Luxmc
 Copyright (c) 2026 Pedro (predabr) and Luxmc contributors.
 
-Original Luxmc source code is licensed under the GNU General Public License,
-version 3 only (GPL-3.0-only). See LICENSE.
+Original Luxmc source code in distributions including the current LICENSE file is
+licensed under the Luxmc Source-Available Noncommercial License 2.0. See LICENSE.
+Earlier versions published under GPLv3 remain under the GPL for their recipients.
 
 Third-party libraries, assets, game content and trademarks retain their own
 copyright holders and license terms. See THIRD_PARTY_NOTICES.md.

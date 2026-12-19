@@ -4,13 +4,13 @@
   <p><strong>Português</strong> | <a href="README.en.md">English</a> | <a href="README.es.md">Español</a></p>
 </div>
 
-Launcher gratuito e open-source de Minecraft para **Windows, Linux e macOS**, construído com **Rust + Tauri 2** e **Svelte 5 + TypeScript**.
+Launcher gratuito e de código disponível (source-available) de Minecraft para **Windows, Linux e macOS**, construído com **Rust + Tauri 2** e **Svelte 5 + TypeScript**.
 
 - **Site oficial:** https://luxmc-official-3.sldz.shop
 - **Downloads (v4.2.0):** https://github.com/predabr/luxmc/releases/latest
 - **Discord oficial:** https://discord.gg/MYd7HspVYv
 - **Segurança:** [SECURITY.md](SECURITY.md)
-- **Licença:** [GNU GPLv3](LICENSE)
+- **Licença:** [Licença Luxmc 2.0 — código disponível, uso não comercial](LICENSE)
 
 ---
 
@@ -45,4 +45,4 @@ pnpm tauri build
 
 ## Licença
 
-Distribuído sob a licença **GNU General Public License v3.0 (GPLv3)**. Veja [LICENSE](LICENSE) para detalhes.
+O código original é distribuído sob a **Licença Luxmc de Código Disponível e Uso Não Comercial 2.0**: uso pessoal, estudo e forks gratuitos não comerciais são permitidos; exploração comercial por terceiros exige autorização escrita do titular. Veja [LICENSE](LICENSE) para o texto integral. Versões anteriores publicadas sob GPLv3 permanecem sob a GPL para quem as recebeu.

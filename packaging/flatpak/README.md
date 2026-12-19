@@ -1,7 +1,7 @@
 # Luxmc — Flatpak / Flathub packaging
 
 App ID: `io.github.luxmc.Luxmc` (same identifier as `src-tauri/tauri.conf.json`).
-License: GPL-3.0-or-later. Version at packaging time: 4.2.4.
+License: LicenseRef-Luxmc-Noncommercial-2.0 (source-available, noncommercial; see ../../LICENSE). Note: Flathub generally requires OSI-approved licenses for source builds; submission may need adjustment or an exception. Version at packaging time: 4.2.4.
 
 ## Files
 

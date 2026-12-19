@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.luxmc.Luxmc</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>GPL-3.0-or-later</project_license>
+  <project_license>LicenseRef-Luxmc-Noncommercial-2.0</project_license>
   <name>Luxmc</name>
   <summary>Minecraft launcher with instances, mods and multiplayer rooms</summary>
   <developer id="io.github.luxmc">
