@@ -44,6 +44,8 @@ async function setupLauncherDemo(page, { login = false, room = false } = {}) {
         const persist = () => sessionStorage.setItem(stateKey, JSON.stringify(state));
         persist();
         localStorage.setItem('luxmc.locale', 'pt-BR');
+        localStorage.setItem('luxmc_whats_new_last_seen_version', '999.0.0');
+        localStorage.setItem('luxmc_onboarding_completed_v1', '1');
         localStorage.setItem('luxmc_theme', 'dark');
         localStorage.setItem('luxmc_accent', 'blue');
         localStorage.setItem('luxmc_background', 'cosmos');
