@@ -43,7 +43,7 @@ const assert = require('node:assert/strict');
         });
         await page.goto('http://127.0.0.1:1420/');
         assert.equal(await page.locator('aside[aria-label="Inicialização do Minecraft"]').count(),0);
-        await page.getByRole('button', { name: 'Jogar', exact: true }).first().click();
+        await page.getByRole('button', { name: /^Jogar\b/ }).first().click();
         const status = page.getByRole('complementary', { name: 'Inicialização do Minecraft' });
         await page.getByRole('button', { name: 'Cancelar abertura', exact: true }).waitFor();
         assert.equal(await status.count(), 0);
@@ -65,7 +65,7 @@ const assert = require('node:assert/strict');
         await page.locator('aside button[title="Início"]').first().click();
         await page.waitForURL(url => url.pathname === '/');
         assert.equal(await status.count(), 0);
-        await page.getByRole('button', { name: 'Jogar', exact: true }).first().click();
+        await page.getByRole('button', { name: /^Jogar\b/ }).first().click();
         await page.waitForFunction(previous => window.testSession.sessionId !== previous, first);
         await page.evaluate(previous => window.launcherDemo.emit('game-exit', {
             sessionId: previous, pid: 1, versionId: '1.21.1', code: 1, success: false, errorMessage: 'Old session'
@@ -76,7 +76,7 @@ const assert = require('node:assert/strict');
         await page.waitForFunction(() => !document.querySelector('aside[aria-label="Inicialização do Minecraft"]'));
         await page.waitForFunction(() => !Array.from(document.querySelectorAll('button')).some(button => button.getAttribute('aria-label') === 'Cancelar abertura'));
         await page.evaluate(() => window.launcherDemo.emit('game-exit', { sessionId: window.testSession.sessionId, code: 0, success: true }));
-        await page.getByRole('button', { name: 'Jogar', exact: true }).first().click();
+        await page.getByRole('button', { name: /^Jogar\b/ }).first().click();
         await page.getByRole('button', { name: 'Cancelar abertura', exact: true }).waitFor();
         await page.evaluate(() => window.rejectLaunch(new Error('Java incompatível para esta versão')));
         await status.getByText(/^(?:Error: )?Java incompatível para esta versão$/).waitFor();
