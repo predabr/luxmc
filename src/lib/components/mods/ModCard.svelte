@@ -200,7 +200,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	ondrop={onCatalogDrop}
 	ondragend={onCatalogDragEnd}
 	aria-label={item.title}
-	class="catalog-card catalog-card--{presentation} catalog-size--{cardSize} group relative h-full flex flex-col overflow-hidden rounded-3xl border border-border bg-bg-elevated cursor-pointer transition-[border-color,box-shadow,translate] duration-300 hover:border-brand-400/40 hover:shadow-elevated {interactive ? 'cursor-grab active:cursor-grabbing' : ''}"
+	data-solid-surface
+	class="catalog-card catalog-card--{presentation} catalog-size--{cardSize} group relative h-full flex flex-col overflow-hidden rounded-lg border border-border bg-bg-elevated cursor-pointer transition-colors duration-150 hover:border-border-strong {interactive ? 'cursor-grab active:cursor-grabbing' : ''}"
 	class:catalog-item-dragging={isDragging}
 >
 	<div class="catalog-cover relative h-56 shrink-0 bg-bg-subtle overflow-hidden">
@@ -242,7 +243,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				aria-label={isFavorite ? `Remover dos favoritos: ${item.title}` : `Favoritar: ${item.title}`}
 				onclick={toggleFavorite}
 			>
-				<Heart class="h-3.5 w-3.5 {isFavorite ? 'filled-heart' : ''}" />
+				<Heart class="h-[18px] w-[18px] {isFavorite ? 'filled-heart' : ''}" />
 			</button>
 		</div>
         {#if !isModpack && loaders.length}<div class="catalog-loaders absolute left-3 top-3 z-10 flex gap-1">{#each loaders.slice(0,2) as loader}<LoaderBadge {loader} />{/each}</div>{/if}
@@ -269,16 +270,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		<div class="mt-auto flex shrink-0 items-center justify-between gap-2 border-t border-border pt-3">
 			<button
 				type="button"
-				class={button({ variant: updateAvailable ? "primary" : isInstalled ? "secondary" : "primary", size: "sm", class: "catalog-install relative z-10" })}
+				class={button({ variant: updateAvailable ? "primary" : isInstalled ? "secondary" : "primary", size: "xl", class: "catalog-install relative z-10 px-6 text-[15px]" })}
 				onclick={(e) => { e.stopPropagation(); updateAvailable ? onUpdate?.(item) : installItem(); }}
 				disabled={isInstalling || isUpdating}
 				aria-label={`${updateAvailable ? uiText("contentInstall.update") : isInstalled ? uiText("contentInstall.chooseAnotherTarget") : uiText("mods.install")}: ${item.title}`}
 			>
-				{#if isInstalling || isUpdating}<Loader2 class="h-3.5 w-3.5 animate-spin" />{uiText("ui.f4200333ccfd750e")}{:else if updateAvailable}<RefreshCw class="h-3.5 w-3.5" />{uiText("contentInstall.update")}{:else if isInstalled}<Check class="h-3.5 w-3.5 text-success" /><span class="max-w-36 truncate">{uiText("contentInstall.chooseAnotherTarget")}</span>{:else if isModpack}<PackagePlus class="h-3.5 w-3.5" />{uiText("catalogDesign.installPack")}{:else}<Download class="h-3.5 w-3.5" />{uiText("mods.install")}{/if}
+				{#if isInstalling || isUpdating}<Loader2 class="h-5 w-5 animate-spin" />{uiText("ui.f4200333ccfd750e")}{:else if updateAvailable}<RefreshCw class="h-5 w-5" />{uiText("contentInstall.update")}{:else if isInstalled}<Check class="h-5 w-5 text-success" /><span class="max-w-36 truncate">{uiText("contentInstall.chooseAnotherTarget")}</span>{:else if isModpack}<PackagePlus class="h-5 w-5" />{uiText("catalogDesign.installPack")}{:else}<Download class="h-5 w-5" />{uiText("mods.install")}{/if}
 			</button>
 			{#if updateAvailable && isInstalled}
 				<button type="button" class="details-btn" title={uiText("contentInstall.chooseAnotherTarget")} aria-label={uiText("contentInstall.chooseAnotherTarget")} onclick={(e) => { e.stopPropagation(); installItem(); }}>
-					<Plus class="h-3.5 w-3.5" />
+					<Plus class="h-[18px] w-[18px]" />
 				</button>
 			{/if}
 			<button
@@ -288,7 +289,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				aria-hidden="true"
 				onclick={(e) => { e.stopPropagation(); onOpenDetails(item); }}
 			>
-				<Info class="h-3.5 w-3.5" />
+				<Info class="h-[18px] w-[18px]" />
 				<span>Detalhes</span>
 			</button>
 		</div>
@@ -296,7 +297,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 </div>
 
 <style>
-	.catalog-card { contain: layout; font-family: var(--font-sans, Inter, sans-serif); border-radius: 24px; }
+	.catalog-card { contain: layout; font-family: var(--font-sans, Inter, sans-serif); border-radius: 12px; box-shadow: none; }
     .catalog-cover { border-bottom: 1px solid rgb(var(--border)); }
     .catalog-cover-image { display: block; object-fit: cover; }
     .catalog-cover-image.catalog-cover-icon { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; object-fit: cover; }
@@ -305,7 +306,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     .catalog-loaders { padding: 3px; border-radius: 12px; background: rgb(var(--bg-elevated) / .94); }
     .catalog-logo { top: 188px; }
     .catalog-cover { background: rgb(var(--bg-subtle)); }
-	.catalog-card--square { border-radius:24px; }
+	.catalog-card--square { border-radius:12px; }
 	.catalog-cover-image.catalog-cover-portrait { object-fit:contain; }
 	.catalog-size--compact .catalog-cover { height:156px; }
 	.catalog-size--compact .catalog-card-body { gap:6px; padding:16px; }
@@ -316,19 +317,20 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	.catalog-size--large .catalog-card-body h3 { font-size:21px; }
 	.catalog-size--interactive .catalog-cover { height:232px; }
 	.catalog-size--interactive .catalog-card-body { padding:20px; }
-	.catalog-cover-fallback { background: radial-gradient(ellipse at 50% 38%, rgb(var(--brand-500) / .16), transparent 58%), linear-gradient(145deg, rgb(var(--bg-subtle)), rgb(var(--bg-elevated))); }
-	.catalog-cover-fallback::before, .catalog-cover-fallback::after { content: ''; position: absolute; width: 70%; aspect-ratio: 1; border: 1px solid rgb(var(--brand-400) / .08); border-radius: 35%; transform: rotate(30deg); pointer-events: none; }
-	.catalog-cover-fallback::after { width: 48%; border-color: rgb(var(--brand-400) / .06); transform: rotate(60deg); }
-	.catalog-cover-mark { position: relative; z-index: 1; background: rgb(var(--bg-elevated) / .42); box-shadow: 0 12px 32px rgb(var(--shadow-color) / .14); }
+	.catalog-cover-fallback { background: rgb(var(--bg-subtle)); }
+	.catalog-cover-fallback::before, .catalog-cover-fallback::after { display: none; }
+	.catalog-cover-mark { position: relative; z-index: 1; background: rgb(var(--bg-elevated)); box-shadow: none; }
     .catalog-version { padding: 5px 8px; border: 1px solid rgb(var(--surface-shine) / .15); border-radius: 10px; background: rgb(var(--shadow-color) / .82); color: rgb(var(--surface-shine)); font-size: 9px; font-weight: 600; }
-    .catalog-card-body { background: linear-gradient(165deg, rgb(var(--brand-500) / .03), transparent 55%); }
-    :global(html.has-custom-wallpaper) .catalog-card { background-color: rgb(var(--bg-elevated) / max(.78, var(--interface-opacity, .78))) !important; }
-    :global(html.has-custom-wallpaper) .catalog-card-body { background-color: transparent !important; }
-    .catalog-card:hover { translate: 0 -4px; box-shadow: 0 18px 44px -16px rgb(var(--brand-500) / .3), var(--shadow-elevated); }
+	.catalog-card-body { background: rgb(var(--bg-elevated)); }
+    :global(html.has-custom-wallpaper) .catalog-card { background-color: rgb(var(--bg-elevated)) !important; backdrop-filter: none !important; }
+    :global(html.has-custom-wallpaper) .catalog-card-body { background-color: rgb(var(--bg-elevated)) !important; }
+    .catalog-card :global(.catalog-install.launcher-button--secondary) { background-color: rgb(var(--bg-subtle)); }
+    .catalog-card :global(.catalog-install.launcher-button--secondary:hover) { background-color: color-mix(in srgb, rgb(var(--fg)) 8%, rgb(var(--bg-subtle))); }
+	.catalog-card:hover { translate: none; box-shadow: none; }
     .catalog-card:focus-visible { outline: 2px solid rgb(var(--brand-action)); outline-offset: 3px; }
 	.favorite-btn {
-		display: grid; place-items: center; width: 28px; height: 28px;
-		border: 1px solid rgb(var(--surface-shine) / .18); border-radius: 12px;
+		display: grid; place-items: center; width: 38px; height: 38px;
+		border: 1px solid rgb(var(--border)); border-radius: 6px;
 		background: rgb(var(--shadow-color) / .8); color: rgb(var(--surface-shine));
 		transition: color 150ms ease, border-color 150ms ease, transform 150ms ease;
 	}
@@ -337,13 +339,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	.favorite-btn :global(.filled-heart) { fill: rgb(var(--danger)); color: rgb(var(--danger)); }
 	.details-btn {
 		display: inline-flex; align-items: center; gap: 7px;
-		padding: 7px 11px; border-radius: 12px; border: 1px solid rgb(var(--border));
-		background: rgb(var(--fg) / .03); color: rgb(var(--fg-muted));
-		font-size: 11.5px; font-weight: 600;
-		opacity: 0; translate: 4px 0;
-		transition: opacity 200ms ease, translate 200ms ease, color 150ms ease, border-color 150ms ease;
+		min-height: 44px; padding: 10px 16px; border-radius: 9px; border: 1px solid rgb(var(--border));
+		background: rgb(var(--bg-subtle)); color: rgb(var(--fg-muted));
+		font-size: 13.5px; font-weight: 600;
+		opacity: 1; translate: none;
+		transition: color 150ms ease, border-color 150ms ease;
 	}
-	.catalog-card:hover .details-btn, .catalog-card:focus-within .details-btn { opacity: 1; translate: 0 0; }
+	.catalog-card:hover .details-btn, .catalog-card:focus-within .details-btn { opacity: 1; translate: none; }
 	.details-btn:hover { color: rgb(var(--fg)); border-color: rgb(var(--brand-400) / .4); }
     :global(.no-ui-motion) .catalog-card, :global(.no-anim) .catalog-card { translate: none; transition: none; }
 	:global(.no-ui-motion) .details-btn, :global(.no-anim) .details-btn { opacity: 1; translate: none; transition: none; }

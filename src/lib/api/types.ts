@@ -77,6 +77,10 @@ export interface ModSearchResultItem {
 	versions: string[];
 	source: string;
 	sourceId: string;
+	followers?: number | null;
+	updatedAt?: string | null;
+	clientSide?: string | null;
+	serverSide?: string | null;
 }
 
 export interface ModFile {
