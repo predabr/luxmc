@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Luxmc
+GenericName=Minecraft Launcher
+Comment=Minecraft launcher for Windows and Linux
+Exec=luxmc %u
+Icon=io.github.luxmc.Luxmc
+Terminal=false
+Categories=Game;
+Keywords=Minecraft;launcher;modpack;mods;
+MimeType=x-scheme-handler/luxmc;
+StartupWMClass=luxmc
