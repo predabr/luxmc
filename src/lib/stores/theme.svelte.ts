@@ -31,72 +31,100 @@ export const THEMES: Record<string, ThemeOption> = {
 		id: "dark",
 		name: "Escuro",
 		bg: "22 24 28",
-		bgElevated: "32 34 38",
-		border: "48 52 60",
+		bgElevated: "38 41 47",
+		border: "52 56 64",
 		previewColor: "#16181c"
 	},
 	light: {
 		id: "light",
 		name: "Claro",
-		bg: "242 244 247",
+		bg: "246 247 249",
 		bgElevated: "255 255 255",
-		border: "214 220 230",
+		border: "227 230 234",
 		previewColor: "#ffffff"
 	},
 	oled: {
 		id: "oled",
 		name: "OLED",
 		bg: "0 0 0",
-		bgElevated: "11 12 14",
-		border: "34 36 42",
+		bgElevated: "17 19 23",
+		border: "38 41 48",
 		previewColor: "#000000"
 	},
 	system: {
 		id: "system",
 		name: "Sistema",
 		bg: "22 24 28",
-		bgElevated: "32 34 38",
-		border: "48 52 60",
+		bgElevated: "38 41 47",
+		border: "52 56 64",
 		previewColor: "#202226"
 	}
 };
 
 export const ACCENTS: Record<string, AccentOption> = {
-	gold: { id: "gold", name: "Ouro", hex: "#e2b86b", rgb: "226 184 107", rgbLight: "242 211 156", rgbDark: "180 139 64" },
-	rose: { id: "rose", name: "Rosa", hex: "#f43f5e", rgb: "244 63 94", rgbLight: "251 113 133", rgbDark: "225 29 72" },
-	violet: { id: "violet", name: "Violeta", hex: "#8b5cf6", rgb: "139 92 246", rgbLight: "167 139 250", rgbDark: "124 58 237" },
-	orange: { id: "orange", name: "Laranja", hex: "#f97316", rgb: "249 115 22", rgbLight: "251 146 60", rgbDark: "234 88 12" },
-	blue: {
-		id: "blue",
-		name: "Azul Diamante",
-		hex: "#3b82f6",
-		rgb: "59 130 246",
-		rgbLight: "96 165 250",
-		rgbDark: "37 99 235"
-	},
-	cyan: {
-		id: "cyan",
-		name: "Ciano Neon",
-		hex: "#06b6d4",
-		rgb: "6 182 212",
-		rgbLight: "34 211 238",
-		rgbDark: "8 145 178"
-	},
 	emerald: {
 		id: "emerald",
-		name: "Modrinth Green",
+		name: "Verde",
 		hex: "#1bd96a",
 		rgb: "27 217 106",
 		rgbLight: "74 232 140",
 		rgbDark: "22 163 74"
 	},
+	blue: {
+		id: "blue",
+		name: "Azul",
+		hex: "#4a8df0",
+		rgb: "74 141 240",
+		rgbLight: "109 170 250",
+		rgbDark: "44 111 208"
+	},
+	violet: {
+		id: "violet",
+		name: "Violeta",
+		hex: "#8a7cf0",
+		rgb: "138 124 240",
+		rgbLight: "164 152 250",
+		rgbDark: "110 96 208"
+	},
 	purple: {
 		id: "purple",
-		name: "Ametista",
-		hex: "#a855f7",
-		rgb: "168 85 247",
-		rgbLight: "192 132 252",
-		rgbDark: "147 51 234"
+		name: "Púrpura",
+		hex: "#a26bf2",
+		rgb: "162 107 242",
+		rgbLight: "187 142 252",
+		rgbDark: "134 81 214"
+	},
+	rose: {
+		id: "rose",
+		name: "Rosé",
+		hex: "#ef6b8b",
+		rgb: "239 107 139",
+		rgbLight: "250 143 170",
+		rgbDark: "207 77 110"
+	},
+	orange: {
+		id: "orange",
+		name: "Âmbar",
+		hex: "#e08a45",
+		rgb: "224 138 69",
+		rgbLight: "240 166 105",
+		rgbDark: "190 110 47"
+	},
+	gold: {
+		id: "gold",
+		name: "Areia",
+		hex: "#cba64f",
+		rgb: "203 166 79",
+		rgbLight: "222 190 113",
+		rgbDark: "170 134 55"
+	},
+	cyan: {
+		id: "cyan",
+		name: "Turquesa",
+		hex: "#21b8a6",
+		rgb: "33 184 166",
+		rgbLight: "69 206 188",
+		rgbDark: "17 148 133"
 	}
 };
 
@@ -134,7 +162,7 @@ export const BACKGROUNDS: Record<string, BackgroundOption> = {
 };
 
 let activeTheme = $state("dark");
-let activeAccent = $state("emerald");
+let activeAccent = $state("gold");
 let activeBackground = $state("obsidian");
 let customWallpaperUrl = $state("");
 let customWallpaperType = $state<"image" | "video">("image");
@@ -186,36 +214,36 @@ function applyThemeVariables(tId: string, aId: string, bgId: string) {
 
 	const effective = resolveEffectiveTheme(tId);
 	const t = THEMES[effective] || THEMES.dark;
-	const a = ACCENTS[aId] || ACCENTS.emerald;
+	const a = ACCENTS[aId] || ACCENTS.gold;
 
 	root.style.setProperty("--bg", t.bg);
 	root.style.setProperty("--bg-elevated", t.bgElevated);
 	root.style.setProperty("--border", t.border);
 
 	if (effective === "light") {
-		root.style.setProperty("--bg-subtle", "232 236 242");
-		root.style.setProperty("--bg-overlay", "15 23 42");
-		root.style.setProperty("--fg", "24 28 34");
-		root.style.setProperty("--fg-muted", "75 85 99");
-		root.style.setProperty("--fg-subtle", "107 114 128");
+		root.style.setProperty("--bg-subtle", "239 241 244");
+		root.style.setProperty("--bg-overlay", "22 24 28");
+		root.style.setProperty("--fg", "24 27 33");
+		root.style.setProperty("--fg-muted", "90 97 110");
+		root.style.setProperty("--fg-subtle", "130 138 150");
 		root.classList.add("light");
 		root.classList.remove("dark", "oled");
 		root.style.colorScheme = "light";
 	} else if (effective === "oled") {
-		root.style.setProperty("--bg-subtle", "20 22 26");
+		root.style.setProperty("--bg-subtle", "12 13 16");
 		root.style.setProperty("--bg-overlay", "0 0 0");
-		root.style.setProperty("--fg", "240 243 248");
-		root.style.setProperty("--fg-muted", "156 164 178");
-		root.style.setProperty("--fg-subtle", "108 116 130");
+		root.style.setProperty("--fg", "231 234 239");
+		root.style.setProperty("--fg-muted", "154 161 173");
+		root.style.setProperty("--fg-subtle", "118 126 138");
 		root.classList.add("dark", "oled");
 		root.classList.remove("light");
 		root.style.colorScheme = "dark";
 	} else {
-		root.style.setProperty("--bg-subtle", "38 41 47");
+		root.style.setProperty("--bg-subtle", "30 33 39");
 		root.style.setProperty("--bg-overlay", "12 13 16");
-		root.style.setProperty("--fg", "236 240 245");
-		root.style.setProperty("--fg-muted", "158 166 180");
-		root.style.setProperty("--fg-subtle", "112 120 134");
+		root.style.setProperty("--fg", "231 234 239");
+		root.style.setProperty("--fg-muted", "154 161 173");
+		root.style.setProperty("--fg-subtle", "118 126 138");
 		root.classList.add("dark");
 		root.classList.remove("light", "oled");
 		root.style.colorScheme = "dark";
@@ -246,13 +274,38 @@ function applyThemeVariables(tId: string, aId: string, bgId: string) {
 	root.classList.toggle("has-custom-wallpaper", hasCustomWp);
 }
 
-function triggerThemeTransition() {
-	if (typeof window === "undefined" || !document?.documentElement) return;
-	document.documentElement.classList.add("theme-transitioning");
+let themeTransitionInFlight = false;
+
+function runThemeTransition(update: () => void) {
+	if (typeof window === "undefined" || typeof document === "undefined") {
+		update();
+		return;
+	}
+	const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+	const host = document as Document & {
+		startViewTransition?: (callback: () => void) => { finished?: Promise<unknown> };
+	};
+	if (!reduced && typeof host.startViewTransition === "function" && !themeTransitionInFlight) {
+		try {
+			themeTransitionInFlight = true;
+			const transition = host.startViewTransition(() => update());
+			Promise.resolve(transition?.finished)
+				.catch(() => {})
+				.finally(() => { themeTransitionInFlight = false; });
+			return;
+		} catch {
+			themeTransitionInFlight = false;
+			update();
+			return;
+		}
+	}
+	const root = document.documentElement;
+	root.classList.add("theme-transitioning");
+	update();
 	window.clearTimeout((window as any).__themeTransitionTimer);
 	(window as any).__themeTransitionTimer = window.setTimeout(() => {
-		document.documentElement.classList.remove("theme-transitioning");
-	}, 350);
+		root.classList.remove("theme-transitioning");
+	}, 220);
 }
 
 export const themeStore = {
@@ -270,7 +323,7 @@ export const themeStore = {
 	get currentBackgroundStyle() {
 		const effective = resolveEffectiveTheme(activeTheme);
 		if (effective === "light") {
-			return "background-color: #f2f4f7;";
+			return "background-color: #f6f7f9;";
 		}
 		if (effective === "oled") {
 			return "background-color: #000000;";
@@ -292,9 +345,8 @@ export const themeStore = {
 			activeTheme = resolved;
 			if (typeof window !== "undefined") {
 				localStorage.setItem("luxmc_theme", resolved);
-				triggerThemeTransition();
 			}
-			applyThemeVariables(activeTheme, activeAccent, activeBackground);
+			runThemeTransition(() => applyThemeVariables(activeTheme, activeAccent, activeBackground));
 			if (persist) {
 				import("./settings.svelte").then(({ settings }) => {
 					const mapped =
@@ -316,9 +368,8 @@ export const themeStore = {
 			activeAccent = aId;
 			if (typeof window !== "undefined") {
 				localStorage.setItem("luxmc_accent", aId);
-				triggerThemeTransition();
 			}
-			applyThemeVariables(activeTheme, activeAccent, activeBackground);
+			runThemeTransition(() => applyThemeVariables(activeTheme, activeAccent, activeBackground));
 			if (persist) {
 				import("./settings.svelte").then(({ settings }) => {
 					settings.patch({ accentTheme: aId as import("./settings.svelte").AccentTheme });
@@ -430,6 +481,8 @@ export const themeStore = {
 		if (savedTheme) {
 			if (savedTheme === "light" || savedTheme === "default-light") activeTheme = "light";
 			else if (savedTheme === "dark" || savedTheme === "default-dark") activeTheme = "dark";
+			else if (savedTheme === "oled") activeTheme = "oled";
+			else if (savedTheme === "system") activeTheme = "system";
 		}
 		if (savedAccent && ACCENTS[savedAccent]) activeAccent = savedAccent;
 		if (savedCustomWp) {

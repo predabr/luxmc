@@ -80,6 +80,15 @@ const config: Config = {
 				machine: {
 					DEFAULT: "rgb(var(--luxmc-panel) / <alpha-value>)",
 					deep: "rgb(var(--luxmc-panel-deep) / <alpha-value>)"
+				},
+				surface: {
+					content: "rgb(var(--surface-content) / <alpha-value>)",
+					sidebar: "rgb(var(--surface-sidebar) / <alpha-value>)",
+					card: "rgb(var(--surface-card) / <alpha-value>)",
+					raised: "rgb(var(--surface-raised) / <alpha-value>)",
+					input: "rgb(var(--surface-input) / <alpha-value>)",
+					hover: "rgb(var(--surface-hover) / <alpha-value>)",
+					active: "rgb(var(--surface-active) / <alpha-value>)"
 				}
 			},
 			borderRadius: {
@@ -118,14 +127,19 @@ const config: Config = {
                 button: "var(--shadow-button)",
                 "button-hover": "var(--shadow-button-hover)"
 			},
+			transitionDuration: {
+				fast: "var(--motion-fast)",
+				base: "var(--motion-base)",
+				slow: "var(--motion-slow)"
+			},
 			transitionTimingFunction: {
-				DEFAULT: "cubic-bezier(0.34, 1.4, 0.64, 1)",
-				spring: "cubic-bezier(0.34, 1.56, 0.64, 1)",
-				smooth: "cubic-bezier(0.16, 1, 0.3, 1)",
+				DEFAULT: "var(--ease-standard)",
+				out: "var(--ease-out)",
+				spring: "var(--ease-spring)",
+				smooth: "var(--ease-out)",
 				linear: "linear",
 				in: "cubic-bezier(0.4, 0, 1, 1)",
-				out: "cubic-bezier(0, 0, 0.2, 1)",
-				inOut: "cubic-bezier(0.4, 0, 0.2, 1)"
+				inOut: "var(--ease-in-out)"
 			},
 			keyframes: {
 				"fade-in": {
@@ -146,8 +160,8 @@ const config: Config = {
 				}
 			},
 			animation: {
-				"fade-in": "fade-in 260ms cubic-bezier(0.34, 1.4, 0.64, 1)",
-				"slide-up": "slide-up 320ms cubic-bezier(0.34, 1.4, 0.64, 1)",
+				"fade-in": "fade-in var(--motion-slow) var(--ease-out) both",
+				"slide-up": "slide-up var(--motion-slow) var(--ease-out) both",
 				shimmer: "shimmer 2s linear infinite",
 				"btn-shimmer": "btn-shimmer 0.6s ease-out"
 			}

@@ -43,7 +43,7 @@
             (rest as HTMLAnchorAttributes).onclick?.(event);
         }}
     >
-		{#if loading}<Loader2 class="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />{/if}
+		{#if loading}<Loader2 class="h-[18px] w-[18px] shrink-0 animate-spin" aria-hidden="true" />{/if}
         {#if children}{@render children()}{/if}
 	</a>
 {:else}
@@ -55,7 +55,7 @@
         aria-busy={loading}
 	>
 		{#if loading}
-			<Loader2 class="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+			<Loader2 class="h-[18px] w-[18px] shrink-0 animate-spin" aria-hidden="true" />
 		{/if}
 		{#if children}{@render children()}{/if}
 	</button>

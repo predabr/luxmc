@@ -31,7 +31,7 @@
 		<span class="text-xs font-medium text-fg-muted">{label}</span>
 	{/if}
 	<span
-		class="flex h-10 items-center gap-2 rounded-xl border border-fg/[0.11] bg-bg-subtle/90 px-3 text-sm transition-colors focus-within:border-brand-500 focus-within:ring-1 focus-within:ring-brand-500/40"
+		class="flex h-9 items-center gap-2 rounded-md border border-fg/[0.11] bg-bg-subtle px-3 text-sm transition-colors focus-within:border-brand-500/70 focus-within:ring-1 focus-within:ring-brand-500/25"
 	>
 		{#if leadingIcon}
 			<span class="text-fg-muted">{@render leadingIcon()}</span>

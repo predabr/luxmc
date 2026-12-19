@@ -4,11 +4,11 @@
 	import type { Snippet } from "svelte";
 
 	const card = tv({
-		base: "rounded-xl border border-border bg-bg-elevated transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 ease-out",
+		base: "rounded-lg border border-border bg-bg-elevated transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-150 ease-[cubic-bezier(0.2,0,0,1)]",
 		variants: {
-			padding: { none: "", sm: "p-3", md: "p-5", lg: "p-7" },
-			interactive: { true: "hover:-translate-y-0.5 hover:shadow-lg hover:border-brand-500/30 cursor-pointer" },
-			elevated: { true: "shadow-sm shadow-black/10" }
+			padding: { none: "", sm: "p-3", md: "p-5", lg: "p-6" },
+			interactive: { true: "hover:border-border-strong cursor-pointer" },
+			elevated: { true: "shadow-elevated" }
 		},
 		defaultVariants: { padding: "md" }
 	});
