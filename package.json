@@ -111,7 +111,7 @@
     "tailwind-variants": "^3.0.0",
     "three": "^0.185.1",
     "wavesurfer.js": "^7.12.12",
-    "zod": "^3.23.0"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^3.0.10",
