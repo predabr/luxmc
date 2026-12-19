@@ -722,7 +722,7 @@ pub fn detect_loader_from_game_dir(
                         .by_index(idx)
                         .ok()
                         .map(|e| {
-                            let name = e.name();
+                            let name = e.name().unwrap_or_default();
                             name.starts_with("net/minecraftforge/")
                                 || name.starts_with("cpw/mods/fml/")
                                 || name == "forgeversion.properties"
@@ -885,7 +885,7 @@ mod tests {
             let f = std::fs::File::create(bin.join("modpack.jar")).unwrap();
             let mut writer = zip::ZipWriter::new(f);
             writer
-                .start_file("version.json", zip::write::FileOptions::default())
+                .start_file("version.json", zip::write::SimpleFileOptions::default())
                 .unwrap();
             writer
                 .write_all(
@@ -908,7 +908,7 @@ mod tests {
             let f = std::fs::File::create(&zip_path).unwrap();
             let mut writer = zip::ZipWriter::new(f);
             writer
-                .start_file("../outside.jar", zip::write::FileOptions::default())
+                .start_file("../outside.jar", zip::write::SimpleFileOptions::default())
                 .unwrap();
             writer.write_all(b"evil").unwrap();
             writer.finish().unwrap();

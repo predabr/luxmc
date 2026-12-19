@@ -4,7 +4,7 @@ use std::io::Write;
 
 fn mod_bytes(id:&str,environment:&str)->Vec<u8> {
     let mut zip=zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    zip.start_file("fabric.mod.json",zip::write::FileOptions::default()).unwrap();
+    zip.start_file("fabric.mod.json",zip::write::SimpleFileOptions::default()).unwrap();
     zip.write_all(&serde_json::to_vec(&serde_json::json!({"schemaVersion":1,"id":id,"version":"1.0.0","name":id,"environment":environment})).unwrap()).unwrap();
     zip.finish().unwrap().into_inner()
 }
@@ -15,9 +15,9 @@ async fn mixed_server_packs_skip_client_jars_without_aborting_or_weakening_direc
         let temporary=tempfile::tempdir().unwrap();let manager=LocalServerManager::new(temporary.path().join("servers"),reqwest::Client::new());let config=fixture_config();let directory=persist(&manager,&config).await;
         tokio::fs::write(directory.join("luxmc-loader.json"),br#"{"kind":"fabric","version":"0.16.9"}"#).await.unwrap();
         let path=temporary.path().join("pack.zip");let mut zip=zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-        if format=="modrinth" {zip.start_file("modrinth.index.json",zip::write::FileOptions::default()).unwrap();zip.write_all(&serde_json::to_vec(&serde_json::json!({"formatVersion":1,"game":"minecraft","dependencies":{"minecraft":"1.21.1","fabric-loader":"0.16.9"},"files":[]})).unwrap()).unwrap();}
-        for (name,side) in [("shared","*"),("visual","client")] {zip.start_file(format!("{}mods/{name}.jar",if format=="modrinth"{"overrides/"}else{""}),zip::write::FileOptions::default()).unwrap();zip.write_all(&mod_bytes(name,side)).unwrap();}
-        zip.start_file(format!("{}mods/.panorama/image.png",if format=="modrinth"{"overrides/"}else{""}),zip::write::FileOptions::default()).unwrap();zip.write_all(b"not a jar").unwrap();
+        if format=="modrinth" {zip.start_file("modrinth.index.json",zip::write::SimpleFileOptions::default()).unwrap();zip.write_all(&serde_json::to_vec(&serde_json::json!({"formatVersion":1,"game":"minecraft","dependencies":{"minecraft":"1.21.1","fabric-loader":"0.16.9"},"files":[]})).unwrap()).unwrap();}
+        for (name,side) in [("shared","*"),("visual","client")] {zip.start_file(format!("{}mods/{name}.jar",if format=="modrinth"{"overrides/"}else{""}),zip::write::SimpleFileOptions::default()).unwrap();zip.write_all(&mod_bytes(name,side)).unwrap();}
+        zip.start_file(format!("{}mods/.panorama/image.png",if format=="modrinth"{"overrides/"}else{""}),zip::write::SimpleFileOptions::default()).unwrap();zip.write_all(b"not a jar").unwrap();
         zip.finish().unwrap();
         let report=if format=="modrinth" {manager.import_modpack(&config.id,path).await.unwrap()}else{manager.import_server_pack(&config.id,path).await.unwrap()};
         assert_eq!(report["prepared"],1);assert_eq!(report["excluded"],2);assert!(report["excludedFiles"].as_array().unwrap().iter().any(|name|name=="mods/visual.jar"));assert!(!directory.join("mods/.panorama").exists());
@@ -46,8 +46,8 @@ async fn modpack_textures_are_bundled_and_datapacks_reach_the_world() {
     let temporary=tempfile::tempdir().unwrap();let manager=LocalServerManager::new(temporary.path().join("servers"),reqwest::Client::new());let config=fixture_config();let directory=persist(&manager,&config).await;
     tokio::fs::write(directory.join("luxmc-loader.json"),br#"{"kind":"fabric","version":"0.16.9"}"#).await.unwrap();
     let path=temporary.path().join("pack.mrpack");let mut zip=zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-    if format=="modrinth" {zip.start_file("modrinth.index.json",zip::write::FileOptions::default()).unwrap();zip.write_all(&serde_json::to_vec(&serde_json::json!({"formatVersion":1,"game":"minecraft","dependencies":{"minecraft":"1.21.1","fabric-loader":"0.16.9"},"files":[]})).unwrap()).unwrap();}
-    for (name,bytes) in [("overrides/resourcepacks/Included/pack.mcmeta",br#"{"pack":{"pack_format":34,"description":"fixture"}}"#.as_slice()),("overrides/resourcepacks/Included/assets/test.txt",b"texture".as_slice()),("overrides/datapacks/example.zip",b"fixture datapack bytes".as_slice())] {zip.start_file(if format=="modrinth" {name}else{name.trim_start_matches("overrides/")},zip::write::FileOptions::default()).unwrap();zip.write_all(bytes).unwrap();}zip.start_file(if format=="modrinth" {"overrides/mods/shared.jar"}else{"mods/shared.jar"},zip::write::FileOptions::default()).unwrap();zip.write_all(&mod_bytes("shared","*")).unwrap();zip.finish().unwrap();
+    if format=="modrinth" {zip.start_file("modrinth.index.json",zip::write::SimpleFileOptions::default()).unwrap();zip.write_all(&serde_json::to_vec(&serde_json::json!({"formatVersion":1,"game":"minecraft","dependencies":{"minecraft":"1.21.1","fabric-loader":"0.16.9"},"files":[]})).unwrap()).unwrap();}
+    for (name,bytes) in [("overrides/resourcepacks/Included/pack.mcmeta",br#"{"pack":{"pack_format":34,"description":"fixture"}}"#.as_slice()),("overrides/resourcepacks/Included/assets/test.txt",b"texture".as_slice()),("overrides/datapacks/example.zip",b"fixture datapack bytes".as_slice())] {zip.start_file(if format=="modrinth" {name}else{name.trim_start_matches("overrides/")},zip::write::SimpleFileOptions::default()).unwrap();zip.write_all(bytes).unwrap();}zip.start_file(if format=="modrinth" {"overrides/mods/shared.jar"}else{"mods/shared.jar"},zip::write::SimpleFileOptions::default()).unwrap();zip.write_all(&mod_bytes("shared","*")).unwrap();zip.finish().unwrap();
     if format=="modrinth" {manager.import_modpack(&config.id,path).await.unwrap();}else{manager.import_server_pack(&config.id,path).await.unwrap();}manager.apply_content(&config.id).await.unwrap();
     assert!(directory.join("world/datapacks/example.zip").exists());let pack=directory.join("resourcepacks/Included.zip");assert!(pack.exists());let mut archive=zip::ZipArchive::new(std::fs::File::open(&pack).unwrap()).unwrap();assert!(archive.by_name("pack.mcmeta").is_ok());assert!(archive.by_name("assets/test.txt").is_ok());
     manager.use_resource_pack(&config.id,"Included.zip".into(),false).await.unwrap();assert_eq!(manager.settings(&config.id).await.unwrap().resource_pack_file,"Included.zip");
@@ -141,7 +141,7 @@ async fn interrupted_instance_copy_cannot_launch_an_empty_modded_server() {
 
 fn archive(path: &Path, name: &str, bytes: &[u8]) {
     let mut file = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
-    file.start_file(name, zip::write::FileOptions::default())
+    file.start_file(name, zip::write::SimpleFileOptions::default())
         .unwrap();
     file.write_all(bytes).unwrap();
     file.finish().unwrap();
@@ -377,7 +377,7 @@ async fn verified_owner_is_added_without_erasing_whitelist_bans_or_operators() {
 
 fn mrpack(path: &Path, minecraft: &str, value: &str) {
     let mut file = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
-    let options = zip::write::FileOptions::default();
+    let options = zip::write::SimpleFileOptions::default();
     let index = serde_json::json!({"formatVersion":1,"game":"minecraft","versionId":"fixture","name":"Fixture","dependencies":{"minecraft":minecraft},"files":[{"path":"mods/client-only.jar","env":{"client":"required","server":"unsupported"},"downloads":[],"fileSize":1,"hashes":{}}]});
     for (name, bytes) in [
         ("modrinth.index.json", serde_json::to_vec(&index).unwrap()),

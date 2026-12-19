@@ -197,7 +197,7 @@ mod tests {
         std::fs::create_dir_all(library.parent().unwrap()).unwrap();
         let mut writer = zip::ZipWriter::new(std::fs::File::create(&library).unwrap());
         for index in 0..24 {
-            writer.start_file(format!("library-{index}.dll"), zip::write::FileOptions::default()).unwrap();
+            writer.start_file(format!("library-{index}.dll"), zip::write::SimpleFileOptions::default()).unwrap();
             writer.write_all(&vec![index as u8; 256 * 1024]).unwrap();
         }
         writer.finish().unwrap();

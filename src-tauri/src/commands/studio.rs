@@ -386,7 +386,7 @@ mod tests {
         std::fs::create_dir_all(root.join("mods")).unwrap();
         for (name,value) in [("api",json!({"id":"api","version":"1"})),("client",json!({"id":"client","version":"1","depends":{"api":"*","minecraft":"*","missing":"*"}}))] {
             let mut zip = zip::ZipWriter::new(std::fs::File::create(root.join("mods").join(format!("{name}.jar"))).unwrap());
-            zip.start_file("fabric.mod.json",zip::write::FileOptions::default()).unwrap(); zip.write_all(value.to_string().as_bytes()).unwrap(); zip.finish().unwrap();
+            zip.start_file("fabric.mod.json",zip::write::SimpleFileOptions::default()).unwrap(); zip.write_all(value.to_string().as_bytes()).unwrap(); zip.finish().unwrap();
         }
         let nodes = graph(&root).unwrap();
         assert_eq!(nodes.iter().find(|node| node.id=="api").unwrap().required_by,vec!["client"]);

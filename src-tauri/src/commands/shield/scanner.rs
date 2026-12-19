@@ -138,28 +138,31 @@ struct Inspection {
     entries: usize,
     webhook: bool,
     suspicious_name: bool,
+    duplicate_names: bool,
     fractureiser: bool,
     skyrage: bool,
     known_malware: bool,
 }
 
-fn inspect_archive<R: Read + Seek>(archive: &mut zip::ZipArchive<R>, evidence: &mut Inspection, depth: usize) -> Result<(), String> {
+fn inspect_archive<R: Read + Seek>(mut archive: zip::ZipArchive<R>, evidence: &mut Inspection, depth: usize) -> Result<(), String> {
     evidence.entries = evidence.entries.saturating_add(archive.len());
     if evidence.entries > MAX_ENTRIES { return Err("O arquivo excede o limite de entradas da verificação.".into()); }
-    let mut names = 0usize;
     let mut executable = Vec::new();
+    let mut undecodable_name = false;
     for name in archive.file_names() {
-        names += 1;
+        // zip 9: nomes sao decodificados na leitura; nome indecodificavel
+        // forca a varredura por indice abaixo para nao escapar do scan.
+        let Ok(name) = name else { undecodable_name = true; continue; };
         let normalized = name.to_ascii_lowercase();
         evidence.suspicious_name |= normalized.rsplit('/').next() == Some("l10.class") || normalized.ends_with("/updater.jar") || normalized == "updater.jar" || normalized.ends_with("/libwebgl64.jar") || normalized == "libwebgl64.jar" || normalized == "lib.jar" || normalized.contains("skyrage");
-        if normalized.ends_with(".class") || normalized.ends_with(".jar") { executable.push(name.to_owned()); }
+        if normalized.ends_with(".class") || normalized.ends_with(".jar") { executable.push(name.into_owned()); }
     }
     executable.sort();
-    let duplicates = names != archive.len();
-    let count = if duplicates { archive.len() } else { executable.len() };
+    let by_index = undecodable_name;
+    let count = if by_index { archive.len() } else { executable.len() };
     for index in 0..count {
-        let mut entry = if duplicates { archive.by_index(index) } else { archive.by_name(&executable[index]) }.map_err(|error| error.to_string())?;
-        let name = entry.name().to_ascii_lowercase();
+        let mut entry = if by_index { archive.by_index(index) } else { archive.by_name(&executable[index]) }.map_err(|error| error.to_string())?;
+        let name = String::from_utf8_lossy(entry.name_raw()).to_ascii_lowercase();
         evidence.suspicious_name |= name.rsplit('/').next() == Some("l10.class") || name.ends_with("/updater.jar") || name == "updater.jar" || name.ends_with("/libwebgl64.jar") || name == "libwebgl64.jar" || name == "lib.jar" || name.contains("skyrage");
         let nested = name.ends_with(".jar");
         if !nested && !name.ends_with(".class") { continue; }
@@ -174,8 +177,8 @@ fn inspect_archive<R: Read + Seek>(archive: &mut zip::ZipArchive<R>, evidence: &
             let sha256 = format!("{:x}", Sha256::digest(&bytes));
             let sha1 = format!("{:x}", Sha1::digest(&bytes));
             evidence.known_malware |= known_hash(&sha256, &sha1);
-            let mut embedded = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|error| format!("Biblioteca interna inválida ({name}): {error}"))?;
-            inspect_archive(&mut embedded, evidence, depth + 1)?;
+            let embedded = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|error| format!("Biblioteca interna inválida ({name}): {error}"))?;
+            inspect_archive(embedded, evidence, depth + 1)?;
         } else {
             evidence.bytecode_bytes = evidence.bytecode_bytes.saturating_add(bytes.len() as u64);
             evidence.webhook |= hardcoded_discord_webhook(&bytes);
@@ -184,7 +187,31 @@ fn inspect_archive<R: Read + Seek>(archive: &mut zip::ZipArchive<R>, evidence: &
             evidence.skyrage |= contains(&bytes, b"skyrage.de") || contains(&bytes, b"95.214.27.172") || contains(&bytes, b"vmd-gnu") || contains(&bytes, b"microsoft-vm-core") || contains(&bytes, b"MicrosoftEdgeUpdateTaskMachineVM") || contains(&bytes, b"MicrosoftEdgeUpdateTaskMachineCore");
         }
     }
+    // zip 9 mantem uma entrada por nome: com nome duplicado, a entrada
+    // anterior fica inacessivel e nao da para garantir o scan completo.
+    // O 9.0.5 nao expoe isso, entao conta os headers do diretorio
+    // central e compara com o numero de nomes distintos.
+    let distinct = archive.len();
+    let directory_start = archive.central_directory_start();
+    let mut reader = archive.into_inner();
+    evidence.duplicate_names |= count_central_headers(&mut reader, directory_start, distinct + 1) > distinct;
     Ok(())
+}
+
+/// Conta headers do diretorio central (PK\x01\x02) a partir de `start`,
+/// parando em `limit`. Retorna `usize::MAX` se nao conseguir ler.
+fn count_central_headers<R: Read + Seek>(reader: &mut R, start: u64, limit: usize) -> usize {
+    if reader.seek(std::io::SeekFrom::Start(start)).is_err() { return usize::MAX; }
+    let mut count = 0usize;
+    while count < limit {
+        let mut header = [0u8; 46];
+        if reader.read_exact(&mut header).is_err() { break; }
+        if &header[..4] != b"PK\x01\x02" { break; }
+        let variable = [28, 30, 32].iter().map(|offset| u64::from(u16::from_le_bytes([header[*offset], header[*offset + 1]]))).sum::<u64>();
+        if reader.seek(std::io::SeekFrom::Current(variable as i64)).is_err() { return usize::MAX; }
+        count += 1;
+    }
+    count
 }
 
 fn file_stamp(meta: &std::fs::Metadata) -> Option<String> {
@@ -268,9 +295,9 @@ fn scan_file(
         Some(bytes) => Box::new(Cursor::new(bytes)),
         None => Box::new(BufReader::with_capacity(64 * 1024, file.try_clone().map_err(|error| error.to_string())?)),
     };
-    let mut archive = zip::ZipArchive::new(reader).map_err(|error| format!("JAR inválido: {error}"))?;
+    let archive = zip::ZipArchive::new(reader).map_err(|error| format!("JAR inválido: {error}"))?;
     let mut evidence = Inspection::default();
-    inspect_archive(&mut archive, &mut evidence, 0)?;
+    inspect_archive(archive, &mut evidence, 0)?;
     let after = file.metadata().map_err(|error| error.to_string())?;
     if before.len() != after.len() || before.modified().ok() != after.modified().ok() {
         return Err("O arquivo foi alterado durante a verificação. Tente novamente.".into());
@@ -279,6 +306,7 @@ fn scan_file(
     if evidence.known_malware { findings.push(("critical", "Malware conhecido", "Uma biblioteca interna corresponde a um hash malicioso documentado.")); }
     if evidence.fractureiser { findings.push(("critical", "Indicadores de Fractureiser", "O bytecode combina indicadores documentados de carregamento remoto do Fractureiser.")); }
     if evidence.skyrage { findings.push(("critical", "Indicadores de SkyRage", "O bytecode contém indicadores documentados do malware SkyRage: C&C skyrage.de, roubo de credenciais ou persistência vmd-gnu.")); }
+    if evidence.duplicate_names { findings.push(("critical", "Estrutura duplicada", "O JAR contém entradas com o mesmo nome; a verificação não consegue inspecionar todas elas, e uma entrada pode esconder outra. Baixe o mod de novo da fonte oficial.")); }
     if evidence.suspicious_name { findings.push(("warning", "Estrutura suspeita", "O JAR contém L10.class, updater.jar, lib.jar ou libWebGL64.jar, nomes usados pelo SkyRage. O nome isolado não comprova malware; confira a origem do mod.")); }
     if evidence.webhook { findings.push(("warning", "Webhook Discord embutido", "O bytecode embute uma URL completa de webhook do Discord (id e token), capaz de enviar dados para um canal externo. Mods de integração normalmente pedem essa URL na configuração, em vez de trazê-la no código.")); }
     if findings.is_empty() {

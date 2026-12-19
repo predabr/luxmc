@@ -32,7 +32,7 @@ mod tests {
     #[tokio::test]
     async fn a_verified_existing_server_jar_is_reused_without_a_download_or_shared_leftovers() {
         let temporary=tempfile::tempdir().unwrap();let manager=LocalServerManager::new(temporary.path().join("servers"),reqwest::Client::new());
-        let mut archive=zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));archive.start_file("META-INF/MANIFEST.MF",zip::write::FileOptions::default()).unwrap();archive.write_all(b"Manifest-Version: 1.0\n").unwrap();let bytes=archive.finish().unwrap().into_inner();
+        let mut archive=zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));archive.start_file("META-INF/MANIFEST.MF",zip::write::SimpleFileOptions::default()).unwrap();archive.write_all(b"Manifest-Version: 1.0\n").unwrap();let bytes=archive.finish().unwrap().into_inner();
         let mut original=super::super::tests::fixture_config();original.artifact.sha1=format!("{:x}",sha1::Sha1::digest(&bytes));original.artifact.size=bytes.len() as u64;
         let source=super::super::tests::persist(&manager,&original).await;tokio::fs::write(source.join("server.jar"),&bytes).await.unwrap();
         let mut next=original.clone();next.id=uuid::Uuid::new_v4().to_string();let destination=super::super::tests::persist(&manager,&next).await;let target=destination.join("server.jar");

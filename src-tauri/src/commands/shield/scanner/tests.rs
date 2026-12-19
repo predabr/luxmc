@@ -3,7 +3,7 @@ use std::io::Write;
 
 fn jar(path: &Path, name: &str, bytes: &[u8]) {
     let mut writer = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
-    writer.start_file(name, zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+    writer.start_file(name, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
     writer.write_all(bytes).unwrap();
     writer.finish().unwrap();
 }
@@ -129,12 +129,26 @@ fn names_alone_are_warnings_and_documented_hashes_are_recognized() {
 fn duplicate_class_paths_cannot_hide_an_earlier_indicator() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("duplicates.jar");
-    let mut writer = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
-    for bytes in [b"inert markers java/net/URLClassLoader 85.217.144.130".as_slice(), b"benign replacement".as_slice()] {
-        writer.start_file("Example.class", zip::write::FileOptions::default()).unwrap();
+    let mut writer = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    // zip 9 recusa escrever nome duplicado; o segundo nome nasce
+    // "Example.clasx" e e renomeado nos bytes (mesmo tamanho), como
+    // um jar malicioso de verdade faria.
+    for (name, bytes) in [("Example.class", b"inert markers java/net/URLClassLoader 85.217.144.130".as_slice()), ("Example.clasx", b"benign replacement".as_slice())] {
+        writer.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
         writer.write_all(bytes).unwrap();
     }
     writer.finish().unwrap();
+    let mut bytes = std::fs::read(&path).unwrap();
+    let mut patched = Vec::with_capacity(bytes.len());
+    let mut rest = bytes.as_slice();
+    while let Some(position) = rest.windows(b"Example.clasx".len()).position(|window| window == b"Example.clasx") {
+        patched.extend_from_slice(&rest[..position]);
+        patched.extend_from_slice(b"Example.class");
+        rest = &rest[position + b"Example.clasx".len()..];
+    }
+    patched.extend_from_slice(rest);
+    bytes = patched;
+    std::fs::write(&path, bytes).unwrap();
     let result = scan_mods_directory(root.path());
     assert!(enforce_scan(&result).is_err());
 }
@@ -144,7 +158,7 @@ fn large_resource_uses_streaming_reader_without_losing_class_detection() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("resources.jar");
     let mut writer = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
-    let options = zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     writer.start_file("assets/large.dat", options).unwrap();
     writer.write_all(&vec![0u8; BUFFER_BYTES as usize + 1]).unwrap();
     writer.start_file("Example.class", options).unwrap();
@@ -200,7 +214,7 @@ fn clean_embedded_libraries_pass_and_excessive_nesting_fails_closed() {
     let mut bytes = std::fs::read(internal).unwrap();
     for _ in 0..=MAX_NESTED_DEPTH {
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
-        writer.start_file("library.jar", zip::write::FileOptions::default()).unwrap();
+        writer.start_file("library.jar", zip::write::SimpleFileOptions::default()).unwrap();
         writer.write_all(&bytes).unwrap();
         bytes = writer.finish().unwrap().into_inner();
     }

@@ -638,7 +638,7 @@ mod tests {
         let mut archive = zip::ZipWriter::new(std::fs::File::create(&source).unwrap());
         for name in ["a.glsl", "b.fsh", "c.vsh"] {
             let content = format!("shader program {name}");
-            archive.start_file(format!("shaders/{name}"),zip::write::FileOptions::default()).unwrap();
+            archive.start_file(format!("shaders/{name}"),zip::write::SimpleFileOptions::default()).unwrap();
             archive.write_all(content.as_bytes()).unwrap();
             std::fs::write(folder.join("shaders").join(name),content).unwrap();
         }

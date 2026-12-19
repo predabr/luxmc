@@ -177,7 +177,7 @@ fn read_entries(bytes: &[u8]) -> AppResult<BTreeMap<String, Vec<u8>>> {
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|error| AppError::InvalidState(error.to_string()))?;
         if entry.is_dir() { continue; }
-        let Some(path) = sanitize_entry(entry.name()) else {
+        let Some(path) = sanitize_entry(&entry.name().unwrap_or_default()) else {
             return Err(AppError::InvalidState("O pacote contem caminhos invalidos e foi recusado.".into()));
         };
         let extension = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
@@ -711,7 +711,7 @@ pub fn publish_at(root: &Path, plugin_id: &str, public_base: &str) -> AppResult<
 
 fn archive_plugin(root: &Path, record: &PluginRecord, files: &BTreeMap<String, Vec<u8>>, public_base: &str) -> AppResult<PublishedPlugin> {
     use std::io::Write as _;
-    use zip::write::FileOptions;
+    use zip::write::SimpleFileOptions;
     let exports = root.join("exports");
     std::fs::create_dir_all(&exports).map_err(|error| AppError::Internal(error.to_string()))?;
     let file_name = format!("{}-{}.zip", record.manifest.id, record.manifest.version);
@@ -719,7 +719,7 @@ fn archive_plugin(root: &Path, record: &PluginRecord, files: &BTreeMap<String, V
     let mut buffer = Vec::new();
     {
         let mut writer = zip::ZipWriter::new(std::io::Cursor::new(&mut buffer));
-        let options = FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         for (name, content) in files {
             if !ALLOWED_EXTENSIONS.iter().any(|extension| name.to_ascii_lowercase().ends_with(&format!(".{extension}"))) {
                 continue;

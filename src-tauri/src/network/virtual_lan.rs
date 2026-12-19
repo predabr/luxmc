@@ -449,7 +449,7 @@ mod tests {
         use std::io::Write;
         let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         for (name, bytes) in [("easytier-windows-x86_64/easytier-core.exe", b"fixture".as_slice()), ("easytier-windows-x86_64/WinDivert64.sys", b"unrequested".as_slice()), ("../../escape.exe", b"unrequested".as_slice())] {
-            archive.start_file(name, zip::write::FileOptions::default()).unwrap();
+            archive.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
             archive.write_all(bytes).unwrap();
         }
         let bytes = archive.finish().unwrap().into_inner();
