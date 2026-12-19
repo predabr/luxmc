@@ -113,7 +113,7 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
           overlay: false,
         },
     watch: {
-      ignored: ["**/src-tauri/**", "**/release-windows/**", "**/release-electron/**", "**/build/**"],
+      ignored: ["**/src-tauri/**", "**/release-windows/**", "**/build/**"],
     },
   },
 }));

@@ -9,8 +9,6 @@ node_modules
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 /src-tauri/target
-dist-electron
-release-electron
 /release-windows/
 /dist/luxmc-site-host/
 /dist/luxmc-site-host.zip
@@ -21,8 +19,6 @@ release-electron
 /logs
 /config
 options.txt
-src-csharp/**/bin
-src-csharp/**/obj
 
 .wrangler/
 .dev.vars
