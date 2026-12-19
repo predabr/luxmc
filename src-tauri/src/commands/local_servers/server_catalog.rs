@@ -225,7 +225,7 @@ mod tests {
     fn archive(root: &Path, source: &str, value: Value) -> std::path::PathBuf {
         let path = root.join(format!("{source}.zip"));
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-        zip.start_file(if source == "modrinth" { "modrinth.index.json" } else { "manifest.json" }, zip::write::FileOptions::default()).unwrap();
+        zip.start_file(if source == "modrinth" { "modrinth.index.json" } else { "manifest.json" }, zip::write::SimpleFileOptions::default()).unwrap();
         zip.write_all(&serde_json::to_vec(&value).unwrap()).unwrap(); zip.finish().unwrap(); path
     }
 

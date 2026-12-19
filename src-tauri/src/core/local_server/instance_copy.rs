@@ -84,7 +84,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap(); let source = root.path().join("client"); let target = root.path().join("pending");
         std::fs::create_dir_all(source.join("mods")).unwrap(); std::fs::create_dir(&target).unwrap();
         let mut zip = zip::ZipWriter::new(std::fs::File::create(source.join("mods/visual.jar")).unwrap());
-        zip.start_file("fabric.mod.json", zip::write::FileOptions::default()).unwrap();
+        zip.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
         zip.write_all(b"{\"id\":\"visual\",\"description\":\"line one\nline two\",\"environment\":\"client\"}").unwrap(); zip.finish().unwrap();
         let (count, excluded) = copy(&source, &target).unwrap();
         assert_eq!(count, 0); assert_eq!(excluded, vec!["mods/visual.jar"]);
@@ -103,13 +103,13 @@ mod tests {
         let source = root.path().join("client"); let target = root.path().join("pending");
         std::fs::create_dir_all(source.join("mods")).unwrap(); std::fs::create_dir(&target).unwrap();
         let mut nested = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        nested.start_file("META-INF/MANIFEST.MF", zip::write::FileOptions::default()).unwrap();
+        nested.start_file("META-INF/MANIFEST.MF", zip::write::SimpleFileOptions::default()).unwrap();
         nested.write_all(b"Manifest-Version: 1.0\r\nModSide: CLIENT\r\n").unwrap();
         let nested = nested.finish().unwrap().into_inner();
         let mut outer = zip::ZipWriter::new(std::fs::File::create(source.join("mods/bootstrap.jar")).unwrap());
-        outer.start_file("essential-loader.properties", zip::write::FileOptions::default()).unwrap();
+        outer.start_file("essential-loader.properties", zip::write::SimpleFileOptions::default()).unwrap();
         outer.write_all(b"pinnedFile=/embedded.jar\npublisherSlug=essential\n").unwrap();
-        outer.start_file("embedded.jar", zip::write::FileOptions::default()).unwrap(); outer.write_all(&nested).unwrap(); outer.finish().unwrap();
+        outer.start_file("embedded.jar", zip::write::SimpleFileOptions::default()).unwrap(); outer.write_all(&nested).unwrap(); outer.finish().unwrap();
         let (count, excluded) = copy(&source, &target).unwrap();
         assert_eq!(count, 0); assert_eq!(excluded, vec!["mods/bootstrap.jar"]);
         assert!(source.join("mods/bootstrap.jar").exists());
@@ -120,7 +120,7 @@ mod tests {
         std::fs::create_dir_all(source.join("mods")).unwrap(); std::fs::create_dir_all(source.join("config")).unwrap(); std::fs::create_dir(&target).unwrap();
         for (name, environment) in [("client.jar","client"),("server.jar","*")] {
             let mut zip = zip::ZipWriter::new(std::fs::File::create(source.join("mods").join(name)).unwrap());
-            zip.start_file("fabric.mod.json", zip::write::FileOptions::default()).unwrap();
+            zip.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
             write!(zip,"{{\"id\":\"fixture\",\"environment\":\"{environment}\"}}").unwrap(); zip.finish().unwrap();
         }
         std::fs::write(source.join("config/example.json"), b"{}").unwrap(); std::fs::write(source.join("options.txt"), b"client options").unwrap();

@@ -142,7 +142,7 @@ fn export(directory: &Path, target: &Path, record: &Backup) -> AppResult<Backup>
         .create_new(true)
         .open(target)?;
     let mut archive = zip::ZipWriter::new(file);
-    let options = zip::write::FileOptions::default()
+    let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .compression_level(Some(1))
         .unix_permissions(0o600);

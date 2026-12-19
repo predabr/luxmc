@@ -22,7 +22,7 @@ fn bundle_resource_folders(prepared: &mut BTreeMap<String, PathBuf>, transaction
         let entries = prepared.keys().filter(|name| name.starts_with(&prefix)).cloned().collect::<Vec<_>>();
         for entry in entries {
             let source = prepared.remove(&entry).ok_or_else(|| invalid("Arquivo de textura não encontrado."))?;
-            zip.start_file(&entry[prefix.len()..], zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated))?;
+            zip.start_file(&entry[prefix.len()..], zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated))?;
             std::io::copy(&mut std::fs::File::open(source)?, &mut zip)?;
         }
         zip.flush()?;
@@ -59,7 +59,7 @@ fn read_server_pack(path: &Path, prepared: &Path) -> AppResult<(usize, Vec<Strin
         if file.is_dir() {
             continue;
         }
-        let raw = file.name().replace('\\', "/");
+        let raw = file.name().unwrap_or_default().replace('\\', "/");
         let name = if content::PACK_FOLDERS
             .iter()
             .any(|prefix| raw.starts_with(prefix))
@@ -181,7 +181,7 @@ fn read_pack(path: &Path, extracted: &Path) -> AppResult<Pack> {
             {
                 return Err(invalid("O modpack contém um caminho inseguro."));
             }
-            let Some(name) = file.name().strip_prefix(prefix).map(str::to_owned) else {
+            let Some(name) = file.name().unwrap_or_default().strip_prefix(prefix).map(str::to_owned) else {
                 continue;
             };
             if file.is_dir() {

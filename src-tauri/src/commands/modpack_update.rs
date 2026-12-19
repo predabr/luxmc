@@ -90,7 +90,7 @@ pub async fn modpack_version_diff_core(
     let mut remote=None;let mut configuration=Vec::new();
     for index in 0..archive.len() {
         let mut entry=archive.by_index(index)?;
-        let name=entry.name().replace('\\',"/");
+        let name=entry.name().unwrap_or_default().replace('\\',"/");
         if name.rsplit('/').next()==Some(manifest_name) {
             if entry.size()>8*1024*1024{return Err(AppError::InvalidInput("Manifesto remoto muito grande".into()));}
             let mut bytes=Vec::new();entry.by_ref().take(8*1024*1024).read_to_end(&mut bytes)?;remote=Some(serde_json::from_slice::<serde_json::Value>(&bytes)?);
@@ -701,7 +701,7 @@ mod update_tests {
     fn mod_jar(path: &std::path::Path, id: &str, version: &str) {
         use std::io::Write;
         let mut archive = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
-        archive.start_file("fabric.mod.json",zip::write::FileOptions::default()).unwrap();
+        archive.start_file("fabric.mod.json",zip::write::SimpleFileOptions::default()).unwrap();
         archive.write_all(serde_json::json!({"id":id,"version":version}).to_string().as_bytes()).unwrap();
         archive.finish().unwrap();
     }

@@ -2434,7 +2434,7 @@ mod download_cancellation_tests {
         assert!(extract_mod_icon_from_jar(&path).is_none());
         let file = std::fs::File::create(&path).unwrap();
         let mut archive = zip::ZipWriter::new(file);
-        archive.start_file("icon.png", zip::write::FileOptions::default()).unwrap();
+        archive.start_file("icon.png", zip::write::SimpleFileOptions::default()).unwrap();
         let mut png = std::io::Cursor::new(Vec::new());
         image::DynamicImage::new_rgba8(64, 64).write_to(&mut png, image::ImageFormat::Png).unwrap();
         std::io::Write::write_all(&mut archive, &png.into_inner()).unwrap();
@@ -2454,9 +2454,9 @@ mod download_cancellation_tests {
         image::DynamicImage::new_rgba8(16,16).write_to(&mut bytes,image::ImageFormat::Png).unwrap();
         let png = bytes.into_inner();
         let mut archive = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-        archive.start_file("assets/dependency/logo.png",zip::write::FileOptions::default()).unwrap();
+        archive.start_file("assets/dependency/logo.png",zip::write::SimpleFileOptions::default()).unwrap();
         std::io::Write::write_all(&mut archive,&png).unwrap();
-        archive.start_file("pack.png",zip::write::FileOptions::default()).unwrap();
+        archive.start_file("pack.png",zip::write::SimpleFileOptions::default()).unwrap();
         std::io::Write::write_all(&mut archive,&png).unwrap();
         archive.finish().unwrap();
         assert!(extract_mod_icon_from_jar(&path).is_none());
@@ -2477,7 +2477,7 @@ mod download_cancellation_tests {
         assert!(extract_mod_icon_from_jar(&root).unwrap().starts_with("data:image/png;base64,"));
         let archive_path = root.join("resources.zip");
         let mut archive = zip::ZipWriter::new(std::fs::File::create(&archive_path).unwrap());
-        archive.start_file("pack.png", zip::write::FileOptions::default()).unwrap();
+        archive.start_file("pack.png", zip::write::SimpleFileOptions::default()).unwrap();
         std::io::Write::write_all(&mut archive, &bytes).unwrap();
         archive.finish().unwrap();
         let original = std::fs::read(&archive_path).unwrap();

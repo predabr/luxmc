@@ -60,7 +60,7 @@ pub async fn instance_export_modpack(
         .map_err(|e| AppError::Internal(format!("Falha ao criar arquivo de exportação: {e}")))?;
     let mut zip = zip::ZipWriter::new(file);
 
-    let options = zip::write::FileOptions::default()
+    let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .unix_permissions(0o755);
 
@@ -168,7 +168,7 @@ fn add_dir_to_zip(
     zip: &mut zip::ZipWriter<std::fs::File>,
     dir: &Path,
     prefix: &str,
-    options: zip::write::FileOptions,
+    options: zip::write::SimpleFileOptions,
 ) -> AppResult<()> {
     use std::io::Write;
     let entries = match std::fs::read_dir(dir) {

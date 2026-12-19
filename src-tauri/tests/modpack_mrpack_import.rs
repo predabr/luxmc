@@ -1,5 +1,5 @@
 use std::io::Write;
-use zip::write::FileOptions;
+use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
 #[test]
@@ -36,7 +36,7 @@ fn test_mrpack_manifest_parsing_with_minecraft_string() {
 	let mut buf = Vec::new();
 	{
 		let mut zip = ZipWriter::new(std::io::Cursor::new(&mut buf));
-		let options = FileOptions::default().compression_method(zip::CompressionMethod::Stored);
+		let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
 		zip.start_file("modrinth.index.json", options).unwrap();
 		zip.write_all(manifest_json.as_bytes()).unwrap();
 		zip.finish().unwrap();

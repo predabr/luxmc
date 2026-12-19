@@ -626,7 +626,7 @@ mod tests {
         std::fs::create_dir(root.path().join("mods")).unwrap();
         let path = root.path().join("mods/fixture.jar");
         let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        let options = zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
         archive.start_file("fabric.mod.json", options).unwrap();
         archive.write_all(br#"{"id":"fixture","version":"1"}"#).unwrap();
         archive.start_file("payload.bin", options).unwrap();
@@ -690,7 +690,7 @@ mod tests {
             fn seek(&mut self, position: std::io::SeekFrom) -> std::io::Result<u64> { self.inner.seek(position) }
         }
         let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        let options = zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
         archive.start_file("fabric.mod.json", options).unwrap();
         archive.write_all(br#"{"id":"fixture","version":"1"}"#).unwrap();
         archive.start_file("assets/fixture/large.bin", options).unwrap();
@@ -745,7 +745,7 @@ mod tests {
     fn mod_jar(path: &std::path::Path, id: &str) {
         use std::io::Write;
         let mut archive = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
-        archive.start_file("fabric.mod.json", zip::write::FileOptions::default()).unwrap();
+        archive.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
         archive.write_all(serde_json::json!({"id":id,"version":"1"}).to_string().as_bytes()).unwrap();
         archive.finish().unwrap();
     }
@@ -793,7 +793,7 @@ mod tests {
             ),
         ] {
             let mut archive = zip::ZipWriter::new(std::fs::File::create(mods.join(name)).unwrap());
-            archive.start_file("fabric.mod.json", zip::write::FileOptions::default()).unwrap();
+            archive.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
             archive.write_all(metadata.to_string().as_bytes()).unwrap();
             archive.finish().unwrap();
         }
@@ -822,7 +822,7 @@ mod tests {
         std::fs::create_dir_all(root.join("mods")).unwrap();
         for (name,version) in [("old.jar","1"),("manifest.jar","2")] {
             let mut archive=zip::ZipWriter::new(std::fs::File::create(root.join("mods").join(name)).unwrap());
-            archive.start_file("META-INF/neoforge.mods.toml",zip::write::FileOptions::default()).unwrap();
+            archive.start_file("META-INF/neoforge.mods.toml",zip::write::SimpleFileOptions::default()).unwrap();
             archive.write_all(format!("[[mods]]\nmodId='example'\nversion='{version}'\n").as_bytes()).unwrap();
             archive.finish().unwrap();
         }
@@ -838,7 +838,7 @@ mod tests {
         std::fs::create_dir(root.path().join("mods")).unwrap();
         for (name, version) in [("old.jar", "1.113.1"), ("new.jar", "1.120.2")] {
             let mut archive = zip::ZipWriter::new(std::fs::File::create(root.path().join("mods").join(name)).unwrap());
-            archive.start_file("META-INF/neoforge.mods.toml", zip::write::FileOptions::default()).unwrap();
+            archive.start_file("META-INF/neoforge.mods.toml", zip::write::SimpleFileOptions::default()).unwrap();
             use std::io::Write;
             archive.write_all(format!("[[mods]]\nmodId='computercraft'\nversion='{version}'\n").as_bytes()).unwrap();
             archive.finish().unwrap();
@@ -859,11 +859,11 @@ mod tests {
         std::fs::create_dir_all(root.join("mods")).unwrap();
         mod_jar(&root.join("mods/a.jar"), "example");
         let mut archive=zip::ZipWriter::new(std::fs::File::create(root.join("mods/b.jar")).unwrap());
-        archive.start_file("fabric.mod.json",zip::write::FileOptions::default()).unwrap();
+        archive.start_file("fabric.mod.json",zip::write::SimpleFileOptions::default()).unwrap();
         archive.write_all(br#"{"id":"example","version":"2"}"#).unwrap();
         archive.finish().unwrap();
         let mut archive=zip::ZipWriter::new(std::fs::File::create(root.join("mods/multiple.jar")).unwrap());
-        archive.start_file("META-INF/neoforge.mods.toml",zip::write::FileOptions::default()).unwrap();
+        archive.start_file("META-INF/neoforge.mods.toml",zip::write::SimpleFileOptions::default()).unwrap();
         archive.write_all(b"[[mods]]\nmodId='example'\n[[mods]]\nmodId='extra'\n").unwrap();
         archive.finish().unwrap();
         assert_eq!(super::repair_duplicates(&root,&Default::default()).unwrap(),0);
@@ -881,12 +881,12 @@ mod tests {
         for (name,id,version,loader) in [("fabric-gecko.jar","geckolib3","3.0.42","fabric"),("forge-gecko.jar","geckolib3","3.1.40","forge"),("old-cave.jar","cave_dweller","1.5","forge"),("new-cave.jar","cave_dweller","1.6.4","forge")] {
             let mut archive = zip::ZipWriter::new(std::fs::File::create(root.path().join("mods").join(name)).unwrap());
             if loader=="fabric" {
-                archive.start_file("fabric.mod.json",zip::write::FileOptions::default()).unwrap();
+                archive.start_file("fabric.mod.json",zip::write::SimpleFileOptions::default()).unwrap();
                 archive.write_all(serde_json::json!({"id":id,"version":version}).to_string().as_bytes()).unwrap();
             } else {
-                archive.start_file("META-INF/mods.toml",zip::write::FileOptions::default()).unwrap();
+                archive.start_file("META-INF/mods.toml",zip::write::SimpleFileOptions::default()).unwrap();
                 archive.write_all(format!("[[mods]]\nmodId='{id}'\nversion='${{file.jarVersion}}'\n").as_bytes()).unwrap();
-                archive.start_file("META-INF/MANIFEST.MF",zip::write::FileOptions::default()).unwrap();
+                archive.start_file("META-INF/MANIFEST.MF",zip::write::SimpleFileOptions::default()).unwrap();
                 archive.write_all(format!("Manifest-Version: 1.0\r\nImplementation-Version: {version}\r\n\r\n").as_bytes()).unwrap();
             }
             archive.finish().unwrap();
@@ -920,7 +920,7 @@ mod tests {
         std::fs::create_dir(root.path().join("mods")).unwrap();
         for name in ["Example-forge-1.19.2-1.0.jar", "Example-forge-1.19.2-1.6.jar"] {
             let mut archive = zip::ZipWriter::new(std::fs::File::create(root.path().join("mods").join(name)).unwrap());
-            archive.start_file("META-INF/mods.toml", zip::write::FileOptions::default()).unwrap();
+            archive.start_file("META-INF/mods.toml", zip::write::SimpleFileOptions::default()).unwrap();
             archive.write_all(b"[[mods]]\nmodId='example'\nversion='1.0.0'\n").unwrap();
             archive.finish().unwrap();
         }
@@ -943,7 +943,7 @@ mod tests {
         let names = ["BetterAdvancements-1.19.2-0.2.2.142.jar", "BetterAdvancements-1.19.2-0.3.0.148.jar"];
         for (name, version) in names.iter().zip(["0.2.2.142", "0.3.0.148"]) {
             let mut archive = zip::ZipWriter::new(std::fs::File::create(root.path().join("mods").join(name)).unwrap());
-            archive.start_file("META-INF/mods.toml", zip::write::FileOptions::default()).unwrap();
+            archive.start_file("META-INF/mods.toml", zip::write::SimpleFileOptions::default()).unwrap();
             archive.write_all(format!("[[mods]]\nmodId='betteradvancements'\nversion='{version}'\n").as_bytes()).unwrap();
             archive.finish().unwrap();
         }

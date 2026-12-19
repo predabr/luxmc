@@ -77,7 +77,7 @@ fn append_files(zip: &mut zip::ZipWriter<std::fs::File>, root: &Path, current: &
         }
         let relative = current.strip_prefix(root).map_err(|error| AppError::Internal(error.to_string()))?;
         let name = relative.to_string_lossy().replace('\\', "/");
-        zip.start_file(name, zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated))?;
+        zip.start_file(name, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated))?;
         let mut source = std::fs::File::open(current)?;
         std::io::copy(&mut source, zip)?;
     }
@@ -111,7 +111,7 @@ fn create_capsule_inner(row: &ProfileRow, label: &str) -> AppResult<CapsuleInfo>
     let result = (|| -> AppResult<()> {
         let file = std::fs::File::create(&temporary)?;
         let mut zip = zip::ZipWriter::new(file);
-        zip.start_file("luxmc.capsule.json", zip::write::FileOptions::default())?;
+        zip.start_file("luxmc.capsule.json", zip::write::SimpleFileOptions::default())?;
         zip.write_all(serde_json::to_string(&manifest)?.as_bytes())?;
         let game_dir = Path::new(&row.game_dir);
         let mut total = 0;
@@ -194,12 +194,12 @@ fn restore_capsule_inner(row: &ProfileRow, filename: &str) -> AppResult<(Capsule
         let mut names = HashSet::new();
         for index in 0..archive.len() {
             let mut item = archive.by_index(index)?;
-            if item.name() == "luxmc.capsule.json" { continue; }
+            if item.name().unwrap_or_default() == "luxmc.capsule.json" { continue; }
             total = total.saturating_add(item.size());
             if total > MAX_CAPSULE_BYTES || index > MAX_CAPSULE_FILES || item.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000) {
                 return Err(AppError::InvalidInput("Cápsula excede os limites de segurança".into()));
             }
-            let name = item.name().replace('\\', "/");
+            let name = item.name().unwrap_or_default().replace('\\', "/");
             let relative = Path::new(&name);
             let top = relative.components().next().and_then(|part| part.as_os_str().to_str()).unwrap_or("");
             if !CAPSULE_DIRS.contains(&top) && !CAPSULE_FILES.contains(&top) {

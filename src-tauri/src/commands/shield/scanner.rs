@@ -148,18 +148,22 @@ fn inspect_archive<R: Read + Seek>(archive: &mut zip::ZipArchive<R>, evidence: &
     if evidence.entries > MAX_ENTRIES { return Err("O arquivo excede o limite de entradas da verificação.".into()); }
     let mut names = 0usize;
     let mut executable = Vec::new();
+    let mut undecodable_name = false;
     for name in archive.file_names() {
         names += 1;
+        // zip 9: nomes sao decodificados na leitura; nome indecodificavel
+        // forca a varredura por indice abaixo para nao escapar do scan.
+        let Ok(name) = name else { undecodable_name = true; continue; };
         let normalized = name.to_ascii_lowercase();
         evidence.suspicious_name |= normalized.rsplit('/').next() == Some("l10.class") || normalized.ends_with("/updater.jar") || normalized == "updater.jar" || normalized.ends_with("/libwebgl64.jar") || normalized == "libwebgl64.jar" || normalized == "lib.jar" || normalized.contains("skyrage");
-        if normalized.ends_with(".class") || normalized.ends_with(".jar") { executable.push(name.to_owned()); }
+        if normalized.ends_with(".class") || normalized.ends_with(".jar") { executable.push(name.into_owned()); }
     }
     executable.sort();
-    let duplicates = names != archive.len();
+    let duplicates = undecodable_name || names != archive.len();
     let count = if duplicates { archive.len() } else { executable.len() };
     for index in 0..count {
         let mut entry = if duplicates { archive.by_index(index) } else { archive.by_name(&executable[index]) }.map_err(|error| error.to_string())?;
-        let name = entry.name().to_ascii_lowercase();
+        let name = String::from_utf8_lossy(entry.name_raw()).to_ascii_lowercase();
         evidence.suspicious_name |= name.rsplit('/').next() == Some("l10.class") || name.ends_with("/updater.jar") || name == "updater.jar" || name.ends_with("/libwebgl64.jar") || name == "libwebgl64.jar" || name == "lib.jar" || name.contains("skyrage");
         let nested = name.ends_with(".jar");
         if !nested && !name.ends_with(".class") { continue; }

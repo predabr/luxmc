@@ -774,7 +774,7 @@ pub fn extract_zip_archive_safely<R: Read + std::io::Seek>(
     for i in 0..archive.len() {
         pack::cancelled(cancel)?;
         let mut entry = archive.by_index(i)?;
-        let raw_name = entry.name().replace('\\', "/");
+        let raw_name = entry.name().unwrap_or_default().replace('\\', "/");
         let trimmed = raw_name.trim_end_matches('/');
         if trimmed.is_empty()
             || trimmed == "."
@@ -977,7 +977,7 @@ mod tests {
         {
             let f = std::fs::File::create(&zip_path).unwrap();
             let mut writer = zip::ZipWriter::new(f);
-            let options = zip::write::FileOptions::default();
+            let options = zip::write::SimpleFileOptions::default();
             writer.start_file("../../escape.txt", options).unwrap();
             writer.write_all(b"pwned").unwrap();
             writer.finish().unwrap();
@@ -994,7 +994,7 @@ mod tests {
         {
             let f = std::fs::File::create(&zip_path).unwrap();
             let mut writer = zip::ZipWriter::new(f);
-            let options = zip::write::FileOptions::default();
+            let options = zip::write::SimpleFileOptions::default();
             writer.start_file("config/test.toml", options).unwrap();
             writer.write_all(b"enabled = true\n").unwrap();
             writer.finish().unwrap();
