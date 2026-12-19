@@ -1,4 +1,4 @@
-type AnimatedFrame = { rgba: Uint8ClampedArray; delay: number; opaque: boolean };
+type AnimatedFrame = { rgba: Uint8ClampedArray<ArrayBuffer>; delay: number; opaque: boolean };
 
 function uint24(bytes: Uint8Array, offset: number, value: number) { bytes[offset] = value & 255; bytes[offset + 1] = (value >> 8) & 255; bytes[offset + 2] = (value >> 16) & 255; }
 function join(parts: Uint8Array[]) { const result = new Uint8Array(parts.reduce((length, part) => length + part.length, 0)); let offset = 0; for (const part of parts) { result.set(part, offset); offset += part.length; } return result; }

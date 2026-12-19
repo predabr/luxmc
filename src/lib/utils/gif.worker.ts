@@ -44,7 +44,7 @@ self.onmessage = async (event: MessageEvent<{bytes: ArrayBuffer; quality: 'high'
                 const patch = new OffscreenCanvas(dims.width, dims.height);
                 const patchContext = patch.getContext('2d');
                 if (!patchContext) throw new Error('invalid');
-                patchContext.putImageData(new ImageData(frame.patch, dims.width, dims.height), 0, 0);
+                patchContext.putImageData(new ImageData(new Uint8ClampedArray(frame.patch), dims.width, dims.height), 0, 0);
                 context.drawImage(patch, dims.left, dims.top);
                 outputContext.clearRect(0, 0, target.width, target.height);
                 outputContext.drawImage(source, 0, 0, target.width, target.height);

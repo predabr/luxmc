@@ -34,7 +34,7 @@ function flush(url: string, defer = true) {
 	if (at !== undefined && now - at < TTL_MS) return;
 	if (seen.size >= MAX_TRACKED) seen.clear();
 	seen.set(url, now);
-	const load = () => { void preloadCode(new URL(url, window.location.href).pathname).catch(() => seen.delete(url)); };
+	const load = () => { void preloadCode(new URL(url, window.location.href).pathname as Parameters<typeof preloadCode>[0]).catch(() => seen.delete(url)); };
 	if (!defer) {
 		load();
 		return;
