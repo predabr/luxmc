@@ -16,6 +16,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import InstanceFilters from "$lib/components/instances/InstanceFilters.svelte";
 	import CreateInstanceModal from "$lib/components/instances/CreateInstanceModal.svelte";
 	import UniversalImporterModal from "$lib/components/instances/UniversalImporterModal.svelte";
+	import UpdateAllPanel from "$lib/components/updates/UpdateAllPanel.svelte";
 	import FilterableVersionSelect from "$lib/components/ui/FilterableVersionSelect.svelte";
 	import {
 		Plus,
@@ -33,7 +34,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		X,
 		SquareCheck,
 		Cpu,
-		ChevronDown
+		ChevronDown,
+		Package,
+		RefreshCw
 	} from "lucide-svelte";
 	import { open } from "@tauri-apps/plugin-dialog";
 	import { convertFileSrc } from "@tauri-apps/api/core";
@@ -87,6 +90,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		}
 	});
 	let showUniversalImport = $state(false);
+	let showUpdateAll = $state(false);
 	let showImport = $state(false);
 	let showImportMrpack = $state(false);
 	let showImportCode = $state(false);
@@ -848,52 +852,39 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 </script>
 
-<div class="instances-page mx-auto flex w-full max-w-[1140px] flex-col gap-5 pb-10">
-	<header class="flex flex-wrap items-center justify-between gap-4 pt-1">
+<div class="instances-page mx-auto flex w-full max-w-[1140px] flex-col gap-6 pb-12">
+	<header class="flex flex-wrap items-start justify-between gap-3">
 		<div class="min-w-0">
-			<div class="flex items-center gap-2.5">
-				<h1 class="text-2xl font-bold tracking-[-0.025em] text-fg">{uiText("ui.dd0b0bf4b8398672")}</h1>
+			<div class="flex items-center gap-2">
+				<h1 class="text-2xl font-bold tracking-tight text-fg">{uiText("ui.dd0b0bf4b8398672")}</h1>
 				<span
 					data-solid-surface
-					class="rounded-[8px] border border-fg/[0.08] bg-bg-elevated px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-fg-muted"
+					class="rounded-full border border-border bg-bg-subtle px-2.5 py-1 font-mono text-xs font-medium tabular-nums text-fg-muted"
 				>
 					{profiles.list.length}
 				</span>
 			</div>
-			<p class="mt-1 text-xs text-fg-muted">{uiText("ui.dd78c3a38366515f")}</p>
+			<p class="mt-1 text-sm text-fg-muted">{uiText("ui.dd78c3a38366515f")}</p>
 		</div>
 
 		<div class="flex flex-wrap items-center gap-2">
 			{#if selectionMode && selectedIds.size > 0}
-				<button
-					type="button"
-					onclick={() => (showBulkDeleteConfirm = true)}
-					class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border border-danger/30 bg-danger/15 px-3 text-xs font-semibold text-danger transition-colors duration-150 hover:bg-danger/25"
-				>
-					<Trash2 class="h-3.5 w-3.5" />
+				<Button variant="danger" size="lg" onclick={() => (showBulkDeleteConfirm = true)}>
+					<Trash2 class="h-[18px] w-[18px]" />
 					{t("instances.deleteSelected", { count: selectedIds.size })}
-				</button>
-				<button
-					type="button"
-					data-solid-surface
-					onclick={bulkDuplicate}
-					class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border border-fg/[0.08] bg-bg-elevated px-3 text-xs font-semibold text-fg transition-colors duration-150 hover:border-fg/20 hover:bg-bg-subtle"
-				>
-					<Copy class="h-3.5 w-3.5" />
+				</Button>
+				<Button variant="secondary" size="lg" data-solid-surface onclick={bulkDuplicate}>
+					<Copy class="h-[18px] w-[18px]" />
 					{t("instances.duplicateSelected", { count: selectedIds.size })}
-				</button>
-				<button
-					type="button"
-					data-solid-surface
-					onclick={toggleSelectionMode}
-					class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border border-fg/[0.08] bg-bg-elevated px-2.5 text-xs font-medium text-fg-muted transition-colors duration-150 hover:border-fg/20 hover:text-fg"
-				>
-					<X class="h-3.5 w-3.5" />
+				</Button>
+				<Button variant="ghost" size="lg" data-solid-surface onclick={toggleSelectionMode}>
+					<X class="h-[18px] w-[18px]" />
 					{t("common.cancel")}
-				</button>
+				</Button>
 			{:else}
-				<button
-					type="button"
+				<Button
+					variant="secondary"
+					size="lg"
 					data-solid-surface
 					title={uiText("ui.421131d86551a38d")}
 					aria-label={uiText("ui.421131d86551a38d")}
@@ -902,37 +893,34 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						if (targetId) void openFolder(targetId);
 						else toast(uiText("ui.5c273c589e2cff6c"), "info");
 					}}
-					class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border border-fg/[0.08] bg-bg-elevated px-3 text-xs font-semibold text-fg-muted transition-colors duration-150 hover:border-fg/20 hover:text-fg"
 				>
-					<FolderOpen class="h-3.5 w-3.5" />
+					<FolderOpen class="h-[18px] w-[18px]" />
 					<span>{t("instances.openFolderShort")}</span>
-				</button>
+				</Button>
 
-				<button
-					type="button"
+				<Button
+					variant={selectionMode ? "brandOutline" : "secondary"}
+					size="lg"
 					data-solid-surface
 					onclick={toggleSelectionMode}
-					class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border px-3 text-xs font-semibold transition-colors duration-150 {selectionMode
-						? 'border-brand-400/50 bg-brand-500/15 text-brand-300'
-						: 'border-fg/[0.08] bg-bg-elevated text-fg-muted hover:border-fg/20 hover:text-fg'}"
 				>
-					<SquareCheck class="h-3.5 w-3.5" />
+					<SquareCheck class="h-[18px] w-[18px]" />
 					<span>{t("instances.select")}</span>
-				</button>
+				</Button>
 			{/if}
 
 			<div class="relative">
-				<button
-					type="button"
+				<Button
+					variant="secondary"
+					size="lg"
 					data-solid-surface
 					onclick={() => (showImportMenu = !showImportMenu)}
 					aria-expanded={showImportMenu}
-					class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border border-fg/[0.08] bg-bg-elevated px-3 text-xs font-semibold text-fg transition-[background-color,border-color] duration-150 hover:border-fg/20"
 				>
-					<Import class="h-3.5 w-3.5 text-brand-400" />
+					<Import class="h-[18px] w-[18px]" />
 					<span>{t("instances.importBtn")}</span>
-					<ChevronDown class="h-3.5 w-3.5 text-fg-muted transition-transform duration-150 {showImportMenu ? 'rotate-180' : ''}" />
-				</button>
+					<ChevronDown class="h-[18px] w-[18px] {showImportMenu ? 'rotate-180' : ''}" />
+				</Button>
 
 				{#if showImportMenu}
 					<button
@@ -943,7 +931,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					></button>
 					<div
 						data-solid-surface
-						class="lux-floating-menu absolute right-0 top-full z-40 mt-2 flex w-64 flex-col gap-1 rounded-[12px] border border-fg/10 bg-bg-elevated p-1.5 shadow-2xl"
+						class="lux-floating-menu absolute right-0 top-full z-40 mt-2 flex w-72 flex-col gap-0.5 rounded-xl border border-border bg-bg-elevated p-1.5 shadow-elevated"
 					>
 						<button
 							type="button"
@@ -951,14 +939,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								showImportMenu = false;
 								void pickMrpackFile();
 							}}
-							class="flex cursor-pointer items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left transition-colors duration-150 hover:bg-fg/[0.07]"
+							class="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors duration-150 hover:bg-fg/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 						>
-							<span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border border-success/30 bg-success/15">
-								<span class="h-2 w-2 rounded-full bg-success"></span>
+							<span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-bg-subtle text-fg-muted">
+								<Package class="h-[18px] w-[18px]" />
 							</span>
 							<span class="min-w-0">
-								<span class="block text-xs font-semibold text-fg">{uiText("ui.ed8aff80815983e4")}</span>
-								<span class="block truncate text-[10px] text-fg-muted">{t("instances.importMrpackSub")}</span>
+								<span class="block truncate text-sm font-medium text-fg">{uiText("ui.ed8aff80815983e4")}</span>
+								<span class="block truncate text-xs text-fg-muted">{t("instances.importMrpackSub")}</span>
 							</span>
 						</button>
 
@@ -968,14 +956,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								showImportMenu = false;
 								void pickModpackFile();
 							}}
-							class="flex cursor-pointer items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left transition-colors duration-150 hover:bg-fg/[0.07]"
+							class="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors duration-150 hover:bg-fg/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 						>
-							<span class="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] border border-brand-400/30 bg-brand-500/15 text-brand-400">
-								<Import class="h-3.5 w-3.5" />
+							<span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-bg-subtle text-fg-muted">
+								<Import class="h-[18px] w-[18px]" />
 							</span>
 							<span class="min-w-0">
-								<span class="block text-xs font-semibold text-fg">{uiText("ui.679e0f3cda397a79")}</span>
-								<span class="block truncate text-[10px] text-fg-muted">{t("instances.importZipSub")}</span>
+								<span class="block truncate text-sm font-medium text-fg">{uiText("ui.679e0f3cda397a79")}</span>
+								<span class="block truncate text-xs text-fg-muted">{t("instances.importZipSub")}</span>
 							</span>
 						</button>
 
@@ -985,14 +973,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								showImportMenu = false;
 								showImportCode = true;
 							}}
-							class="flex cursor-pointer items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left transition-colors duration-150 hover:bg-fg/[0.07]"
+							class="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors duration-150 hover:bg-fg/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 						>
-							<span class="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] border border-warning/30 bg-warning/15 text-warning">
-								<Sparkles class="h-3.5 w-3.5" />
+							<span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-bg-subtle text-fg-muted">
+								<Sparkles class="h-[18px] w-[18px]" />
 							</span>
 							<span class="min-w-0">
-								<span class="block text-xs font-semibold text-fg">{uiText("ui.f58b85570398c0cc")}</span>
-								<span class="block truncate text-[10px] text-fg-muted">{t("instances.importCodeSub")}</span>
+								<span class="block truncate text-sm font-medium text-fg">{uiText("ui.f58b85570398c0cc")}</span>
+								<span class="block truncate text-xs text-fg-muted">{t("instances.importCodeSub")}</span>
 							</span>
 						</button>
 
@@ -1002,35 +990,47 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								showImportMenu = false;
 								showUniversalImport = true;
 							}}
-							class="flex cursor-pointer items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left transition-colors duration-150 hover:bg-fg/[0.07]"
+							class="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors duration-150 hover:bg-fg/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 						>
-							<span class="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] border border-fg/10 bg-fg/[0.06] text-fg-muted">
-								<FolderTree class="h-3.5 w-3.5" />
+							<span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-bg-subtle text-fg-muted">
+								<FolderTree class="h-[18px] w-[18px]" />
 							</span>
 							<span class="min-w-0">
-								<span class="block text-xs font-semibold text-fg">{uiText("ui.4bd2faff3cc4d942")}</span>
-								<span class="block truncate text-[10px] text-fg-muted">{t("instances.importUniversalSub")}</span>
+								<span class="block truncate text-sm font-medium text-fg">{uiText("ui.4bd2faff3cc4d942")}</span>
+								<span class="block truncate text-xs text-fg-muted">{t("instances.importUniversalSub")}</span>
 							</span>
 						</button>
 					</div>
 				{/if}
 			</div>
 
-			<button
-				type="button"
+			<Button
+				variant="brandOutline"
+				size="lg"
+				data-solid-surface
+				onclick={() => (showUpdateAll = true)}
+			>
+				<RefreshCw class="h-5 w-5" />
+				<span>{t("updateAll.entry")}</span>
+			</Button>
+
+			<Button
+				variant="primary"
+				size="lg"
 				data-solid-cta
 				onclick={() => {
 					showCreate = !showCreate;
 					lastError = null;
 					if (showCreate) ensureModalData();
 				}}
-				class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] bg-brand-500 px-3.5 text-xs font-bold text-brand-foreground shadow-[0_6px_20px_rgb(var(--brand-500)/0.28)] transition-[background-color,transform] duration-150 hover:-translate-y-0.5 hover:bg-brand-400 active:scale-[0.98]"
 			>
-				<Plus class="h-4 w-4 stroke-[2.5]" />
+				<Plus class="h-5 w-5" />
 				<span>{uiText("instances.newInstance")}</span>
-			</button>
+			</Button>
 		</div>
 	</header>
+
+	<UpdateAllPanel open={showUpdateAll} onClose={() => (showUpdateAll = false)} />
 
 	<InstanceFilters
 		bind:searchQuery
@@ -1041,21 +1041,21 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		bind:searchInput
 	/>
 
-	<div class="space-y-5">
+	<div class="space-y-6">
 		{#if showImport}
-			<div data-solid-surface class="rounded-[14px] border border-fg/[0.08] bg-bg-elevated p-4 shadow-[0_8px_24px_rgb(0_0_0/0.28)]">
+			<div data-solid-surface class="rounded-lg border border-border bg-bg-elevated p-4">
 				<div class="flex flex-col gap-3">
-					<p class="text-xs font-semibold text-fg">{t("instances.importModpackDesc")}</p>
-					<p class="truncate font-mono text-[11px] text-fg-subtle">{importFile}</p>
+					<p class="text-[13px] font-semibold text-fg">{t("instances.importModpackDesc")}</p>
+					<p class="truncate font-mono text-xs text-fg-subtle">{importFile}</p>
 					{#if importing && importProgress}
 						<div class="flex flex-col gap-2">
 							<div class="flex items-center justify-between text-xs text-fg-muted">
 								<span>{importProgress.status}</span>
 								{#if importProgress.total}<span>{importProgress.current ?? 0}/{importProgress.total}</span>{/if}
 							</div>
-							<div class="h-2 w-full overflow-hidden rounded-full bg-bg">
+							<div class="h-1.5 w-full overflow-hidden rounded-full bg-bg-subtle">
 								<div
-									class="h-full rounded-full bg-brand-500 transition-all duration-300"
+									class="h-full rounded-full bg-brand-500 transition-[width] duration-150"
 									style="width: {importProgress.percent ?? 0}%;"
 								></div>
 							</div>
@@ -1071,7 +1071,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							</div>
 							<div class="w-36">
 								<label for="import-loader" class="mb-1 block text-xs text-fg-subtle">{t("instances.loader")}</label>
-								<select id="import-loader" class="h-9 w-full rounded-[10px] border border-fg/10 bg-bg px-2.5 text-xs text-fg outline-none focus:border-brand-500/70" bind:value={importLoader}>
+								<select id="import-loader" class="h-9 w-full rounded-md border border-border bg-bg-subtle px-2.5 text-[13px] text-fg outline-none transition-colors duration-150 focus:border-brand-500/70" bind:value={importLoader}>
 									<option value="fabric">Fabric</option>
 									<option value="forge">Forge</option>
 									<option value="neoforge">NeoForge</option>
@@ -1080,7 +1080,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							</div>
 						</div>
 						<div class="flex gap-2">
-							<Button variant="solid" onclick={importModpack} loading={importing}>
+							<Button variant="primary" onclick={importModpack} loading={importing}>
 								<Import class="h-4 w-4" /> {t("instances.importModpack")}
 							</Button>
 							<Button variant="secondary" onclick={() => { showImport = false; importFile = null; }}>
@@ -1093,19 +1093,19 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		{/if}
 
 		{#if showImportMrpack}
-			<div data-solid-surface class="rounded-[14px] border border-fg/[0.08] bg-bg-elevated p-4 shadow-[0_8px_24px_rgb(0_0_0/0.28)]">
+			<div data-solid-surface class="rounded-lg border border-border bg-bg-elevated p-4">
 				<div class="flex flex-col gap-3">
-					<p class="text-xs font-semibold text-fg">{t("instances.importMrpackDesc")}</p>
-					<p class="truncate font-mono text-[11px] text-fg-subtle">{importMrpackFile}</p>
+					<p class="text-[13px] font-semibold text-fg">{t("instances.importMrpackDesc")}</p>
+					<p class="truncate font-mono text-xs text-fg-subtle">{importMrpackFile}</p>
 					{#if importingMrpack && importProgress}
 						<div class="flex flex-col gap-2">
 							<div class="flex items-center justify-between text-xs text-fg-muted">
 								<span>{importProgress.status ?? uiText("ui.31e6fe00c185a198")}</span>
 								<span>{importProgress.percent ?? 0}%</span>
 							</div>
-							<div class="h-2 w-full overflow-hidden rounded-full bg-bg">
+							<div class="h-1.5 w-full overflow-hidden rounded-full bg-bg-subtle">
 								<div
-									class="h-full rounded-full bg-brand-500 transition-all duration-300"
+									class="h-full rounded-full bg-brand-500 transition-[width] duration-150"
 									style="width: {importProgress.percent ?? 0}%;"
 								></div>
 							</div>
@@ -1121,7 +1121,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							</div>
 						</div>
 						<div class="flex gap-2">
-							<Button variant="solid" onclick={importMrpack} loading={importingMrpack}>
+							<Button variant="primary" onclick={importMrpack} loading={importingMrpack}>
 								<Import class="h-4 w-4" /> {t("instances.importMrpack")}
 							</Button>
 							<Button variant="secondary" onclick={() => { showImportMrpack = false; importMrpackFile = null; }}>
@@ -1179,48 +1179,39 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	/>
 
 	{#if showImportCode}
-		<div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-bg-overlay/80" transition:fade={{ easing: quintOut, duration: 220 }}>
-			<div class="w-full max-w-md bg-bg-elevated border border-brand-500/30 rounded-3xl p-6 shadow-2xl">
-				<div class="flex items-center justify-between mb-4">
+		<div class="fixed inset-0 z-50 flex items-center justify-center bg-bg-overlay/80 p-4" transition:fade={{ easing: quintOut, duration: 220 }}>
+			<div class="w-full max-w-md rounded-lg border border-border bg-bg-elevated p-5 shadow-elevated">
+				<div class="mb-4 flex items-center justify-between">
 					<div class="flex items-center gap-2">
-						<Sparkles class="w-5 h-5 text-brand-500" />
-						<h3 class="text-sm font-black text-fg">{uiText("ui.0032f36998624ab3")}</h3>
+						<Sparkles class="h-4 w-4 text-fg-muted" />
+						<h3 class="text-[13px] font-semibold text-fg">{uiText("ui.0032f36998624ab3")}</h3>
 					</div>
-					<button type="button" class={launcherButton({ variant: "ghost", size: "icon", class: "" })} onclick={() => showImportCode = false}>
+					<button type="button" class={launcherButton({ variant: "ghost", size: "icon", class: "" })} aria-label={t("common.close")} onclick={() => showImportCode = false}>
 						<X class="w-4 h-4" />
 					</button>
 				</div>
 
-				<p class="text-xs text-fg/60 mb-4 leading-relaxed">
-					{uiText("ui.b7932d55d1d821ed")} <span class="font-mono text-brand-400">{uiText("ui.3b76dd3f39108941")}</span>{uiText("ui.99905187d486e33d")}
+				<p class="mb-4 text-xs leading-relaxed text-fg-muted">
+					{uiText("ui.b7932d55d1d821ed")} <span class="font-mono text-fg">{uiText("ui.3b76dd3f39108941")}</span>{uiText("ui.99905187d486e33d")}
 				</p>
 
 				<div class="mb-5">
-					<input 
-						type="text" 
-						bind:value={shareCodeInput} 
-						placeholder={uiText("ui.3b76dd3f39108941")} 
-						class="w-full bg-bg-elevated border border-fg/[0.06] focus:border-emerald-500/50 rounded-2xl px-4 py-3 text-sm text-fg font-mono uppercase tracking-widest outline-none transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-300"
+					<input
+						type="text"
+						bind:value={shareCodeInput}
+						placeholder={uiText("ui.3b76dd3f39108941")}
+						class="w-full rounded-md border border-border bg-bg-subtle px-3 py-2.5 font-mono text-sm uppercase tracking-widest text-fg outline-none transition-colors duration-150 placeholder:text-fg-subtle focus:border-brand-500/70"
 					/>
 				</div>
 
-				<div class="flex items-center justify-end gap-3">
-					<button 
-						type="button" 
-						class={launcherButton({ variant: "secondary", size: "sm", class: "" })}
-						onclick={() => showImportCode = false}
-					>
+				<div class="flex items-center justify-end gap-2">
+					<Button variant="secondary" size="sm" onclick={() => showImportCode = false}>
 						{uiText("common.cancel")}
-					</button>
-					<button 
-						type="button" 
-						class={launcherButton({ variant: "secondary", size: "sm", class: "from-emerald-500 via-teal-500 to-emerald-600 flex items-center gap-2 disabled:opacity-50" })}
-						disabled={isImportingCode}
-						onclick={handleImportShareCode}
-					>
-						<Sparkles class="w-3.5 h-3.5 fill-current" />
+					</Button>
+					<Button variant="primary" size="sm" disabled={isImportingCode} onclick={handleImportShareCode}>
+						<Sparkles class="h-3.5 w-3.5" />
 						{isImportingCode ? uiText("ui.eeb8c8bbcaab66e1") : uiText("settings.import")}
-					</button>
+					</Button>
 				</div>
 			</div>
 		</div>
@@ -1235,87 +1226,87 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			<Card class="max-h-[85vh] w-full max-w-md overflow-y-auto">
 				<div class="mb-4 flex items-center justify-between">
 					<div class="flex items-center gap-2">
-						<HeartPulse class="h-5 w-5" style="color: rgb(var(--fg-muted));" />
-						<h2 class="text-lg font-medium">{t("health.title")}</h2>
+						<HeartPulse class="h-4 w-4 text-fg-muted" />
+						<h2 class="text-[13px] font-semibold text-fg">{t("health.title")}</h2>
 					</div>
-					<button class={launcherButton({ variant: "ghost", size: "icon", class: "grid place-items-center" })} style="color: rgb(var(--fg-subtle));" onclick={closeHealthCheck} aria-label={t("common.close")}>
+					<button class={launcherButton({ variant: "ghost", size: "icon", class: "grid place-items-center" })} onclick={closeHealthCheck} aria-label={t("common.close")}>
 						<X class="h-4 w-4" />
 					</button>
 				</div>
 				{#if healthChecking}
-					<div class="flex items-center justify-center py-8">
-						<div class="h-6 w-6 animate-spin rounded-full border-2 border-t-transparent" style="border-color: rgb(var(--brand-500)); border-top-color: transparent;"></div>
-						<span class="ml-2 text-sm" style="color: rgb(var(--fg-muted));">{t("health.checking")}</span>
+					<div class="flex items-center justify-center gap-2 py-8">
+						<div class="h-4 w-4 animate-spin rounded-full border-2 border-border border-t-brand-500"></div>
+						<span class="text-xs text-fg-muted">{t("health.checking")}</span>
 					</div>
 				{:else if healthResult}
 					<div class="flex flex-col gap-3">
-						<section class="rounded-lg px-3 py-3" style="border: 1px solid rgb(var(--{healthResult.offline.ready ? 'success' : 'warning'}) / 0.3); background: rgb(var(--{healthResult.offline.ready ? 'success' : 'warning'}) / 0.08);">
+						<section class="rounded-md border px-3 py-3 {healthResult.offline.ready ? 'border-success/30 bg-success/[0.08]' : 'border-warning/30 bg-warning/[0.08]'}">
 							<div class="flex items-center gap-2">
-								{#if healthResult.offline.ready}<Check class="h-4 w-4" style="color: rgb(var(--success));" />{:else}<HeartPulse class="h-4 w-4" style="color: rgb(var(--warning));" />{/if}
-								<p class="text-sm font-semibold">{t(healthResult.offline.ready ? "health.offlineReady" : "health.offlineIncomplete")}</p>
+								{#if healthResult.offline.ready}<Check class="h-4 w-4 text-success" />{:else}<HeartPulse class="h-4 w-4 text-warning" />{/if}
+								<p class="text-[13px] font-semibold text-fg">{t(healthResult.offline.ready ? "health.offlineReady" : "health.offlineIncomplete")}</p>
 							</div>
-							<p class="mt-1 text-xs" style="color: rgb(var(--fg-muted));">{t("health.offlineDescription")}</p>
+							<p class="mt-1 text-xs text-fg-muted">{t("health.offlineDescription")}</p>
 						</section>
-						<div class="flex flex-col gap-2">
-							<div class="flex items-center gap-2 rounded-lg px-3 py-2" style="border: 1px solid rgb(var(--border)); background: rgb(var(--bg));">
-								{#if healthResult.offline.versionMetadata}<Check class="h-4 w-4" style="color: rgb(var(--success));" />{:else}<HeartPulse class="h-4 w-4" style="color: rgb(var(--warning));" />{/if}
-								<span class="text-sm">{t("health.versionMetadata")}</span>
-								<span class="ml-auto text-xs" style="color: rgb(var(--fg-muted));">{healthResult.offline.versionMetadata ? t("health.cached") : t("health.missing")}</span>
+						<div class="flex flex-col gap-1.5">
+							<div class="flex items-center gap-2 rounded-md border border-border bg-bg-subtle px-3 py-2">
+								{#if healthResult.offline.versionMetadata}<Check class="h-4 w-4 text-success" />{:else}<HeartPulse class="h-4 w-4 text-warning" />{/if}
+								<span class="text-xs text-fg">{t("health.versionMetadata")}</span>
+								<span class="ml-auto text-xs text-fg-muted">{healthResult.offline.versionMetadata ? t("health.cached") : t("health.missing")}</span>
 							</div>
-							<div class="flex items-center gap-2 rounded-lg px-3 py-2" style="border: 1px solid rgb(var(--border)); background: rgb(var(--bg));">
-								{#if healthResult.offline.clientJar}<Check class="h-4 w-4" style="color: rgb(var(--success));" />{:else}<HeartPulse class="h-4 w-4" style="color: rgb(var(--warning));" />{/if}
-								<span class="text-sm">{t("health.clientJar")}</span>
-								<span class="ml-auto text-xs" style="color: rgb(var(--fg-muted));">{healthResult.offline.clientJar ? t("health.cached") : t("health.missing")}</span>
+							<div class="flex items-center gap-2 rounded-md border border-border bg-bg-subtle px-3 py-2">
+								{#if healthResult.offline.clientJar}<Check class="h-4 w-4 text-success" />{:else}<HeartPulse class="h-4 w-4 text-warning" />{/if}
+								<span class="text-xs text-fg">{t("health.clientJar")}</span>
+								<span class="ml-auto text-xs text-fg-muted">{healthResult.offline.clientJar ? t("health.cached") : t("health.missing")}</span>
 							</div>
-							<div class="flex items-center gap-2 rounded-lg px-3 py-2" style="border: 1px solid rgb(var(--border)); background: rgb(var(--bg));">
-								{#if healthResult.offline.librariesCached === healthResult.offline.librariesTotal && healthResult.offline.librariesTotal > 0}<Check class="h-4 w-4" style="color: rgb(var(--success));" />{:else}<HeartPulse class="h-4 w-4" style="color: rgb(var(--warning));" />{/if}
-								<span class="text-sm">{t("health.libraries")}</span>
-								<span class="ml-auto text-xs" style="color: rgb(var(--fg-muted));">{healthResult.offline.librariesCached}/{healthResult.offline.librariesTotal}</span>
+							<div class="flex items-center gap-2 rounded-md border border-border bg-bg-subtle px-3 py-2">
+								{#if healthResult.offline.librariesCached === healthResult.offline.librariesTotal && healthResult.offline.librariesTotal > 0}<Check class="h-4 w-4 text-success" />{:else}<HeartPulse class="h-4 w-4 text-warning" />{/if}
+								<span class="text-xs text-fg">{t("health.libraries")}</span>
+								<span class="ml-auto text-xs text-fg-muted">{healthResult.offline.librariesCached}/{healthResult.offline.librariesTotal}</span>
 							</div>
-							<div class="flex items-center gap-2 rounded-lg px-3 py-2" style="border: 1px solid rgb(var(--border)); background: rgb(var(--bg));">
-								{#if healthResult.offline.assetIndex && healthResult.offline.assetsCached === healthResult.offline.assetsTotal}<Check class="h-4 w-4" style="color: rgb(var(--success));" />{:else}<HeartPulse class="h-4 w-4" style="color: rgb(var(--warning));" />{/if}
-								<span class="text-sm">{t("health.assets")}</span>
-								<span class="ml-auto text-xs" style="color: rgb(var(--fg-muted));">{healthResult.offline.assetsCached}/{healthResult.offline.assetsTotal}</span>
+							<div class="flex items-center gap-2 rounded-md border border-border bg-bg-subtle px-3 py-2">
+								{#if healthResult.offline.assetIndex && healthResult.offline.assetsCached === healthResult.offline.assetsTotal}<Check class="h-4 w-4 text-success" />{:else}<HeartPulse class="h-4 w-4 text-warning" />{/if}
+								<span class="text-xs text-fg">{t("health.assets")}</span>
+								<span class="ml-auto text-xs text-fg-muted">{healthResult.offline.assetsCached}/{healthResult.offline.assetsTotal}</span>
 							</div>
-							<div class="flex items-center gap-2 rounded-lg px-3 py-2" style="border: 1px solid rgb(var(--border)); background: rgb(var(--bg));">
-								{#if healthResult.offline.java}<Check class="h-4 w-4" style="color: rgb(var(--success));" />{:else}<HeartPulse class="h-4 w-4" style="color: rgb(var(--warning));" />{/if}
-								<span class="text-sm">{t("health.javaRuntime")}</span>
-								<span class="ml-auto text-xs" style="color: rgb(var(--fg-muted));">{healthResult.offline.java ? t("health.cached") : t("health.missing")}</span>
+							<div class="flex items-center gap-2 rounded-md border border-border bg-bg-subtle px-3 py-2">
+								{#if healthResult.offline.java}<Check class="h-4 w-4 text-success" />{:else}<HeartPulse class="h-4 w-4 text-warning" />{/if}
+								<span class="text-xs text-fg">{t("health.javaRuntime")}</span>
+								<span class="ml-auto text-xs text-fg-muted">{healthResult.offline.java ? t("health.cached") : t("health.missing")}</span>
 							</div>
-							<div class="flex items-center gap-2 rounded-lg px-3 py-2" style="border: 1px solid rgb(var(--border)); background: rgb(var(--bg));">
-								{#if healthResult.offline.loaderProfile && healthResult.offline.loaderLibrariesCached === healthResult.offline.loaderLibrariesTotal}<Check class="h-4 w-4" style="color: rgb(var(--success));" />{:else}<HeartPulse class="h-4 w-4" style="color: rgb(var(--warning));" />{/if}
-								<span class="text-sm">{t("health.loaderFiles")}</span>
-								<span class="ml-auto text-xs" style="color: rgb(var(--fg-muted));">{healthResult.offline.loaderLibrariesCached}/{healthResult.offline.loaderLibrariesTotal}</span>
+							<div class="flex items-center gap-2 rounded-md border border-border bg-bg-subtle px-3 py-2">
+								{#if healthResult.offline.loaderProfile && healthResult.offline.loaderLibrariesCached === healthResult.offline.loaderLibrariesTotal}<Check class="h-4 w-4 text-success" />{:else}<HeartPulse class="h-4 w-4 text-warning" />{/if}
+								<span class="text-xs text-fg">{t("health.loaderFiles")}</span>
+								<span class="ml-auto text-xs text-fg-muted">{healthResult.offline.loaderLibrariesCached}/{healthResult.offline.loaderLibrariesTotal}</span>
 							</div>
 						</div>
-						<div class="flex items-center gap-2 rounded-lg px-3 py-2" style="border: 1px solid rgb(var(--border)); background: rgb(var(--bg));">
-							{#if healthResult.clientJar}<Check class="h-4 w-4" style="color: rgb(var(--success));" />{:else}<HeartPulse class="h-4 w-4" style="color: rgb(var(--danger));" />{/if}
-							<span class="text-sm">{t("health.clientJar")}</span>
-							<span class="ml-auto text-xs" style="color: {healthResult.clientJar ? 'rgb(var(--success))' : 'rgb(var(--danger))'};">
+						<div class="flex items-center gap-2 rounded-md border border-border bg-bg-subtle px-3 py-2">
+							{#if healthResult.clientJar}<Check class="h-4 w-4 text-success" />{:else}<HeartPulse class="h-4 w-4 text-danger" />{/if}
+							<span class="text-xs text-fg">{t("health.clientJar")}</span>
+							<span class="ml-auto text-xs {healthResult.clientJar ? 'text-success' : 'text-danger'}">
 								{healthResult.clientJar ? t("health.present") : t("health.missing")}
 							</span>
 						</div>
-						<div class="flex items-center gap-2 rounded-lg px-3 py-2" style="border: 1px solid rgb(var(--border)); background: rgb(var(--bg));">
-							{#if healthResult.natives}<Check class="h-4 w-4" style="color: rgb(var(--success));" />{:else}<HeartPulse class="h-4 w-4" style="color: rgb(var(--warning));" />{/if}
-							<span class="text-sm">{t("health.natives")}</span>
-							<span class="ml-auto text-xs" style="color: {healthResult.natives ? 'rgb(var(--success))' : 'rgb(var(--warning))'};">
+						<div class="flex items-center gap-2 rounded-md border border-border bg-bg-subtle px-3 py-2">
+							{#if healthResult.natives}<Check class="h-4 w-4 text-success" />{:else}<HeartPulse class="h-4 w-4 text-warning" />{/if}
+							<span class="text-xs text-fg">{t("health.natives")}</span>
+							<span class="ml-auto text-xs {healthResult.natives ? 'text-success' : 'text-warning'}">
 								{healthResult.natives ? t("health.present") : t("health.missing")}
 							</span>
 						</div>
-						<div class="flex items-center gap-2 rounded-lg px-3 py-2" style="border: 1px solid rgb(var(--border)); background: rgb(var(--bg));">
-							{#if healthResult.modsOk}<Check class="h-4 w-4" style="color: rgb(var(--success));" />{:else}<HeartPulse class="h-4 w-4" style="color: rgb(var(--warning));" />{/if}
-							<span class="text-sm">{t("health.mods")}</span>
-							<span class="ml-auto text-xs" style="color: {healthResult.modsOk ? 'rgb(var(--success))' : 'rgb(var(--warning))'};">
+						<div class="flex items-center gap-2 rounded-md border border-border bg-bg-subtle px-3 py-2">
+							{#if healthResult.modsOk}<Check class="h-4 w-4 text-success" />{:else}<HeartPulse class="h-4 w-4 text-warning" />{/if}
+							<span class="text-xs text-fg">{t("health.mods")}</span>
+							<span class="ml-auto text-xs {healthResult.modsOk ? 'text-success' : 'text-warning'}">
 								{healthResult.modsOk ? t("health.present") : t("health.missing")}
 							</span>
 						</div>
 						{#if healthResult.issues.length > 0}
-							<div class="rounded-lg px-3 py-2" style="border: 1px solid rgb(var(--danger) / 0.3); background: rgb(var(--danger) / 0.1);">
-								<p class="text-xs font-medium" style="color: rgb(var(--danger));">{t("health.issuesFound")}</p>
-								{#each healthResult.issues as issue}<p class="mt-1 text-xs" style="color: rgb(var(--danger));">- {issue}</p>{/each}
+							<div class="rounded-md border border-danger/30 bg-danger/[0.08] px-3 py-2">
+								<p class="text-xs font-medium text-danger">{t("health.issuesFound")}</p>
+								{#each healthResult.issues as issue}<p class="mt-1 text-xs text-danger">- {issue}</p>{/each}
 							</div>
 						{:else}
-							<div class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm" style="border: 1px solid rgb(var(--success) / 0.3); background: rgb(var(--success) / 0.1); color: rgb(var(--success));">
+							<div class="flex items-center gap-2 rounded-md border border-success/30 bg-success/[0.08] px-3 py-2 text-xs text-success">
 								<Check class="h-4 w-4" /> {t("health.healthy")}
 							</div>
 						{/if}
@@ -1334,17 +1325,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			<Card class="flex max-h-[80vh] w-full max-w-lg flex-col">
 				<div class="mb-4 flex items-center justify-between">
 					<div class="flex items-center gap-2">
-						<FolderTree class="h-5 w-5" style="color: rgb(var(--fg-muted));" />
-						<h2 class="text-lg font-medium">{t("files.title")}</h2>
+						<FolderTree class="h-4 w-4 text-fg-muted" />
+						<h2 class="text-[13px] font-semibold text-fg">{t("files.title")}</h2>
 					</div>
-					<button class={launcherButton({ variant: "ghost", size: "icon", class: "grid place-items-center" })} style="color: rgb(var(--fg-subtle));" onclick={closeFileBrowser} aria-label={t("common.close")}>
+					<button class={launcherButton({ variant: "ghost", size: "icon", class: "grid place-items-center" })} onclick={closeFileBrowser} aria-label={t("common.close")}>
 						<X class="h-4 w-4" />
 					</button>
 				</div>
 				{#if fileTreePath}
 					<button
 						class={launcherButton({ variant: "ghost", size: "sm", class: "mb-2 text-left" })}
-						style="color: rgb(var(--brand-500));"
 						onclick={() => {
 							const parts = fileTreePath!.replace(/\\/g, "/").split("/").filter(Boolean);
 							parts.pop();
@@ -1359,8 +1349,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						<div class="space-y-2">{#each Array(6) as _}<Skeleton variant="text" />{/each}</div>
 					{:else if fileTree.length === 0}
 						<div class="flex flex-col items-center gap-2 py-8 text-center">
-							<FolderTree class="h-8 w-8" style="color: rgb(var(--fg-subtle));" />
-							<p class="text-sm" style="color: rgb(var(--fg-muted));">{t("files.empty")}</p>
+							<FolderTree class="h-8 w-8 text-fg-subtle" />
+							<p class="text-xs text-fg-muted">{t("files.empty")}</p>
 						</div>
 					{:else}
 						<div class="flex flex-col gap-0.5">
@@ -1368,10 +1358,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								<button class={launcherButton({ variant: "ghost", size: "sm", class: "flex items-center gap-2 text-left" })}
 									onclick={() => { if (entry.isDir) { navigateFileTree(fileTreePath ? `${fileTreePath}/${entry.name}` : entry.name); } }}
 								>
-									{#if entry.isDir}<FolderOpen class="h-4 w-4 shrink-0" style="color: rgb(var(--brand-500));" />{:else}<span class="h-4 w-4 shrink-0"></span>{/if}
+									{#if entry.isDir}<FolderOpen class="h-4 w-4 shrink-0 text-fg-muted" />{:else}<span class="h-4 w-4 shrink-0"></span>{/if}
 									<span class="truncate">{entry.name}</span>
 									{#if !entry.isDir}
-										<span class="ml-auto text-xs" style="color: rgb(var(--fg-subtle));">
+										<span class="ml-auto text-xs text-fg-subtle">
 											{entry.size < 1024 ? `${entry.size} B` : entry.size < 1024 * 1024 ? `${(entry.size / 1024).toFixed(1)} KB` : `${(entry.size / (1024 * 1024)).toFixed(1)} MB`}
 										</span>
 									{/if}
@@ -1393,10 +1383,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			<Card class="flex max-h-[80vh] w-full max-w-2xl flex-col">
 				<div class="mb-4 flex items-center justify-between">
 					<div class="flex items-center gap-2">
-						<Image class="h-5 w-5" style="color: rgb(var(--fg-muted));" />
-						<h2 class="text-lg font-medium">{t("screenshots.title")}</h2>
+						<Image class="h-4 w-4 text-fg-muted" />
+						<h2 class="text-[13px] font-semibold text-fg">{t("screenshots.title")}</h2>
 					</div>
-					<button class={launcherButton({ variant: "ghost", size: "icon", class: "grid place-items-center" })} style="color: rgb(var(--fg-subtle));" onclick={closeScreenshots} aria-label={t("common.close")}>
+					<button class={launcherButton({ variant: "ghost", size: "icon", class: "grid place-items-center" })} onclick={closeScreenshots} aria-label={t("common.close")}>
 						<X class="h-4 w-4" />
 					</button>
 				</div>
@@ -1405,20 +1395,20 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						<div class="space-y-2">{#each Array(6) as _}<Skeleton variant="text" />{/each}</div>
 					{:else if screenshots.length === 0}
 						<div class="flex flex-col items-center gap-2 py-8 text-center">
-							<Image class="h-8 w-8" style="color: rgb(var(--fg-subtle));" />
-							<p class="text-sm" style="color: rgb(var(--fg-muted));">{t("screenshots.noScreenshots")}</p>
+							<Image class="h-8 w-8 text-fg-subtle" />
+							<p class="text-xs text-fg-muted">{t("screenshots.noScreenshots")}</p>
 						</div>
 					{:else}
 						<div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
 							{#each screenshots as shot (shot.path)}
-								<div class="overflow-hidden rounded-xl border border-fg/[0.12] bg-bg-overlay/40 shadow-sm group">
-									<div class="aspect-video overflow-hidden flex items-center justify-center bg-bg-overlay/60">
-										<img decoding="async" src={shot.thumbPath ? convertFileSrc(shot.thumbPath) : convertFileSrc(shot.path)} alt={shot.name} class="w-full h-full object-cover group-hover:scale-105 transition-transform" loading="lazy" />
+								<div class="group overflow-hidden rounded-md border border-border bg-bg-subtle">
+									<div class="flex aspect-video items-center justify-center overflow-hidden bg-bg">
+										<img decoding="async" src={shot.thumbPath ? convertFileSrc(shot.thumbPath) : convertFileSrc(shot.path)} alt={shot.name} class="h-full w-full object-cover" loading="lazy" />
 									</div>
-									<div class="px-2.5 py-1.5 flex items-center justify-between">
+									<div class="flex items-center justify-between px-2.5 py-1.5">
 										<div class="min-w-0 flex-1">
-											<p class="truncate text-[11px] font-bold text-fg/90">{shot.name}</p>
-											<p class="text-[10px] text-fg/35">{new Date(shot.modified).toLocaleDateString()}</p>
+											<p class="truncate text-[11px] font-medium text-fg">{shot.name}</p>
+											<p class="text-[10px] text-fg-subtle">{new Date(shot.modified).toLocaleDateString()}</p>
 										</div>
 									</div>
 								</div>
@@ -1439,19 +1429,19 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			<Card class="w-full max-w-md">
 				<div class="mb-4 flex items-center justify-between">
 					<div class="flex items-center gap-2">
-						<StickyNote class="h-5 w-5" style="color: rgb(var(--fg-muted));" />
-						<h2 class="text-lg font-medium">{t("instances.notes")}</h2>
+						<StickyNote class="h-4 w-4 text-fg-muted" />
+						<h2 class="text-[13px] font-semibold text-fg">{t("instances.notes")}</h2>
 					</div>
-					<button class={launcherButton({ variant: "ghost", size: "icon", class: "grid place-items-center" })} style="color: rgb(var(--fg-subtle));" onclick={closeNotes} aria-label={t("common.close")}>
+					<button class={launcherButton({ variant: "ghost", size: "icon", class: "grid place-items-center" })} onclick={closeNotes} aria-label={t("common.close")}>
 						<X class="h-4 w-4" />
 					</button>
 				</div>
-				<textarea class="min-h-[200px] w-full resize-y rounded-md p-3 text-sm outline-none" style="border: 1px solid rgb(var(--border)); background: rgb(var(--bg)); color: rgb(var(--fg));"
+				<textarea class="min-h-[200px] w-full resize-y rounded-md border border-border bg-bg-subtle p-3 text-xs text-fg outline-none transition-colors duration-150 placeholder:text-fg-subtle focus:border-brand-500/70"
 					placeholder={t("instances.notesPlaceholder")} aria-label={t("instances.notes")} bind:value={notesText}
 				></textarea>
 				<div class="mt-3 flex justify-end gap-2">
 					<Button variant="secondary" onclick={closeNotes}>{t("common.cancel")}</Button>
-					<Button variant="solid" onclick={saveNotes}>{t("common.save")}</Button>
+					<Button variant="primary" onclick={saveNotes}>{t("common.save")}</Button>
 				</div>
 			</Card>
 		</div>
@@ -1461,9 +1451,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		{#if editingInstance}
 			<div class="flex flex-col gap-4 text-xs select-none">
 				<div class="space-y-1.5">
-					<label for="edit-instance-name" class="block text-xs font-bold text-fg/70 uppercase tracking-widest">{t("instances.name")}</label>
+					<label for="edit-instance-name" class="block text-xs font-semibold uppercase tracking-wide text-fg-subtle">{t("instances.name")}</label>
 					<div class="flex items-center gap-3">
-						<div class="h-11 w-11 overflow-hidden rounded-[12px] bg-bg-elevated border border-fg/[0.12] flex items-center justify-center shrink-0">
+						<div class="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-bg-subtle">
 							<img loading="eager" decoding="async" src={getIconSrc(editIcon)} alt={uiText("ui.665ba1908fbc76bf")} class={editIcon === "grass_block" || editIcon === "logo" ? "h-full w-full p-1.5 object-contain" : "h-full w-full object-cover"} />
 						</div>
 						<Input id="edit-instance-name" bind:value={editName} placeholder={t("instances.namePlaceholder")} />
@@ -1471,10 +1461,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				</div>
 
 				<div class="space-y-1.5">
-					<span class="block text-xs font-bold text-fg/70 uppercase tracking-widest">{uiText("ui.f15f8f19139853cf")}</span>
-					<div class="flex items-center gap-1.5 bg-bg-elevated p-1.5 rounded-2xl border border-fg/[0.12]">
+					<span class="block text-xs font-semibold uppercase tracking-wide text-fg-subtle">{uiText("ui.f15f8f19139853cf")}</span>
+					<div class="flex items-center gap-1.5 rounded-md border border-border bg-bg-subtle p-1.5">
 						{#each [{ id: "grass_block", label: uiText("ui.40d7347a8c8fa495"), src: "/grass_block.png" }, { id: "modpack_fo", label: uiText("ui.e6e64f0d1eeaced1"), src: "/modpack_fo_icon.png" }, { id: "modpack_better_mc", label: uiText("ui.aaa7a30b891a76cc"), src: "/modpack_bmc_icon.webp" }, { id: "modpack_cobblemon", label: uiText("ui.7f1c6e0fb0701436"), src: "/modpack_cobblemon_icon.png" }, { id: "logo", label: uiText("ui.d707dc2f1936efd8"), src: "/logo.png" }, { id: "grass_head", label: "Steve", src: "/grass_head.png" }] as ip}
-							<button type="button" class="h-8 w-8 overflow-hidden rounded-[10px] transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer flex items-center justify-center {editIcon === ip.id ? 'bg-brand-500/20 border border-brand-500 scale-105' : 'hover:bg-fg/5 opacity-60 hover:opacity-100'}"
+							<button type="button" class="flex h-8 w-8 cursor-pointer items-center justify-center overflow-hidden rounded-md border transition-colors duration-150 {editIcon === ip.id ? 'border-brand-500 bg-bg-elevated' : 'border-transparent opacity-70 hover:bg-fg/[0.06] hover:opacity-100'}"
 								onclick={() => editIcon = ip.id} title={ip.label}
 							>
 								<img loading="eager" decoding="async" src={ip.src} alt={ip.label} class={ip.id === "grass_block" || ip.id === "logo" || ip.id === "grass_head" ? "h-6 w-6 object-contain" : "h-full w-full object-cover"} />
@@ -1484,39 +1474,39 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				</div>
 
 				<div class="space-y-1.5">
-					<span class="block text-xs font-bold text-fg/70 uppercase tracking-widest">{t("instances.version")}</span>
+					<span class="block text-xs font-semibold uppercase tracking-wide text-fg-subtle">{t("instances.version")}</span>
 					<FilterableVersionSelect versions={availableVersions} bind:value={editVersion} loading={versionsLoading} />
 				</div>
 
-				<div class="bg-bg-elevated border border-emerald-500/20 rounded-2xl p-3.5 space-y-2">
+				<div class="space-y-2 rounded-md border border-border bg-bg-subtle p-3.5">
 					<div class="flex items-center justify-between text-xs">
 						<div class="flex items-center gap-2.5">
-							<div class="w-7 h-7 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+							<div class="flex h-7 w-7 items-center justify-center rounded-md border border-border bg-bg-elevated text-fg-muted">
 								<Cpu class="w-3.5 h-3.5" />
 							</div>
 							<div>
-								<span class="font-bold text-fg block">{uiText("ui.2583ad9ceffb7cc1")}</span>
-								<span class="text-[10px] text-fg/35 block">{uiText("ui.1a2bd1d28cb68c00")} {Math.round(systemRamMb / 1024)} {uiText("ui.1fdb78b55e9d4eb5")}</span>
+								<span class="block font-semibold text-fg">{uiText("ui.2583ad9ceffb7cc1")}</span>
+								<span class="block text-[10px] text-fg-subtle">{uiText("ui.1a2bd1d28cb68c00")} {Math.round(systemRamMb / 1024)} {uiText("ui.1fdb78b55e9d4eb5")}</span>
 							</div>
 						</div>
-						<span class="text-[10px] font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">{uiText("ui.dde4960e8bbb2c8b")}</span>
+						<span class="rounded-full border border-border bg-bg-elevated px-2 py-0.5 font-mono text-[10px] font-medium text-fg-muted">{uiText("ui.dde4960e8bbb2c8b")}</span>
 					</div>
-					<p class="text-[10px] text-fg/35 leading-relaxed">
+					<p class="text-[10px] leading-relaxed text-fg-subtle">
 						{uiText("ui.c19e0e6e3c39cf15")}
 					</p>
 				</div>
 
 				<div class="space-y-1.5">
-					<label for="edit-jvm-args" class="block text-xs font-bold text-fg/70 uppercase tracking-widest">{uiText("ui.ee15867ed5aa0c3e")}</label>
+					<label for="edit-jvm-args" class="block text-xs font-semibold uppercase tracking-wide text-fg-subtle">{uiText("ui.ee15867ed5aa0c3e")}</label>
 					<input id="edit-jvm-args" type="text" bind:value={editJvmArgs} placeholder={uiText("ui.5854817f5f7815b4")}
-						class="w-full bg-bg-elevated border border-fg/[0.06] focus:border-emerald-500/50 rounded-xl px-4 py-2.5 text-xs text-fg font-mono outline-none transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-300"
+						class="w-full rounded-md border border-border bg-bg-subtle px-3 py-2.5 font-mono text-xs text-fg outline-none transition-colors duration-150 placeholder:text-fg-subtle focus:border-brand-500/70"
 					/>
-					<p class="text-[10px] text-fg/35">{uiText("ui.cc1ba216a6957757")}</p>
+					<p class="text-[10px] text-fg-subtle">{uiText("ui.cc1ba216a6957757")}</p>
 				</div>
 
-				<div class="flex justify-end gap-2 border-t pt-4" style="border-color: rgb(var(--border));">
+				<div class="flex justify-end gap-2 border-t border-border pt-4">
 					<Button variant="secondary" onclick={() => (editingInstance = null)}>{t("common.cancel")}</Button>
-					<Button variant="solid" onclick={saveEditInstance} loading={editSaving} disabled={!editName.trim() || !editVersion}>
+					<Button variant="primary" onclick={saveEditInstance} loading={editSaving} disabled={!editName.trim() || !editVersion}>
 						<Check class="h-4 w-4" /> {t("instances.saveChanges")}
 					</Button>
 				</div>
@@ -1528,24 +1518,26 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         {#if confirmDeleteInstance}
 			<div class="space-y-4">
 				<div class="flex items-center gap-3">
-					<div class="w-10 h-10 rounded-2xl bg-red-500/15 border border-red-500/30 flex items-center justify-center text-red-400 shrink-0">
-						<Trash2 class="w-5 h-5" />
+					<div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-danger/30 bg-danger/[0.10] text-danger">
+						<Trash2 class="h-4 w-4" />
 					</div>
 					<div>
-						<h3 class="text-sm font-black text-fg">{uiText("instances.deleteConfirmTitle")}</h3>
-						<p class="text-[11px] text-fg/35">{uiText("ui.4d2a771f48f9cbaa")}</p>
+						<h3 class="text-[13px] font-semibold text-fg">{uiText("instances.deleteConfirmTitle")}</h3>
+						<p class="text-xs text-fg-muted">{uiText("ui.4d2a771f48f9cbaa")}</p>
 					</div>
 				</div>
-				<div class="bg-bg-elevated p-3.5 rounded-2xl border border-fg/[0.06] text-xs text-fg/70 space-y-1.5">
+				<div class="space-y-1.5 rounded-md border border-border bg-bg-subtle p-3.5 text-xs text-fg-muted">
 					<p>{uiText("ui.1af399ce0ececeb2")} <strong class="text-fg">"{confirmDeleteInstance.name}"</strong>?</p>
-					<p class="text-[10px] text-fg/35 font-mono break-all">{uiText("ui.cc9f3b6a13a0719a")} {confirmDeleteInstance.gameDir}</p>
-					<p class="text-[11px] text-red-400/90 font-medium">{uiText("ui.fb29cb4d3bcf8336")}</p>
+					<p class="break-all font-mono text-[10px] text-fg-subtle">{uiText("ui.cc9f3b6a13a0719a")} {confirmDeleteInstance.gameDir}</p>
+					<p class="text-[11px] font-medium text-danger">{uiText("ui.fb29cb4d3bcf8336")}</p>
 				</div>
-				<div class="flex justify-end gap-2.5 pt-2">
-					<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "" })}
-						disabled={deleting} onclick={() => (confirmDeleteInstance = null)}
-					>{uiText("common.cancel")}</button>
-					<button type="button" class={launcherButton({ variant: "danger", size: "sm", class: "flex items-center gap-2" })}
+				<div class="flex justify-end gap-2 pt-2">
+					<Button variant="secondary" size="sm" disabled={deleting} onclick={() => (confirmDeleteInstance = null)}>
+						{uiText("common.cancel")}
+					</Button>
+					<Button
+						variant="danger"
+						size="sm"
 						disabled={deleting}
 						onclick={async () => {
 							if (!confirmDeleteInstance) return;
@@ -1560,7 +1552,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						}}
 					>
 						{#if deleting}<LoaderCircle class="w-3.5 h-3.5 animate-spin" />{:else}<Trash2 class="w-3.5 h-3.5" />{/if} {deleting ? "Excluindo arquivos…" : uiText("ui.37045d507711e562")}
-					</button>
+					</Button>
 				</div>
 			</div>
         {/if}
@@ -1569,21 +1561,21 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	<Modal isOpen={showBulkDeleteConfirm} onClose={() => { if (!deleting) showBulkDeleteConfirm = false; }} title={uiText("instances.deleteConfirmTitle")} showClose={!deleting}>
 		<div class="space-y-4">
 			<div class="flex items-center gap-3">
-				<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-danger/30 bg-danger/15 text-danger">
-					<Trash2 class="h-5 w-5" />
+				<div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-danger/30 bg-danger/[0.10] text-danger">
+					<Trash2 class="h-4 w-4" />
 				</div>
 				<div>
-					<h3 class="text-sm font-bold text-fg">Excluir {selectedIds.size} instâncias selecionadas?</h3>
-					<p class="text-[11px] text-fg-muted">Os mundos, mods e arquivos dessas instâncias serão removidos permanentemente.</p>
+					<h3 class="text-[13px] font-semibold text-fg">Excluir {selectedIds.size} instâncias selecionadas?</h3>
+					<p class="text-xs text-fg-muted">Os mundos, mods e arquivos dessas instâncias serão removidos permanentemente.</p>
 				</div>
 			</div>
-			<div class="flex justify-end gap-2.5 pt-2">
-				<button type="button" class={launcherButton({ variant: "secondary", size: "sm" })} disabled={deleting} onclick={() => (showBulkDeleteConfirm = false)}>
+			<div class="flex justify-end gap-2 pt-2">
+				<Button variant="secondary" size="sm" disabled={deleting} onclick={() => (showBulkDeleteConfirm = false)}>
 					{uiText("common.cancel")}
-				</button>
-				<button
-					type="button"
-					class={launcherButton({ variant: "danger", size: "sm" })}
+				</Button>
+				<Button
+					variant="danger"
+					size="sm"
 					disabled={deleting}
 					onclick={async () => {
 						deleting = true;
@@ -1597,7 +1589,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				>
 					{#if deleting}<LoaderCircle class="h-3.5 w-3.5 animate-spin" />{:else}<Trash2 class="h-3.5 w-3.5" />{/if}
 					Confirmar exclusão
-				</button>
+				</Button>
 			</div>
 		</div>
 	</Modal>

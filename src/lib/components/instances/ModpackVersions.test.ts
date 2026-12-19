@@ -58,6 +58,14 @@ describe("modpack version replacement", () => {
         await vi.waitFor(() => expect(changed).toHaveBeenCalledOnce());
         expect(mock.apply).toHaveBeenCalledWith("profile", "selected-version", "modrinth", "pack", "2.0");
     });
+    it("deduplicates repeated plan warnings instead of crashing on duplicate keys", async () => {
+        const warning = "fabric-key-mapping-api-v1 depende de Fabric API Base";
+        mock.plan.mockResolvedValue({available:true,added:[],removed:[],updated:[],configuration:[],risks:[warning,warning],dependencies:[warning],worlds:0,targetMinecraft:"1.20.1",targetLoader:"fabric"});
+        await open();
+        await fireEvent.click(screen.getByRole("button", { name: "Planejar atualização" }));
+        await screen.findByText(warning);
+        expect(screen.getAllByText(warning)).toHaveLength(1);
+    });
     it("blocks replacement while Minecraft is running", async () => {
         mock.game.isGameRunning = true; await open();
         expect((screen.getByRole("button", { name: "Planejar atualização" }) as HTMLButtonElement).disabled).toBe(true);

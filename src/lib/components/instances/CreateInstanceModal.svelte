@@ -1,37 +1,37 @@
 <script lang="ts">
 	import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
-	import { untrack } from "svelte";
+	import { tick, untrack } from "svelte";
 	import { button as launcherButton } from "$lib/components/ui/button";
 	import { quintOut } from "svelte/easing";
 	import { fade, slide } from "svelte/transition";
 	import { focusTrap } from "$lib/utils/focusTrap";
 	import { portal } from "$lib/actions/portal";
 	import FilterableVersionSelect from "$lib/components/ui/FilterableVersionSelect.svelte";
+	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
+	import IconEditorModal from "$lib/components/instances/IconEditorModal.svelte";
 	import LoaderLogo from "$lib/components/mods/LoaderLogo.svelte";
 	import {
 		Plus,
 		Check,
 		X,
 		AlertTriangle,
-		Sparkles,
 		Cpu,
 		ChevronDown,
-		ChevronUp,
 		Sliders,
 		Upload,
 		Shuffle,
 		Palette,
-		Users,
 		Wrench,
 		FolderOpen,
 		Monitor,
-		Maximize
+		Maximize,
+		ArrowLeft
 	} from "lucide-svelte";
 	import { toast } from "$lib/stores/toasts.svelte";
 	import { settings } from "$lib/stores/settings.svelte";
 	import { open } from "@tauri-apps/plugin-dialog";
 	import { convertFileSrc } from "@tauri-apps/api/core";
-	import { getIconSrc } from "$lib/utils/icons";
+	import { getIconSrc, pushIconRecent, randomIconDataUrl } from "$lib/utils/icons";
 	import { loadersVersions } from "$lib/api/launch";
 	interface Props {
 		isOpen: boolean;
@@ -77,6 +77,7 @@
 	let selectedLoaderVersion = $state("");
 	let loaderVersionSearch = $state("");
 	let loaderVersionFilter = $state<"all" | "stable">("all");
+	let loaderVersionMode = $state<"stable" | "latest" | "other">("latest");
 	let loaderVersionsLoading = $state(false);
 	let loaderVersionError = $state("");
 	let loaderCompatibilityMessage = $state("");
@@ -90,7 +91,7 @@
 	);
 	const filteredLoaderVersions = $derived.by(() => {
 		const q = loaderVersionSearch.trim().toLowerCase();
-		return availableLoaderVersions.filter((item) => {
+		return [...new Map(availableLoaderVersions.map((item) => [item.id, item])).values()].filter((item) => {
 			if (loaderVersionFilter === "stable" && !item.stable) return false;
 			if (q && !item.id.toLowerCase().includes(q)) return false;
 			return true;
@@ -99,7 +100,10 @@
 	const stableLoaderCount = $derived(availableLoaderVersions.filter((item) => item.stable).length);
 	let newIcon = $state("grass_block");
 	let iconCustomized = $state(false);
-	let showIconPicker = $state(false);
+	let showIconEditor = $state(false);
+	let loaderVersionPickerOpen = $state(false);
+	let loaderVersionPickerRoot: HTMLDivElement | undefined = $state(undefined);
+	let loaderVersionFilterInput: HTMLInputElement | undefined = $state(undefined);
 	let showLegacyLoaders = $state(false);
 	function loaderDefaultIcon(ldrId: string): string {
 		switch (ldrId) {
@@ -131,63 +135,93 @@
 	let creating = $state(false);
 	let lastError = $state<string | null>(null);
 	let createSuccess = $state(false);
-	const iconPresets = $derived([
-		{ id: "grass_block", label: uiText("ui.5ceea7c54da592b2"), src: "/grass_block.png" },
-		{ id: "modpack_fo", label: uiText("ui.91ad8c25ff27e75e"), src: "/modpack_fo_icon.png" },
-		{ id: "modpack_better_mc", label: uiText("ui.0ac0494022a49a66"), src: "/modpack_bmc_icon.webp" },
-		{ id: "modpack_cobblemon", label: uiText("ui.7f1c6e0fb0701436"), src: "/modpack_cobblemon_icon.png" },
-		{ id: "logo", label: uiText("ui.3e3da60bcc8c4452"), src: "/logo.png" },
-		{ id: "grass_head", label: "Steve", src: "/grass_head.png" }
-	]);
+	async function normalizeUploadedIcon(assetSrc: string): Promise<string> {
+		const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+			const image = new Image();
+			const timer = setTimeout(() => reject(new Error("icon load timed out")), 8000);
+			image.onload = () => {
+				clearTimeout(timer);
+				resolve(image);
+			};
+			image.onerror = () => {
+				clearTimeout(timer);
+				reject(new Error("icon load failed"));
+			};
+			image.src = assetSrc;
+		});
+		const size = 256;
+		const canvas = document.createElement("canvas");
+		canvas.width = size;
+		canvas.height = size;
+		const ctx = canvas.getContext("2d");
+		if (!ctx) throw new Error("canvas 2d context unavailable");
+		const scale = Math.max(size / img.naturalWidth, size / img.naturalHeight);
+		const width = img.naturalWidth * scale;
+		const height = img.naturalHeight * scale;
+		ctx.drawImage(img, (size - width) / 2, (size - height) / 2, width, height);
+		return canvas.toDataURL("image/png");
+	}
 	async function handleCustomIconUpload() {
 		try {
 			const file = await open({
 				title: uiText("ui.d59c8a2192bc82cd"),
 				multiple: false,
-				filters: [{ name: "Imagens", extensions: ["png", "jpg", "jpeg", "webp"] }]
+				filters: [{ name: uiText("createInstance.images"), extensions: ["png", "jpg", "jpeg", "webp"] }]
 			});
 			if (file && typeof file === "string") {
-				newIcon = convertFileSrc(file);
+				const assetSrc = convertFileSrc(file);
+				try {
+					newIcon = await normalizeUploadedIcon(assetSrc);
+					pushIconRecent(newIcon);
+				} catch {
+					newIcon = assetSrc;
+				}
 				iconCustomized = true;
-				showIconPicker = false;
+				showIconEditor = false;
 			}
 		} catch (e) {
 			toast(uiText("ui.30db10065a2fd909") + String(e), "error");
 		}
 	}
-	function handleRandomizeIcon() {
-		const list = ["grass_block", "modpack_fo", "modpack_better_mc", "modpack_cobblemon", "logo", "grass_head"];
-		const currentIdx = list.indexOf(newIcon);
-		const nextIdx = (currentIdx + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length;
-		newIcon = list[nextIdx];
+	async function handleRandomizeIcon() {
+		try {
+			newIcon = await randomIconDataUrl();
+			pushIconRecent(newIcon);
+			iconCustomized = true;
+		} catch (e) {
+			toast(uiText("createInstance.iconFailed") + String(e), "error");
+		}
+	}
+	function handleIconEditorSave(dataUrl: string) {
+		newIcon = dataUrl;
 		iconCustomized = true;
 	}
 	async function chooseJavaPath() {
 		try {
-			const path = await open({ title: "Selecionar Java", multiple: false });
+			const path = await open({ title: uiText("createInstance.selectJava"), multiple: false });
 			if (typeof path === "string") customJavaPath = path;
 		} catch (error) {
-			toast(`Não foi possível selecionar o Java: ${String(error)}`, "error");
+			toast(uiText("createInstance.selectJavaFailed", { error: String(error) }), "error");
 		}
 	}
 	async function chooseGameDirectory() {
 		try {
-			const path = await open({ title: "Selecionar pasta do jogo", directory: true, multiple: false });
+			const path = await open({ title: uiText("createInstance.selectGameFolder"), directory: true, multiple: false });
 			if (typeof path === "string") customGameDir = path;
 		} catch (error) {
-			toast(`Não foi possível selecionar a pasta: ${String(error)}`, "error");
+			toast(uiText("createInstance.selectGameFolderFailed", { error: String(error) }), "error");
 		}
 	}
 	const primaryLoaders = [
-		{ id: "vanilla", name: "Vanilla", tag: "Oficial", logoKey: "vanilla" },
-		{ id: "fabric", name: "Fabric", tag: "Leve & Rápido", logoKey: "fabric" },
-		{ id: "neoforge", name: "NeoForge", tag: "Moderno", logoKey: "neoforge" },
-		{ id: "forge", name: "Forge", tag: "Clássico", logoKey: "forge" },
-		{ id: "quilt", name: "Quilt", tag: "Modular", logoKey: "quilt" }
+		{ id: "vanilla", name: "Vanilla", logoKey: "vanilla" },
+		{ id: "fabric", name: "Fabric", logoKey: "fabric" },
+		{ id: "neoforge", name: "NeoForge", logoKey: "neoforge" },
+		{ id: "forge", name: "Forge", logoKey: "forge" },
+		{ id: "quilt", name: "Quilt", logoKey: "quilt" }
 	] as const;
 	const legacyLoaders = [
-		{ id: "legacyfabric", name: "Legacy Fabric", tag: "Versões antigas", logoKey: "fabric" },
-		{ id: "babric", name: "Babric", tag: "Beta 1.7.3", logoKey: "fabric" }
+		{ id: "legacyfabric", name: "Legacy Fabric", logoKey: "fabric" },
+		{ id: "babric", name: "Babric", logoKey: "fabric" }
 	] as const;
 	const allLoaders = [...primaryLoaders, ...legacyLoaders];
 	$effect(() => {
@@ -214,7 +248,9 @@
 				if (!active) return;
 				availableLoaderVersions = result.versions;
 				supportedGameVersions = result.supportedGameVersions ?? null;
-				if (!result.versions.some((candidate) => candidate.id === selectedLoaderVersion)) {
+				if (loaderVersionMode === "stable") {
+					selectedLoaderVersion = result.versions.find((candidate) => candidate.stable)?.id ?? result.versions[0]?.id ?? "";
+				} else if (loaderVersionMode === "latest" || !result.versions.some((candidate) => candidate.id === selectedLoaderVersion)) {
 					selectedLoaderVersion = result.versions[0]?.id ?? "";
 				}
 				if (!result.versions.length) {
@@ -247,12 +283,24 @@
 		newVersion = compatibleVersion.id;
 		handleVersionChange(compatibleVersion.id);
 	});
+	$effect(() => {
+		if (!loaderVersionPickerOpen) return;
+		const outside = (event: PointerEvent) => {
+			const target = event.target;
+			if (target instanceof Node && loaderVersionPickerRoot && !loaderVersionPickerRoot.contains(target)) {
+				loaderVersionPickerOpen = false;
+			}
+		};
+		document.addEventListener("pointerdown", outside);
+		return () => document.removeEventListener("pointerdown", outside);
+	});
 	let nameCustomized = $state(false);
 	function selectLoader(ldrId: string) {
 		versionTouched = true;
 		newLoader = ldrId;
 		loaderVersionSearch = "";
 		loaderVersionFilter = "all";
+		loaderVersionMode = "latest";
 		if (!iconCustomized) {
 			newIcon = loaderDefaultIcon(ldrId);
 		}
@@ -261,6 +309,26 @@
 			const ldrName = ldr?.name || "Vanilla";
 			newName = ldrId === "vanilla" ? `Vanilla ${newVersion}` : `${ldrName} ${newVersion}`;
 		}
+	}
+	function selectLoaderVersionMode(mode: "stable" | "latest" | "other") {
+		loaderVersionMode = mode;
+		loaderVersionFilter = "all";
+		loaderVersionPickerOpen = mode === "other";
+		if (mode === "other") {
+			void tick().then(() => {
+				setTimeout(() => {
+					// Scroll only enough to reveal the filter input. Scrolling the
+					// whole picker (button + dropdown) into view pushed the icon
+					// and name fields off the top of the modal.
+					loaderVersionFilterInput?.scrollIntoView({
+						block: "nearest",
+						behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"
+					});
+				}, 260);
+			});
+		}
+		if (mode === "latest") selectedLoaderVersion = availableLoaderVersions[0]?.id ?? selectedLoaderVersion;
+		if (mode === "stable") selectedLoaderVersion = availableLoaderVersions.find((candidate) => candidate.stable)?.id ?? selectedLoaderVersion;
 	}
 	function handleVersionChange(ver: string) {
 		versionTouched = true;
@@ -271,9 +339,11 @@
 		}
 	}
 	let wasOpen = false;
+	let closeResetTimer: ReturnType<typeof setTimeout> | undefined;
 	let versionTouched = false;
 	$effect(() => {
 		if (isOpen && !wasOpen) {
+			if (closeResetTimer) clearTimeout(closeResetTimer);
 			resetForm();
 			versionTouched = false;
 		}
@@ -300,6 +370,7 @@
 		iconCustomized = false;
 		loaderVersionSearch = "";
 		loaderVersionFilter = "all";
+		loaderVersionMode = "latest";
 		selectedLoaderVersion = "";
 		newAutoOptimize = true;
 		newUseVulkan = false;
@@ -312,13 +383,15 @@
 		customGameDir = "";
 		lastError = null;
 		createSuccess = false;
-		showIconPicker = false;
+		showIconEditor = false;
+		loaderVersionPickerOpen = false;
 		showLegacyLoaders = false;
 		showAdvanced = false;
 	}
 	function handleClose() {
-		resetForm();
 		onClose?.();
+		if (closeResetTimer) clearTimeout(closeResetTimer);
+		closeResetTimer = setTimeout(() => resetForm(), motionReduced() ? 0 : 200);
 	}
 	async function handleCreate() {
 		if (!newName.trim() || !newVersion || versionsLoading) return;
@@ -360,14 +433,28 @@
 			creating = false;
 		}
 	}
+	function motionReduced() {
+		if (typeof window === "undefined") return true;
+		const rootEl = document.documentElement;
+		if (rootEl.classList.contains("no-ui-motion") || rootEl.classList.contains("no-anim")) return true;
+		return window.matchMedia("(prefers-reduced-motion: reduce)").matches && !rootEl.classList.contains("force-ui-motion");
+	}
+	function modalPanel(_node: HTMLElement, { duration = 240 }: { duration?: number } = {}) {
+		return {
+			duration: motionReduced() ? 0 : duration,
+			easing: quintOut,
+			css: (t: number) => `opacity: ${t}; transform: translateY(${(1 - t) * 12}px) scale(${0.985 + t * 0.015});`
+		};
+	}
 	const selectedLoaderMeta = $derived(allLoaders.find((l) => l.id === newLoader) ?? primaryLoaders[0]);
 	const maxRamGb = $derived(Math.max(8, Math.min(32, Math.floor(systemRamMb / 1024))));
 </script>
 {#if isOpen}
 	<div
 		use:portal
-		class="create-backdrop fixed inset-0 z-[1000] flex min-h-dvh items-center justify-center overflow-y-auto p-4 backdrop-blur-md"
-		transition:fade={{ easing: quintOut, duration: 220 }}
+		class="create-backdrop fixed inset-0 z-[1000] flex min-h-dvh items-center justify-center overflow-y-auto p-4"
+		in:fade={{ easing: quintOut, duration: motionReduced() ? 0 : 200 }}
+		out:fade={{ easing: quintOut, duration: motionReduced() ? 0 : 160 }}
 		use:focusTrap
 		onclick={(e) => {
 			if (e.target === e.currentTarget) handleClose();
@@ -384,23 +471,22 @@
 		aria-label={uiText("mods.createInstance")}
 	>
 		<div
-			class="create-modal relative m-auto flex w-full flex-col overflow-hidden rounded-3xl border border-fg/12 bg-bg-elevated font-sans select-none {createSuccess ? 'h-[min(70dvh,560px)] max-w-[560px]' : 'h-[min(92dvh,920px)] max-w-[1120px]'}"
-			in:fade={{ easing: quintOut, duration: 220 }}
+			class="create-modal relative m-auto flex w-full flex-col overflow-hidden rounded-xl border border-border bg-bg-elevated font-sans select-none {createSuccess ? 'h-[min(70dvh,560px)] max-w-[560px]' : 'h-[min(94dvh,780px)] max-w-[560px]'}"
+			in:modalPanel={{ duration: 240 }}
+			out:modalPanel={{ duration: 180 }}
 		>
-			<div class="relative flex items-center justify-between gap-4 border-b border-fg/[0.08] px-6 py-4">
+			<div class="relative flex shrink-0 items-center justify-between gap-4 border-b border-border px-5 py-3">
 				<div class="flex min-w-0 items-center gap-3">
 					<div class="min-w-0">
 						<div class="flex items-center gap-2.5">
-							<h3 class="truncate text-lg font-bold tracking-tight text-fg">
-								Nova instância Java
-							</h3>
+							<h3 class="truncate text-lg font-bold tracking-tight text-fg">{uiText("mods.createInstance")}</h3>
 						</div>
-						<p class="mt-0.5 text-xs text-fg-muted">Personalize o nome, escolha o loader e selecione a versão ideal.</p>
+						<p class="mt-0.5 text-xs text-fg-muted">{uiText("createInstance.subtitle")}</p>
 					</div>
 				</div>
 				<button
 					type="button"
-					class="grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-lg border border-fg/12 bg-bg-subtle/70 text-fg-muted transition-colors hover:border-fg/25 hover:bg-fg/10 hover:text-fg"
+					class="grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-lg border border-fg/12 bg-bg-subtle/70 text-fg-muted transition-[border-color,background-color,color,transform] duration-150 ease-out hover:border-fg/25 hover:bg-fg/10 hover:text-fg active:scale-90"
 					onclick={handleClose}
 					title={uiText("statusBanner.dismiss")}
 					aria-label={uiText("statusBanner.dismiss")}
@@ -408,10 +494,10 @@
 					<X class="h-4 w-4" />
 				</button>
 			</div>
-			<div class="create-content-grid custom-scrollbar min-h-0 flex-1 overflow-y-auto px-6 py-5" class:is-vanilla={newLoader === "vanilla"} class:is-success={createSuccess}>
+			<div class="create-content-grid custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4" class:is-vanilla={newLoader === "vanilla"} class:has-loader={newLoader !== "vanilla"} class:is-success={createSuccess}>
 				{#if createSuccess}
 					<div class="create-success-screen flex min-h-full items-center justify-center py-8" role="status" aria-live="polite">
-						<section class="w-full max-w-[520px] overflow-hidden rounded-2xl border border-success/20 bg-bg-subtle/85 shadow-[0_24px_70px_rgb(0_0_0/0.28)]" transition:fade={{ easing: quintOut, duration: 220 }}>
+						<section class="create-success-card w-full max-w-[520px] overflow-hidden rounded-2xl border border-success/20 bg-bg-subtle/85 shadow-[0_24px_70px_rgb(0_0_0/0.28)]">
 							<div class="h-1 bg-success/80"></div>
 							<div class="p-6 sm:p-8">
 								<div class="mb-6 flex items-center gap-4">
@@ -450,30 +536,33 @@
 					</div>
 				{:else}
 						<div class="create-grid-setup">
-							<div class="create-grid-identity space-y-4">
+							<div class="create-grid-identity space-y-3">
 								<div class="flex items-start gap-4">
 									<button
 										type="button"
-										onclick={() => (showIconPicker = !showIconPicker)}
-										class="group relative grid h-[108px] w-[108px] shrink-0 cursor-pointer place-items-center overflow-hidden rounded-2xl border border-fg/[0.1] bg-bg-subtle p-3 transition-colors hover:border-brand-500/60"
-										title="Trocar ícone da instância"
+										onclick={() => (showIconEditor = true)}
+										class="group relative grid h-24 w-24 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-xl border border-border bg-bg-subtle transition-[border-color,transform] duration-150 ease-out hover:border-brand-500/60 active:scale-[0.98] min-[480px]:h-[108px] min-[480px]:w-[108px] {newIcon.startsWith('data:') ? '' : 'p-3'}"
+										title={uiText("createInstance.changeIcon")}
+										aria-label={uiText("createInstance.changeIcon")}
 									>
 										<img
 											loading="lazy"
 											decoding="async"
 											src={getIconSrc(newIcon)}
 											alt={uiText("ui.f15f8f19139853cf")}
-											class="h-16 w-16 object-contain transition-transform duration-150 group-hover:scale-105"
+											class={newIcon.startsWith("data:")
+												? "h-full w-full object-cover"
+												: "h-14 w-14 object-contain transition-transform duration-150 group-hover:scale-105"}
 											onerror={(e) => {
 												(e.currentTarget as HTMLImageElement).src = "/grass_block.png";
 											}}
 										/>
 									</button>
-									<div class="flex flex-col gap-2">
+									<div class="flex min-w-0 flex-1 flex-col gap-1.5 min-[480px]:max-w-[184px]">
 										<button
 											type="button"
 											onclick={handleCustomIconUpload}
-											class="inline-flex h-8 w-[140px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-fg/[0.11] bg-bg-subtle px-3.5 text-xs font-semibold text-fg transition-colors hover:border-fg/[0.22] hover:bg-fg/[0.1]"
+											class="inline-flex h-8 w-full cursor-pointer items-center justify-start gap-2.5 rounded-md border border-border bg-bg-subtle px-4 text-[13px] font-semibold text-fg transition-[border-color,background-color,transform] duration-150 ease-out hover:border-border-strong hover:bg-fg/[0.06] active:scale-[0.98]"
 										>
 											<Upload class="h-3.5 w-3.5 text-fg-muted" />
 											{uiText("ui.e1d12d1a29a77b00")}
@@ -481,58 +570,22 @@
 										<button
 											type="button"
 											onclick={handleRandomizeIcon}
-											class="inline-flex h-8 w-[140px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-fg/[0.11] bg-bg-subtle px-3.5 text-xs font-semibold text-fg transition-colors hover:border-fg/[0.22] hover:bg-fg/[0.1]"
+											class="inline-flex h-8 w-full cursor-pointer items-center justify-start gap-2.5 rounded-md border border-border bg-bg-subtle px-4 text-[13px] font-semibold text-fg transition-[border-color,background-color,transform] duration-150 ease-out hover:border-border-strong hover:bg-fg/[0.06] active:scale-[0.98]"
 										>
 											<Shuffle class="h-3.5 w-3.5 text-fg-muted" />
 											{uiText("ui.b095078f355b4721")}
 										</button>
 										<button
 											type="button"
-											onclick={() => (showIconPicker = !showIconPicker)}
-											aria-expanded={showIconPicker}
-											class="inline-flex h-8 w-[140px] cursor-pointer items-center justify-center gap-2 rounded-md border px-3.5 text-xs font-semibold transition-colors {showIconPicker
-												? 'border-brand-500 bg-brand-500/[0.16] text-brand-400'
-												: 'border-fg/[0.11] bg-bg-subtle text-fg hover:border-fg/[0.22] hover:bg-fg/[0.1]'}"
+											onclick={() => (showIconEditor = true)}
+											aria-haspopup="dialog"
+											class="inline-flex h-8 w-full cursor-pointer items-center justify-start gap-2.5 rounded-md border border-border bg-bg-subtle px-4 text-[13px] font-semibold text-fg transition-[border-color,background-color,transform] duration-150 ease-out hover:border-border-strong hover:bg-fg/[0.06] active:scale-[0.98]"
 										>
-											<Palette class="h-3.5 w-3.5 {showIconPicker ? 'text-brand-400' : 'text-fg-muted'}" />
-											Personalizar
+											<Palette class="h-3.5 w-3.5 text-fg-muted" />
+											{uiText("createInstance.customize")}
 										</button>
 									</div>
 								</div>
-								{#if showIconPicker}
-									<div
-										class="rounded-2xl border border-fg/[0.08] bg-bg-subtle/60 p-3"
-										transition:slide={{ easing: quintOut, duration: 180 }}
-									>
-										<span class="mb-2 block text-xs font-semibold text-fg-muted">
-											{uiText("ui.3b640f8f1bd94d4b")}
-										</span>
-										<div class="flex flex-wrap items-center gap-2">
-											{#each iconPresets as ip}
-												<button
-													type="button"
-													onclick={() => {
-														newIcon = ip.id;
-														iconCustomized = true;
-														showIconPicker = false;
-													}}
-													class="grid h-11 w-11 cursor-pointer place-items-center rounded-xl border p-1.5 transition-all {newIcon === ip.id
-														? 'border-brand-500 bg-brand-500/[0.16]'
-														: 'border-fg/[0.1] bg-bg-elevated hover:border-fg/[0.25]'}"
-													title={ip.label}
-												>
-													<img
-														loading="lazy"
-														decoding="async"
-														src={ip.src}
-														alt={ip.label}
-														class="h-7 w-7 object-contain [image-rendering:pixelated]"
-													/>
-												</button>
-											{/each}
-										</div>
-									</div>
-								{/if}
 								<div>
 									<label for="instance-name" class="mb-1.5 block text-[13.5px] font-bold text-fg">
 										{uiText("instances.sortName")}
@@ -542,99 +595,202 @@
 										type="text"
 										bind:value={newName}
 										oninput={() => (nameCustomized = true)}
-										class="h-10 w-full rounded-xl border border-fg/[0.1] bg-bg-subtle px-3.5 text-sm font-medium text-fg outline-none placeholder:text-fg-subtle transition-colors focus:border-brand-500/75"
+										class="h-10 w-full rounded-md border border-fg/[0.1] bg-bg-subtle px-3.5 text-sm font-medium text-fg outline-none placeholder:text-fg-subtle transition-colors focus:border-brand-500/75"
 										placeholder={uiText("ui.9169b7ddb239cac2")}
 									/>
 								</div>
 							</div>
 							<div class="create-grid-loader space-y-2.5">
 								<div class="flex items-center justify-between gap-2">
-									<span class="text-[13.5px] font-bold text-fg">
-										{uiText("instances.loader")}
-									</span>
+									<span class="text-[13.5px] font-bold text-fg">{uiText("instances.loader")}</span>
 									<button
 										type="button"
 										onclick={() => (showLegacyLoaders = !showLegacyLoaders)}
-										class="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-fg-subtle transition-colors hover:bg-fg/[0.06] hover:text-fg"
+										aria-expanded={showLegacyLoaders}
+										class="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-fg-subtle transition-[background-color,color,transform] duration-150 ease-out hover:bg-fg/[0.06] hover:text-fg active:scale-[0.97]"
 									>
 										<Wrench class="h-3 w-3" />
-										{showLegacyLoaders ? "Ocultar legados" : "Loaders legados"}
-										{#if showLegacyLoaders}
-											<ChevronUp class="h-3 w-3" />
-										{:else}
-											<ChevronDown class="h-3 w-3" />
-										{/if}
+										{showLegacyLoaders ? uiText("createInstance.hideLegacyLoaders") : uiText("createInstance.legacyLoaders")}
+										<ChevronDown class="h-3 w-3 transition-transform duration-200 ease-out {showLegacyLoaders ? 'rotate-180' : ''}" />
 									</button>
 								</div>
-								<div class="loader-choice-grid">
-									{#each primaryLoaders as ldr, index}
-										{@const isSelected = newLoader === ldr.id}
-										<button
-											type="button"
-											onclick={() => selectLoader(ldr.id)}
-											aria-pressed={isSelected}
-											class:col-span-2={index === primaryLoaders.length - 1}
-											class="relative flex min-h-[60px] cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors {isSelected
-													? 'border-brand-500 bg-brand-500 text-brand-foreground'
-												: 'border-fg/[0.1] bg-bg-subtle text-fg hover:border-fg/[0.22] hover:bg-fg/[0.04]'}"
-										>
-											<LoaderLogo loader={ldr.logoKey} size={20} />
-											<span class="min-w-0 flex-1">
-												<span class="block truncate text-[13px] font-semibold">{ldr.name}</span>
-												<span class="mt-0.5 block truncate text-[10px] {isSelected ? 'text-brand-foreground/70' : 'text-fg-subtle'}">{ldr.tag}</span>
-											</span>
-											{#if isSelected}
-												<Check class="h-4 w-4 shrink-0 stroke-[2.75] text-brand-foreground" />
-											{/if}
-										</button>
-									{/each}
-								</div>
+								<SegmentedControl
+									options={primaryLoaders.map((ldr) => ({ value: ldr.id, label: ldr.name }))}
+									value={newLoader}
+									ariaLabel={uiText("instances.loader")}
+									onChange={selectLoader}
+								>
+									{#snippet icon(option)}
+										<LoaderLogo loader={option.value} size={16} />
+									{/snippet}
+								</SegmentedControl>
 								{#if showLegacyLoaders || newLoader === "legacyfabric" || newLoader === "babric"}
-									<div
-										class="loader-choice-grid pt-0.5"
-										transition:slide={{ easing: quintOut, duration: 160 }}
-									>
-										{#each legacyLoaders as ldr}
-											{@const isSelected = newLoader === ldr.id}
-											<button
-												type="button"
-												onclick={() => selectLoader(ldr.id)}
-												aria-pressed={isSelected}
-												class="relative flex min-h-[60px] cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 text-left text-fg transition-colors {isSelected
-													? 'border-brand-500 bg-brand-500 text-brand-foreground'
-													: 'border-fg/[0.1] bg-bg-subtle hover:border-fg/[0.22] hover:bg-fg/[0.04]'}"
-											>
-												<LoaderLogo loader={ldr.logoKey} size={20} />
-												<span class="min-w-0 flex-1 text-left">
-													<span class="block truncate text-[13px] font-semibold">{ldr.name}</span>
-													<span class="mt-0.5 block truncate text-[10px] {isSelected ? 'text-brand-foreground/70' : 'text-fg-subtle'}">{ldr.tag}</span>
-												</span>
-												{#if isSelected}
-													<Check class="h-4 w-4 shrink-0 stroke-[2.75] text-brand-foreground" />
-												{/if}
-											</button>
-										{/each}
+									<div transition:slide={{ easing: quintOut, duration: motionReduced() ? 0 : 220 }}>
+										<SegmentedControl
+											options={legacyLoaders.map((ldr) => ({ value: ldr.id, label: ldr.name }))}
+											value={newLoader}
+											ariaLabel={uiText("createInstance.legacyLoaders")}
+											onChange={selectLoader}
+										>
+											{#snippet icon()}
+												<LoaderLogo loader="fabric" size={16} />
+											{/snippet}
+										</SegmentedControl>
 									</div>
 								{/if}
 							</div>
 						</div>
+						<div class="create-grid-version max-w-[308px] space-y-1.5">
+							<span class="block text-[13.5px] font-bold text-fg">
+								{uiText("ui.be772845450077f0")}
+							</span>
+							<FilterableVersionSelect
+								versions={compatibleGameVersions}
+								onlySupported={supportedGameVersions !== null}
+								bind:value={newVersion}
+								loading={versionsLoading}
+								onChange={handleVersionChange}
+							/>
+							{#if versionsError}
+								<div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/25 bg-warning/10 px-3.5 py-3 text-xs text-fg-muted" role="status">
+									<span>{versions.length ? uiText("createInstance.versionsUpdateFailed") : uiText("createInstance.versionsLoadFailed")}</span>
+									{#if onRetryVersions}
+										<button type="button" class="shrink-0 font-semibold text-warning hover:text-fg disabled:opacity-50" disabled={versionsLoading} onclick={onRetryVersions}>{uiText("createInstance.retry")}</button>
+									{/if}
+								</div>
+							{:else if !versionsLoading && versions.length === 0}
+								<p class="rounded-md border border-danger/25 bg-danger/10 px-3.5 py-3 text-xs text-danger" role="alert">{uiText("createInstance.noVersionsReceived")}</p>
+							{/if}
+						</div>
+						{#if newLoader !== "vanilla"}
+							<div class="create-grid-loader-versions space-y-2.5" transition:slide={{ easing: quintOut, duration: motionReduced() ? 0 : 240 }}>
+								<div class="flex flex-wrap items-center justify-between gap-2">
+									<span class="inline-flex items-center gap-2 text-[13px] font-semibold text-fg"><LoaderLogo loader={selectedLoaderMeta.logoKey} size={17} />{uiText("instances.loaderVersion")}</span>
+									<span class="truncate font-mono text-[11px] text-fg-muted">{loaderVersionsLoading ? uiText("ui.39928af4a13cacba") : uiText("createInstance.loaderVersionsCount", { count: availableLoaderVersions.length })}</span>
+								</div>
+								{#if availableLoaderVersions.length > 0}
+									<SegmentedControl
+										options={[
+											...(stableLoaderCount > 0
+												? [{ value: "stable", label: uiText("createInstance.loaderVersionStable") }]
+												: []),
+											{ value: "latest", label: uiText("createInstance.loaderVersionLatest") },
+											{ value: "other", label: uiText("createInstance.loaderVersionOther") }
+										]}
+										value={loaderVersionMode}
+										ariaLabel={uiText("instances.loaderVersion")}
+										class="max-w-[320px]"
+									onChange={(mode) => selectLoaderVersionMode(mode as "stable" | "latest" | "other")}
+									/>
+									{#if loaderVersionMode === "other"}
+										<div
+										class="space-y-1.5"
+										role="group"
+										aria-label={uiText("instances.loaderVersion")}
+										bind:this={loaderVersionPickerRoot}
+									>
+											<button
+												type="button"
+												aria-haspopup="listbox"
+												aria-expanded={loaderVersionPickerOpen}
+												aria-label={uiText("createInstance.loaderVersionsAvailable", { loader: selectedLoaderMeta.name })}
+												onclick={() => (loaderVersionPickerOpen = !loaderVersionPickerOpen)}
+												onkeydown={(event) => {
+													if (event.key === "Escape" && loaderVersionPickerOpen) { event.stopPropagation(); loaderVersionPickerOpen = false; }
+													if (event.key === "ArrowDown") {
+														event.preventDefault();
+														loaderVersionPickerOpen = true;
+													}
+												}}
+												class="flex h-10 w-full items-center justify-between gap-3 rounded-md border bg-bg px-3.5 text-left transition-[border-color,background-color,transform] duration-150 ease-out hover:border-border-strong hover:bg-fg/[0.03] active:translate-y-px focus-visible:outline-2 focus-visible:outline-brand-400 {loaderVersionPickerOpen ? 'border-brand-400/70' : 'border-border'}"
+											>
+												<span class="min-w-0 truncate font-mono text-[13px] font-semibold text-fg">
+													{selectedLoaderVersion || "—"}{#if availableLoaderVersions.find((candidate) => candidate.id === selectedLoaderVersion)?.stable}<span class="ml-1.5 font-sans text-[11px] font-medium text-brand-400">{uiText("createInstance.loaderVersionStableSuffix")}</span>{/if}
+												</span>
+												<ChevronDown class="h-4 w-4 shrink-0 text-fg-muted transition-transform duration-200 ease-out {loaderVersionPickerOpen ? 'rotate-180' : ''}" />
+											</button>
+											{#if loaderVersionPickerOpen}
+												<div
+													class="loader-version-panel overflow-hidden rounded-lg border border-border bg-bg-elevated"
+													transition:slide={{ easing: quintOut, duration: motionReduced() ? 0 : 240 }}
+												>
+													<div class="border-b border-border p-2">
+														<input
+															type="search"
+															bind:this={loaderVersionFilterInput}
+															bind:value={loaderVersionSearch}
+															aria-label={uiText("createInstance.searchLoaderVersion", { loader: selectedLoaderMeta.name })}
+															placeholder={uiText("createInstance.filterLoaderVersions", { loader: selectedLoaderMeta.name })}
+															onkeydown={(event) => {
+																if (event.key === "Escape") {
+																	event.stopPropagation();
+																	loaderVersionPickerOpen = false;
+																}
+															}}
+															class="h-9 w-full min-w-0 rounded-md border border-border bg-bg px-3 text-xs text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400"
+														/>
+													</div>
+													<div
+														role="listbox"
+														aria-label={uiText("createInstance.loaderVersionsAvailable", { loader: selectedLoaderMeta.name })}
+														class="custom-scrollbar max-h-44 overflow-y-auto p-1.5"
+													>
+														{#each filteredLoaderVersions as version (version.id)}
+															{@const isSelected = selectedLoaderVersion === version.id}
+															<button
+																type="button"
+																role="option"
+																aria-selected={isSelected}
+																onclick={() => {
+																	selectedLoaderVersion = version.id;
+																	loaderVersionPickerOpen = false;
+																}}
+																class="flex w-full min-w-0 items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-[13px] transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.995] {isSelected
+																	? 'bg-brand-500/15 font-semibold text-brand-400'
+																	: 'font-medium text-fg hover:bg-fg/[0.04]'}"
+															>
+																<span class="min-w-0 truncate font-mono">{version.id}{#if version.stable}<span class="ml-1.5 font-sans text-[11px] font-medium text-brand-400">{uiText("createInstance.loaderVersionStableSuffix")}</span>{/if}</span>
+																{#if isSelected}<Check class="create-check-in h-4 w-4 shrink-0 text-brand-400" />{/if}
+															</button>
+														{:else}
+															<p class="py-4 text-center text-xs text-fg-muted">
+																{uiText("createInstance.noLoaderVersionFound", { search: loaderVersionSearch })}
+															</p>
+														{/each}
+													</div>
+												</div>
+											{/if}
+										</div>
+									{/if}
+								{:else if loaderVersionsLoading}
+									<div class="flex items-center gap-2 py-2 text-xs text-fg-muted"><span class="h-4 w-4 animate-spin rounded-full border-2 border-brand-400 border-t-transparent"></span>{uiText("ui.39928af4a13cacba")}</div>
+								{:else}
+									<p class="text-xs text-fg-muted">{uiText("createInstance.noLoaderVersionAvailable", { version: newVersion })}</p>
+								{/if}
+								{#if loaderVersionError}
+									<div class="flex items-center justify-between gap-2 rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger" role="alert"><span>{loaderVersionError}</span><button type="button" class={launcherButton({ variant: "secondary", size: "sm" })} onclick={() => loaderRetry++}>{uiText("loaderCompatibility.retry")}</button></div>
+								{/if}
+								{#if loaderCompatibilityMessage}
+									<div role="status" class="space-y-2 rounded-md border border-warning/30 bg-warning/10 p-3">
+										<p class="text-xs leading-relaxed text-fg">{loaderCompatibilityMessage}</p>
+										{#if compatibleGameVersions.length && supportedGameVersions}<div class="flex flex-wrap items-center gap-1.5"><span class="text-[11px] text-fg-muted">{uiText("loaderCompatibility.chooseVersion")}</span>{#each compatibleGameVersions.slice(0, 3) as version}<button type="button" class="rounded-sm border border-border bg-bg-elevated px-2.5 py-1 font-mono text-xs font-semibold text-fg hover:border-brand-400" onclick={() => { newVersion = version.id; handleVersionChange(version.id); }}>{version.id}</button>{/each}</div>{/if}
+									</div>
+								{/if}
+							</div>
+						{/if}
 						<div class="create-grid-advanced rounded-lg border border-fg/12 bg-bg-subtle/45">
 							<button
 								type="button"
 								onclick={() => (showAdvanced = !showAdvanced)}
 								aria-expanded={showAdvanced}
 								aria-controls="instance-advanced-options"
-								class="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left text-xs font-semibold text-fg-muted transition-colors hover:bg-fg/[0.03] hover:text-fg"
+								class="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left text-xs font-semibold text-fg-muted transition-[background-color,color] duration-150 ease-out hover:bg-fg/[0.03] hover:text-fg active:bg-fg/[0.05]"
 							>
 								<span class="flex items-center gap-2">
 									<Sliders class="h-3.5 w-3.5 text-brand-400" />
 									<span>{uiText("ui.50889396f5bb48f1")}</span>
 								</span>
-								{#if showAdvanced}
-									<ChevronUp class="h-4 w-4" />
-								{:else}
-									<ChevronDown class="h-4 w-4" />
-								{/if}
+								<ChevronDown class="h-4 w-4 transition-transform duration-200 ease-out {showAdvanced ? 'rotate-180' : ''}" />
 							</button>
 							{#if showAdvanced}
 								<div
@@ -642,7 +798,7 @@
 									role="region"
 									aria-label={uiText("ui.50889396f5bb48f1")}
 									class="advanced-fields grid grid-cols-1 gap-4 border-t border-fg/10 px-4 py-4"
-									transition:slide={{ easing: quintOut, duration: 200 }}
+									transition:slide={{ easing: quintOut, duration: motionReduced() ? 0 : 260 }}
 								>
 									<div class="space-y-2">
 										<div class="flex items-center justify-between text-xs">
@@ -666,40 +822,40 @@
 									<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
 										<label class="flex cursor-pointer items-start gap-2.5 rounded-md border border-fg/10 bg-bg-elevated/70 px-3 py-2.5">
 											<input type="checkbox" bind:checked={newAutoOptimize} class="mt-0.5 h-4 w-4 accent-[rgb(var(--brand-500))]" />
-											<span><span class="block text-xs font-semibold text-fg">Otimização automática</span><span class="mt-0.5 block text-[10px] leading-4 text-fg-subtle">Aplica ajustes seguros para a inicialização.</span></span>
+											<span><span class="block text-xs font-semibold text-fg">{uiText("createInstance.autoOptimize")}</span><span class="mt-0.5 block text-[10px] leading-4 text-fg-subtle">{uiText("createInstance.autoOptimizeDesc")}</span></span>
 										</label>
 										<label class="flex cursor-pointer items-start gap-2.5 rounded-md border border-fg/10 bg-bg-elevated/70 px-3 py-2.5">
 											<input type="checkbox" bind:checked={newUseVulkan} class="mt-0.5 h-4 w-4 accent-[rgb(var(--brand-500))]" />
-											<span><span class="block text-xs font-semibold text-fg">Vulkan / Zink</span><span class="mt-0.5 block text-[10px] leading-4 text-fg-subtle">Usa a camada Vulkan, quando disponível.</span></span>
+											<span><span class="block text-xs font-semibold text-fg">Vulkan / Zink</span><span class="mt-0.5 block text-[10px] leading-4 text-fg-subtle">{uiText("createInstance.vulkanDesc")}</span></span>
 										</label>
 									</div>
 									<div class="space-y-2 rounded-md border border-fg/10 bg-bg-elevated/70 p-3">
-										<div class="flex items-center gap-2 text-xs font-semibold text-fg"><Monitor class="h-3.5 w-3.5 text-brand-400" />Resolução do jogo</div>
+										<div class="flex items-center gap-2 text-xs font-semibold text-fg"><Monitor class="h-3.5 w-3.5 text-brand-400" />{uiText("createInstance.gameResolution")}</div>
 										<div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-											<input aria-label="Largura da resolução" type="number" min="640" max="7680" step="1" bind:value={customResW} class="h-9 min-w-0 border border-fg/12 bg-bg px-2.5 font-mono text-xs text-fg outline-none focus:border-brand-400" />
+											<input aria-label={uiText("createInstance.resolutionWidth")} type="number" min="640" max="7680" step="1" bind:value={customResW} class="h-9 min-w-0 border border-fg/12 bg-bg px-2.5 font-mono text-xs text-fg outline-none focus:border-brand-400" />
 											<span class="text-fg-subtle">×</span>
-											<input aria-label="Altura da resolução" type="number" min="480" max="4320" step="1" bind:value={customResH} class="h-9 min-w-0 border border-fg/12 bg-bg px-2.5 font-mono text-xs text-fg outline-none focus:border-brand-400" />
+											<input aria-label={uiText("createInstance.resolutionHeight")} type="number" min="480" max="4320" step="1" bind:value={customResH} class="h-9 min-w-0 border border-fg/12 bg-bg px-2.5 font-mono text-xs text-fg outline-none focus:border-brand-400" />
 										</div>
-										<label class="flex cursor-pointer items-center gap-2 text-xs text-fg-muted"><input type="checkbox" bind:checked={customFullscreen} class="h-4 w-4 accent-[rgb(var(--brand-500))]" /><Maximize class="h-3.5 w-3.5" />Iniciar em tela cheia</label>
+										<label class="flex cursor-pointer items-center gap-2 text-xs text-fg-muted"><input type="checkbox" bind:checked={customFullscreen} class="h-4 w-4 accent-[rgb(var(--brand-500))]" /><Maximize class="h-3.5 w-3.5" />{uiText("createInstance.startFullscreen")}</label>
 									</div>
 									<label class="block space-y-1.5">
-										<span class="block text-[11px] font-semibold text-fg-muted">Java personalizado</span>
-										<span class="flex gap-1.5"><input aria-label="Caminho do Java" type="text" bind:value={customJavaPath} placeholder="Automático" class="h-9 min-w-0 flex-1 border border-fg/12 bg-bg px-2.5 font-mono text-[11px] text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400" /><button type="button" class="grid h-9 w-9 shrink-0 place-items-center border border-fg/12 bg-bg-elevated text-fg-muted transition-colors hover:border-brand-400 hover:text-brand-300" onclick={chooseJavaPath} aria-label="Procurar Java"><FolderOpen class="h-4 w-4" /></button></span>
+										<span class="block text-[11px] font-semibold text-fg-muted">{uiText("createInstance.customJava")}</span>
+										<span class="flex gap-1.5"><input aria-label={uiText("createInstance.javaPath")} type="text" bind:value={customJavaPath} placeholder={uiText("createInstance.automatic")} class="h-9 min-w-0 flex-1 border border-fg/12 bg-bg px-2.5 font-mono text-[11px] text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400" /><button type="button" class="grid h-9 w-9 shrink-0 place-items-center border border-fg/12 bg-bg-elevated text-fg-muted transition-colors hover:border-brand-400 hover:text-brand-300" onclick={chooseJavaPath} aria-label={uiText("createInstance.browseJava")}><FolderOpen class="h-4 w-4" /></button></span>
 									</label>
 									<label class="block space-y-1.5">
-										<span class="block text-[11px] font-semibold text-fg-muted">Argumentos JVM extras</span>
-										<input type="text" bind:value={customJvmArgs} placeholder="Ex.: -XX:+UseG1GC" class="h-9 w-full border border-fg/12 bg-bg px-2.5 font-mono text-[11px] text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400" />
+										<span class="block text-[11px] font-semibold text-fg-muted">{uiText("createInstance.extraJvmArgs")}</span>
+										<input type="text" bind:value={customJvmArgs} placeholder={uiText("createInstance.extraJvmArgsPlaceholder")} class="h-9 w-full border border-fg/12 bg-bg px-2.5 font-mono text-[11px] text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400" />
 									</label>
 									<label class="block space-y-1.5">
-										<span class="block text-[11px] font-semibold text-fg-muted">Pasta do jogo personalizada</span>
-										<span class="flex gap-1.5"><input aria-label="Pasta do jogo" type="text" bind:value={customGameDir} placeholder="Padrão da instância" class="h-9 min-w-0 flex-1 border border-fg/12 bg-bg px-2.5 font-mono text-[11px] text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400" /><button type="button" class="grid h-9 w-9 shrink-0 place-items-center border border-fg/12 bg-bg-elevated text-fg-muted transition-colors hover:border-brand-400 hover:text-brand-300" onclick={chooseGameDirectory} aria-label="Procurar pasta"><FolderOpen class="h-4 w-4" /></button></span>
+										<span class="block text-[11px] font-semibold text-fg-muted">{uiText("createInstance.customGameFolder")}</span>
+										<span class="flex gap-1.5"><input aria-label={uiText("createInstance.gameFolder")} type="text" bind:value={customGameDir} placeholder={uiText("createInstance.instanceDefault")} class="h-9 min-w-0 flex-1 border border-fg/12 bg-bg px-2.5 font-mono text-[11px] text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400" /><button type="button" class="grid h-9 w-9 shrink-0 place-items-center border border-fg/12 bg-bg-elevated text-fg-muted transition-colors hover:border-brand-400 hover:text-brand-300" onclick={chooseGameDirectory} aria-label={uiText("createInstance.browseFolder")}><FolderOpen class="h-4 w-4" /></button></span>
 									</label>
 									{#if ["fabric", "quilt", "neoforge"].includes(newLoader)}
 										<label class="flex cursor-pointer items-center justify-between gap-3 rounded-md border border-fg/10 bg-bg-elevated/70 px-3.5 py-2.5">
 											<div>
-												<span class="block text-xs font-semibold text-fg">Instalar Pacote de FPS (Sodium / Lithium / FerriteCore)</span>
+												<span class="block text-xs font-semibold text-fg">{uiText("createInstance.installPerfPack")}</span>
 												<span class="mt-0.5 block text-[11px] text-fg-subtle">
-													Instala os mods de desempenho compatíveis com esta versão.
+													{uiText("createInstance.installPerfPackDesc")}
 												</span>
 											</div>
 											<input
@@ -712,157 +868,17 @@
 								</div>
 							{/if}
 						</div>
-						<div class="create-grid-version space-y-1.5">
-							<span class="block text-[13.5px] font-bold text-fg">
-								{uiText("ui.be772845450077f0")}
-							</span>
-							<FilterableVersionSelect
-								versions={compatibleGameVersions}
-								onlySupported={supportedGameVersions !== null}
-								bind:value={newVersion}
-								loading={versionsLoading}
-								onChange={handleVersionChange}
-							/>
-							{#if versionsError}
-								<div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/25 bg-warning/10 px-3.5 py-3 text-xs text-fg-muted" role="status">
-									<span>{versions.length ? "Não foi possível atualizar as versões. A lista salva continua disponível." : "Não foi possível carregar as versões. Confira a conexão e tente novamente."}</span>
-									{#if onRetryVersions}
-										<button type="button" class="shrink-0 font-semibold text-warning hover:text-fg disabled:opacity-50" disabled={versionsLoading} onclick={onRetryVersions}>Tentar novamente</button>
-									{/if}
-								</div>
-							{:else if !versionsLoading && versions.length === 0}
-								<p class="rounded-md border border-danger/25 bg-danger/10 px-3.5 py-3 text-xs text-danger" role="alert">Nenhuma versão válida foi recebida. Tente atualizar o catálogo antes de criar a instância.</p>
-							{/if}
-						</div>
-						{#if newLoader !== "vanilla"}
-							<div class="create-grid-loader-versions space-y-3 rounded-lg border border-fg/12 bg-bg-subtle/50 p-4">
-								<div class="flex flex-wrap items-center justify-between gap-2">
-									<span class="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.12em] text-fg-muted">
-										<LoaderLogo loader={selectedLoaderMeta.logoKey} size={16} />
-										{uiText("instances.loaderVersion")} ({selectedLoaderMeta.name})
-										{#if availableLoaderVersions.length > 0}
-										<span class="rounded-sm bg-fg/10 px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">{availableLoaderVersions.length}</span>
-										{/if}
-									</span>
-									{#if loaderVersionsLoading}
-										<span class="text-[11px] text-brand-300">{uiText("ui.39928af4a13cacba")}</span>
-									{:else if selectedLoaderVersion}
-										<span class="rounded-sm border border-brand-400/35 bg-brand-500/12 px-2 py-0.5 font-mono text-[11px] font-semibold text-brand-300">
-											{selectedLoaderVersion}
-										</span>
-									{/if}
-								</div>
-								{#if availableLoaderVersions.length > 0}
-									<div class="flex flex-wrap items-center gap-2">
-										<input
-											type="search"
-											bind:value={loaderVersionSearch}
-											aria-label={`Buscar versão do ${selectedLoaderMeta.name}`}
-											placeholder={`Filtrar versões do ${selectedLoaderMeta.name}...`}
-											class="h-9 min-w-[160px] flex-1 rounded-sm border border-fg/12 bg-bg/80 px-3 text-xs text-fg outline-none placeholder:text-fg-subtle focus:border-brand-400"
-										/>
-										<div class="inline-flex gap-1 rounded-sm border border-fg/12 bg-bg/70 p-0.5">
-											<button
-												type="button"
-												onclick={() => (loaderVersionFilter = "all")}
-												aria-pressed={loaderVersionFilter === "all"}
-												class="cursor-pointer rounded-xs px-2.5 py-1.5 text-[11px] font-semibold transition-colors {loaderVersionFilter === 'all' ? 'bg-brand-500 text-brand-foreground' : 'text-fg-muted hover:bg-fg/[0.05] hover:text-fg'}"
-											>
-												Todas ({availableLoaderVersions.length})
-											</button>
-											{#if stableLoaderCount > 0}
-												<button
-													type="button"
-													onclick={() => (loaderVersionFilter = "stable")}
-													aria-pressed={loaderVersionFilter === "stable"}
-													class="cursor-pointer rounded-xs px-2.5 py-1.5 text-[11px] font-semibold transition-colors {loaderVersionFilter === 'stable' ? 'bg-brand-500 text-brand-foreground' : 'text-fg-muted hover:bg-fg/[0.05] hover:text-fg'}"
-												>
-													Estáveis ({stableLoaderCount})
-												</button>
-											{/if}
-										</div>
-									</div>
-									<div
-										role="listbox"
-										aria-label={`Versões disponíveis do ${selectedLoaderMeta.name}`}
-									class="custom-scrollbar grid h-0 min-h-0 max-h-none flex-[1_1_0%] grid-cols-2 gap-1.5 overflow-y-auto rounded-md border border-fg/10 bg-bg/60 p-2 sm:grid-cols-3"
-									>
-										{#each filteredLoaderVersions as lv (lv.id)}
-											{@const isPicked = selectedLoaderVersion === lv.id}
-											<button
-												type="button"
-												role="option"
-												aria-selected={isPicked}
-												onclick={() => (selectedLoaderVersion = lv.id)}
-												class="flex cursor-pointer items-center justify-between gap-2 rounded-sm border px-2.5 py-2 text-left text-xs transition-all {isPicked
-													? 'border-brand-400/75 bg-brand-500/16 font-bold text-fg'
-													: 'border-fg/[0.08] bg-bg-elevated/70 text-fg-muted hover:border-fg/25 hover:text-fg'}"
-											>
-												<span class="min-w-0 flex-1 truncate font-mono text-[11.5px]">{lv.id}</span>
-												{#if isPicked}
-													<Check class="h-3.5 w-3.5 shrink-0 text-brand-400 stroke-[3]" />
-												{/if}
-											</button>
-										{:else}
-											<p class="col-span-full py-4 text-center text-xs text-fg-muted">Nenhuma versão encontrada para "{loaderVersionSearch}".</p>
-										{/each}
-									</div>
-							{:else}
-								<div class="flex min-h-[160px] flex-1 items-center justify-center gap-2 rounded-lg border border-dashed border-fg/10 bg-bg/30 px-4 text-center text-xs text-fg-muted">
-									{#if loaderVersionsLoading}
-										<div class="h-4 w-4 animate-spin rounded-full border-2 border-brand-400 border-t-transparent"></div>
-										<span>{uiText("ui.39928af4a13cacba")}</span>
-									{:else}
-										<span>Nenhuma versão de loader encontrada para {newVersion}.</span>
-									{/if}
-								</div>
-								{/if}
-								{#if loaderVersionError}
-									<div class="flex items-center justify-between gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger" role="alert">
-										<span>{loaderVersionError}</span>
-										<button
-											type="button"
-											class={launcherButton({ variant: "secondary", size: "sm" })}
-											onclick={() => loaderRetry++}
-										>
-											{uiText("loaderCompatibility.retry")}
-										</button>
-									</div>
-								{/if}
-								{#if loaderCompatibilityMessage}
-									<div role="status" class="space-y-2.5 rounded-lg border border-warning/30 bg-warning/10 p-3">
-										<p class="text-xs leading-relaxed text-fg">{loaderCompatibilityMessage}</p>
-										{#if compatibleGameVersions.length && supportedGameVersions}
-											<div class="flex flex-wrap items-center gap-1.5">
-												<span class="text-[11px] text-fg-muted">{uiText("loaderCompatibility.chooseVersion")}</span>
-												{#each compatibleGameVersions.slice(0, 3) as version}
-													<button
-														type="button"
-														class="cursor-pointer rounded-full border border-fg/15 bg-bg-elevated px-2.5 py-1 font-mono text-xs font-semibold text-fg hover:border-brand-400"
-														onclick={() => {
-															newVersion = version.id;
-															handleVersionChange(version.id);
-														}}
-													>
-														{version.id}
-													</button>
-												{/each}
-											</div>
-										{/if}
-									</div>
-								{/if}
-							</div>
-						{/if}
+
 				{/if}
 				{#if lastError}
-					<div class="create-grid-error flex items-center justify-between gap-3 rounded-lg border border-danger/30 bg-danger/10 px-4 py-2.5 text-xs font-semibold text-danger">
+					<div class="create-grid-error flex items-center justify-between gap-3 rounded-lg border border-danger/30 bg-danger/10 px-4 py-2.5 text-xs font-semibold text-danger" transition:slide={{ easing: quintOut, duration: motionReduced() ? 0 : 200 }}>
 						<div class="flex items-center gap-2">
 							<AlertTriangle class="h-4 w-4 shrink-0" />
 							<span>{lastError}</span>
 						</div>
 						<button
 							type="button"
-							class="grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-full hover:bg-danger/15"
+							class="grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-full transition-[background-color,transform] duration-150 ease-out hover:bg-danger/15 active:scale-90"
 							onclick={() => (lastError = null)}
 						>
 							<X class="h-3.5 w-3.5" />
@@ -871,7 +887,7 @@
 				{/if}
 			</div>
 			{#if !createSuccess}
-				<div class="flex flex-wrap items-center justify-between gap-3 border-t border-fg/10 bg-bg-subtle/60 px-6 py-4">
+				<div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-fg/10 bg-bg-subtle/60 px-5 py-3.5">
 					<div class="hidden items-center gap-2 text-xs text-fg-muted sm:flex">
 						{#if selectedLoaderMeta.logoKey === "vanilla"}
 							<img src="/grass_block.png" alt="" width="16" height="16" class="h-4 w-4 object-contain [image-rendering:pixelated]" />
@@ -887,13 +903,21 @@
 					<div class="ml-auto flex items-center gap-2.5">
 						<button
 							type="button"
+							onclick={handleClose}
+							class={launcherButton({ variant: "secondary", size: "md", class: "hover:-translate-y-px active:translate-y-0" })}
+						>
+							<ArrowLeft class="h-4 w-4" />
+							{uiText("common.back")}
+						</button>
+						<button
+							type="button"
 							disabled={creating ||
 								versionsLoading ||
 								!newVersion ||
 								!newName.trim() ||
 								(newLoader !== "vanilla" && (loaderVersionsLoading || availableLoaderVersions.length === 0))}
 							onclick={handleCreate}
-							class={launcherButton({ variant: "primary", size: "md", class: "px-5 shadow-[0_6px_20px_rgb(var(--brand-500)/0.28)]" })}
+							class={launcherButton({ variant: "primary", size: "md", class: "px-5 shadow-[0_6px_20px_rgb(var(--brand-500)/0.28)] hover:-translate-y-px active:translate-y-0" })}
 						>
 							{#if creating}
 								<div class="h-4 w-4 animate-spin rounded-full border-2 border-brand-foreground border-t-transparent"></div>
@@ -907,38 +931,18 @@
 				</div>
 			{/if}
 		</div>
+		<IconEditorModal bind:isOpen={showIconEditor} onSave={handleIconEditorSave} />
 	</div>
 {/if}
 <style>
 	.create-modal {
-		--bg: 18 20 20;
-		--bg-frame: 23 25 25;
-		--bg-canvas: 16 17 17;
-		--bg-elevated: 29 31 31;
-		--bg-subtle: 36 39 39;
-		--bg-overlay: 8 9 9;
-		--fg: 239 240 236;
-		--fg-muted: 174 178 171;
-		--fg-subtle: 130 135 126;
-		--border: 68 72 70;
-		--border-strong: 96 100 97;
-		--brand-50: 255 249 230;
-		--brand-100: 255 240 194;
-		--brand-200: 255 224 148;
-		--brand-300: 255 207 105;
-		--brand-400: 255 192 77;
-		--brand-500: 229 164 54;
-		--brand-600: 198 136 33;
-		--brand-700: 158 103 20;
-		--brand-foreground: 16 17 15;
-		--brand-action: 229 164 54;
-		--surface-shine: 255 255 255;
+		transition: height 260ms cubic-bezier(0.16, 1, 0.3, 1);
 		color-scheme: dark;
 		font-family: inherit;
-		background: linear-gradient(145deg, rgb(var(--bg-frame)), rgb(var(--bg-elevated)) 55%, rgb(var(--bg-frame)));
-		border-color: rgb(var(--border) / 0.78);
-		border-radius: 1.5rem;
-		box-shadow: 0 28px 90px rgb(0 0 0 / 0.52), 0 0 0 1px rgb(var(--surface-shine) / 0.035);
+		background: rgb(var(--bg-elevated));
+		border-color: rgb(var(--border));
+		border-radius: 0.75rem;
+		box-shadow: 0 18px 48px rgb(0 0 0 / 0.38);
 	}
 	.create-modal :global(input:not([type="range"]):not([type="checkbox"])) {
 		border-radius: 0.375rem;
@@ -947,37 +951,39 @@
 		--bg-overlay: 8 9 8;
 		background: rgb(var(--bg-overlay) / 0.9);
 	}
+	/* Single-column flow. This used to be a grid whose rows could shrink
+	   below their content (loader-versions had min-height: 0), so the
+	   expanded "Other" dropdown overflowed its row and the Advanced
+	   Options block painted over the version filter. A flex column with
+	   non-shrinking children always reserves the dropdown's real height
+	   and scrolls instead of overlapping. */
 	.create-content-grid {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		align-content: start;
-		gap: 1rem;
+		display: flex;
+		flex-direction: column;
+		gap: 0.875rem;
 	}
-	.create-content-grid.is-success {
-		grid-template-columns: minmax(0, 1fr);
+	.create-content-grid > * {
+		flex-shrink: 0;
+		min-width: 0;
+	}
+	.create-content-grid.is-success .create-success-screen {
+		flex: 1 0 auto;
+		min-height: 0;
 	}
 	.create-grid-setup {
 		display: flex;
 		min-width: 0;
 		flex-direction: column;
-		gap: 1rem;
+		gap: 0.875rem;
 	}
-	.loader-choice-grid {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 0.5rem;
+	.create-grid-setup > *,
+	.create-grid-loader-versions > * {
+		flex-shrink: 0;
+		min-width: 0;
 	}
 	.create-grid-loader-versions {
-		align-self: stretch;
 		display: flex;
 		flex-direction: column;
-		min-height: 0;
-	}
-	.create-grid-loader-versions [role="listbox"] {
-		flex: 1 1 0%;
-		height: 0;
-		min-height: 0;
-		max-height: none;
 	}
 	.create-grid-identity,
 	.create-grid-loader,
@@ -987,35 +993,29 @@
 	.create-grid-error {
 		min-width: 0;
 	}
-	@media (min-width: 900px) {
-		.create-content-grid { grid-template-columns: minmax(300px, 0.88fr) minmax(0, 1.12fr); grid-template-areas: "setup version" "advanced loaderVersions" "error error"; align-items: stretch; gap: 1rem 1.25rem; }
-		.create-grid-setup { grid-area: setup; }
-		.create-grid-setup,
-		.create-grid-version { align-self: start; }
-		.create-grid-version { grid-area: version; }
-		.create-grid-advanced { grid-area: advanced; }
-		.create-grid-loader-versions { grid-area: loaderVersions; }
-		.create-grid-error { grid-area: error; }
-		.create-content-grid.is-vanilla { grid-template-areas: "setup version" "advanced advanced" "error error"; }
+	@media (min-width: 600px) {
 		.create-content-grid.is-vanilla .advanced-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 		.create-content-grid.is-vanilla .advanced-fields > :nth-child(-n + 2) { grid-column: 1 / -1; }
-	}
-	.loader-card:hover {
-		translate: 0 -1px;
 	}
 	.instance-icon-pedestal {
 		background: rgb(var(--bg-subtle));
 		box-shadow: none;
 	}
-	:global(html.no-ui-motion) .loader-card,
-	:global(html.no-anim) .loader-card {
-		transition: none;
-		translate: none;
-	}
+	.loader-version-panel > * { animation: create-panel-reveal 220ms cubic-bezier(0.16, 1, 0.3, 1); }
+	.create-success-card { animation: create-success-in 260ms cubic-bezier(0.16, 1, 0.3, 1); }
+	.create-check-in { animation: create-check-in 160ms cubic-bezier(0.16, 1, 0.3, 1); }
+	@keyframes create-panel-reveal { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+	@keyframes create-success-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+	@keyframes create-check-in { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: scale(1); } }
+	:global(.no-ui-motion) .create-modal, :global(.no-anim) .create-modal { transition: none; }
+	:global(.no-ui-motion) .loader-version-panel > *, :global(.no-anim) .loader-version-panel > *,
+	:global(.no-ui-motion) .create-success-card, :global(.no-anim) .create-success-card,
+	:global(.no-ui-motion) .create-check-in, :global(.no-anim) .create-check-in { animation: none; }
 	@media (prefers-reduced-motion: reduce) {
-		:global(html:not(.force-ui-motion)) .loader-card {
-			transition: none;
-			translate: none;
-		}
+		.create-modal * { scroll-behavior: auto !important; }
+		:global(html:not(.force-ui-motion)) .create-modal { transition: none; }
+		:global(html:not(.force-ui-motion)) .loader-version-panel > *,
+		:global(html:not(.force-ui-motion)) .create-success-card,
+		:global(html:not(.force-ui-motion)) .create-check-in { animation: none; }
 	}
 </style>

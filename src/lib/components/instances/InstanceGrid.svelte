@@ -2,24 +2,13 @@
 	import InstanceCard from "./InstanceCard.svelte";
 	import CatalogResults from "$lib/components/mods/CatalogResults.svelte";
 	import type { Profile } from "$lib/stores/profiles.svelte";
+	import { modpackUpdates } from "$lib/stores/modpackUpdates.svelte";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
 
 	const { t } = useTranslation();
 	let container = $state<HTMLDivElement | null>(null);
-	let columns = $state(1);
-
-	$effect(() => {
-		const element = container;
-		const mode = viewMode;
-		if (!element) return;
-		const update = () => {
-			columns = mode === "list" ? 1 : element.clientWidth >= 1024 ? 3 : element.clientWidth >= 640 ? 2 : 1;
-		};
-		update();
-		const observer = new ResizeObserver(update);
-		observer.observe(element);
-		return () => observer.disconnect();
-	});
+	let containerWidth = $state(0);
+	const enteredIds = new Set<string>();
 
 	interface Props {
 		instances: Profile[];
@@ -72,6 +61,36 @@
 		onNotes,
 		onHealthCheck
 	}: Props = $props();
+
+	const columns = $derived(
+		viewMode === "list" ? 1 : Math.max(1, Math.min(6, Math.floor((containerWidth + 16) / 216) || 1))
+	);
+	const cardWidth = $derived(
+		columns > 0 && containerWidth > 0 ? (containerWidth - (columns - 1) * 16) / columns : 216
+	);
+	const gridRowHeight = $derived(Math.ceil(cardWidth + 168));
+	const listRowHeight = $derived(
+		instances.some((p) => modpackUpdates.forProfile(p.id)?.info?.hasUpdate) ? 168 : 128
+	);
+
+	$effect(() => {
+		const element = container;
+		if (!element) return;
+		const update = () => {
+			containerWidth = element.clientWidth;
+		};
+		update();
+		const observer = new ResizeObserver(update);
+		observer.observe(element);
+		return () => observer.disconnect();
+	});
+
+	function claimEntry(id: string): boolean {
+		if (enteredIds.has(id)) return false;
+		queueMicrotask(() => enteredIds.add(id));
+		return true;
+	}
+
 </script>
 
 {#snippet instanceCard(p: Profile, mode: "grid" | "list")}
@@ -87,6 +106,8 @@
 		isSelected={selectedIds.has(p.id)}
 		{launchingInstanceId}
 		{navigatingInstanceId}
+		entryIndex={instances.indexOf(p)}
+		animateEntry={claimEntry(p.id)}
 		{onSelect}
 		{onToggleSelect}
 		{onQuickPlay}
@@ -102,11 +123,14 @@
 {/snippet}
 
 {#if instances.length === 0}
-	<div class="flex flex-col items-center gap-3 rounded-md border border-dashed border-fg/14 bg-bg/35 py-12 text-center">
+	<div
+		data-solid-surface
+		class="flex flex-col items-center gap-3 rounded-[18px] border border-dashed border-border bg-bg-elevated px-6 py-16 text-center"
+	>
 		<div class="relative mb-1">
 			<div class="mc-creeper-face h-14 w-14"></div>
 		</div>
-		<p class="text-sm font-medium text-fg-muted">
+		<p class="max-w-md text-sm font-medium text-fg-muted">
 			{#if searchQuery}
 				{t("instances.noInstancesMatch", { query: searchQuery })}
 			{:else}
@@ -116,7 +140,13 @@
 	</div>
 {:else}
 	<div bind:this={container} class="w-full">
-		<CatalogResults items={instances} columns={viewMode === "grid" ? columns : 1} layout={viewMode === "grid" ? "grid" : "rows"} rowHeight={340} listRowHeight={128}>
+		<CatalogResults
+			items={instances}
+			columns={viewMode === "grid" ? columns : 1}
+			layout={viewMode === "grid" ? "grid" : "rows"}
+			rowHeight={gridRowHeight}
+			{listRowHeight}
+		>
 			{#snippet children(p)}
 				{@render instanceCard(p, viewMode)}
 			{/snippet}

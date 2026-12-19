@@ -19,6 +19,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		instanceBackupWorld,
 		instanceRestoreWorldBackup,
 		instanceDeleteWorldBackup,
+		worldBackupSettingsGet,
+		worldBackupSettingsSet,
 		type WorldBackupEntry,
 		type WorldDetail
 	} from "$lib/api";
@@ -47,15 +49,17 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let deletingFile = $state<string | null>(null);
 	let selectedWorldToBackup = $state<string>("");
 
-	function toggleAutoBackup() {
-		settings.value.autoBackup = !settings.value.autoBackup;
-		schedulePersist();
-		toast(
-			settings.value.autoBackup
-				? "Backup automático ativado antes de abrir mundos."
-				: "Backup automático desativado.",
-			"info"
-		);
+	async function toggleAutoBackup() {
+		const next = !settings.value.autoBackup;
+		try {
+			const saved = await worldBackupSettingsSet(next, settings.value.backupRetentionCount ?? 5);
+			settings.value.autoBackup = saved.enabled;
+			settings.value.backupRetentionCount = saved.retentionCount;
+			schedulePersist();
+			toast(uiText(saved.enabled ? "worldBackup.enabledToast" : "worldBackup.disabledToast"), "info");
+		} catch (e) {
+			toast(uiText("worldBackup.saveFailed", { error: String(e) }), "error");
+		}
 	}
 
 	async function handleRestoreBackup(b: WorldBackupEntry) {
@@ -98,6 +102,12 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	$effect(() => {
 		if (isOpen && profileId) {
+			void worldBackupSettingsGet()
+				.then((current) => {
+					settings.value.autoBackup = current.enabled;
+					settings.value.backupRetentionCount = current.retentionCount;
+				})
+				.catch(() => {});
 			if (worldsList.length > 0 && !selectedWorldToBackup) {
 				selectedWorldToBackup = worldsList[0].folderName;
 			}

@@ -122,7 +122,7 @@ describe("InstanceCard", () => {
 		expect(badgeTexts).not.toContain("fabric");
 	});
 
-	it("renders compact action buttons and dispatches click handlers in grid and list views", async () => {
+	it("renders large action buttons and dispatches click handlers in grid and list views", async () => {
 		const onSelect = vi.fn();
 		const onQuickPlay = vi.fn();
 		const onEdit = vi.fn();
@@ -140,21 +140,21 @@ describe("InstanceCard", () => {
 		});
 
 		const deleteBtn = screen.getByRole("button", { name: "Remover Survival Fabric" });
-		const manageBtn = screen.getByRole("button", { name: "Gerenciar Survival Fabric" });
-		const editBtn = screen.getByRole("button", { name: "Configurar Survival Fabric" });
+		const manageBtn = screen.getByRole("button", { name: /Abrir painel da instância: Survival Fabric/ });
+		const editBtn = screen.getByRole("button", { name: /Editar versão \/ nome: Survival Fabric/ });
 		const playBtn = screen.getByRole("button", { name: /Jogar Survival Fabric/i });
 		const menuTrigger = container.querySelector("[data-dropdown-menu-trigger]") as HTMLButtonElement | null;
 
-		expect(deleteBtn.className).toContain("h-8");
-		expect(deleteBtn.className).toContain("w-8");
-		expect(manageBtn.className).toContain("h-8");
-		expect(manageBtn.className).toContain("w-8");
-		expect(editBtn.className).toContain("h-8");
-		expect(editBtn.className).toContain("w-8");
-		expect(playBtn.className).toContain("h-9");
+		expect(deleteBtn.className).toContain("h-10");
+		expect(deleteBtn.className).toContain("w-10");
+		expect(manageBtn.className).toContain("h-10");
+		expect(manageBtn.className).toContain("w-10");
+		expect(editBtn.className).toContain("h-10");
+		expect(editBtn.className).toContain("w-10");
+		expect(playBtn.className).toContain("h-[52px]");
 		if (menuTrigger) {
-			expect(menuTrigger.className).toContain("h-9");
-			expect(menuTrigger.className).toContain("w-9");
+			expect(menuTrigger.className).toContain("h-10");
+			expect(menuTrigger.className).toContain("w-10");
 		}
 
 		await fireEvent.click(deleteBtn);
