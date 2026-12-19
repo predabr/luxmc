@@ -5,7 +5,6 @@
   "type": "module",
   "private": true,
   "packageManager": "pnpm@10.30.3",
-  "main": "dist-electron/main.cjs",
   "imports": {
     "#lib/*": "./src/lib/*"
   },
@@ -17,9 +16,6 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "tauri": "tauri",
-    "electron:compile": "node electron/build.js",
-    "electron:dev": "node electron/build.js && electron dist-electron/main.cjs",
-    "electron:build": "node scripts/build-electron-appimage.js",
     "test": "vitest",
     "test:run": "vitest run",
     "test:browser:content": "node scripts/test-browser-content.mjs",
@@ -27,51 +23,6 @@
     "build:windows": "node scripts/build-windows.mjs",
     "test:native": "node tests/native-smoke.mjs",
     "build:client-agent": "node scripts/build-client-agent.mjs"
-  },
-  "build": {
-    "appId": "io.github.luxmc.Luxmc",
-    "productName": "Luxmc",
-    "directories": {
-      "output": "release-electron"
-    },
-    "files": [
-      "dist-electron/**/*",
-      "build/**/*",
-      "static/**/*"
-    ],
-    "asarUnpack": [
-      "dist-electron/bin/**/*"
-    ],
-    "extraResources": [
-      {
-        "from": "dist-electron/bin",
-        "to": "bin",
-        "filter": [
-          "**/*"
-        ]
-      }
-    ],
-    "linux": {
-      "target": [
-        "AppImage"
-      ],
-      "category": "Game",
-      "icon": "src-tauri/icons/icon.png"
-    },
-    "win": {
-      "target": [
-        "nsis"
-      ],
-      "icon": "src-tauri/icons/icon.ico"
-    },
-    "protocols": [
-      {
-        "name": "Luxmc",
-        "schemes": [
-          "luxmc"
-        ]
-      }
-    ]
   },
   "license": "SEE LICENSE IN LICENSE",
   "dependencies": {
@@ -125,8 +76,6 @@
     "@types/three": "^0.185.4",
     "autoprefixer": "^10.4.20",
     "cross-env": "^10.1.0",
-    "electron": "^44.9.1",
-    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "jsdom": "^30.0.1",
     "jsqr": "^1.4.0",
