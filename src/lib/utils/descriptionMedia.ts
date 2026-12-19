@@ -32,10 +32,33 @@ export function processDescriptionMedia(html: string, labels: DescriptionMediaLa
 		return `<section class="lux-video-card"><div class="video-player-container lux-video-player" data-video-id="${vid}"><img class="lux-video-thumb" src="${preview}" alt="${labels.previewAlt}" loading="lazy" decoding="async"><button type="button" class="btn-play-video lux-video-play" data-video-id="${vid}" aria-label="${labels.playVideo}"><span aria-hidden="true">▶</span><span>${labels.playVideo}</span></button></div><div class="lux-video-footer"><span>${labels.demoVideo}</span><a class="btn-browser-link" href="${watchUrl}" target="_blank" rel="noopener noreferrer">${labels.watchInBrowser}</a></div></section>`;
 	}
 
-	let out = html.replace(
-		/<iframe[^>]*src=["'](?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/embed\/|youtube-nocookie\.com\/embed\/|youtu\.be\/)([\w-]+)[^"']*["'][^>]*>[\s\S]*?<\/iframe>/gi,
-		(_match, vid: string) => videoCard(vid)
-	);
+	let out = html;
+	if (typeof DOMParser !== "undefined" && /<iframe/i.test(out)) {
+		const doc = new DOMParser().parseFromString(out, "text/html");
+		for (const frame of Array.from(doc.querySelectorAll("iframe"))) {
+			const rawUrl = frame.getAttribute("src") ?? "";
+			const yt = rawUrl.match(/(?:youtube\.com\/embed\/|youtube-nocookie\.com\/embed\/|youtu\.be\/)([\w-]+)/i);
+			let replacement = "";
+			if (yt) {
+				replacement = videoCard(yt[1]);
+			} else {
+				try {
+					const url = new URL(rawUrl, "https://localhost/");
+					if ((url.protocol === "https:" || url.protocol === "http:") && !seenEmbeds.has(url.href)) {
+						seenEmbeds.add(url.href);
+						const href = url.href.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+						replacement = `<div class="lux-video-card lux-video-external"><p>${labels.externalEmbed}</p><a href="${href}" target="_blank" rel="noopener noreferrer">${labels.openInBrowser}</a></div>`;
+					}
+				} catch {
+					replacement = "";
+				}
+			}
+			const holder = doc.createElement("div");
+			holder.innerHTML = replacement;
+			frame.replaceWith(...Array.from(holder.childNodes));
+		}
+		out = doc.body.innerHTML;
+	}
 
 	out = out.replace(
 		/<a[^>]*href=["'](?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/(?:watch\?v=|embed\/)|youtu\.be\/)([\w-]{11})[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi,
@@ -56,23 +79,6 @@ export function processDescriptionMedia(html: string, labels: DescriptionMediaLa
 			return `<a href="https://www.youtube.com/watch?v=${vid}" target="_blank" rel="noopener noreferrer" class="text-brand-400 hover:text-brand-300 underline font-bold">${text} ↗</a>`;
 		}
 	);
-
-	for (let pass = 0; pass < 5 && /<iframe/i.test(out); pass++) {
-	out = out.replace(/<iframe[^>]*src=["']([^"']+)["'][^>]*>[\s\S]*?<\/iframe>/gi, (_match, rawUrl: string) => {
-		let url: URL;
-		try {
-			url = new URL(rawUrl, "https://localhost/");
-		} catch {
-			return "";
-		}
-		if (url.protocol !== "https:" && url.protocol !== "http:") return "";
-		if (seenEmbeds.has(url.href)) return "";
-		seenEmbeds.add(url.href);
-		const href = url.href.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
-		return `<div class="lux-video-card lux-video-external"><p>${labels.externalEmbed}</p><a href="${href}" target="_blank" rel="noopener noreferrer">${labels.openInBrowser}</a></div>`;
-	});
-	out = out.replace(/<\/?iframe[^>]*>/gi, "");
-	}
 
 	out = out.replace(
 		/<img[^>]*src=["'](?:https?:\/\/)?img\.youtube\.com\/vi\/([\w-]{11})\/[^"']*["'][^>]*>/gi,

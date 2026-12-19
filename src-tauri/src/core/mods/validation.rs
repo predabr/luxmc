@@ -666,7 +666,7 @@ mod tests {
         let length = std::fs::metadata(&path).unwrap().len();
         std::fs::write(&path, vec![b'x'; length as usize]).unwrap();
         std::fs::File::options().write(true).open(&path).unwrap()
-            .set_times(std::fs::FileTimes::new().set_modified(modified)).unwrap();
+            .set_times(std::fs::FileTimes::new().set_modified(modified + std::time::Duration::from_secs(1))).unwrap();
         assert!(super::audit(root.path(), false).unwrap().errors.iter().any(|error| error.contains("corrompido")));
     }
 
