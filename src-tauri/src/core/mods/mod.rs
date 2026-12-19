@@ -6,6 +6,7 @@ pub mod atlauncher;
 pub mod curseforge;
 pub mod ftb;
 pub mod pack_download;
+pub mod public_servers;
 pub mod resumable;
 pub mod technic;
 
@@ -25,6 +26,14 @@ pub struct ModSearchResult {
     pub versions: Vec<String>,
     pub source: String,
     pub source_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub followers: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_side: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_side: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -289,6 +298,19 @@ impl ModrinthClient {
                     .and_then(|s| s.as_str())
                     .unwrap_or("")
                     .to_string(),
+                followers: hit.get("follows").and_then(|f| f.as_u64()),
+                updated_at: hit
+                    .get("date_modified")
+                    .and_then(|s| s.as_str())
+                    .map(|s| s.to_string()),
+                client_side: hit
+                    .get("client_side")
+                    .and_then(|s| s.as_str())
+                    .map(|s| s.to_string()),
+                server_side: hit
+                    .get("server_side")
+                    .and_then(|s| s.as_str())
+                    .map(|s| s.to_string()),
             });
         }
         Ok(results)

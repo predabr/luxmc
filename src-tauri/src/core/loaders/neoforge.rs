@@ -546,7 +546,7 @@ async fn get_latest_loader_version(http: &reqwest::Client, mc_version: &str) -> 
     }
 
     Err(AppError::NotFound(format!(
-        "NeoForge indisponÃ­vel para Minecraft {mc_version}"
+        "NeoForge indisponível para Minecraft {mc_version}"
     )))
 }
 

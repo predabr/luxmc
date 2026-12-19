@@ -35,6 +35,7 @@ pub mod versions;
 pub mod keybinds;
 pub mod modpack_export;
 pub mod world_backup;
+pub mod update_all;
 pub mod death_tracker;
 pub mod importer;
 pub mod plugins;

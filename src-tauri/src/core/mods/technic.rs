@@ -183,6 +183,10 @@ pub fn to_search_result(entry: &TechnicListEntry) -> ModSearchResult {
         versions: Vec::new(),
         source: "technic".into(),
         source_id: entry.slug.clone(),
+        followers: None,
+        updated_at: None,
+        client_side: Some("optional".into()),
+        server_side: Some("optional".into()),
     }
 }
 

@@ -240,6 +240,10 @@ pub fn to_search_result(pack: &AtlPack) -> ModSearchResult {
         versions: game_versions(pack),
         source: "atlauncher".into(),
         source_id: pack.id.to_string(),
+        followers: None,
+        updated_at: { let ts = newest_published(pack); (ts > 0).then(|| chrono::DateTime::from_timestamp(ts as i64, 0)).flatten().map(|dt| dt.to_rfc3339()) },
+        client_side: Some("optional".into()),
+        server_side: Some("optional".into()),
     }
 }
 

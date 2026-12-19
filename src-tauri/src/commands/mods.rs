@@ -5,6 +5,7 @@ use tokio::io::AsyncWriteExt;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::core::mods::public_servers::{search_public_servers, PublicServerPage};
 use crate::core::mods::{
     atlauncher, curseforge, ftb, technic, ModProjectDetails, ModSearchResult, ModUpdate,
     ModVersion, ModrinthClient,
@@ -419,6 +420,44 @@ pub async fn mods_versions_core(
     };
 
     result
+}
+
+pub async fn catalog_servers_search_core(
+    state: &AppState,
+    query: String,
+    game_version: Option<String>,
+    server_type: Option<String>,
+    categories: Vec<String>,
+    limit: Option<u32>,
+    offset: Option<u32>,
+    sort_by: Option<String>,
+) -> AppResult<PublicServerPage> {
+    search_public_servers(
+        &state.http,
+        &query,
+        game_version.as_deref().filter(|value| !value.is_empty()),
+        server_type.as_deref().filter(|value| !value.is_empty()),
+        &categories,
+        limit.unwrap_or(20),
+        offset.unwrap_or(0),
+        sort_by.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+#[allow(non_snake_case)]
+pub async fn catalog_servers_search(
+    state: State<'_, AppState>,
+    query: String,
+    gameVersion: Option<String>,
+    serverType: Option<String>,
+    categories: Option<Vec<String>>,
+    limit: Option<u32>,
+    offset: Option<u32>,
+    sortBy: Option<String>,
+) -> AppResult<PublicServerPage> {
+    catalog_servers_search_core(&state, query, gameVersion, serverType, categories.unwrap_or_default(), limit, offset, sortBy).await
 }
 
 #[tauri::command]

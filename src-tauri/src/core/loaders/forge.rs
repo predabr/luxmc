@@ -724,7 +724,7 @@ async fn get_latest_loader_version(http: &reqwest::Client, mc_version: &str) -> 
         return Ok(first.id.clone());
     }
 
-    Err(AppError::NotFound(format!("Forge indisponÃ­vel para Minecraft {mc_version}")))
+    Err(AppError::NotFound(format!("Forge indisponível para Minecraft {mc_version}")))
 }
 
 #[cfg(test)]

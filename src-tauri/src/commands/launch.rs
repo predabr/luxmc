@@ -185,12 +185,14 @@ async fn launch_game_inner(
     let data_dir = crate::core::download_root::data_root();
     crate::core::instance_paths::isolate(&mut profile, &data_dir).await?;
     let backup_started = std::time::Instant::now();
-    let backup_profile_id = profile.id.clone();
-    tokio::spawn(async move {
-        if let Err(err) = crate::commands::world_backup::automatic(&backup_profile_id).await {
-            tracing::warn!(error = %err, "Background world backup skipped");
+    match crate::commands::world_backup::automatic(&profile.id).await {
+        Ok(created) if !created.is_empty() => emit_log(&format!("Backup automático: {} mundo(s) protegido(s) antes de jogar.", created.len())),
+        Ok(_) => {}
+        Err(err) => {
+            emit_log(&format!("Backup automático falhou ({err}); o lançamento continua sem um backup novo."));
+            tracing::warn!(error = %err, "Automatic world backup failed before launch; launch continues");
         }
-    });
+    }
     phases.push(serde_json::json!({"name":"backup","seconds":backup_started.elapsed().as_secs_f64()}));
     let verification_started=std::time::Instant::now();
     let fingerprint_profile = profile.clone();

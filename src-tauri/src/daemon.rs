@@ -619,6 +619,17 @@ async fn dispatch_command(
             let res = crate::commands::mods::mods_search_core(&state, query, game_version, limit, offset, content_type, sort_by, loader, category, source).await.map_err(|e| e.to_string())?;
             Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)
         },
+        "catalog_servers_search" => {
+            let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let game_version = args.get("gameVersion").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let server_type = args.get("serverType").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let categories = args.get("categories").and_then(|v| v.as_array()).map(|entries| entries.iter().filter_map(|entry| entry.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+            let limit = args.get("limit").and_then(|v| v.as_u64()).map(|n| n as u32);
+            let offset = args.get("offset").and_then(|v| v.as_u64()).map(|n| n as u32);
+            let sort_by = args.get("sortBy").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let res = crate::commands::mods::catalog_servers_search_core(&state, query, game_version, server_type, categories, limit, offset, sort_by).await.map_err(|e| e.to_string())?;
+            Ok(serde_json::to_value(res).map_err(|e| e.to_string())?)
+        },
         "mods_open_catalog" => {
             let provider = args.get("provider").and_then(|value| value.as_str()).unwrap_or_default();
             crate::commands::mods::mods_open_catalog_core(provider).map_err(|error| error.to_string())?;
