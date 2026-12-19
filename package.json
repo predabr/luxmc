@@ -99,7 +99,7 @@
     "clsx": "^2.1.1",
     "codemirror": "^6.0.2",
     "diff": "^9.0.0",
-    "dompurify": "^3.4.16",
+    "dompurify": "^3.5.0",
     "gifenc": "^1.0.3",
     "gifuct-js": "^2.1.2",
     "idb-keyval": "^6.3.0",
