@@ -345,7 +345,7 @@ mod latest_loader_cache_tests {
         let root = tempfile::tempdir().unwrap();
         let jar = root.path().join("library.jar");
         let mut writer = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
-        writer.start_file("fixture.txt", zip::write::FileOptions::default()).unwrap();
+        writer.start_file("fixture.txt", zip::write::SimpleFileOptions::default()).unwrap();
         writer.write_all(b"fixture").unwrap();
         writer.finish().unwrap();
         let http = reqwest::Client::builder().no_proxy().timeout(std::time::Duration::from_millis(50)).build().unwrap();
