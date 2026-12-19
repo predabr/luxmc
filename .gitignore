@@ -63,3 +63,20 @@ __pycache__/
 /TASK_LEDGER.md
 /CONTINUAR-LUXMC.md
 /PROGRESSO-2026-11-11.md
+
+# Site/backend/deploy: repositorio privado (limpeza 2026-12-19)
+/website/
+/site-client/
+/lib/
+/dist/
+/luxmc-sldz-host.zip
+/publicar-site.cmd
+/.gambiarra/
+/references/
+/docs/media/
+/docs/visual/
+/docs/validation/
+!/docs/validation/general-installer-lifecycle-2026-10-06.json
+/docs/architecture/
+/docs/design/
+/docs/evidencias/
