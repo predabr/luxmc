@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, io::Read, path::{Path, PathBuf}, sync::{LazyLock, Mutex}};
+use std::{collections::BTreeSet, io::{Read, Write}, path::{Path, PathBuf}, sync::{LazyLock, Mutex}};
 use crate::error::{AppError, AppResult};
 
 static EXTRACTION: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
@@ -40,12 +40,17 @@ pub(super) fn prepare(base: &Path, archives: &[PathBuf]) -> AppResult<PathBuf> {
                 return Err(AppError::InvalidInput("Bibliotecas nativas do loader excedem o limite".into()));
             }
             let Some(name) = path.file_name() else { continue; };
-            let mut bytes = Vec::new();
-            file.by_ref().take(32 * 1024 * 1024 + 1).read_to_end(&mut bytes)?;
-            if bytes.len() > 32 * 1024 * 1024 { return Err(AppError::InvalidInput("Biblioteca nativa excede o limite".into())); }
-            std::fs::write(target.join(name), &bytes)?;
+            let destination = target.join(name);
+            let written = {
+                let output = std::fs::File::create(&destination)?;
+                let mut writer = std::io::BufWriter::with_capacity(256 * 1024, output);
+                let written = std::io::copy(&mut file.by_ref().take(32 * 1024 * 1024 + 1), &mut writer)?;
+                writer.flush()?;
+                written
+            };
+            if written > 32 * 1024 * 1024 { let _ = std::fs::remove_file(&destination); return Err(AppError::InvalidInput("Biblioteca nativa excede o limite".into())); }
             outputs.insert(PathBuf::from(name));
-            total += bytes.len() as u64;
+            total += written;
             extracted += 1;
         }
     }

@@ -16,6 +16,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	import { catalogCompatibility, matchesContentLoader } from "$lib/utils/catalogCompatibility";
 	import { itemHasExcludedTag, itemMatchesEnvironment, type CatalogEnvironment } from "$lib/utils/catalogFilters";
 	import { contentSourceLabel } from "$lib/utils/contentSource";
+	import { processDescriptionMedia, YOUTUBE_ID_PATTERN } from "$lib/utils/descriptionMedia";
 	import { profiles } from "$lib/stores/profiles.svelte";
     import { settings } from '$lib/stores/settings.svelte';
 	import { modpackInstallation } from "$lib/stores/modpackInstallation.svelte";
@@ -30,6 +31,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	import { listen } from "$lib/api/client";
 	import { catalogCacheKey, onCatalogCacheUpdate } from "$lib/api/catalogCache";
 	import CatalogResults from "$lib/components/mods/CatalogResults.svelte";
+	import CatalogNavigation from "$lib/components/mods/CatalogNavigation.svelte";
 	import ModCard from "$lib/components/mods/ModCard.svelte";
 	import ModCardList from "$lib/components/mods/ModCardList.svelte";
 	import ModSearchBar from "$lib/components/mods/ModSearchBar.svelte";
@@ -55,7 +57,6 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte';
 	import { fade } from 'svelte/transition';
     import { pageMotion } from '$lib/actions/pageMotion';
-    import { catalogTypes } from "$lib/utils/catalogTypes";
 	import GlassSelect from "$lib/components/ui/GlassSelect.svelte";
 
 	let targetInstanceId = $state<string>(profiles.activeId ?? profiles.list[0]?.id ?? "default");
@@ -547,14 +548,6 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		}
 	}
 
-	function createYouTubeVideoCard(vid: string): string {
-		if (!YOUTUBE_ID_PATTERN.test(vid)) return "";
-		const preview = `https://img.youtube.com/vi/${vid}/hqdefault.jpg`;
-		const watchUrl = `https://www.youtube.com/watch?v=${vid}`;
-		return `<section class="lux-video-card"><div class="video-player-container lux-video-player" data-video-id="${vid}"><img src="${preview}" alt="${uiText("contentMedia.previewAlt")}" loading="lazy" decoding="async"><button type="button" class="btn-play-video lux-video-play" data-video-id="${vid}" aria-label="${uiText("contentMedia.playVideo")}"><span aria-hidden="true">▶</span><span>${uiText("contentMedia.playVideo")}</span></button></div><div class="lux-video-footer"><span>${uiText("contentMedia.demoVideo")}</span><a class="btn-browser-link" href="${watchUrl}" target="_blank" rel="noopener noreferrer">${uiText("contentMedia.watchInBrowser")}</a></div></section>`;
-	}
-
-	const YOUTUBE_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
 
 	function playVideoFromElement(element: EventTarget | null): boolean {
 		const target = element as HTMLElement | null;
@@ -585,44 +578,17 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			void loadMarkdownTools();
 			return body.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 		}
-		let html = isHtml ? body : renderMarkdown(body);
-
-		html = html.replace(
-			/<iframe[^>]*src=["'](?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/embed\/|youtube-nocookie\.com\/embed\/|youtu\.be\/)([\w-]+)[^"']*["'][^>]*>[\s\S]*?<\/iframe>/gi,
-			(_m, vid) => createYouTubeVideoCard(vid)
-		);
-
-		html = html.replace(
-			/<a[^>]*href=["'](?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/(?:watch\?v=|embed\/)|youtu\.be\/)([\w-]{11})[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi,
-			(match, vid, text) => {
-				const lowerText = String(text || "").toLowerCase();
-				if (
-					lowerText.includes("youtube") ||
-					lowerText.includes("trailer") ||
-					lowerText.includes("vídeo") ||
-					lowerText.includes("video") ||
-					lowerText.includes("watch") ||
-					lowerText.includes("showcase") ||
-					lowerText.includes("youtu.be") ||
-					String(text || "").trim() === match.trim()
-				) {
-					return createYouTubeVideoCard(vid);
-				}
-				return `<a href="https://www.youtube.com/watch?v=${vid}" target="_blank" rel="noopener noreferrer" class="text-brand-400 hover:text-brand-300 underline font-bold">${text} ↗</a>`;
-			}
-		);
-
-		html = html.replace(/<iframe[^>]*src=["']([^"']+)["'][^>]*>[\s\S]*?<\/iframe>/gi, (_m, rawUrl) => {
-			let url: URL;
-			try { url = new URL(rawUrl, window.location.href); } catch { return ""; }
-			if (url.protocol !== "https:" && url.protocol !== "http:") return "";
-			const href = url.href.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
-			return `<div class="lux-video-card lux-video-external"><p>${uiText("contentMedia.externalEmbed")}</p><a href="${href}" target="_blank" rel="noopener noreferrer">${uiText("contentMedia.openInBrowser")}</a></div>`;
+		const html = isHtml ? body : renderMarkdown(body);
+		const processed = processDescriptionMedia(html, {
+			previewAlt: uiText("contentMedia.previewAlt"),
+			playVideo: uiText("contentMedia.playVideo"),
+			demoVideo: uiText("contentMedia.demoVideo"),
+			watchInBrowser: uiText("contentMedia.watchInBrowser"),
+			externalEmbed: uiText("contentMedia.externalEmbed"),
+			openInBrowser: uiText("contentMedia.openInBrowser")
 		});
 
-		html = html.replace(/<a\s+(?![^>]*\btarget=)([^>]+)>/gi, '<a target="_blank" rel="noopener noreferrer" $1>');
-
-		return markdownTools.sanitize(html);
+		return markdownTools.sanitize(processed);
 	}
 
 	let searchToken = 0;
@@ -728,10 +694,85 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			serverResults = []; serverTotal = 0;
 		} finally { if (token === serverSearchToken) serverLoading = false; }
 	}
+	function selectCatalogType(typeId: string) {
+		favoritesOnly = false; excludedCategories = []; currentPage = 1;
+		if (typeId !== "Mod" && typeId !== "Modpack") { selectedLoader = null; excludedLoaders = []; selectedCategory = null; }
+		else if (selectedCategory) {
+			const valid = typeId === "Mod" ? ["adventure","technology","magic","utility","optimization","worldgen","equipment","food","storage","transportation"] : ["Adventure","Challenging","Combat","Kitchen-Sink","Lightweight","Magic","Multiplayer","Optimization","Quests","Technology"];
+			selectedCategory = valid.find(entry => entry.toLowerCase() === selectedCategory!.toLowerCase()) ?? null;
+		}
+	}
 	function goToServerPage(page: number) {
 		if (page < 1 || page > serverTotalPages || serverLoading) return;
 		void doServerSearch(page);
 	}
+	let silentServerRefreshKey: string | null = null;
+	let silentServerRefreshAt = 0;
+	let silentServerRefreshing = false;
+	function mergeServerLive(fresh: PublicServer[]) {
+		if (!fresh.length || !serverResults.length) return;
+		const byId = new Map(fresh.map(server => [server.projectId, server]));
+		let changed = false;
+		const merged = serverResults.map(server => {
+			const next = byId.get(server.projectId);
+			if (!next || (next.playersOnline === server.playersOnline && next.playersMax === server.playersMax && next.latencyMs === server.latencyMs && next.pingAt === server.pingAt && next.verifiedPlays2w === server.verifiedPlays2w)) return server;
+			changed = true;
+			return { ...server, playersOnline: next.playersOnline, playersMax: next.playersMax, latencyMs: next.latencyMs, pingAt: next.pingAt, verifiedPlays2w: next.verifiedPlays2w };
+		});
+		if (changed) serverResults = merged;
+	}
+	const liveServerById = $derived(new Map(serverResults.map(server => [server.projectId, server])));
+	function withLiveServer(server: PublicServer): PublicServer {
+		const live = liveServerById.get(server.projectId);
+		if (!live || live === server) return server;
+		return { ...server, playersOnline: live.playersOnline, playersMax: live.playersMax, latencyMs: live.latencyMs, pingAt: live.pingAt, verifiedPlays2w: live.verifiedPlays2w };
+	}
+	async function silentRefreshServers() {
+		if (silentServerRefreshing || serverLoading || !serverHasSearched || !serverResults.length) return;
+		if (typeof document !== "undefined" && document.hidden) return;
+		silentServerRefreshing = true;
+		silentServerRefreshAt = Date.now();
+		const request = {
+			query: searchQuery.trim(),
+			gameVersion: serverVersion || null,
+			serverType: serverTypeFilter,
+			categories: [...serverCategories],
+			limit: pageSize,
+			offset: (serverPage - 1) * pageSize,
+			sortBy: serverSort
+		};
+		silentServerRefreshKey = catalogCacheKey({
+			cmd: "catalog_servers_search",
+			query: request.query,
+			gameVersion: request.gameVersion,
+			serverType: request.serverType !== "all" ? request.serverType : null,
+			categories: request.categories,
+			limit: request.limit,
+			offset: request.offset,
+			sortBy: request.sortBy
+		});
+		try {
+			const found = await catalogServersSearch({ ...request, refresh: true });
+			mergeServerLive(found.items);
+		} catch {
+		} finally {
+			silentServerRefreshing = false;
+		}
+	}
+	$effect(() => {
+		if (selectedType !== "Servers") return;
+		silentServerRefreshAt = Date.now();
+		const timer = setInterval(() => void silentRefreshServers(), 60_000);
+		const onVisibility = () => {
+			if (!document.hidden && Date.now() - silentServerRefreshAt >= 60_000) void silentRefreshServers();
+		};
+		document.addEventListener("visibilitychange", onVisibility);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener("visibilitychange", onVisibility);
+			silentServerRefreshKey = null;
+		};
+	});
 	$effect(() => {
 		if (selectedType !== "Servers") return;
 		searchQuery; serverVersion; serverTypeFilter; serverCategories; serverSort; pageSize; serverLibraryView;
@@ -781,6 +822,11 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 					interactiveOrder = results.map(catalogItemId);
 				}
 			} else if (update.namespace === "catalog-servers") {
+				if (silentServerRefreshKey && update.key === silentServerRefreshKey && Date.now() - silentServerRefreshAt < 45_000 && update.value && typeof update.value === "object") {
+					silentServerRefreshKey = null;
+					mergeServerLive((update.value as { items: PublicServer[] }).items ?? []);
+					return;
+				}
 				const expected = catalogCacheKey({
 					cmd: "catalog_servers_search",
 					query: searchQuery.trim(),
@@ -1112,15 +1158,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 
 	{:else}
 		<header use:pageMotion={'catalog-header'} class="catalog-hero" data-motion-surface>
-			<nav class="catalog-type-tabs custom-scrollbar" aria-label={uiText("ui.659ee868fc163d0e")}>
-				{#each catalogTypes as type}
-					{@const selected = selectedType === type.id}
-					<button type="button" class="catalog-type" class:catalog-type--active={selected} aria-pressed={selected} onclick={() => { selectedType = type.id; favoritesOnly = false; excludedCategories = []; currentPage = 1; if (type.id !== "Mod" && type.id !== "Modpack") { selectedLoader = null; excludedLoaders = []; selectedCategory = null; } else if (selectedCategory) { const valid = type.id === "Mod" ? ["adventure","technology","magic","utility","optimization","worldgen","equipment","food","storage","transportation"] : ["Adventure","Challenging","Combat","Kitchen-Sink","Lightweight","Magic","Multiplayer","Optimization","Quests","Technology"]; selectedCategory = valid.find(entry => entry.toLowerCase() === selectedCategory!.toLowerCase()) ?? null; } }}>
-						<type.icon class="h-[18px] w-[18px] shrink-0" />
-						<span>{uiText(type.labelKey)}</span>
-					</button>
-				{/each}
-			</nav>
+			<CatalogNavigation bind:selectedType onSelect={selectCatalogType} />
 			<a href="/instances" class="catalog-library" aria-label={uiText('catalogDesign.openLibrary')}><Package class="h-[18px] w-[18px]" /><span>{uiText('catalogDesign.library')} · {profiles.list.length}</span><ArrowUpRight class="h-[18px] w-[18px]" /></a>
 		</header>
         <div class="catalog-layout">
@@ -1251,7 +1289,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 						{:else}
 							<div class="space-y-3 pb-8">
 								{#each libraryServers as entry, index (entry.projectId)}
-									<ServerCard server={serverFromEntry(entry)} {index} favorite={entry.favorite} lastPlayedAt={entry.lastPlayedAt} playCount={entry.playCount} onPlay={handleServerPlay} onToggleFavorite={(server) => void toggleServerFavorite(server)} />
+									<ServerCard server={withLiveServer(serverFromEntry(entry))} {index} favorite={entry.favorite} lastPlayedAt={entry.lastPlayedAt} playCount={entry.playCount} onPlay={handleServerPlay} onToggleFavorite={(server) => void toggleServerFavorite(server)} />
 								{/each}
 							</div>
 						{/if}
@@ -1286,7 +1324,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 								<h2 class="server-section-title"><History class="h-5 w-5 text-brand-400" />{uiText("catalogServers.library.continuePlaying")}</h2>
 								<div class="mb-7 space-y-3">
 									{#each historyServers.slice(0, 3) as entry, index (entry.projectId)}
-										<ServerCard server={serverFromEntry(entry)} {index} favorite={entry.favorite} lastPlayedAt={entry.lastPlayedAt} playCount={entry.playCount} onPlay={handleServerPlay} onToggleFavorite={(server) => void toggleServerFavorite(server)} />
+										<ServerCard server={withLiveServer(serverFromEntry(entry))} {index} favorite={entry.favorite} lastPlayedAt={entry.lastPlayedAt} playCount={entry.playCount} onPlay={handleServerPlay} onToggleFavorite={(server) => void toggleServerFavorite(server)} />
 									{/each}
 								</div>
 							{/if}
@@ -1299,7 +1337,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 								</div>
 								<div class="mb-7 mt-3.5 space-y-3">
 									{#each favoriteServers.slice(0, 3) as entry, index (entry.projectId)}
-										<ServerCard server={serverFromEntry(entry)} {index} favorite={entry.favorite} lastPlayedAt={entry.lastPlayedAt} playCount={entry.playCount} onPlay={handleServerPlay} onToggleFavorite={(server) => void toggleServerFavorite(server)} />
+										<ServerCard server={withLiveServer(serverFromEntry(entry))} {index} favorite={entry.favorite} lastPlayedAt={entry.lastPlayedAt} playCount={entry.playCount} onPlay={handleServerPlay} onToggleFavorite={(server) => void toggleServerFavorite(server)} />
 									{/each}
 								</div>
 							{/if}
@@ -1493,7 +1531,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
     .catalog-main { margin-top: 0; }
     :global(.catalog-item-dragging) { opacity: .42; }
     .catalog-compact :global(.catalog-card:not(.catalog-list-card) .catalog-cover) { height:156px; }
-    .catalog-compact :global(.catalog-card:not(.catalog-list-card) .catalog-logo) { top:128px; height:48px; width:48px; }
+    .catalog-compact :global(.catalog-card:not(.catalog-list-card) .catalog-logo) { height:48px; width:48px; }
     .catalog-search-clear { position: absolute; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; border: 1px solid rgb(var(--border)); background: rgb(var(--bg-subtle)); color: rgb(var(--fg-muted)); right: 8px; top: 50%; translate: 0 -50%; transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease, transform 120ms ease; }
     .catalog-search-clear:active { transform: scale(.94); }
     .catalog-filter-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: 0; padding: 10px 18px; border: 1px solid rgb(var(--border)); border-radius: 10px; background: rgb(var(--bg-elevated)); color: rgb(var(--fg-muted)); font-size: 14px; font-weight: 650; transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease, transform 120ms ease; }
@@ -1515,15 +1553,6 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
     .catalog-favorites-toggle[aria-pressed="true"] :global(.filled-heart) { fill: rgb(var(--danger)); color: rgb(var(--danger)); }
     .catalog-hero { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; padding: 0; }
     .catalog-hero :global(.page-title) { font-size: clamp(24px, 2.2vw, 32px); letter-spacing: -.045em; }
-    .catalog-type-tabs { display:inline-flex; align-items:center; gap:4px; max-width:100%; min-width:0; overflow-x:auto; padding:5px; border:1px solid rgb(var(--border)); border-radius:14px; background:rgb(var(--bg-subtle)); scrollbar-width:none; }
-    .catalog-type-tabs button { display:inline-flex; min-height:44px; flex:none; align-items:center; justify-content:center; gap:9px; padding:0 18px; border:1px solid transparent; border-radius:10px; color:rgb(var(--fg-muted)); font-size:14.5px; font-weight:600; white-space:nowrap; cursor:pointer; transition:background-color 180ms ease,color 180ms ease,border-color 180ms ease,transform 120ms ease; }
-    .catalog-type-tabs button:hover { color:rgb(var(--fg)); background:rgb(var(--fg) / .055); }
-    .catalog-type-tabs button:active { transform:scale(.97); }
-    .catalog-type-tabs button[aria-pressed="true"] { color:rgb(var(--brand-400)); background:rgb(var(--brand-700) / .32); border-color:rgb(var(--brand-500) / .35); }
-    .catalog-type--active { animation:catalog-tab-active 240ms cubic-bezier(.16,1,.3,1); }
-    @keyframes catalog-tab-active { from { opacity:.35; transform:scale(.96); } to { opacity:1; transform:scale(1); } }
-    .catalog-type-tabs :global(svg) { opacity:.9; }
-    .catalog-type-tabs button:focus-visible { outline:2px solid rgb(var(--brand-action)); outline-offset:1px; }
     .catalog-dropdown { transform-origin:top right; animation:catalog-dropdown-in 180ms cubic-bezier(.16,1,.3,1); }
     @keyframes catalog-dropdown-in { from { opacity:0; transform:translateY(-6px) scale(.98); } to { opacity:1; transform:translateY(0) scale(1); } }
     .catalog-page-number { display:grid; place-items:center; min-width:44px; height:44px; padding:0 10px; border:1px solid transparent; border-radius:10px; color:rgb(var(--fg-muted)); font-size:14px; font-weight:600; cursor:pointer; transition:background-color 150ms ease,color 150ms ease,border-color 150ms ease,transform 120ms ease; }
@@ -1557,7 +1586,6 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
     .catalog-loading-track { position: relative; height: 3px; margin: -7px 2px 14px; overflow: hidden; border-radius: 999px; background: rgb(var(--brand-500) / .14); }
     .catalog-loading-track span { position: absolute; inset: 0 auto 0 -35%; width: 35%; border-radius: inherit; background: rgb(var(--brand-action)); animation: catalog-loading-sweep 1.15s ease-in-out infinite; }
     @keyframes catalog-loading-sweep { to { transform: translateX(390%); } }
-    :global(html.has-custom-wallpaper) .catalog-type-tabs { background-color: rgb(var(--bg-subtle)) !important; backdrop-filter: none !important; }
     :global(html.has-custom-wallpaper) .catalog-view-modes,
     :global(html.has-custom-wallpaper) .catalog-view-shapes,
     :global(html.has-custom-wallpaper) .catalog-favorites-toggle { background-color: rgb(var(--bg-subtle)) !important; backdrop-filter: none !important; }
@@ -1568,10 +1596,10 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
         .catalog-layout { gap: 14px; }
     }
     @media (max-width: 420px) { .catalog-toolbar-row { gap: 6px; } }
-    @media (max-width: 700px) { .catalog-hero { align-items:stretch; } .catalog-type-tabs { width:100%; } .catalog-library { min-height:48px; } }
+    @media (max-width: 700px) { .catalog-hero { align-items:stretch; } .catalog-library { min-height:48px; } }
     @media (prefers-reduced-motion: reduce) {
-        .catalog-type--active, .catalog-dropdown { animation:none; }
-        .catalog-type-tabs button, .catalog-library, .catalog-filter-toggle, .catalog-favorites-toggle, .catalog-page-number, .catalog-search-clear { transition:none; }
-        .catalog-type-tabs button:active, .catalog-library:active, .catalog-filter-toggle:active, .catalog-favorites-toggle:active, .catalog-page-number:active { transform:none; }
+        .catalog-dropdown { animation:none; }
+        .catalog-library, .catalog-filter-toggle, .catalog-favorites-toggle, .catalog-page-number, .catalog-search-clear { transition:none; }
+        .catalog-library:active, .catalog-filter-toggle:active, .catalog-favorites-toggle:active, .catalog-page-number:active { transform:none; }
     }
 </style>

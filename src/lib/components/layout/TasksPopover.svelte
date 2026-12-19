@@ -94,7 +94,7 @@
 	const totalActiveCount = $derived(activeTasks.length + queuedJobs.length);
 	const primaryTask = $derived(activeTasks[0] ?? null);
 	const recentHistory = $derived(downloadActivity.history.slice(0, 4));
-	const ringCircumference = 2 * Math.PI * 11.5;
+	const ringCircumference = 2 * Math.PI * 13;
 	const ringDashOffset = $derived(
 		primaryTask
 			? ringCircumference * (1 - Math.min(100, Math.max(4, primaryTask.percent)) / 100)
@@ -130,32 +130,32 @@
 		aria-expanded={open}
 		aria-label={totalActiveCount > 0 && primaryTask ? `${uiText("tasksPopover.title")}: ${primaryTask.name} (${primaryTask.percent}%)` : uiText("tasksPopover.ariaIdle")}
 		title={totalActiveCount > 0 && primaryTask ? `${primaryTask.name} · ${primaryTask.percent}%` : uiText("tasksPopover.ariaIdle")}
-		class="relative grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-md transition-colors duration-150 {totalActiveCount > 0
-			? 'bg-brand-500/12 text-fg hover:bg-brand-500/18'
+		class="tasks-trigger relative grid h-[30px] w-[30px] shrink-0 cursor-pointer place-items-center rounded-full border transition-colors duration-150 {totalActiveCount > 0
+			? 'border-brass-500/35 bg-brass-500/10 text-fg hover:bg-brass-500/[0.16]'
 			: open
-				? 'bg-fg/[0.08] text-fg'
-				: 'text-fg-muted hover:bg-fg/[0.06] hover:text-fg'}"
+				? 'border-fg/[0.16] bg-fg/[0.09] text-fg'
+				: 'border-fg/[0.1] bg-fg/[0.045] text-fg-muted hover:border-fg/[0.18] hover:bg-fg/[0.09] hover:text-fg'}"
 	>
 		{#if totalActiveCount > 0 && primaryTask}
 			<svg
 				class="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
-				viewBox="0 0 28 28"
+				viewBox="0 0 30 30"
 				aria-hidden="true"
 			>
 				<circle
-					cx="14"
-					cy="14"
-					r="11.5"
+					cx="15"
+					cy="15"
+					r="13"
 					fill="none"
 					stroke="rgb(var(--border))"
 					stroke-width="2"
 				/>
 				<circle
-					cx="14"
-					cy="14"
-					r="11.5"
+					cx="15"
+					cy="15"
+					r="13"
 					fill="none"
-					stroke="rgb(var(--brand-400))"
+					stroke="rgb(var(--brass-400))"
 					stroke-width="2"
 					stroke-linecap="round"
 					stroke-dasharray={ringCircumference}
@@ -163,14 +163,14 @@
 					class="transition-[stroke-dashoffset] duration-200 ease-out"
 				/>
 			</svg>
-			<Download class="h-3.5 w-3.5" strokeWidth={2.2} />
-			<span class="absolute -right-1 -top-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-brand-500 px-1 font-mono text-[9px] font-bold leading-none text-brand-foreground tabular-nums ring-2 ring-[rgb(var(--bg-frame))]">
+			<Download class="h-4 w-4" strokeWidth={2.1} />
+			<span class="absolute -right-1 -top-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-brass-500 px-1 font-mono text-[9px] font-bold leading-none text-brand-foreground tabular-nums ring-2 ring-[rgb(var(--surface-sidebar))]">
 				{totalActiveCount}
 			</span>
 		{:else}
-			<Download class="h-3.5 w-3.5" strokeWidth={2} />
+			<Download class="h-4 w-4" strokeWidth={2} />
 			{#if recentHistory.length > 0}
-				<span class="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-brand-400 ring-1 ring-[rgb(var(--bg-frame))]"></span>
+				<span class="absolute right-0 top-0 h-2 w-2 rounded-full bg-brass-400 ring-2 ring-[rgb(var(--surface-sidebar))]"></span>
 			{/if}
 		{/if}
 	</button>
@@ -349,3 +349,13 @@
 		</div>
 	{/if}
 </div>
+<style>
+	.tasks-trigger:focus-visible { outline: 2px solid rgb(var(--brass-400)); outline-offset: 2px; }
+	.tasks-trigger:active { transform: scale(0.96); }
+	:global(html.no-ui-motion) .tasks-trigger,
+	:global(html.no-anim) .tasks-trigger { transition: none; }
+	@media (prefers-reduced-motion: reduce) {
+		:global(html:not(.force-ui-motion)) .tasks-trigger { transition: none; }
+		:global(html:not(.force-ui-motion)) .tasks-trigger:active { transform: none; }
+	}
+</style>

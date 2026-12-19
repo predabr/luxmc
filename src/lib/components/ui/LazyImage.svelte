@@ -64,6 +64,8 @@
     <img
       src={fallback || "/grass_block.png"}
       {alt}
+      loading="lazy"
+      decoding="async"
       class="h-full w-full object-contain p-1 rounded-xl"
       onerror={(e) => { const image = e.currentTarget as HTMLImageElement; if (!image.src.endsWith("/grass_block.png")) image.src = "/grass_block.png"; }}
     />

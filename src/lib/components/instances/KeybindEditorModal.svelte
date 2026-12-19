@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Portal } from "bits-ui";
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { button as launcherButton } from "$lib/components/ui/button";
 	import { backOut, quintOut } from "svelte/easing";
@@ -124,7 +125,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 <svelte:window onkeydown={handleKeyDown} />
 
 {#if isOpen}
-	<div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-bg-overlay/80 backdrop-blur-md select-none" in:fade={{ easing: quintOut, duration: 220 }}>
+	<Portal to="body">
+	<div class="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-bg-overlay/80 backdrop-blur-md select-none" in:fade={{ easing: quintOut, duration: 220 }}>
 		<div class="w-full max-w-3xl rounded-3xl bg-bg-elevated border border-fg/15 p-6 shadow-2xl space-y-5 max-h-[90vh] flex flex-col" in:scale={{ easing: backOut, start: 0.95, duration: 260 }}>
 			<!-- Header -->
 			<div class="flex items-center justify-between border-b border-fg/10 pb-4 shrink-0">
@@ -243,4 +245,5 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			</div>
 		</div>
 	</div>
+	</Portal>
 {/if}

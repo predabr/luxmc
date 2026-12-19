@@ -2,7 +2,7 @@
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { button as launcherButton } from "$lib/components/ui/button";
     import { onMount } from "svelte";
-	import { Check, Sparkles, Image, Palette, Eye, Upload, Trash2, Moon, Sun } from "lucide-svelte";
+	import { Check, Sparkles, Image, Upload, Trash2, Moon, Sun } from "lucide-svelte";
 	import WallpaperThumbnail from "./WallpaperThumbnail.svelte";
     import { importWallpaper } from "$lib/api/wallpaper";
 	import { themeStore, THEMES, ACCENTS, BACKGROUNDS } from "$lib/stores/theme.svelte";
@@ -60,8 +60,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let currentBackground = $derived(themeStore.background);
 
 	const blurEffects = $derived(settings.value.blur !== false);
-	const smoothAnimations = $derived(settings.value.animations !== false);
-	const performanceMode = $derived(settings.value.performanceMode ?? false);
 	const liveWallpaper = $derived(settings.value.liveWallpaper !== false);
 	const animatedNativeWallpaper = $derived(settings.value.animatedNativeWallpaper !== false);
 	const soundscapesEnabled = $derived(settings.value.soundscapesEnabled !== false);
@@ -179,22 +177,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		schedulePersist();
 	}
 
-	function toggleAnimations() {
-		const next = !smoothAnimations;
-		settings.patch({ animations: next, ...(next ? { respectReducedMotion: false } : {}) });
-		schedulePersist();
-	}
 
-	function togglePerformanceMode() {
-		const next = !performanceMode;
-		settings.patch({
-			performanceMode: next,
-			blur: !next && blurEffects,
-			animations: smoothAnimations
-		});
-		appState.performanceMode = next;
-		schedulePersist();
-	}
 </script>
 
 <div class="space-y-6">
@@ -367,6 +350,22 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					<span class="block h-5 w-5 rounded-full transition-transform duration-150 {animatedNativeWallpaper ? 'translate-x-5 bg-bg-overlay' : 'translate-x-0 bg-fg'}"></span>
 				</button>
 			</div>
+			<div class="flex items-center justify-between gap-6 border-t border-border/60 py-4 text-left">
+				<div class="min-w-0 flex-1 space-y-0.5">
+					<div class="text-[13px] font-semibold text-fg">{t("settings.appearanceOptions.liveWallpaper")}</div>
+					<div class="text-xs leading-relaxed text-fg-muted">{t("settings.appearanceOptions.liveWallpaperDesc")}</div>
+				</div>
+				<button
+					type="button"
+					role="switch"
+					aria-label={t("settings.appearanceOptions.liveWallpaper")}
+					aria-checked={liveWallpaper}
+					class="relative h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors duration-150 {liveWallpaper ? 'bg-brand-500' : 'bg-fg/15'}"
+					onclick={toggleLiveWallpaper}
+				>
+					<span class="block h-5 w-5 rounded-full transition-transform duration-150 {liveWallpaper ? 'translate-x-5 bg-bg-overlay' : 'translate-x-0 bg-fg'}"></span>
+				</button>
+			</div>
 		{/if}
 	</div>
 
@@ -403,11 +402,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	<!-- Efeitos & Otimizações Visuais -->
 	<div class="divide-y divide-border/60 overflow-hidden rounded-xl border border-border bg-bg-elevated">
 		{#each [
-			{ title: t("settings.appearanceOptions.liveWallpaper"), desc: t("settings.appearanceOptions.liveWallpaperDesc"), val: liveWallpaper, toggle: toggleLiveWallpaper },
 			{ title: t("settings.appearanceOptions.soundscapes"), desc: t("settings.appearanceOptions.soundscapesDesc"), val: soundscapesEnabled, toggle: toggleSoundscapes },
-			{ title: t("settings.appearanceOptions.blur"), desc: t("settings.appearanceOptions.blurDesc"), val: blurEffects, toggle: toggleBlur },
-			{ title: t("settings.appearanceOptions.animations"), desc: t("settings.appearanceOptions.animationsDesc"), val: smoothAnimations, toggle: toggleAnimations },
-			{ title: t("settings.appearanceOptions.perfMode"), desc: t("settings.appearanceOptions.perfModeDesc"), val: performanceMode, toggle: togglePerformanceMode }
+			{ title: t("settings.appearanceOptions.blur"), desc: t("settings.appearanceOptions.blurDesc"), val: blurEffects, toggle: toggleBlur }
 		] as opt}
 			<div class="flex items-center justify-between gap-4 px-5 py-4 transition-colors hover:bg-fg/[0.03]">
 				<div class="min-w-0 flex-1">

@@ -3,7 +3,7 @@
 	import { Play, Server, Users, Gauge, Globe2, Package, Star, History } from "lucide-svelte";
 	import LazyImage from "$lib/components/ui/LazyImage.svelte";
 	import { button } from "$lib/components/ui/button";
-	import LoaderLogo from "./LoaderLogo.svelte";
+	import CatalogTag from "./CatalogTag.svelte";
 	import type { PublicServer } from "$lib/api/catalogServers";
 	import { serverLoaderCategories } from "$lib/utils/serverCategories";
 
@@ -48,7 +48,7 @@
 <article class="server-card" data-solid-surface style="--stagger:{Math.min(index, 10) * 35}ms">
 	<div class="server-icon">
 		{#if server.iconUrl}
-			<LazyImage src={server.iconUrl} alt={server.name} loading="lazy" class="h-full w-full object-cover" fallback="/grass_block.png" />
+			<LazyImage src={server.iconUrl} alt={server.name} loading="lazy" class="h-full w-full rounded-[7px] object-cover" fallback="/grass_block.png" />
 		{:else}
 			<Server class="h-9 w-9 text-brand-400" />
 		{/if}
@@ -90,14 +90,14 @@
 			{/if}
 		</div>
 		{#if tags.length || loaders.length}
-			<div class="mt-2.5 flex flex-wrap gap-1.5">
+			<div class="mt-2.5 flex flex-wrap gap-[5px]">
 				{#each tags as category (category)}
-					<span class="server-tag">{categoryLabel(category)}</span>
+					<CatalogTag label={categoryLabel(category)} {category} />
 				{/each}
 				{#each loaders.slice(0, 1) as loader (loader)}
-					<span class="server-tag"><LoaderLogo {loader} size={13} />{loader[0].toUpperCase() + loader.slice(1)}</span>
+					<CatalogTag label={loader[0].toUpperCase() + loader.slice(1)} {loader} tone="loader" />
 				{/each}
-				{#if hiddenTags > 0}<span class="server-tag">+{hiddenTags}</span>{/if}
+				{#if hiddenTags > 0}<CatalogTag label={`+${hiddenTags}`} tone="more" />{/if}
 			</div>
 		{/if}
 	</div>
@@ -117,11 +117,11 @@
 		{/if}
 		<button
 			type="button"
-			class={button({ variant: "play", size: "xl", class: "server-play px-6 text-[15px]" })}
+			class={button({ variant: "play", size: "lg", class: "server-play px-5 text-sm" })}
 			onclick={() => onPlay(server)}
 			aria-label={`${uiText("catalogServers.play")}: ${server.name}`}
 		>
-			<Play class="h-5 w-5 fill-current" />{uiText("catalogServers.play")}
+			<Play class="h-[18px] w-[18px] fill-current" />{uiText("catalogServers.play")}
 		</button>
 	</div>
 </article>
@@ -142,34 +142,29 @@
 	}
 	.server-icon {
 		display: grid; place-items: center; flex-shrink: 0;
-		width: 96px; height: 96px; overflow: hidden;
-		border: 1px solid rgb(var(--border)); border-radius: 12px; background: rgb(var(--bg-subtle));
+		width: 92px; height: 92px; overflow: hidden; padding: 5px; box-sizing: border-box;
+		border: 1px solid rgb(var(--border-strong)); border-radius: 12px; background: rgb(var(--bg-subtle));
 	}
+	.server-icon :global(img) { border-radius: 7px; }
 	.server-kind {
-		padding: 2px 9px; border: 1px solid rgb(var(--brand-500) / .4); border-radius: 999px;
-		background: rgb(var(--brand-500) / .12); color: rgb(var(--brand-400));
-		font-size: 11px; font-weight: 700; line-height: 1.5;
+		padding: 2px 8px; border: 1px solid rgb(var(--brand-400) / .18); border-radius: 7px;
+		background: rgb(var(--brand-500) / .08); color: rgb(var(--brand-400));
+		font-size: 11px; font-weight: 600; line-height: 1.45;
 	}
 	.online-dot, .offline-dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; }
 	.online-dot { background: rgb(var(--success)); box-shadow: 0 0 0 3px rgb(var(--success) / .18); }
 	.offline-dot { background: rgb(var(--fg-subtle)); }
-	.latency {
-		display: inline-flex; align-items: center; gap: 5px;
-		padding: 2px 9px; border: 1px solid rgb(var(--border)); border-radius: 999px;
-		font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums;
+	.latency { transition: color 200ms ease, border-color 200ms ease, background-color 200ms ease;
+		display: inline-flex; align-items: center; gap: 4px;
+		padding: 2px 8px; border: 1px solid transparent; border-radius: 7px;
+		font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums;
 	}
-	.latency-good { color: rgb(var(--success)); border-color: rgb(var(--success) / .4); background: rgb(var(--success) / .1); }
-	.latency-mid { color: rgb(var(--warning)); border-color: rgb(var(--warning) / .4); background: rgb(var(--warning) / .1); }
-	.latency-bad { color: rgb(var(--danger)); border-color: rgb(var(--danger) / .4); background: rgb(var(--danger) / .1); }
-	.server-tag {
-		display: inline-flex; align-items: center; gap: 5px;
-		padding: 4px 10px; border: 1px solid rgb(var(--border)); border-radius: 999px;
-		background: rgb(var(--bg-subtle)); color: rgb(var(--fg-muted));
-		font-size: 11.5px; font-weight: 550; line-height: 1.35; white-space: nowrap;
-	}
+	.latency-good { color: rgb(var(--success)); background: rgb(var(--success) / .08); }
+	.latency-mid { color: rgb(var(--warning)); background: rgb(var(--warning) / .08); }
+	.latency-bad { color: rgb(var(--danger)); background: rgb(var(--danger) / .08); }
 	.server-actions { display: flex; align-items: stretch; gap: 8px; flex-shrink: 0; align-self: flex-start; }
 	.server-favorite {
-		display: grid; place-items: center; width: 48px; min-height: 48px;
+		display: grid; place-items: center; width: 44px; min-height: 44px;
 		border: 1px solid rgb(var(--border)); border-radius: 12px;
 		background: rgb(var(--bg-subtle)); color: rgb(var(--fg-muted)); cursor: pointer;
 		transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease, transform 150ms cubic-bezier(.16,1,.3,1);

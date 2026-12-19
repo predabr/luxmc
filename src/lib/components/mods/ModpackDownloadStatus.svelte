@@ -61,7 +61,7 @@
             onclick={() => modpackInstallation.togglePanel()}
             aria-expanded={expanded}
         >
-            <div class="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-xl border border-fg/12 bg-fg/[0.04] transition-all duration-300 {task.busy ? '' : task.error ? 'bg-danger/10 border-danger/20' : 'bg-success/10 border-success/20'}">
+            <div class="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-xl border border-fg/12 bg-fg/[0.04] transition-colors duration-300 {task.busy ? '' : task.error ? 'bg-danger/10 border-danger/20' : 'bg-success/10 border-success/20'}">
                 {#if task.busy}
                     <LoaderCircle class="h-6 w-6 animate-spin text-brand-400 motion-reduce:animate-none" />
                 {:else if task.error}

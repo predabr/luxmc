@@ -123,9 +123,46 @@ pub async fn modpack_version_diff_core(
     if !removed.is_empty(){risks.push("Arquivos são removidos. Conteúdo salvo por esses mods pode deixar de existir nos mundos.".into());}
     if !configuration.is_empty(){risks.push("O pack altera configurações. Revise ajustes pessoais depois de atualizar.".into());}
     let graph=super::studio::dependency_graph(profile_id).await?;
-    let mut dependencies:Vec<String>=graph.iter().filter(|node|removed.contains(&node.file)).flat_map(|node|node.required_by.iter().map(move |dependent|format!("{dependent} depende de {}",node.name))).collect();
-    dependencies.extend(graph.iter().filter(|node|!node.missing.is_empty()).map(|node|format!("{}: revisar {}",node.name,node.missing.join(", "))));
+    let dependencies=dependency_warnings(&graph,&removed);
     Ok(ModpackVersionDiff {available:true,added,removed,updated,risks,configuration,dependencies,target_minecraft,target_loader,worlds})
+}
+
+fn dependency_warnings(graph:&[super::studio::DependencyNode],removed:&[String]) -> Vec<String> {
+    let removed_files:std::collections::HashSet<&str>=removed.iter().map(String::as_str).collect();
+    let by_id:std::collections::HashMap<&str,&super::studio::DependencyNode>=graph.iter().map(|node|(node.id.as_str(),node)).collect();
+    let summarize=|names:&[String]| {
+        let shown=names.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
+        if names.len()>3 {format!("{shown}, +{}",names.len()-3)} else {shown}
+    };
+    let mut warnings=Vec::new();
+    for node in graph.iter().filter(|node|removed_files.contains(node.file.as_str())) {
+        let mut dependents:Vec<String>=node.required_by.iter()
+            .filter_map(|id|by_id.get(id.as_str()))
+            .filter(|dependent|!removed_files.contains(dependent.file.as_str()))
+            .map(|dependent|dependent.name.clone())
+            .collect();
+        dependents.sort();dependents.dedup();
+        match dependents.len() {
+            0=>{}
+            1=>warnings.push(format!("{} depende de {}, que sai na atualização.",dependents[0],node.name)),
+            count=>warnings.push(format!("{count} mods dependem de {}, que sai na atualização: {}.",node.name,summarize(&dependents))),
+        }
+    }
+    let mut missing:std::collections::BTreeMap<&str,Vec<String>>=std::collections::BTreeMap::new();
+    for node in graph.iter().filter(|node|!removed_files.contains(node.file.as_str())) {
+        for dependency in &node.missing {
+            missing.entry(dependency.as_str()).or_default().push(node.name.clone());
+        }
+    }
+    for (dependency,mut names) in missing {
+        names.sort();names.dedup();
+        match names.len() {
+            1=>warnings.push(format!("{}: falta {}.",names[0],dependency)),
+            count=>warnings.push(format!("Falta {dependency}, necessário para {count} mods: {}.",summarize(&names))),
+        }
+    }
+    warnings.sort();warnings.dedup();
+    warnings
 }
 
 async fn ftb_version_diff(state:&AppState,row:&crate::db::models::ProfileRow,version_id:&str) -> AppResult<ModpackVersionDiff> {
@@ -680,6 +717,29 @@ mod update_tests {
         assert!(state.import_job.load(std::sync::atomic::Ordering::SeqCst));
         assert_eq!(*state.import_job_id.lock().await,operation);
         super::super::instances::instance_end_import_core(&state,operation).await.unwrap();
+    }
+
+    fn dependency_node(id: &str, name: &str, file: &str, required_by: Vec<String>, missing: Vec<String>) -> super::super::studio::DependencyNode {
+        super::super::studio::DependencyNode { id: id.into(), name: name.into(), file: file.into(), version: String::new(), requires: Vec::new(), provides: Vec::new(), required_by, missing, metadata_known: true }
+    }
+
+    #[test]
+    fn nested_modules_of_a_removed_jar_do_not_flood_the_update_review() {
+        let modules: Vec<String> = (0..30).map(|index| format!("fabric-module-{index}")).collect();
+        let mut graph = vec![dependency_node("fabric-api-base", "Fabric API Base", "fabric-api-old.jar", modules.clone(), Vec::new())];
+        graph.extend(modules.iter().map(|id| dependency_node(id, id, "fabric-api-old.jar", Vec::new(), Vec::new())));
+        assert!(dependency_warnings(&graph, &["fabric-api-old.jar".into()]).is_empty());
+    }
+
+    #[test]
+    fn staying_dependents_of_a_removed_mod_are_grouped_into_one_warning() {
+        let dependents: Vec<String> = (0..6).map(|index| format!("mod-{index}")).collect();
+        let mut graph = vec![dependency_node("lib", "Lib", "lib.jar", dependents.clone(), Vec::new())];
+        graph.extend(dependents.iter().map(|id| dependency_node(id, id, &format!("{id}.jar"), Vec::new(), vec!["missing-lib".into()])));
+        let warnings = dependency_warnings(&graph, &["lib.jar".into()]);
+        assert_eq!(warnings.len(), 2);
+        assert!(warnings.iter().any(|warning| warning.starts_with("6 mods dependem de Lib") && warning.contains("+3")));
+        assert!(warnings.iter().any(|warning| warning.starts_with("Falta missing-lib, necessário para 6 mods")));
     }
 
     #[test]

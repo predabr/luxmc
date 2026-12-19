@@ -315,6 +315,7 @@ async fn serve_single_screen_frame(socket: &mut tokio::net::TcpStream, msg: &str
     let mut w: u32 = 1920;
     let mut h: u32 = 1080;
     let mut fps: u32 = 60;
+    let mut quality: u8 = 66;
     let mut last_seq: u64 = 0;
     for param in query_line.split('&') {
         if let Some(val) = param.strip_prefix("id=") {
@@ -328,7 +329,9 @@ async fn serve_single_screen_frame(socket: &mut tokio::net::TcpStream, msg: &str
         } else if let Some(val) = param.strip_prefix("h=") {
             if let Ok(parsed) = val.parse::<u32>() { h = parsed; }
         } else if let Some(val) = param.strip_prefix("fps=") {
-            if let Ok(parsed) = val.parse::<u32>() { fps = parsed.clamp(15, 120); }
+            if let Ok(parsed) = val.parse::<u32>() { fps = parsed.clamp(4, 120); }
+        } else if let Some(val) = param.strip_prefix("q=") {
+            if let Ok(parsed) = val.parse::<u8>() { quality = parsed.clamp(40, 92); }
         } else if let Some(val) = param.strip_prefix("seq=") {
             if let Ok(parsed) = val.parse::<u64>() { last_seq = parsed; }
         }
@@ -343,7 +346,7 @@ async fn serve_single_screen_frame(socket: &mut tokio::net::TcpStream, msg: &str
     }
 
     let origin_for_capture = cors_origin.clone();
-    match tokio::task::spawn_blocking(move || commands::screen_capture::capture_bmp_http_response_with_origin(&source_id, w, h, fps, last_seq, keep_alive, &origin_for_capture)).await {
+    match tokio::task::spawn_blocking(move || commands::screen_capture::capture_bmp_http_response_with_origin(&source_id, w, h, fps, quality, last_seq, keep_alive, &origin_for_capture)).await {
         Ok(Ok(packet)) => {
             if socket.write_all(&packet).await.is_err() {
                 return false;
@@ -427,6 +430,7 @@ async fn handle_screen_mjpeg_request(mut socket: tokio::net::TcpStream, msg: &st
     let mut w: u32 = 1280;
     let mut h: u32 = 720;
     let mut fps: u32 = 60;
+    let mut _quality: u8 = 66;
     for param in query_line.split('&') {
         if let Some(val) = param.strip_prefix("id=") {
             if let Ok(decoded) = urlencoding::decode(val) {
@@ -439,7 +443,9 @@ async fn handle_screen_mjpeg_request(mut socket: tokio::net::TcpStream, msg: &st
         } else if let Some(val) = param.strip_prefix("h=") {
             if let Ok(parsed) = val.parse::<u32>() { h = parsed; }
         } else if let Some(val) = param.strip_prefix("fps=") {
-            if let Ok(parsed) = val.parse::<u32>() { fps = parsed.clamp(15, 120); }
+            if let Ok(parsed) = val.parse::<u32>() { fps = parsed.clamp(4, 120); }
+        } else if let Some(val) = param.strip_prefix("q=") {
+            if let Ok(parsed) = val.parse::<u8>() { _quality = parsed.clamp(40, 92); }
         }
     }
     if token_str != MEDIA_SERVER_TOKEN.as_str() || source_id.is_empty() {
@@ -457,12 +463,12 @@ async fn handle_screen_mjpeg_request(mut socket: tokio::net::TcpStream, msg: &st
     }
 
     let mut last_seq = 0u64;
-    let preview_min_gap = std::time::Duration::from_micros(1_000_000 / fps.clamp(15, 60) as u64);
+    let preview_min_gap = std::time::Duration::from_micros(1_000_000 / fps.clamp(4, 60) as u64);
     let mut last_sent = std::time::Instant::now() - preview_min_gap;
     loop {
         let src_clone = source_id.clone();
         let next = tokio::task::spawn_blocking(move || {
-            commands::screen_capture::linux::wait_next_frame(&src_clone, w, h, fps, last_seq)
+            commands::screen_capture::linux::wait_next_frame_preview(&src_clone, w, h, fps, last_seq)
         })
         .await;
         let Ok(Ok((bytes, mime, _engine, _fast, seq, _bfps))) = next else {
@@ -518,6 +524,7 @@ async fn handle_screen_stream_request(mut socket: tokio::net::TcpStream, msg: &s
     let mut w: u32 = 1280;
     let mut h: u32 = 720;
     let mut fps: u32 = 60;
+    let mut quality: u8 = 66;
     for param in query_line.split('&') {
         if let Some(val) = param.strip_prefix("id=") {
             if let Ok(decoded) = urlencoding::decode(val) {
@@ -530,7 +537,9 @@ async fn handle_screen_stream_request(mut socket: tokio::net::TcpStream, msg: &s
         } else if let Some(val) = param.strip_prefix("h=") {
             if let Ok(parsed) = val.parse::<u32>() { h = parsed; }
         } else if let Some(val) = param.strip_prefix("fps=") {
-            if let Ok(parsed) = val.parse::<u32>() { fps = parsed.clamp(15, 120); }
+            if let Ok(parsed) = val.parse::<u32>() { fps = parsed.clamp(4, 120); }
+        } else if let Some(val) = param.strip_prefix("q=") {
+            if let Ok(parsed) = val.parse::<u8>() { quality = parsed.clamp(40, 92); }
         }
     }
     if token_str != MEDIA_SERVER_TOKEN.as_str() || source_id.is_empty() {
@@ -553,7 +562,7 @@ async fn handle_screen_stream_request(mut socket: tokio::net::TcpStream, msg: &s
     loop {
         let src_clone = source_id.clone();
         let next = tokio::task::spawn_blocking(move || {
-            commands::screen_capture::linux::wait_next_frame(&src_clone, w, h, fps, last_seq)
+            commands::screen_capture::linux::wait_next_frame(&src_clone, w, h, fps, quality, last_seq)
         })
         .await;
         let Ok(Ok((bytes, _mime, engine, _fast, seq, backend_fps))) = next else {
@@ -1093,10 +1102,11 @@ pub async fn run() {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn,launch=info,launch_timing=info,launch-timing=info")),
         )
         .with_target(false)
         .with_ansi(false)
+        .with_writer(crate::core::launch_log::LaunchTimingTee::new())
         .init();
 
     if crate::core::mods::curseforge::api_key().is_some() {

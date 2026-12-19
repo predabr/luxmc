@@ -112,6 +112,7 @@ impl DownloadManager {
             &format!("Starting download for version {}", detail.id),
         );
 
+        let client = async {
         if let Some(ref downloads) = detail.downloads {
             let version_dir = self.versions_dir().join(&detail.id);
             tokio::fs::create_dir_all(&version_dir).await?;
@@ -150,6 +151,8 @@ impl DownloadManager {
                 },
             );
         }
+        Ok::<_, AppError>(())
+        };
 
         let assets = async {
             if let Some(ref asset_index) = detail.asset_index {
@@ -157,7 +160,7 @@ impl DownloadManager {
             }
             Ok::<_, AppError>(())
         };
-        tokio::try_join!(assets, self.download_libraries(&detail.libraries))?;
+        tokio::try_join!(client, assets, self.download_libraries(&detail.libraries))?;
 
         let manifest_path = self.versions_dir().join(&detail.id).join(format!("{}.json", detail.id));
         let manifest = serde_json::to_vec(detail)?;
@@ -208,7 +211,14 @@ impl DownloadManager {
         tokio::fs::create_dir_all(&indexes_dir).await?;
 
         let index_path = indexes_dir.join(format!("{}.json", asset_index.id));
-        if !index_path.exists() {
+        let cached_candidates = match tokio::fs::read(&index_path).await {
+            Ok(bytes) if asset_index.size == 0 || bytes.len() as u64 == asset_index.size => {
+                parse_asset_index(&bytes).ok()
+            }
+            _ => None,
+        };
+        if cached_candidates.is_none() {
+            let _ = tokio::fs::remove_file(&index_path).await;
             Self::emit_log(
                 self,
                 &format!("Downloading asset index: {}", asset_index.id),
@@ -253,33 +263,25 @@ impl DownloadManager {
         }
 
         let marker_path = assets_dir.join(format!(".complete_{}", asset_index.id));
-        if marker_path.exists() && index_path.exists() {
+        let objects_dir = assets_dir.join("objects");
+        tokio::fs::create_dir_all(&objects_dir).await?;
+
+        let candidates = match cached_candidates {
+            Some(candidates) => candidates,
+            None => {
+                let index_content = tokio::fs::read(&index_path).await?;
+                parse_asset_index(&index_content)
+                    .map_err(|_| AppError::InvalidInput("Invalid asset index".into()))?
+            }
+        };
+
+        let previously_verified = marker_path.exists();
+        if previously_verified && Self::assets_present(&objects_dir, &candidates) {
             Self::emit_log(
                 self,
                 &format!("Asset index {} already verified and complete", asset_index.id),
             );
             return Ok(());
-        }
-
-        let objects_dir = assets_dir.join("objects");
-        tokio::fs::create_dir_all(&objects_dir).await?;
-
-        let index_content = tokio::fs::read_to_string(&index_path).await?;
-        let index: serde_json::Value = serde_json::from_str(&index_content)?;
-
-        let mut candidates: Vec<(u64, String)> = Vec::new();
-        if let Some(objects) = index.get("objects") {
-            if let Some(map) = objects.as_object() {
-                for (_name, obj) in map {
-                    if let Some(hash) = obj.get("hash").and_then(|h| h.as_str()) {
-                        let size = obj.get("size").and_then(|s| s.as_u64()).unwrap_or(0);
-                        if hash.len() != 40 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-                            return Err(AppError::InvalidInput("Invalid asset SHA1".into()));
-                        }
-                        candidates.push((size, hash.to_string()));
-                    }
-                }
-            }
         }
 
         use futures_util::StreamExt;
@@ -291,7 +293,13 @@ impl DownloadManager {
                     let prefix = &hash[..2];
                     let object_dir = objects_dir.join(prefix);
                     let object_path = object_dir.join(&hash);
-                    let valid = valid_cached_file(&object_path, size, &hash).await;
+                    let valid = if previously_verified {
+                        Ok(tokio::fs::metadata(&object_path).await.is_ok_and(|metadata| {
+                            metadata.is_file() && (size == 0 || metadata.len() == size)
+                        }))
+                    } else {
+                        valid_cached_file(&object_path, size, &hash).await
+                    };
                     if valid.as_ref().map_or(true, |valid| !valid) {
                         let _ = tokio::fs::create_dir_all(&object_dir).await;
                     }
@@ -744,19 +752,13 @@ impl DownloadManager {
     }
 
     pub fn fast_validate_version(&self, detail: &VersionDetail) -> bool {
+        let mut checks: Vec<(PathBuf, u64)> = Vec::with_capacity(detail.libraries.len() + 1);
         if let Some(ref downloads) = detail.downloads {
-            let client_path = self
-                .versions_dir()
-                .join(&detail.id)
-                .join(format!("{}.jar", detail.id));
-            let Ok(meta) = std::fs::metadata(&client_path) else {
-                return false;
-            };
-            if meta.len() != downloads.client.size {
-                return false;
-            }
+            checks.push((
+                self.versions_dir().join(&detail.id).join(format!("{}.jar", detail.id)),
+                downloads.client.size,
+            ));
         }
-
         let lib_dir = self.libraries_dir();
         let os_name = crate::core::launcher::platform_mojang_name(crate::core::launcher::current_platform());
         for lib in &detail.libraries {
@@ -764,11 +766,11 @@ impl DownloadManager {
                 continue;
             }
             if let Some(ref downloads) = lib.downloads {
-                if downloads.artifact.is_some() && !lib_path_from_name(&lib_dir, &lib.name).exists() {
-                    return false;
+                if let Some(ref artifact) = downloads.artifact {
+                    checks.push((lib_path_from_name(&lib_dir, &lib.name), artifact.size));
                 }
                 if let Some(ref classifiers) = downloads.classifiers {
-                    for (classifier_key, _) in classifiers {
+                    for (classifier_key, entry) in classifiers {
                         let matches_os = match os_name {
                             "windows" => classifier_key.starts_with("natives-windows"),
                             "linux" => classifier_key.starts_with("natives-linux"),
@@ -777,9 +779,7 @@ impl DownloadManager {
                         };
                         if matches_os && crate::core::launcher::is_native_classifier_allowed(classifier_key) {
                             let native_lib_name = format!("{}:{}", lib.name, classifier_key);
-                            if !lib_path_from_name(&lib_dir, &native_lib_name).exists() {
-                                return false;
-                            }
+                            checks.push((lib_path_from_name(&lib_dir, &native_lib_name), entry.size));
                         }
                     }
                 }
@@ -788,15 +788,36 @@ impl DownloadManager {
                     let arch = if cfg!(target_arch = "x86") { "32" } else { "64" };
                     let native_key = native_key.replace("${arch}", arch);
                     let native_lib_name = format!("{}:{}", lib.name, native_key);
-                    if !lib_path_from_name(&lib_dir, &native_lib_name).exists() {
-                        return false;
-                    }
+                    checks.push((lib_path_from_name(&lib_dir, &native_lib_name), 0));
                 }
-            } else if !lib_path_from_name(&lib_dir, &lib.name).exists() {
-                return false;
+            } else {
+                checks.push((lib_path_from_name(&lib_dir, &lib.name), 0));
             }
         }
-        true
+        let present = |(path, size): &(PathBuf, u64)| {
+            std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && (*size == 0 || metadata.len() == *size))
+        };
+        if checks.len() < 32 {
+            return checks.iter().all(present);
+        }
+        let missing = std::sync::atomic::AtomicBool::new(false);
+        let workers = std::thread::available_parallelism().map_or(1, |count| count.get()).min(8);
+        let chunk = checks.len().div_ceil(workers).max(1);
+        std::thread::scope(|scope| {
+            for part in checks.chunks(chunk) {
+                let missing = &missing;
+                scope.spawn(move || {
+                    for check in part {
+                        if missing.load(std::sync::atomic::Ordering::Relaxed) { return; }
+                        if !present(check) {
+                            missing.store(true, std::sync::atomic::Ordering::Relaxed);
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        !missing.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub async fn fast_validate_assets(&self, detail: &VersionDetail) -> bool {
@@ -812,28 +833,64 @@ impl DownloadManager {
             return true;
         };
         let index_path = assets_dir.join("indexes").join(format!("{}.json", asset_index.id));
-        let Ok(bytes) = std::fs::read(index_path) else {
+        let Ok(metadata) = std::fs::metadata(&index_path) else {
             return false;
         };
-        let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        if !metadata.is_file() || (asset_index.size > 0 && metadata.len() != asset_index.size) {
             return false;
-        };
-        let Some(objects) = value.get("objects").and_then(serde_json::Value::as_object) else {
-            return false;
-        };
-        objects.values().all(|object| {
-            let Some(hash) = object.get("hash").and_then(serde_json::Value::as_str) else {
-                return false;
-            };
-            if hash.len() < 2 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-                return false;
+        }
+        let stamp = crate::core::launcher::launch_state::metadata_stamp(&metadata);
+        let cached = stamp.as_ref().and_then(|stamp| {
+            ASSET_CANDIDATES.lock().ok().and_then(|cache| {
+                cache.get(&index_path).filter(|(saved, _)| saved == stamp).map(|(_, candidates)| candidates.clone())
+            })
+        });
+        let candidates = match cached {
+            Some(candidates) => candidates,
+            None => {
+                let Ok(bytes) = std::fs::read(&index_path) else {
+                    return false;
+                };
+                let Ok(parsed) = parse_asset_index(&bytes) else {
+                    return false;
+                };
+                let candidates = std::sync::Arc::new(parsed);
+                if let Some(stamp) = stamp {
+                    if let Ok(mut cache) = ASSET_CANDIDATES.lock() {
+                        if cache.len() >= 16 { cache.clear(); }
+                        cache.insert(index_path, (stamp, candidates.clone()));
+                    }
+                }
+                candidates
             }
-            let path = assets_dir.join("objects").join(&hash[..2]).join(hash);
-            let Some(size) = object.get("size").and_then(serde_json::Value::as_u64) else {
-                return path.is_file();
-            };
-            std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.len() == size)
-        })
+        };
+        let started = std::time::Instant::now();
+        let present = Self::assets_present(&assets_dir.join("objects"), &candidates);
+        tracing::info!(target: "launch_timing", "[launch-timing] assets unique={} present={} ms={}", candidates.len(), present, started.elapsed().as_millis());
+        present
+    }
+
+    fn assets_present(objects_dir: &std::path::Path, candidates: &[(u64, String)]) -> bool {
+        let missing = std::sync::atomic::AtomicBool::new(false);
+        let workers = std::thread::available_parallelism().map_or(1, |count| count.get()).min(8).min(candidates.len().max(1));
+        let chunk = candidates.len().div_ceil(workers).max(1);
+        std::thread::scope(|scope| {
+            for part in candidates.chunks(chunk) {
+                let missing = &missing;
+                scope.spawn(move || {
+                    for (size, hash) in part {
+                        if missing.load(std::sync::atomic::Ordering::Relaxed) { return; }
+                        let path = objects_dir.join(&hash[..2]).join(hash);
+                        let present = std::fs::metadata(&path).is_ok_and(|metadata| metadata.is_file() && (*size == 0 || metadata.len() == *size));
+                        if !present {
+                            missing.store(true, std::sync::atomic::Ordering::Relaxed);
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        !missing.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub async fn validate_version(&self, detail: &VersionDetail) -> AppResult<()> {
@@ -932,6 +989,34 @@ impl DownloadManager {
     }
 }
 
+static ASSET_CANDIDATES: std::sync::LazyLock<Mutex<std::collections::HashMap<PathBuf, (String, Arc<Vec<(u64, String)>>)>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn parse_asset_index(bytes: &[u8]) -> Result<Vec<(u64, String)>, ()> {
+    #[derive(serde::Deserialize)]
+    struct IndexFile {
+        objects: std::collections::HashMap<String, IndexObject>,
+    }
+    #[derive(serde::Deserialize)]
+    struct IndexObject {
+        hash: String,
+        #[serde(default)]
+        size: u64,
+    }
+    let index: IndexFile = serde_json::from_slice(bytes).map_err(|_| ())?;
+    let mut seen = std::collections::HashSet::with_capacity(index.objects.len());
+    let mut candidates = Vec::with_capacity(index.objects.len());
+    for object in index.objects.into_values() {
+        if object.hash.len() != 40 || !object.hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(());
+        }
+        if seen.insert(object.hash.to_ascii_lowercase()) {
+            candidates.push((object.size, object.hash));
+        }
+    }
+    Ok(candidates)
+}
+
 fn mirror_candidates(url: &str) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(rest) = url.strip_prefix("https://libraries.minecraft.net/") {
@@ -1001,9 +1086,13 @@ async fn download_file_retry(
                         attempt, MAX_RETRIES, label, e
                     ),
                 );
-                let not_found = matches!(&e, AppError::Http(re) if re.status() == Some(reqwest::StatusCode::NOT_FOUND));
+                let permanent = matches!(&e, AppError::Http(re) if re.status().is_some_and(|status| {
+                    status.is_client_error()
+                        && status != reqwest::StatusCode::REQUEST_TIMEOUT
+                        && status != reqwest::StatusCode::TOO_MANY_REQUESTS
+                }));
                 last_err = Some(e);
-                if not_found {
+                if permanent {
                     let _ = tokio::fs::remove_file(&temporary).await;
                     break;
                 }
@@ -1041,7 +1130,10 @@ async fn download_file_once(
         }
     };
 
-    let mut resp = send(&entry.url).send().await;
+    let mut resp = match tokio::time::timeout(std::time::Duration::from_secs(20), send(&entry.url).send()).await {
+        Ok(result) => result,
+        Err(_) => return Err(AppError::Internal(format!("timeout aguardando resposta para {label}"))),
+    };
 
     // Mojang CDN pode falhar por DNS/limite/5xx: tenta espelhos oficiais-espelho antes de desistir.
     let degraded = match &resp {
@@ -1055,7 +1147,7 @@ async fn download_file_once(
     if degraded {
         for mirror_url in mirror_candidates(&entry.url) {
             DownloadManager::emit_log(mgr, &format!("Tentando espelho para {}: {}", label, mirror_url));
-            if let Ok(m_resp) = send(&mirror_url).send().await {
+            if let Ok(Ok(m_resp)) = tokio::time::timeout(std::time::Duration::from_secs(20), send(&mirror_url).send()).await {
                 if m_resp.status().is_success() || m_resp.status() == reqwest::StatusCode::PARTIAL_CONTENT {
                     resp = Ok(m_resp);
                     break;
@@ -1104,6 +1196,7 @@ async fn download_file_once(
     };
     let mut bytes_downloaded = append_offset;
     let mut session_bytes = 0u64;
+    let mut streamed_hasher = (append_offset == 0 && !entry.sha1.is_empty()).then(Sha1::new);
     let start = Instant::now();
     let mut last_report = Instant::now();
 
@@ -1115,6 +1208,9 @@ async fn download_file_once(
             chunk.map_err(|e| AppError::Internal(format!("stream error for {}: {}", label, e)))?;
         bytes_downloaded += chunk.len() as u64;
         session_bytes += chunk.len() as u64;
+        if let Some(hasher) = streamed_hasher.as_mut() {
+            hasher.update(&chunk);
+        }
         file.write_all(&chunk).await.map_err(|e| {
             AppError::Internal(format!("write error for {}: {}", label, e))
         })?;
@@ -1156,6 +1252,16 @@ async fn download_file_once(
         return Err(AppError::Internal(format!("invalid download size for {label}: {bytes_downloaded}, expected {}", entry.size)));
     }
     if !entry.sha1.is_empty() {
+        if let Some(hasher) = streamed_hasher {
+            let computed = format!("{:x}", hasher.finalize());
+            if computed != entry.sha1 {
+                tokio::fs::remove_file(path).await?;
+                return Err(AppError::Internal(format!(
+                    "sha1 mismatch for {}: expected {}, got {}",
+                    entry.url, entry.sha1, computed
+                )));
+            }
+        } else {
         let file = tokio::fs::File::open(path).await?;
         let mut reader = tokio::io::BufReader::with_capacity(64 * 1024, file);
         let mut hasher = Sha1::new();
@@ -1175,6 +1281,7 @@ async fn download_file_once(
                 "sha1 mismatch for {}: expected {}, got {}",
                 entry.url, entry.sha1, computed
             )));
+        }
         }
     }
 
@@ -1204,6 +1311,16 @@ async fn download_file_once(
     Ok(())
 }
 
+static VERIFIED_FILES: std::sync::LazyLock<Mutex<std::collections::HashSet<String>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn remember_verified_file(key: String) {
+    if let Ok(mut cache) = VERIFIED_FILES.lock() {
+        if cache.len() >= 8192 { cache.clear(); }
+        cache.insert(key);
+    }
+}
+
 async fn valid_cached_file(path: &std::path::Path, size: u64, sha1: &str) -> AppResult<bool> {
     use tokio::io::AsyncReadExt;
     let metadata = match tokio::fs::metadata(path).await {
@@ -1214,10 +1331,17 @@ async fn valid_cached_file(path: &std::path::Path, size: u64, sha1: &str) -> App
     let length = metadata.len();
     if length == 0 || (size > 0 && length != size) { return Ok(false); }
     if sha1.is_empty() { return Ok(true); }
-    let modified = metadata.modified().ok().and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map(|time| time.as_nanos()).unwrap_or(0);
-    let stamp = format!("{length}:{modified}:{}", sha1.to_ascii_lowercase());
+    let stamp = crate::core::launcher::launch_state::metadata_stamp(&metadata).map(|stamp| format!("{stamp}:{}", sha1.to_ascii_lowercase()));
     let receipt = path.with_file_name(format!("{}.luxmc-verified", path.file_name().unwrap_or_default().to_string_lossy()));
-    if modified > 0 && tokio::fs::read_to_string(&receipt).await.ok().as_deref() == Some(&stamp) { return Ok(true); }
+    if let Some(stamp) = &stamp {
+        let key = format!("{}|{stamp}", path.display());
+        if VERIFIED_FILES.lock().is_ok_and(|cache| cache.contains(&key)) { return Ok(true); }
+        let saved = tokio::fs::read_to_string(&receipt).await.ok();
+        if saved.as_deref().is_some_and(|saved| saved == stamp || saved.starts_with(&format!("{stamp}:"))) {
+            remember_verified_file(key);
+            return Ok(true);
+        }
+    }
     let mut file = tokio::fs::File::open(path).await?;
     let mut digest = Sha1::new();
     let mut buffer = [0u8; 65536];
@@ -1227,10 +1351,13 @@ async fn valid_cached_file(path: &std::path::Path, size: u64, sha1: &str) -> App
         digest.update(&buffer[..read]);
     }
     let valid = format!("{:x}", digest.finalize()).eq_ignore_ascii_case(sha1);
-    if valid && modified > 0 {
-        let temporary = receipt.with_extension(format!("verified-{}", uuid::Uuid::new_v4()));
-        if tokio::fs::write(&temporary, &stamp).await.is_ok() { let _ = tokio::fs::rename(&temporary, &receipt).await; }
-        let _ = tokio::fs::remove_file(temporary).await;
+    if valid {
+        if let Some(stamp) = &stamp {
+            remember_verified_file(format!("{}|{stamp}", path.display()));
+            let temporary = receipt.with_extension(format!("verified-{}", uuid::Uuid::new_v4()));
+            if tokio::fs::write(&temporary, stamp).await.is_ok() { let _ = tokio::fs::rename(&temporary, &receipt).await; }
+            let _ = tokio::fs::remove_file(temporary).await;
+        }
     }
     Ok(valid)
 }
@@ -1239,6 +1366,33 @@ async fn valid_cached_file(path: &std::path::Path, size: u64, sha1: &str) -> App
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn permanent_client_error_is_not_retried() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let server_hits = hits.clone();
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else { break };
+                server_hits.fetch_add(1, Ordering::SeqCst);
+                let mut buffer = [0u8; 1024];
+                let _ = socket.read(&mut buffer).await;
+                let _ = socket.write_all(b"HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").await;
+            }
+        });
+        let root = tempfile::tempdir().unwrap();
+        let manager = DownloadManager::new(reqwest::Client::builder().no_proxy().build().unwrap(), root.path().to_owned());
+        let entry = DownloadEntry { url: format!("http://{address}/lib.jar"), size: 10, sha1: String::new() };
+        let started = std::time::Instant::now();
+        let result = download_file_retry(&manager, &entry, &root.path().join("lib.jar"), "lib.jar").await;
+        server.abort();
+        assert!(result.is_err());
+        assert_eq!(hits.load(Ordering::SeqCst), 1, "403 permanente nao deve ser repetido");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
 
     #[tokio::test]
     async fn fast_launch_rejects_a_client_with_the_right_length_and_wrong_hash() {
@@ -1277,6 +1431,119 @@ mod tests {
         let modified = tokio::fs::metadata(&manifest).await.unwrap().modified().unwrap();
         manager.download_version(&detail).await.unwrap();
         assert_eq!(tokio::fs::metadata(&manifest).await.unwrap().modified().unwrap(), modified);
+    }
+
+    #[test]
+    fn fast_validation_rejects_truncated_library_and_dedupes_assets() {
+        let root = tempfile::tempdir().unwrap();
+        let manager = DownloadManager::new(reqwest::Client::new(), root.path().to_owned());
+        let detail: VersionDetail = serde_json::from_value(serde_json::json!({
+            "id":"fixture", "type":"release",
+            "libraries":[{"name":"example:lib:1.0","downloads":{"artifact":{"url":"https://example.com/lib.jar","size":4,"sha1":format!("{:x}", Sha1::digest(b"good"))}}}],
+            "assetIndex":{"id":"fixture","url":"https://example.com/index.json","size":0,"totalSize":0}
+        })).unwrap();
+        let library = lib_path_from_name(&manager.libraries_dir(), "example:lib:1.0");
+        std::fs::create_dir_all(library.parent().unwrap()).unwrap();
+        std::fs::write(&library, b"goo").unwrap();
+        assert!(!manager.fast_validate_version(&detail));
+        std::fs::write(&library, b"good").unwrap();
+        assert!(manager.fast_validate_version(&detail));
+        let hash = format!("{:x}", Sha1::digest(b"asset"));
+        let object = manager.assets_dir().join("objects").join(&hash[..2]).join(&hash);
+        std::fs::create_dir_all(object.parent().unwrap()).unwrap();
+        std::fs::write(&object, b"asset").unwrap();
+        let indexes = manager.assets_dir().join("indexes");
+        std::fs::create_dir_all(&indexes).unwrap();
+        std::fs::write(indexes.join("fixture.json"), serde_json::json!({"objects":{"a":{"hash":hash,"size":5},"b":{"hash":hash,"size":5}}}).to_string()).unwrap();
+        assert!(DownloadManager::fast_validate_assets_at(&manager.assets_dir(), &detail));
+        std::fs::remove_file(&object).unwrap();
+        assert!(!DownloadManager::fast_validate_assets_at(&manager.assets_dir(), &detail));
+    }
+
+    #[tokio::test]
+    async fn corrupt_asset_index_is_downloaded_again_instead_of_failing_forever() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let index = serde_json::json!({"objects":{}}).to_string();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let server_hits = hits.clone();
+        let body = index.clone();
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else { break };
+                server_hits.fetch_add(1, Ordering::SeqCst);
+                let mut buffer = [0u8; 1024];
+                let _ = socket.read(&mut buffer).await;
+                let response = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}", body.len(), body);
+                let _ = socket.write_all(response.as_bytes()).await;
+            }
+        });
+        let root = tempfile::tempdir().unwrap();
+        let manager = DownloadManager::new(reqwest::Client::builder().no_proxy().build().unwrap(), root.path().to_owned());
+        let detail: VersionDetail = serde_json::from_value(serde_json::json!({
+            "id":"fixture", "type":"release", "libraries":[],
+            "assetIndex":{"id":"fixture","url":format!("http://{address}/index.json"),"size":index.len(),"totalSize":0}
+        })).unwrap();
+        let indexes = manager.assets_dir().join("indexes");
+        tokio::fs::create_dir_all(&indexes).await.unwrap();
+        tokio::fs::write(indexes.join("fixture.json"), vec![b'x'; index.len()]).await.unwrap();
+        manager.download_version(&detail).await.unwrap();
+        assert_eq!(tokio::fs::read_to_string(indexes.join("fixture.json")).await.unwrap(), index);
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        manager.download_version(&detail).await.unwrap();
+        assert_eq!(hits.load(Ordering::SeqCst), 1, "indice valido em cache nao deve ser baixado de novo");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn marker_verified_assets_are_not_rehashed_when_repairing() {
+        let root = tempfile::tempdir().unwrap();
+        let manager = DownloadManager::new(reqwest::Client::builder().no_proxy().timeout(std::time::Duration::from_millis(50)).build().unwrap(), root.path().to_owned());
+        let hash = format!("{:x}", Sha1::digest(b"asset"));
+        let index = serde_json::json!({"objects":{"a":{"hash":hash,"size":5}}}).to_string();
+        let detail: VersionDetail = serde_json::from_value(serde_json::json!({
+            "id":"fixture", "type":"release", "libraries":[],
+            "assetIndex":{"id":"fixture","url":"https://example.invalid/index.json","size":index.len(),"totalSize":5}
+        })).unwrap();
+        let indexes = manager.assets_dir().join("indexes");
+        tokio::fs::create_dir_all(&indexes).await.unwrap();
+        tokio::fs::write(indexes.join("fixture.json"), &index).await.unwrap();
+        let object = manager.assets_dir().join("objects").join(&hash[..2]).join(&hash);
+        tokio::fs::create_dir_all(object.parent().unwrap()).await.unwrap();
+        tokio::fs::write(&object, b"asset").await.unwrap();
+        tokio::fs::write(manager.assets_dir().join(".complete_fixture"), b"1").await.unwrap();
+        manager.download_version(&detail).await.unwrap();
+        assert!(!object.with_file_name(format!("{hash}.luxmc-verified")).exists());
+    }
+
+    #[test]
+    #[ignore = "synthetic benchmark: 6000 asset objects"]
+    fn benchmark_fast_validate_assets_synthetic() {
+        let root = tempfile::tempdir().unwrap();
+        let manager = DownloadManager::new(reqwest::Client::new(), root.path().to_owned());
+        let mut objects = serde_json::Map::new();
+        for index in 0..6000 {
+            let content = format!("asset-{index}");
+            let hash = format!("{:x}", Sha1::digest(content.as_bytes()));
+            let object = manager.assets_dir().join("objects").join(&hash[..2]).join(&hash);
+            std::fs::create_dir_all(object.parent().unwrap()).unwrap();
+            std::fs::write(&object, &content).unwrap();
+            objects.insert(format!("asset/{index}"), serde_json::json!({"hash":hash,"size":content.len()}));
+        }
+        let index = serde_json::json!({"objects":objects}).to_string();
+        let indexes = manager.assets_dir().join("indexes");
+        std::fs::create_dir_all(&indexes).unwrap();
+        std::fs::write(indexes.join("fixture.json"), &index).unwrap();
+        let detail: VersionDetail = serde_json::from_value(serde_json::json!({
+            "id":"fixture", "type":"release", "libraries":[],
+            "assetIndex":{"id":"fixture","url":"https://example.com/index.json","size":index.len(),"totalSize":0}
+        })).unwrap();
+        for round in 0..3 {
+            let started = std::time::Instant::now();
+            assert!(DownloadManager::fast_validate_assets_at(&manager.assets_dir(), &detail));
+            println!("assets=6000 round={round} fast_validate_ms={:.2}", started.elapsed().as_secs_f64() * 1000.0);
+        }
     }
 
     #[tokio::test]

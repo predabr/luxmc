@@ -25,8 +25,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		Sparkles,
 		HardDrive,
 		Layers,
-		FileText,
-		Database,
 		SlidersHorizontal,
 		ArrowLeft,
 		Search,
@@ -45,7 +43,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { settings, type AppSettings } from "$lib/stores/settings.svelte";
 	import { appState } from "$lib/stores/app.svelte";
 	import { updaterStore } from "$lib/stores/updater.svelte";
-	import { themeStore, THEMES, ACCENTS } from "$lib/stores/theme.svelte";
 	import { setLocale, schedulePersist } from "$lib/stores/persistence.svelte";
 	import { account } from "$lib/stores/account.svelte";
 	import { friendsState } from "$lib/stores/friends.svelte";
@@ -111,30 +108,32 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	});
 
 	const settingsSearchIndex: Array<{ tab: SettingsTab; keywords: string }> = [
-		{ tab: "general", keywords: "geral general updates atualizador versao resolucao resolution fullscreen discord rpc bandeja tray backup desempenho performance som audio ui sounds efeitos sonoros downloads diagnostico diagnostic suporte support bug gamemode linux prioridade priority crash logs console" },
-		{ tab: "performance", keywords: "desempenho performance fps ram memoria gamemode linux wayland otimizacao cache downloads paralelos" },
-		{ tab: "network", keywords: "rede network voz voice discord rpc call amigos social streamer canal beta estavel atualizacoes" },
-		{ tab: "shortcuts", keywords: "atalhos shortcuts teclado keyboard ctrl k paleta comandos fechar iniciar diagnostico" },
+		{ tab: "general", keywords: "geral general atualizacoes updates canal release versao resolucao resolution fullscreen bandeja tray backup diagnostico diagnostic suporte support bug fechar close logs crash console audio som sound volume" },
+		{ tab: "performance", keywords: "desempenho performance fps gamemode linux prioridade priority downloads paralelos concurrent" },
+		{ tab: "network", keywords: "rede network voz voice discord rpc social amigos friends relay conectar connect" },
+		{ tab: "shortcuts", keywords: "atalhos shortcuts teclado keyboard diagnostico diagnostic" },
+		{ tab: "runtime", keywords: "armazenamento storage disco disk cache logs limpar clean espaco space dados data" },
 		{ tab: "language", keywords: "idioma language portugues english espanol traducao locale" },
-		{ tab: "appearance", keywords: "aparencia appearance tema theme escuro claro dark light cor accent densidade opacidade capa skin 3d fps wallpaper animado" },
-		{ tab: "interface", keywords: "interface animacoes animations motion gif preload fluidez efeitos sonoros ui sounds wallpaper animado" },
-		{ tab: "wallpaper", keywords: "wallpaper papel de parede fundo video imagem shader renderizacao blur animado nativo" },
-		{ tab: "catalog", keywords: "catalogo catalog modrinth curseforge mods modpacks downloads" },
-		{ tab: "accounts", keywords: "conta contas accounts microsoft offline login portal skin" },
-		{ tab: "privacy", keywords: "privacidade privacy streamer discord telemetria telemetry cache" },
-		{ tab: "java", keywords: "java ram memoria memory gb jvm flags g1gc wayland caminho path" },
-		{ tab: "commands", keywords: "comandos commands pre-launch post-exit hook gamemode wrapper" }
+		{ tab: "appearance", keywords: "aparencia appearance tema theme escuro claro dark light cor accent densidade density opacidade opacity capa skin 3d blur soundscapes ambiente" },
+		{ tab: "interface", keywords: "interface animacoes animations motion gif fluidez efeitos sonoros ui sounds reduzido reduced" },
+		{ tab: "wallpaper", keywords: "wallpaper papel de parede fundo video imagem shader renderizacao animado nativo live escurecer dim" },
+		{ tab: "catalog", keywords: "catalogo catalog modrinth curseforge mods modpacks preload capas icons versoes versions" },
+		{ tab: "accounts", keywords: "conta contas accounts microsoft offline login portal skin capa" },
+		{ tab: "privacy", keywords: "privacidade privacy streamer discord telemetria telemetry atividade activity avatar" },
+		{ tab: "java", keywords: "java ram memoria memory gb jvm flags g1gc wayland caminho path gerenciador manager" },
+		{ tab: "commands", keywords: "comandos commands pre-launch post-exit hook wrapper gamemoderun" }
 	];
 
 	const matchingSearchTabs = $derived.by(() => {
 		const q = settingsSearch.trim().toLowerCase();
 		if (!q) return null;
 		const matched = new Set<SettingsTab>();
+		const tokens = q.split(/\s+/).filter(Boolean);
 		for (const item of settingsSearchIndex) {
-			if (item.keywords.includes(q)) matched.add(item.tab);
+			if (tokens.every((token) => item.keywords.includes(token))) matched.add(item.tab);
 		}
 		for (const tab of settingsTabs) {
-			if (tab.label.toLowerCase().includes(q)) matched.add(tab.id as SettingsTab);
+			if (tokens.every((token) => tab.label.toLowerCase().includes(token))) matched.add(tab.id as SettingsTab);
 		}
 		return matched;
 	});
@@ -175,9 +174,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	let currentLang = $derived<"pt-BR" | "en" | "es">(settings.value.language === "pt-BR" ? "pt-BR" : settings.value.language === "es" ? "es" : "en");
 
-	let selectedTheme = $state(settings.value.theme || "default-dark");
-	let selectedAccent = $state(settings.value.accentTheme || themeStore.accent || "blue");
-	let density = $state(settings.value.density || "comfortable");
 
 	let maxRamGb = $state((settings.value.maxRamMb || 4096) / 1024);
 	let javaPathInput = $state(settings.value.javaPath || "");
@@ -227,9 +223,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let runtimePath = $state("");
 
 	let syncedSettings = {
-		theme: settings.value.theme,
-		accentTheme: settings.value.accentTheme,
-		density: settings.value.density,
 		animations: settings.value.animations,
 		startFullscreen: settings.value.startFullscreen,
         defaultResWidth: settings.value.defaultResWidth,
@@ -252,18 +245,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	$effect(() => {
 		const current = settings.value;
-		if (current.theme !== syncedSettings.theme) {
-			syncedSettings.theme = current.theme;
-			selectedTheme = current.theme;
-		}
-		if (current.accentTheme !== syncedSettings.accentTheme) {
-			syncedSettings.accentTheme = current.accentTheme;
-			selectedAccent = current.accentTheme;
-		}
-		if (current.density !== syncedSettings.density) {
-			syncedSettings.density = current.density;
-			density = current.density;
-		}
 		if (current.animations !== syncedSettings.animations) {
 			syncedSettings.animations = current.animations;
 		}
@@ -342,6 +323,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
     const settingsTabGroups = $derived([
         {
+            label: t("settingsNew.groupSystem"),
+            tabs: [
+                { id: "general", label: t("settings.tabs.general"), icon: Home },
+                { id: "performance", label: t("settingsNew.tabPerformance"), icon: Zap },
+                { id: "network", label: t("settingsNew.tabNetwork"), icon: Radio },
+                { id: "shortcuts", label: t("settingsNew.tabShortcuts"), icon: Keyboard },
+                { id: "runtime", label: t("settings.tabs.runtime"), icon: HardDrive }
+            ]
+        },
+        {
             label: t("settingsNew.groupDisplay"),
             tabs: [
                 { id: "appearance", label: t("settings.tabs.appearance"), icon: Palette },
@@ -363,15 +354,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
                 { id: "java", label: t("settings.tabs.java"), icon: Coffee },
                 { id: "commands", label: t("settings.tabs.commands"), icon: Terminal },
                 { id: "catalog", label: t("extendedSettings.catalog"), icon: Download }
-            ]
-        },
-        {
-            label: t("settingsNew.groupSystem"),
-            tabs: [
-                { id: "general", label: t("settings.tabs.general"), icon: Home },
-                { id: "performance", label: t("settingsNew.tabPerformance"), icon: Zap },
-                { id: "network", label: t("settingsNew.tabNetwork"), icon: Radio },
-                { id: "shortcuts", label: t("settingsNew.tabShortcuts"), icon: Keyboard }
             ]
         }
     ]);
@@ -427,26 +409,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		setActiveLocale(lang);
 		setLocale(lang);
 		settings.patch({ language: lang });
-		schedulePersist();
-	}
-
-	function handleThemeChange(tName: AppSettings["theme"]) {
-		selectedTheme = tName;
-		themeStore.setTheme(tName);
-		settings.patch({ theme: tName });
-		schedulePersist();
-	}
-
-	function handleAccentChange(acc: AppSettings["accentTheme"]) {
-		selectedAccent = acc;
-		themeStore.setAccent(acc);
-		settings.patch({ accentTheme: acc });
-		schedulePersist();
-	}
-
-	function handleDensityChange(d: AppSettings["density"]) {
-		density = d;
-		settings.patch({ density: d });
 		schedulePersist();
 	}
 
@@ -954,25 +916,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
 					<div class="min-w-0">
-						<div class="text-sm font-semibold text-fg">{t("settings.concurrentDownloads")}</div>
-						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">{t("settings.concurrentDownloadsDesc")}</p>
-					</div>
-					<select
-						bind:value={concurrentDownloads}
-						aria-label={t("settings.concurrentDownloads")}
-						onchange={saveGeneral}
-						class="min-w-[150px] cursor-pointer text-xs font-semibold text-fg outline-none"
-					>
-						<option value={2}>2</option>
-						<option value={4}>4</option>
-						<option value={8}>8</option>
-						<option value={16}>16</option>
-						<option value={24}>24</option>
-					</select>
-				</div>
-
-				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
-					<div class="min-w-0">
 						<div class="text-sm font-semibold text-fg">{t("settings.gameResolution")}</div>
 						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">{t("settings.gameResolutionDesc")}</p>
 					</div>
@@ -1004,17 +947,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						</div>
 					</div>
 				{/if}
-
-				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
-					<div class="min-w-0">
-						<div class="flex flex-wrap items-center gap-2">
-							<span class="text-sm font-semibold text-fg">{t("settings.discordRpcTitle")}</span>
-							<span class="inline-flex items-center gap-1 rounded-full border border-border bg-bg-subtle px-2 py-0.5 font-mono text-[11px] font-medium text-fg-muted">{uiText("app.version")}</span>
-						</div>
-						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">{t("settings.discordRpcDesc")}</p>
-					</div>
-					{@render toggle(discordIntegration, uiText("ui.d2c28d6a2e6a0a47"), () => { discordIntegration = !discordIntegration; saveGeneral(); })}
-				</div>
 
 				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
 					<div class="min-w-0">
@@ -1051,62 +983,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 				<BackupSettingsSection />
 
-				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
-					<div class="min-w-0">
-						<div class="text-sm font-semibold text-fg">Pré-carregar ícones de mods e pacotes</div>
-						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">Carrega em segundo plano as capas dos mods da instância ativa para abrir a aba instantaneamente.</p>
-					</div>
-					{@render toggle(settings.value.preloadContentIcons !== false, "Pré-carregar ícones de mods e pacotes", () => { settings.patch({ preloadContentIcons: settings.value.preloadContentIcons === false }); schedulePersist(); })}
-				</div>
-
-				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
-					<div class="min-w-0">
-						<div class="flex flex-wrap items-center gap-2">
-							<span class="text-sm font-semibold text-fg">Prioridade alta para o processo do Minecraft</span>
-							<span class="inline-flex items-center gap-1 rounded-full border border-border bg-bg-subtle px-2 py-0.5 text-[11px] font-medium text-fg-muted">Desempenho</span>
-						</div>
-						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">Prioriza o processo do jogo no sistema operacional para reduzir engasgos e quedas de FPS.</p>
-					</div>
-					{@render toggle(settings.value.highProcessPriority !== false, "Prioridade alta para o processo do Minecraft", () => { settings.patch({ highProcessPriority: settings.value.highProcessPriority === false }); schedulePersist(); })}
-				</div>
-
-				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
-					<div class="min-w-0">
-						<div class="flex flex-wrap items-center gap-2">
-							<span class="text-sm font-semibold text-fg">Ativar GameMode automaticamente no Linux</span>
-							<span class="inline-flex items-center gap-1 rounded-full border border-border bg-bg-subtle px-2 py-0.5 font-mono text-[11px] font-medium text-fg-muted">Linux</span>
-						</div>
-						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">Usa Feral GameMode automaticamente ao iniciar instâncias no Linux para otimizar CPU e energia.</p>
-					</div>
-					{@render toggle(settings.value.autoGamemode !== false, "Ativar GameMode automaticamente no Linux", () => { settings.patch({ autoGamemode: settings.value.autoGamemode === false }); schedulePersist(); })}
-				</div>
-
-				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
-					<div class="min-w-0">
-						<div class="text-sm font-semibold text-fg">Abrir console de logs automaticamente em caso de crash</div>
-						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">Redireciona para o console de logs assim que o Minecraft encerrar inesperadamente.</p>
-					</div>
-					{@render toggle(settings.value.openLogsOnCrash !== false, "Abrir console de logs automaticamente em caso de crash", () => { const next = settings.value.openLogsOnCrash === false; settings.patch({ openLogsOnCrash: next, showLogsOnLaunch: next ? "on_crash" : "never" }); schedulePersist(); })}
-				</div>
-
-				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
-					<div class="min-w-0">
-						<div class="text-sm font-semibold text-fg">Efeitos sonoros sutis nos botões e notificações</div>
-						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">Reproduz feedback sonoro discreto ao interagir com botões e receber avisos do launcher.</p>
-					</div>
-					{@render toggle(Boolean(settings.value.uiSoundsEnabled), "Efeitos sonoros sutis nos botões e notificações", () => { settings.patch({ uiSoundsEnabled: !settings.value.uiSoundsEnabled }); schedulePersist(); })}
-				</div>
-
-				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
-					<div class="min-w-0">
-						<div class="flex flex-wrap items-center gap-2">
-							<span class="text-sm font-semibold text-fg">{t("settings.perfModeTitle")}</span>
-							<span class="inline-flex items-center gap-1 rounded-full border border-success/35 bg-success/10 px-2 py-0.5 font-mono text-[11px] font-medium text-success">FPS+</span>
-						</div>
-						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">{t("settings.perfModeDesc")}</p>
-					</div>
-					{@render toggle(performanceMode, uiText("ui.64b61bb4b7584561"), () => { performanceMode = !performanceMode; appState.performanceMode = performanceMode; saveGeneral(); })}
-				</div>
 			</div>
 		</div>
 
@@ -1126,7 +1002,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						</div>
 						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">{t("settings.perfModeDesc")}</p>
 					</div>
-					{@render toggle(performanceMode, t("settings.perfModeTitle"), () => { performanceMode = !performanceMode; appState.performanceMode = performanceMode; saveGeneral(); })}
+					{@render toggle(performanceMode, t("settings.perfModeTitle"), () => { performanceMode = !performanceMode; appState.performanceMode = performanceMode; saveGeneral(); if (performanceMode) { settings.patch({ blur: false }); schedulePersist(); } })}
 				</div>
 
 				{#if runtimePlatform.isLinux}
@@ -1141,45 +1017,19 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						{@render toggle(settings.value.gamemode !== false, t("settingsNew.gamemodeTitle"), () => { const next = settings.value.gamemode === false; gameWrapper = next ? "gamemoderun" : ""; settings.patch({ gamemode: next }); schedulePersist(); })}
 					</div>
 
-					<div class="flex flex-wrap items-start justify-between gap-4 py-4">
-						<div class="min-w-0">
-							<div class="text-sm font-semibold text-fg">{t("settingsNew.waylandTitle")}</div>
-							<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">{t("settingsNew.waylandDesc")}</p>
-						</div>
-						{@render toggle(waylandNative, t("settingsNew.waylandTitle"), () => { waylandNative = !waylandNative; saveJava(); })}
-					</div>
 				{/if}
 
-				<div class="space-y-3 py-4">
-					<div class="flex flex-wrap items-start justify-between gap-4">
-						<div class="min-w-0">
-							<div class="text-sm font-semibold text-fg">{t("settingsNew.ramTitle")}</div>
-							<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">{t("settingsNew.ramDesc")}</p>
+				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
+					<div class="min-w-0">
+						<div class="flex flex-wrap items-center gap-2">
+							<span class="text-sm font-semibold text-fg">{t("settingsNew.highPriorityTitle")}</span>
+							<span class="inline-flex items-center gap-1 rounded-full border border-border bg-bg-subtle px-2 py-0.5 text-[11px] font-medium text-fg-muted">{t("settingsNew.highPriorityBadge")}</span>
 						</div>
-						<span class="inline-flex items-center rounded-md border border-border bg-bg-subtle px-2.5 py-1 font-mono text-xs font-semibold text-fg tabular-nums">
-							{maxRamGb.toFixed(maxRamGb % 1 === 0 ? 0 : 1)} GB
-						</span>
+						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">{t("settingsNew.highPriorityDesc")}</p>
 					</div>
-					<div class="flex flex-wrap items-center gap-1.5">
-						{#each [4, 6, 8, 12, 16] as gb}
-							<button
-								type="button"
-								onclick={() => setRamPreset(gb)}
-								class={launcherButton({ variant: Math.round(maxRamGb) === gb ? "primary" : "secondary", size: "md" })}
-							>
-								{gb} GB
-							</button>
-						{/each}
-						<button
-							type="button"
-							disabled={recommendingRam}
-							onclick={() => void applyRecommendedRam()}
-							class={launcherButton({ variant: "brandOutline", size: "md", class: "ml-auto" })}
-						>
-							{recommendingRam ? t("settingsNew.ramCalculating") : t("settingsNew.ramRecommended")}
-						</button>
-					</div>
+					{@render toggle(settings.value.highProcessPriority !== false, t("settingsNew.highPriorityTitle"), () => { settings.patch({ highProcessPriority: settings.value.highProcessPriority === false }); schedulePersist(); })}
 				</div>
+
 
 				<div class="space-y-3 py-4">
 					<div class="flex flex-wrap items-start justify-between gap-4">
@@ -1203,20 +1053,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					/>
 				</div>
 
-				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
-					<div class="min-w-0">
-						<div class="text-sm font-semibold text-fg">{t("settingsNew.clearCacheTitle")}</div>
-						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">{t("settingsNew.clearCacheDesc")}</p>
-					</div>
-					<button
-						type="button"
-						onclick={() => void handleClearCache(true)}
-						class={launcherButton({ variant: "secondary", size: "md" })}
-					>
-						<Trash2 class="h-4 w-4" />
-						<span>{t("settingsNew.clearCacheBtn")}</span>
-					</button>
-				</div>
 			</div>
 		</div>
 
@@ -1253,6 +1089,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					<RefreshCw class="h-4 w-4 {friendsState.busy ? 'animate-spin' : ''}" />
 					<span>{friendsState.connected ? t("settingsNew.syncBtn") : t("settingsNew.reconnectBtn")}</span>
 				</button>
+				{#if friendsState.connected}
+					<button
+						type="button"
+						disabled={friendsState.busy}
+						onclick={() => friendsState.disconnect()}
+						class={launcherButton({ variant: "secondary", size: "md" })}
+					>
+						<span>{uiText("ui.1c01528b95074e18")}</span>
+					</button>
+				{/if}
 			</div>
 
 			<div class="divide-y divide-border/60">
@@ -1264,45 +1110,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					{@render toggle(discordIntegration, t("settingsNew.discordRpcTitle"), () => { discordIntegration = !discordIntegration; saveGeneral(); })}
 				</div>
 
-				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
-					<div class="min-w-0">
-						<div class="text-sm font-semibold text-fg">{t("settingsNew.hideDiscordTitle")}</div>
-						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">{t("settingsNew.hideDiscordDesc")}</p>
-					</div>
-					{@render toggle(hideDiscordDetails, t("settingsNew.hideDiscordTitle"), () => { hideDiscordDetails = !hideDiscordDetails; savePrivacy(); })}
-				</div>
-
-				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
-					<div class="min-w-0">
-						<div class="text-sm font-semibold text-fg">{t("settingsNew.streamerTitle")}</div>
-						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">{t("settingsNew.streamerDesc")}</p>
-					</div>
-					{@render toggle(streamerMode, t("settingsNew.streamerTitle"), () => { streamerMode = !streamerMode; savePrivacy(); })}
-				</div>
-
-				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
-					<div class="min-w-0">
-						<div class="text-sm font-semibold text-fg">{t("settingsNew.publishActivityTitle")}</div>
-						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">{t("settingsNew.publishActivityDesc")}</p>
-					</div>
-					{@render toggle(settings.value.publishGameActivity !== false, t("settingsNew.publishActivityTitle"), () => { settings.patch({ publishGameActivity: settings.value.publishGameActivity === false }); schedulePersist(); })}
-				</div>
-
-				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
-					<div class="min-w-0">
-						<div class="text-sm font-semibold text-fg">{t("settingsNew.releaseChannelTitle")}</div>
-						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">{t("settingsNew.releaseChannelDesc")}</p>
-					</div>
-					<select
-						aria-label={t("settingsNew.releaseChannelTitle")}
-						bind:value={releaseChannel}
-						onchange={saveGeneral}
-						class="min-w-[140px] cursor-pointer text-xs font-semibold text-fg outline-none"
-					>
-						<option value="stable">{t("settingsNew.channelStable")}</option>
-						<option value="beta">{t("settingsNew.channelBeta")}</option>
-					</select>
-				</div>
 			</div>
 		</div>
 
@@ -1315,7 +1122,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 			<div class="divide-y divide-border/60 border-y border-border">
 				{#each [
-					{ keys: ["Ctrl", "K"], title: t("settingsNew.scPaletteTitle"), desc: t("settingsNew.scPaletteDesc"), action: () => { onClose?.(); window.dispatchEvent(new CustomEvent("luxmc-toggle-palette")); }, actionLabel: t("settingsNew.scOpenNow") },
 					{ keys: ["Ctrl", ","], title: t("settingsNew.scSettingsTitle"), desc: t("settingsNew.scSettingsDesc"), action: null, actionLabel: "" },
 					{ keys: ["Esc"], title: t("settingsNew.scEscTitle"), desc: t("settingsNew.scEscDesc"), action: null, actionLabel: "" },
 					{ keys: ["Alt", "← / →"], title: t("settingsNew.scHistoryTitle"), desc: t("settingsNew.scHistoryDesc"), action: null, actionLabel: "" }
@@ -1348,48 +1154,19 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			<div class="divide-y divide-border/60">
 				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
 					<div class="min-w-0">
-						<div class="text-sm font-semibold text-fg">{t("settingsNew.onLaunchTitle")}</div>
-						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">{t("settingsNew.onLaunchDesc")}</p>
-					</div>
-					<select
-						aria-label={t("settingsNew.onLaunchTitle")}
-						bind:value={launcherAction}
-						onchange={saveGeneral}
-						class="min-w-[170px] cursor-pointer text-xs font-semibold text-fg outline-none"
-					>
-						<option value="hide_reopen">{t("settingsNew.onLaunchHide")}</option>
-						<option value="keep_open">{t("settingsNew.onLaunchKeep")}</option>
-						<option value="close">{t("settingsNew.onLaunchClose")}</option>
-					</select>
-				</div>
-
-				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
-					<div class="min-w-0">
-						<div class="text-sm font-semibold text-fg">{t("settingsNew.closeWarnTitle")}</div>
-						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">{t("settingsNew.closeWarnDesc")}</p>
-					</div>
-					{@render toggle(showCloseWarning, t("settingsNew.closeWarnTitle"), () => { showCloseWarning = !showCloseWarning; saveGeneral(); })}
-				</div>
-
-				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
-					<div class="min-w-0">
 						<div class="text-sm font-semibold text-fg">{t("settingsNew.diagTitle")}</div>
 						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">{t("settingsNew.diagDesc")}</p>
 					</div>
-					<button
-						type="button"
-						disabled={copyingDiagnostic}
-						onclick={() => void copyDiagnosticSummary()}
-						class={launcherButton({ variant: "secondary", size: "md" })}
-					>
-						{#if diagnosticCopied}
-							<Check class="h-4 w-4 text-success" />
-							<span>{t("settingsNew.diagCopied")}</span>
-						{:else}
-							<Copy class="h-4 w-4" />
-							<span>{t("settingsNew.diagCopy")}</span>
-						{/if}
-					</button>
+					<div class="flex flex-wrap items-center gap-2">
+						<button
+							type="button"
+							onclick={() => window.dispatchEvent(new CustomEvent("luxmc-open-diagnostics"))}
+							class={launcherButton({ variant: "secondary", size: "md" })}
+						>
+							<Activity class="h-4 w-4" />
+							<span>{uiText("ui.d5986b954d27350d")}</span>
+						</button>
+					</div>
 				</div>
 			</div>
 		</div>
@@ -1536,14 +1313,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			<div class="divide-y divide-border/60">
 				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
 					<div class="min-w-0">
-						<div class="text-sm font-semibold text-fg">Animar wallpapers nativos do launcher</div>
-						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">Mantém o movimento suave acelerado por GPU nos fundos nativos do Luxmc.</p>
-					</div>
-					{@render toggle(settings.value.animatedNativeWallpaper !== false, "Animar wallpapers nativos do launcher", () => { settings.patch({ animatedNativeWallpaper: settings.value.animatedNativeWallpaper === false }); schedulePersist(); })}
-				</div>
-
-				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
-					<div class="min-w-0">
 						<div class="text-sm font-semibold text-fg">Efeitos sonoros sutis nos botões e notificações</div>
 						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">Reproduz feedback sonoro discreto ao interagir com botões e receber avisos do launcher.</p>
 					</div>
@@ -1594,6 +1363,21 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							{t("settings.browse")}
 						</button>
 					</div>
+				</div>
+
+				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
+					<div class="min-w-0">
+						<div class="text-sm font-semibold text-fg">{uiText("ui.ed7ad2f20f94a37f")}</div>
+						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">{uiText("ui.e9e0057c53057015")}</p>
+					</div>
+					<button
+						type="button"
+						onclick={() => window.dispatchEvent(new CustomEvent("luxmc-open-java-manager"))}
+						class={launcherButton({ variant: "secondary", size: "md", class: "shrink-0" })}
+					>
+						<Coffee class="h-4 w-4" />
+						<span>{uiText("ui.ed7ad2f20f94a37f")}</span>
+					</button>
 				</div>
 
 				<div class="space-y-3 py-4">
@@ -1758,20 +1542,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					{@render toggle(anonymousTelemetry, uiText("ui.6e81faba288eafe9"), () => { anonymousTelemetry = !anonymousTelemetry; savePrivacy(); })}
 				</div>
 
-				<div class="flex flex-wrap items-start justify-between gap-4 py-4">
-					<div class="min-w-0">
-						<div class="text-sm font-semibold text-fg">{t("settings.clearCache")}</div>
-						<p class="mt-0.5 text-xs leading-relaxed text-fg-muted">{t("settings.clearCacheDesc")}</p>
-					</div>
-					<button
-						type="button"
-						onclick={() => handleClearCache()}
-						class={launcherButton({ variant: "danger", size: "md" })}
-					>
-						<Trash2 class="h-4 w-4" />
-						<span>{t("settings.clearCache")}</span>
-					</button>
-				</div>
 			</div>
 		</div>
 
@@ -1890,7 +1660,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						</div>
 						<div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-fg-muted">
 							<span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-brand-500"></span>Instâncias & Mods</span>
-							<span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-emerald-500"></span>Recursos & Bibliotecas</span>
+							<span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-success"></span>{t("settingsNew.storageAssetsLegend")}</span>
 							<span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-amber-500"></span>Java & Servidores</span>
 							<span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-danger"></span>Cache & Logs (Limpável)</span>
 							<span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-purple-500"></span>Dados do Launcher</span>
@@ -2123,7 +1893,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		</div>
 	{/if}
 
-	{#if !["interface","wallpaper","catalog","performance","network","shortcuts"].includes(activeTab)}<SettingsExtras section={activeTab} />{/if}
+	{#if !["interface","catalog","performance","shortcuts"].includes(activeTab)}<SettingsExtras section={activeTab} />{/if}
 			</div>
 		</div>
 	</div>

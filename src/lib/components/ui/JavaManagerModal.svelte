@@ -76,8 +76,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 </script>
 
+<svelte:window onkeydown={event => { if (open && event.key === "Escape") onClose?.(); }} />
+
 {#if open}
-<div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-bg-overlay/70 backdrop-blur-md">
+<div class="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-bg-overlay/70 backdrop-blur-md">
 	<div role="dialog" aria-modal="true" aria-labelledby="java-manager-title" class="w-full max-w-lg max-h-[90vh] bg-bg-elevated border border-fg/10 rounded-3xl shadow-2xl flex flex-col gap-0 overflow-hidden animate-slide-up">
 		<div class="flex items-center justify-between px-6 py-4 border-b border-fg/5">
 			<div class="flex items-center gap-3">

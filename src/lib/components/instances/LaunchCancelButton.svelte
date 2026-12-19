@@ -4,6 +4,7 @@
     import { cancelLaunch } from "$lib/api/launch";
     import { button } from "$lib/components/ui/button";
     import { toast } from "$lib/stores/toasts.svelte";
+    import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
     let { expanded = true }: { expanded?: boolean } = $props();
     let cancelling = $state(false);
@@ -24,9 +25,9 @@
 </script>
 
 {#if appState.isLaunching}
-    <button type="button" aria-label="Cancelar abertura" title="Cancelar abertura" disabled={!sessionId || cancelling} onclick={cancel}
+    <button type="button" aria-label={uiText("launchProgress.cancel")} title={uiText("launchProgress.cancel")} disabled={!sessionId || cancelling} onclick={cancel}
         class={button({ variant: "ghost", size: expanded ? "md" : "icon", class: expanded ? "w-[calc(100%_-_1.5rem)] justify-start" : "" })}>
         {#if cancelling}<LoaderCircle class="h-4 w-4 animate-spin" />{:else}<Square class="h-4 w-4" />{/if}
-        {#if expanded}<span>{cancelling ? "Cancelando..." : "Cancelar abertura"}</span>{/if}
+        {#if expanded}<span>{cancelling ? uiText("launchProgress.cancelling") : uiText("launchProgress.cancel")}</span>{/if}
     </button>
 {/if}

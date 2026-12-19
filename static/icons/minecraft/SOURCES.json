@@ -1,0 +1,998 @@
+{
+ "minecraftVersion": "26.4.1",
+ "clientJarUrl": "https://piston-data.mojang.com/v1/objects/c51ee711a01fe08367403248f57ab6be85b372ac/client.jar",
+ "clientJarSha1": "c51ee711a01fe08367403248f57ab6be85b372ac",
+ "note": "Real Mojang textures (c) Mojang from official client.jar. Mobs: complete head front render from official Bedrock geometry + Java textures, audited on contact sheet. Keeping versioned is owner decision.",
+ "files": {
+  "diamond_sword.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/diamond_sword.png"
+   ],
+   "size": 496
+  },
+  "netherite_sword.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/netherite_sword.png"
+   ],
+   "size": 540
+  },
+  "golden_sword.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/golden_sword.png"
+   ],
+   "size": 505
+  },
+  "iron_sword.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/iron_sword.png"
+   ],
+   "size": 480
+  },
+  "diamond_pickaxe.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/diamond_pickaxe.png"
+   ],
+   "size": 444
+  },
+  "iron_pickaxe.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/iron_pickaxe.png"
+   ],
+   "size": 432
+  },
+  "netherite_pickaxe.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/netherite_pickaxe.png"
+   ],
+   "size": 445
+  },
+  "diamond_axe.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/diamond_axe.png"
+   ],
+   "size": 411
+  },
+  "diamond_shovel.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/diamond_shovel.png"
+   ],
+   "size": 401
+  },
+  "diamond_hoe.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/diamond_hoe.png"
+   ],
+   "size": 391
+  },
+  "bow.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/bow.png"
+   ],
+   "size": 424
+  },
+  "crossbow.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/crossbow_standby.png"
+   ],
+   "size": 624
+  },
+  "trident.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/trident.png"
+   ],
+   "size": 445
+  },
+  "ender_pearl.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/ender_pearl.png"
+   ],
+   "size": 523
+  },
+  "heart_of_the_sea.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/heart_of_the_sea.png"
+   ],
+   "size": 482
+  },
+  "slimeball.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/slime_ball.png"
+   ],
+   "size": 486
+  },
+  "nether_star.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/nether_star.png"
+   ],
+   "size": 452
+  },
+  "diamond.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/diamond.png"
+   ],
+   "size": 517
+  },
+  "amethyst_shard.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/amethyst_shard.png"
+   ],
+   "size": 467
+  },
+  "potion.png": {
+   "kind": "item-texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/potion.png",
+    "assets/minecraft/textures/item/potion_overlay.png"
+   ],
+   "size": 486
+  },
+  "blaze_rod.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/blaze_rod.png"
+   ],
+   "size": 407
+  },
+  "enchanted_book.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/enchanted_book.png"
+   ],
+   "size": 636
+  },
+  "compass.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/compass_16.png"
+   ],
+   "size": 467
+  },
+  "recovery_compass.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/recovery_compass_16.png"
+   ],
+   "size": 683
+  },
+  "clock.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/clock_00.png"
+   ],
+   "size": 645
+  },
+  "water_bucket.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/water_bucket.png"
+   ],
+   "size": 491
+  },
+  "lava_bucket.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/lava_bucket.png"
+   ],
+   "size": 518
+  },
+  "fishing_rod.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/fishing_rod.png"
+   ],
+   "size": 432
+  },
+  "shears.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/shears.png"
+   ],
+   "size": 455
+  },
+  "torch.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/block/torch.png"
+   ],
+   "size": 284
+  },
+  "elytra.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/elytra.png"
+   ],
+   "size": 452
+  },
+  "totem.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/totem_of_undying.png"
+   ],
+   "size": 544
+  },
+  "emerald.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/emerald.png"
+   ],
+   "size": 419
+  },
+  "bone.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/bone.png"
+   ],
+   "size": 412
+  },
+  "netherite_ingot.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/netherite_ingot.png"
+   ],
+   "size": 501
+  },
+  "gold_ingot.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/gold_ingot.png"
+   ],
+   "size": 450
+  },
+  "iron_ingot.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/iron_ingot.png"
+   ],
+   "size": 410
+  },
+  "redstone.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/redstone.png"
+   ],
+   "size": 459
+  },
+  "lantern.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/lantern.png"
+   ],
+   "size": 403
+  },
+  "music_disc.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/music_disc_cat.png"
+   ],
+   "size": 366
+  },
+  "arrow.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/arrow.png"
+   ],
+   "size": 381
+  },
+  "mace.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/mace.png"
+   ],
+   "size": 551
+  },
+  "spyglass.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/spyglass.png"
+   ],
+   "size": 528
+  },
+  "map.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/filled_map.png"
+   ],
+   "size": 821
+  },
+  "name_tag.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/name_tag.png"
+   ],
+   "size": 508
+  },
+  "firework_rocket.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/firework_rocket.png"
+   ],
+   "size": 396
+  },
+  "eye_of_ender.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/ender_eye.png"
+   ],
+   "size": 572
+  },
+  "trial_key.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/trial_key.png"
+   ],
+   "size": 505
+  },
+  "grass_block_cube.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/grass_block_side.png",
+    "assets/minecraft/textures/block/grass_block_top.png"
+   ],
+   "size": 7388
+  },
+  "stone.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/stone.png"
+   ],
+   "size": 5057
+  },
+  "oak_log.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/oak_log_top.png",
+    "assets/minecraft/textures/block/oak_log.png"
+   ],
+   "size": 6609
+  },
+  "oak_planks.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/oak_planks.png"
+   ],
+   "size": 7600
+  },
+  "obsidian.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/obsidian.png"
+   ],
+   "size": 6390
+  },
+  "diamond_block.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/diamond_block.png"
+   ],
+   "size": 6540
+  },
+  "gold_block.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/gold_block.png"
+   ],
+   "size": 6265
+  },
+  "netherite_block.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/netherite_block.png"
+   ],
+   "size": 5771
+  },
+  "glowstone.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/glowstone.png"
+   ],
+   "size": 8614
+  },
+  "sea_lantern.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/sea_lantern.png"
+   ],
+   "size": 8272
+  },
+  "amethyst_block.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/amethyst_block.png"
+   ],
+   "size": 7776
+  },
+  "moss_block.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/moss_block.png"
+   ],
+   "size": 6815
+  },
+  "bookshelf.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/oak_planks.png",
+    "assets/minecraft/textures/block/bookshelf.png"
+   ],
+   "size": 7939
+  },
+  "tnt.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/tnt_top.png",
+    "assets/minecraft/textures/block/tnt_side.png"
+   ],
+   "size": 7706
+  },
+  "ender_chest.png": {
+   "kind": "entity-block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/chest/ender.png"
+   ],
+   "size": 5839
+  },
+  "barrel.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/barrel_top.png",
+    "assets/minecraft/textures/block/barrel_side.png"
+   ],
+   "size": 6840
+  },
+  "crafting_table.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/crafting_table_side.png",
+    "assets/minecraft/textures/block/crafting_table_top.png",
+    "assets/minecraft/textures/block/crafting_table_front.png"
+   ],
+   "size": 7813
+  },
+  "beacon.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/beacon.png"
+   ],
+   "size": 6474
+  },
+  "spawner.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/spawner.png"
+   ],
+   "size": 8683
+  },
+  "command_block.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/command_block_front.png",
+    "assets/minecraft/textures/block/command_block_side.png"
+   ],
+   "size": 8339
+  },
+  "pumpkin.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/pumpkin_side.png",
+    "assets/minecraft/textures/block/pumpkin_top.png"
+   ],
+   "size": 6098
+  },
+  "jack_o_lantern.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/jack_o_lantern.png",
+    "assets/minecraft/textures/block/pumpkin_side.png",
+    "assets/minecraft/textures/block/pumpkin_top.png"
+   ],
+   "size": 7101
+  },
+  "bricks.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/bricks.png"
+   ],
+   "size": 7647
+  },
+  "cobblestone.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/cobblestone.png"
+   ],
+   "size": 7442
+  },
+  "ice.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/ice.png"
+   ],
+   "size": 4911
+  },
+  "bedrock.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/bedrock.png"
+   ],
+   "size": 7687
+  },
+  "hay_bale.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/hay_block_top.png",
+    "assets/minecraft/textures/block/hay_block_side.png"
+   ],
+   "size": 6919
+  },
+  "honey_block.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/honey_block_side.png",
+    "assets/minecraft/textures/block/honey_block_top.png"
+   ],
+   "size": 6495
+  },
+  "slime_block.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/slime_block.png"
+   ],
+   "size": 6023
+  },
+  "lapis_block.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/lapis_block.png"
+   ],
+   "size": 5657
+  },
+  "quartz_block.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/quartz_block_side.png",
+    "assets/minecraft/textures/block/quartz_block_top.png"
+   ],
+   "size": 4847
+  },
+  "copper_block.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/copper_block.png"
+   ],
+   "size": 6228
+  },
+  "magma_block.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/magma.png"
+   ],
+   "size": 8671
+  },
+  "sculk.png": {
+   "kind": "block-isometric-render",
+   "jarPaths": [
+    "assets/minecraft/textures/block/sculk.png"
+   ],
+   "size": 6480
+  },
+  "creeper.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/creeper/creeper.png"
+   ],
+   "size": 682
+  },
+  "enderman.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/enderman/enderman.png",
+    "assets/minecraft/textures/entity/enderman/enderman_eyes.png"
+   ],
+   "size": 335
+  },
+  "skeleton.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/skeleton/skeleton.png"
+   ],
+   "size": 432
+  },
+  "wither_skeleton.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/skeleton/wither_skeleton.png"
+   ],
+   "size": 461
+  },
+  "slime.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/slime/slime.png"
+   ],
+   "size": 381
+  },
+  "pig.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/pig/pig_temperate.png"
+   ],
+   "size": 509
+  },
+  "cow.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/cow/cow_temperate.png"
+   ],
+   "size": 578
+  },
+  "sheep.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/sheep/sheep.png",
+    "assets/minecraft/textures/entity/sheep/sheep_wool.png"
+   ],
+   "size": 493
+  },
+  "chicken.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/chicken/chicken_temperate.png"
+   ],
+   "size": 330
+  },
+  "wolf.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/wolf/wolf.png"
+   ],
+   "size": 487
+  },
+  "cat.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/cat/cat_tabby.png"
+   ],
+   "size": 477
+  },
+  "bee.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/bee/bee.png"
+   ],
+   "size": 496
+  },
+  "spider.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/spider/spider.png"
+   ],
+   "size": 602
+  },
+  "blaze.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/blaze/blaze.png"
+   ],
+   "size": 476
+  },
+  "wither.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/wither/wither.png"
+   ],
+   "size": 490
+  },
+  "ender_dragon.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/enderdragon/dragon.png"
+   ],
+   "size": 838
+  },
+  "warden.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/warden/warden.png"
+   ],
+   "size": 804
+  },
+  "villager.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/villager/villager.png"
+   ],
+   "size": 484
+  },
+  "iron_golem.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/iron_golem/iron_golem.png"
+   ],
+   "size": 541
+  },
+  "axolotl.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/axolotl/axolotl_lucy.png"
+   ],
+   "size": 452
+  },
+  "panda.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/panda/panda.png"
+   ],
+   "size": 629
+  },
+  "zombie.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/zombie/zombie.png"
+   ],
+   "size": 555
+  },
+  "ghast.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/ghast/ghast.png"
+   ],
+   "size": 742
+  },
+  "shulker.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/shulker/shulker.png"
+   ],
+   "size": 332
+  },
+  "phantom.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/phantom/phantom.png"
+   ],
+   "size": 1058
+  },
+  "guardian.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/guardian/guardian.png"
+   ],
+   "size": 964
+  },
+  "frog.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/frog/frog_temperate.png"
+   ],
+   "size": 479
+  },
+  "breeze.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/breeze/breeze.png"
+   ],
+   "size": 452
+  },
+  "piglin.png": {
+   "kind": "entity-head-complete-render",
+   "jarPaths": [
+    "assets/minecraft/textures/entity/piglin/piglin.png"
+   ],
+   "size": 584
+  },
+  "oak_sapling.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/block/oak_sapling.png"
+   ],
+   "size": 642
+  },
+  "poppy.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/block/poppy.png"
+   ],
+   "size": 355
+  },
+  "sunflower.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/block/sunflower_front.png"
+   ],
+   "size": 361
+  },
+  "red_mushroom.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/block/red_mushroom.png"
+   ],
+   "size": 315
+  },
+  "cactus.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/block/cactus_side.png"
+   ],
+   "size": 622
+  },
+  "bamboo.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/bamboo.png"
+   ],
+   "size": 419
+  },
+  "chorus_flower.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/block/chorus_flower.png"
+   ],
+   "size": 851
+  },
+  "glow_berries.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/glow_berries.png"
+   ],
+   "size": 591
+  },
+  "lily_pad.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/block/lily_pad.png"
+   ],
+   "size": 434
+  },
+  "dandelion.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/block/dandelion.png"
+   ],
+   "size": 343
+  },
+  "wither_rose.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/block/wither_rose.png"
+   ],
+   "size": 406
+  },
+  "torchflower.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/block/torchflower.png"
+   ],
+   "size": 567
+  },
+  "sugar_cane.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/sugar_cane.png"
+   ],
+   "size": 514
+  },
+  "honey_bottle.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/honey_bottle.png"
+   ],
+   "size": 480
+  },
+  "milk_bucket.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/milk_bucket.png"
+   ],
+   "size": 449
+  },
+  "golden_apple.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/golden_apple.png"
+   ],
+   "size": 508
+  },
+  "enchanted_golden_apple.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/golden_apple.png"
+   ],
+   "size": 508
+  },
+  "apple.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/apple.png"
+   ],
+   "size": 499
+  },
+  "bread.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/bread.png"
+   ],
+   "size": 474
+  },
+  "cookie.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/cookie.png"
+   ],
+   "size": 510
+  },
+  "steak.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/cooked_beef.png"
+   ],
+   "size": 520
+  },
+  "carrot.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/carrot.png"
+   ],
+   "size": 507
+  },
+  "melon_slice.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/melon_slice.png"
+   ],
+   "size": 509
+  },
+  "cake.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/cake.png"
+   ],
+   "size": 665
+  },
+  "sweet_berries.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/sweet_berries.png"
+   ],
+   "size": 452
+  },
+  "chorus_fruit.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/chorus_fruit.png"
+   ],
+   "size": 510
+  },
+  "pumpkin_pie.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/pumpkin_pie.png"
+   ],
+   "size": 468
+  },
+  "mushroom_stew.png": {
+   "kind": "texture-centered",
+   "jarPaths": [
+    "assets/minecraft/textures/item/mushroom_stew.png"
+   ],
+   "size": 380
+  }
+ }
+}

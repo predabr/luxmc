@@ -3,6 +3,7 @@
 	import { open } from "@tauri-apps/plugin-dialog";
 	import MembershipCard from "./MembershipCard.svelte";
 	import AccountBadges from "$lib/components/ui/AccountBadges.svelte";
+	import ProfileBanner from "$lib/components/friends/ProfileBanner.svelte";
 	import ProfileSignature from "$lib/components/ui/ProfileSignature.svelte";
 	import ProfileImageEditor from "$lib/components/friends/ProfileImageEditor.svelte";
 	import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
@@ -813,30 +814,20 @@
 					<!-- Full-Bleed Hero Card -->
 					<ProfileSignature signature={activeStyle} class="block">
 						<section class="relative isolate overflow-hidden rounded-[12px] border border-fg/10 bg-bg-elevated">
-							<div data-profile-banner class="pointer-events-none !absolute inset-0 -z-10 overflow-hidden">
-								{#if ownBanner}
-									<img
-										src={ownBanner}
-										alt=""
-										aria-hidden="true"
-										class="h-full w-full object-cover object-center"
-									/>
-								{:else}
-									<div class="profile-hero-gradient h-full w-full" aria-hidden="true"></div>
-								{/if}
-								<div class="absolute inset-0 bg-gradient-to-b from-bg-elevated/35 via-bg-elevated/75 to-bg-elevated/95"></div>
+							<div aria-hidden="true" class="profile-banner-frame">
+								<ProfileBanner src={ownBanner} variant="header" />
 							</div>
 
-							<div class="relative z-10 flex flex-col justify-between gap-4 px-5 pb-5 pt-16 sm:flex-row sm:items-end sm:pt-20">
-								<div data-profile-heading class="flex min-w-0 flex-1 items-end gap-4">
+							<div class="relative z-10 flex flex-col justify-between gap-4 bg-bg-elevated px-5 py-4 sm:flex-row sm:items-center">
+								<div data-profile-heading class="flex min-w-0 flex-1 items-center gap-4">
 									<div
 										data-profile-avatar
-										class="h-[78px] w-[78px] shrink-0 overflow-hidden bg-bg-elevated p-1 shadow-[0_8px_24px_rgb(0_0_0/0.35)]"
+										class="h-[72px] w-[72px] shrink-0 overflow-hidden rounded-[14px] border border-border bg-bg-subtle"
 									>
 										<img
 											src={ownPortrait}
 											alt={uiText("ui.ca8e826d9c2ec401")}
-											class="h-full w-full rounded-[12px] object-cover {friendsState.ownProfile?.portrait ? '' : '[image-rendering:pixelated]'}"
+											class="h-full w-full object-cover {friendsState.ownProfile?.portrait ? '' : '[image-rendering:pixelated]'}"
 											onerror={(e) => {
 												const image = e.currentTarget as HTMLImageElement;
 												if (!image.src.endsWith("/grass_block.png")) image.src = "/grass_block.png";
@@ -879,7 +870,7 @@
 										{#if friendsState.ownProfile?.status}
 											<p
 												data-profile-status
-												class="mt-2 inline-flex max-w-full items-center truncate rounded-[7px] border border-fg/10 bg-bg/65 px-2.5 py-1 text-xs text-fg/90"
+												class="mt-2 inline-flex max-w-full items-center truncate rounded-[7px] border border-fg/10 bg-bg-subtle px-2.5 py-1 text-xs text-fg/90"
 											>
 												{friendsState.ownProfile.status}
 											</p>
@@ -1138,29 +1129,20 @@
 					<!-- Compact Live Hero Preview -->
 					<ProfileSignature signature={draftStyle} class="block">
 						<section class="relative isolate overflow-hidden rounded-[12px] border border-fg/15 bg-bg-elevated">
-							<div data-profile-banner class="pointer-events-none !absolute inset-0 -z-10 overflow-hidden">
-								{#if draftBanner}
-									<img src={draftBanner} alt="" aria-hidden="true" class="h-full w-full object-cover object-center" />
-								{:else}
-									<div class="profile-hero-gradient h-full w-full" aria-hidden="true"></div>
-								{/if}
-								<div class="absolute inset-0 bg-gradient-to-b from-bg-elevated/35 via-bg-elevated/75 to-bg-elevated/95"></div>
+							<div aria-hidden="true" class="profile-banner-frame">
+								<ProfileBanner src={draftBanner} variant="header" />
 							</div>
 
-							<span class="absolute right-3 top-2.5 z-20 rounded-[7px] border border-fg/15 bg-bg-elevated/90 px-2.5 py-0.5 text-[11px] font-semibold text-fg">
-								Luxmc {effectivePlan === "pro" ? "Pro" : effectivePlan === "plus" ? "Plus" : "Free"}
-							</span>
-
-							<div class="relative z-10 px-4 pb-4 pt-14">
-								<div data-profile-heading class="flex items-end gap-3.5">
+							<div class="relative z-10 bg-bg-elevated px-4 py-4">
+								<div data-profile-heading class="flex items-center gap-3.5">
 									<div
 										data-profile-avatar
-										class="h-16 w-16 shrink-0 overflow-hidden bg-bg-elevated p-1 shadow-[0_8px_20px_rgb(0_0_0/0.35)]"
+										class="h-16 w-16 shrink-0 overflow-hidden rounded-[12px] border border-border bg-bg-subtle"
 									>
 										<img
 											src={livePreviewAvatar}
 											alt=""
-											class="h-full w-full rounded-[10px] object-cover {draftPortrait ? '' : '[image-rendering:pixelated]'}"
+											class="h-full w-full object-cover {draftPortrait ? '' : '[image-rendering:pixelated]'}"
 											onerror={(e) => {
 												const img = e.currentTarget as HTMLImageElement;
 												if (!img.src.endsWith("/grass_block.png")) img.src = "/grass_block.png";
@@ -1174,11 +1156,12 @@
 												{livePreviewName}
 											</h3>
 											<span class="truncate font-mono text-xs text-fg-muted">@{currentUsername}</span>
+											<span class="ml-auto shrink-0 rounded-[7px] border border-brand-400/40 bg-brand-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-brand-300">Luxmc {effectivePlan === "pro" ? "Pro" : effectivePlan === "plus" ? "Plus" : "Free"}</span>
 										</div>
 										{#if draftStatus.trim()}
 											<p
 												data-profile-status
-												class="mt-1.5 inline-flex max-w-full truncate rounded-[7px] border border-fg/10 bg-bg/65 px-2 py-0.5 text-[11px] text-fg/90"
+												class="mt-1.5 inline-flex max-w-full truncate rounded-[7px] border border-fg/10 bg-bg-subtle px-2 py-0.5 text-[11px] text-fg/90"
 											>
 												{draftStatus.trim()}
 											</p>
@@ -2118,11 +2101,6 @@
 <style>
 	.profile-sheet {
 		animation: profile-sheet-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
-	}
-	.profile-hero-gradient {
-		background:
-			radial-gradient(ellipse 80% 90% at 80% 15%, rgb(var(--brand-500) / 0.24), transparent 65%),
-			linear-gradient(135deg, rgb(var(--bg-subtle) / 0.94), rgb(var(--bg) / 0.88));
 	}
 	.cover-swatch-prism {
 		background:

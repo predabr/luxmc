@@ -10,7 +10,7 @@ pub(super) async fn supported_game_versions(http: &reqwest::Client) -> AppResult
 }
 
 async fn supported_game_versions_from(http: &reqwest::Client, meta: &str) -> AppResult<Vec<String>> {
-    let ttl = std::time::Duration::from_secs(300);
+    let ttl = std::time::Duration::from_secs(1800);
     if let Some((at, versions)) = GAME_VERSIONS.lock().ok().and_then(|cache| cache.get(meta).cloned()) {
         if at.elapsed() < ttl {
             return Ok(versions);
@@ -89,25 +89,33 @@ async fn fetch_versions_from(
     mc_version: &str,
     meta: &str,
 ) -> AppResult<Vec<LoaderVersion>> {
-    let ttl = std::time::Duration::from_secs(300);
+    let ttl = std::time::Duration::from_secs(1800);
     let cache_key = (meta.to_owned(), mc_version.to_owned());
-    if let Some((at, versions)) = LOADER_VERSIONS.lock().ok().and_then(|cache| cache.get(&cache_key).cloned()) {
+    let stale = LOADER_VERSIONS.lock().ok().and_then(|cache| cache.get(&cache_key).cloned());
+    if let Some((at, versions)) = &stale {
         if at.elapsed() < ttl {
-            return Ok(versions);
+            return Ok(versions.clone());
         }
     }
-    if !supported_game_versions_from(http, meta).await?.iter().any(|version| version == mc_version) {
-        return Ok(Vec::new());
+    match supported_game_versions_from(http, meta).await {
+        Ok(supported) if !supported.iter().any(|version| version == mc_version) => return Ok(Vec::new()),
+        Ok(_) => {}
+        Err(error) => return stale.map(|(_, versions)| versions).ok_or(error),
     }
     let url = format!("{meta}/versions/loader/{mc_version}");
-    let resp: Vec<serde_json::Value> = http
+    let resp: Vec<serde_json::Value> = match http
         .get(&url)
         .timeout(std::time::Duration::from_secs(12))
         .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+        .await
+        .and_then(reqwest::Response::error_for_status)
+    {
+        Ok(response) => match response.json().await {
+            Ok(resp) => resp,
+            Err(error) => return stale.map(|(_, versions)| versions).ok_or_else(|| error.into()),
+        },
+        Err(error) => return stale.map(|(_, versions)| versions).ok_or_else(|| error.into()),
+    };
 
     let versions = versions_from_response(&resp);
     if !versions.is_empty() {
@@ -129,14 +137,17 @@ pub async fn prepare_quilt(
     mc_version: &str,
     loader_version: Option<&str>,
 ) -> AppResult<PreparedLoader> {
-    let chosen_version = if let Some(v) = loader_version {
-        if !v.trim().is_empty() {
-            v.trim().to_string()
-        } else {
-            get_latest_loader_version(http, mc_version).await?
+    let chosen_version = match loader_version.map(str::trim).filter(|version| !version.is_empty()) {
+        Some(version) => version.to_string(),
+        None => {
+            let fetch_http = http.clone();
+            let fetch_mc = mc_version.to_string();
+            super::latest_loader_version(
+                libraries_dir,
+                format!("quilt:{mc_version}"),
+                async move { get_latest_loader_version(&fetch_http, &fetch_mc).await },
+            ).await?
         }
-    } else {
-        get_latest_loader_version(http, mc_version).await?
     };
 
     let profile_url = format!(
@@ -154,7 +165,7 @@ pub async fn prepare_quilt(
     let profile = match cached.filter(|profile| !profile.main_class.is_empty() && !profile.libraries.is_empty()) {
         Some(profile) => profile,
         None => {
-            let bytes = http.get(&profile_url).send().await?.error_for_status()?.bytes().await?;
+            let bytes = http.get(&profile_url).timeout(std::time::Duration::from_secs(15)).send().await?.error_for_status()?.bytes().await?;
             let profile: QuiltProfile = serde_json::from_slice(&bytes)?;
             if !profile.main_class.is_empty() && !profile.libraries.is_empty() {
                 let _ = tokio::fs::create_dir_all(&cache_dir).await;

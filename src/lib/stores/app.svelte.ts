@@ -1,3 +1,5 @@
+import { launchTiming } from "$lib/utils/launchTiming";
+
 let devMode = $state(false);
 let performanceMode = $state(false);
 let isScrolling = $state(false);
@@ -17,10 +19,16 @@ let activeLaunchSessionId = $state<string | null>(null);
 let lastLaunchError = $state("");
 let launchAttemptStartedAt = $state(0);
 let launchStage = $state("preparing");
+let launchDownloadPercent = $state<number | null>(null);
+let launchDownloadPhase = $state("");
 
 export const appState = {
     get launchStage() { return launchStage; },
     set launchStage(value: string) { launchStage = value; },
+    get launchDownloadPercent() { return launchDownloadPercent; },
+    set launchDownloadPercent(value: number | null) { launchDownloadPercent = value; },
+    get launchDownloadPhase() { return launchDownloadPhase; },
+    set launchDownloadPhase(value: string) { launchDownloadPhase = value; },
     get launchAttemptStartedAt() { return launchAttemptStartedAt; },
     set launchAttemptStartedAt(value: number) { launchAttemptStartedAt = value; },
     get activeLaunchSessionId() { return activeLaunchSessionId; },
@@ -55,7 +63,7 @@ export const appState = {
 	get isStopping() { return isStopping; },
 	set isStopping(v: boolean) { isStopping = v; },
 	get isLaunching() { return isLaunching; },
-	set isLaunching(v: boolean) { if (v && !isLaunching) { launchAttemptStartedAt = Date.now(); launchStage = "preparing"; } isLaunching = v; },
+	set isLaunching(v: boolean) { if (v && !isLaunching) { launchAttemptStartedAt = Date.now(); launchStage = "preparing"; launchDownloadPercent = null; launchDownloadPhase = ""; launchTiming.begin(); } isLaunching = v; },
 	get launchStatusText() { return launchStatusText; },
 	set launchStatusText(v: string) { launchStatusText = v; },
 	get launchingProfileId() { return launchingProfileId; },

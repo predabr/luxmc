@@ -63,7 +63,7 @@ pub struct HealthCheckResult {
     pub offline: OfflineCacheStatus,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OfflineCacheStatus {
     pub ready: bool,
@@ -1002,6 +1002,29 @@ pub async fn instance_cancel_import(state: State<'_, AppState>, app: tauri::AppH
     Ok(())
 }
 
+
+async fn cached_overrides(root: &std::path::Path) -> Option<std::sync::Arc<Vec<MrpackFile>>> {
+    static CACHE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, (String, std::sync::Arc<Vec<MrpackFile>>)>>> =
+        std::sync::LazyLock::new(Default::default);
+    let path = root.join(".luxmc/overrides.json");
+    let metadata = tokio::fs::metadata(&path).await.ok()?;
+    let stamp = crate::core::launcher::launch_state::metadata_stamp(&metadata)?;
+    if let Some(cached) = CACHE.lock().ok().and_then(|cache| {
+        cache.get(&path).filter(|(saved, _)| *saved == stamp).map(|(_, files)| files.clone())
+    }) {
+        return Some(cached);
+    }
+    let bytes = tokio::fs::read(&path).await.ok()?;
+    let files = std::sync::Arc::new(serde_json::from_slice::<Vec<MrpackFile>>(&bytes).ok()?);
+    if tokio::fs::metadata(&path).await.ok().and_then(|metadata| crate::core::launcher::launch_state::metadata_stamp(&metadata)).as_ref() == Some(&stamp) {
+        if let Ok(mut cache) = CACHE.lock() {
+            if cache.len() >= 16 { cache.clear(); }
+            cache.insert(path, (stamp, files.clone()));
+        }
+    }
+    Some(files)
+}
+
 pub(crate) async fn download_cf_mod_file(
     http: &reqwest::Client,
     cf_file: &CfFile,
@@ -1040,13 +1063,11 @@ pub(crate) async fn download_cf_mod_file(
         let path = pack::destination(mods_dir, &info.file_name)?;
         let disabled = pack::destination(mods_dir, &format!("{}.disabled", info.file_name))?;
         let root = mods_dir.parent().unwrap_or(mods_dir);
-        if let Ok(bytes) = tokio::fs::read(root.join(".luxmc/overrides.json")).await {
-            if let Ok(overrides) = serde_json::from_slice::<Vec<MrpackFile>>(&bytes) {
-                if let Some(file) = overrides.iter().find(|file| file.path == format!("mods/{}", info.file_name)) {
-                    ensure_mrpack_file(&pack::client()?, root, file, cancel).await?;
-                    pack::atomic_write(&metadata_path, &serde_json::to_vec(&info)?).await?;
-                    return Ok(());
-                }
+        if let Some(overrides) = cached_overrides(root).await {
+            if let Some(file) = overrides.iter().find(|file| file.path == format!("mods/{}", info.file_name)) {
+                ensure_mrpack_file(&pack::client()?, root, file, cancel).await?;
+                pack::atomic_write(&metadata_path, &serde_json::to_vec(&info)?).await?;
+                return Ok(());
             }
         }
         for existing in [&path, &disabled] {
@@ -2819,13 +2840,26 @@ pub async fn instance_repair_modpack(
 pub async fn instance_health_check(
     profileId: String,
 ) -> AppResult<HealthCheckResult> {
+    instance_health_check_inner(profileId, true).await
+}
+
+pub(crate) async fn instance_health_check_light(
+    profile_id: String,
+) -> AppResult<HealthCheckResult> {
+    instance_health_check_inner(profile_id, false).await
+}
+
+async fn instance_health_check_inner(
+    profile_id: String,
+    include_offline: bool,
+) -> AppResult<HealthCheckResult> {
     let db = crate::db::shared_db().await?;
     let row = sqlx::query_as::<_, ProfileRow>("SELECT * FROM profiles WHERE id = ?")
-        .bind(&profileId)
+        .bind(&profile_id)
         .fetch_optional(db.pool())
         .await?
         .ok_or_else(|| {
-            crate::error::AppError::NotFound(format!("profile {profileId} not found"))
+            crate::error::AppError::NotFound(format!("profile {profile_id} not found"))
         })?;
 
     let data_dir = crate::core::download_root::data_root();
@@ -2854,7 +2888,7 @@ pub async fn instance_health_check(
 
     let mut mods_error: Option<String> = None;
     let mods_dir = std::path::Path::new(&row.game_dir).join("mods");
-    let mods_ok = match crate::db::schema::mods::reconcile_profile(&db, &profileId, &mods_dir).await
+    let mods_ok = match crate::db::schema::mods::reconcile_profile(&db, &profile_id, &mods_dir).await
     {
         Ok(_) => true,
         Err(error) => {
@@ -2874,14 +2908,18 @@ pub async fn instance_health_check(
         issues.push(error);
     }
 
-    let offline_profile = row.clone();
-    let offline_detail = detail.clone();
-    let offline_data_dir = data_dir.clone();
-    let offline = tokio::task::spawn_blocking(move || {
-        offline_cache_status(&offline_profile, offline_detail.as_ref(), &offline_data_dir)
-    })
-    .await
-    .map_err(|error| AppError::Internal(error.to_string()))?;
+    let offline = if include_offline {
+        let offline_profile = row.clone();
+        let offline_detail = detail.clone();
+        let offline_data_dir = data_dir.clone();
+        tokio::task::spawn_blocking(move || {
+            offline_cache_status(&offline_profile, offline_detail.as_ref(), &offline_data_dir)
+        })
+        .await
+        .map_err(|error| AppError::Internal(error.to_string()))?
+    } else {
+        OfflineCacheStatus::default()
+    };
     Ok(HealthCheckResult {
         client_jar: client_jar_ok,
         natives: natives_ok,

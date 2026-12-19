@@ -145,16 +145,16 @@ describe("InstanceCard", () => {
 		const playBtn = screen.getByRole("button", { name: /Jogar Survival Fabric/i });
 		const menuTrigger = container.querySelector("[data-dropdown-menu-trigger]") as HTMLButtonElement | null;
 
-		expect(deleteBtn.className).toContain("h-10");
-		expect(deleteBtn.className).toContain("w-10");
-		expect(manageBtn.className).toContain("h-10");
-		expect(manageBtn.className).toContain("w-10");
-		expect(editBtn.className).toContain("h-10");
-		expect(editBtn.className).toContain("w-10");
-		expect(playBtn.className).toContain("h-[52px]");
+		expect(deleteBtn.className).toContain("h-9");
+		expect(deleteBtn.className).toContain("w-9");
+		expect(manageBtn.className).toContain("h-9");
+		expect(manageBtn.className).toContain("w-9");
+		expect(editBtn.className).toContain("h-9");
+		expect(editBtn.className).toContain("w-9");
+		expect(playBtn.className).toContain("h-11");
 		if (menuTrigger) {
-			expect(menuTrigger.className).toContain("h-10");
-			expect(menuTrigger.className).toContain("w-10");
+			expect(menuTrigger.className).toContain("h-9");
+			expect(menuTrigger.className).toContain("w-9");
 		}
 
 		await fireEvent.click(deleteBtn);
@@ -169,4 +169,25 @@ describe("InstanceCard", () => {
 		await fireEvent.click(playBtn);
 		expect(onQuickPlay).toHaveBeenCalledWith(sampleProfile);
 	});
+	it("uses a wide inset banner and keeps only useful meta in grid view", () => {
+		const { container } = render(InstanceCard, {
+			profile: { ...sampleProfile, diskUsage: 268435456 },
+			viewMode: "grid",
+			formatTimeAgo: () => "1d atrás",
+			formatBytes: () => "256 MB",
+			onSelect: vi.fn(),
+			onQuickPlay: vi.fn(),
+			onEdit: vi.fn(),
+			onDelete: vi.fn()
+		});
+
+		const banner = container.querySelector(".instance-card-artwork") as HTMLImageElement;
+		expect(banner.parentElement?.className).toContain("aspect-[16/10]");
+		expect(banner.parentElement?.className).toContain("border");
+		expect(container.textContent).toContain("Fabric · 1.21.1");
+		expect(container.textContent).toContain("12 mods");
+		expect(container.textContent).not.toContain("GB RAM");
+		expect(container.textContent).not.toContain("256 MB");
+	});
+
 });

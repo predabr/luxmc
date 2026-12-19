@@ -9,7 +9,7 @@
 	const { t } = useTranslation();
 
 	const STORAGE_KEY = "luxmc_discord_invite_prompt_seen_v1";
-	const DISCORD_INVITE_URL = "https://discord.gg/MYd7HspVYv";
+	const DISCORD_INVITE_URL = "https://discord.gg/8EJyMWg59e";
 
 	let { open = false, onClose }: { open?: boolean; onClose?: () => void } = $props();
 

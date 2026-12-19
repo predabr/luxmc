@@ -13,7 +13,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { fade, slide, fly } from "svelte/transition";
 	import { flip } from "svelte/animate";
 	import { onMount } from "svelte";
-	import { listenDownloadProgress } from "$lib/api/events";
 	import { getSystemSpecs } from "$lib/api";
 	import { goto } from "$app/navigation";
 	import { preloadRoute } from "$lib/utils/preloadRoute";
@@ -201,14 +200,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     }
 
 	const tilePalette = $derived([
-		{ bg: "bg-bg-subtle border border-fg/[0.08]", text: uiText("ui.6beab8bced7f50bb") },
-		{ bg: "bg-bg-subtle border border-fg/[0.07]", text: uiText("ui.6beab8bced7f50bb") },
-		{ bg: "bg-bg-subtle border border-fg/[0.08]", text: uiText("ui.6beab8bced7f50bb") },
-		{ bg: "bg-bg-subtle border border-fg/[0.06]", text: uiText("ui.6beab8bced7f50bb") },
-		{ bg: "bg-bg-subtle border border-fg/[0.07]", text: uiText("ui.6beab8bced7f50bb") },
-		{ bg: "bg-bg-subtle border border-fg/[0.08]", text: uiText("ui.6beab8bced7f50bb") },
-		{ bg: "bg-bg-subtle border border-fg/[0.07]", text: uiText("ui.6beab8bced7f50bb") },
-		{ bg: "bg-bg-subtle border border-fg/[0.06]", text: uiText("ui.6beab8bced7f50bb") }
+		{ bg: "bg-bg-subtle", text: uiText("ui.6beab8bced7f50bb") },
+		{ bg: "bg-bg-subtle", text: uiText("ui.6beab8bced7f50bb") },
+		{ bg: "bg-bg-subtle", text: uiText("ui.6beab8bced7f50bb") },
+		{ bg: "bg-bg-subtle", text: uiText("ui.6beab8bced7f50bb") },
+		{ bg: "bg-bg-subtle", text: uiText("ui.6beab8bced7f50bb") },
+		{ bg: "bg-bg-subtle", text: uiText("ui.6beab8bced7f50bb") },
+		{ bg: "bg-bg-subtle", text: uiText("ui.6beab8bced7f50bb") },
+		{ bg: "bg-bg-subtle", text: uiText("ui.6beab8bced7f50bb") }
 	]);
 
 	function getInstanceTileColor(id: string): { bg: string; text: string } {
@@ -217,19 +216,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		return tilePalette[Math.abs(hash) % tilePalette.length];
 	}
 
-    $effect(() => {
-        if (!isLaunching) return;
-        let disposed = false;
-        let unsubscribe: (() => void) | undefined;
-        void listenDownloadProgress(progress => {
-            if (disposed) return;
-            const labels: Record<string, string> = { assets: uiText("download.phaseAssets"), libraries: uiText("ui.6de2d03fd96e5b9b"), client: uiText("ui.595883002f54bbf0"), java: uiText("ui.6839bd679d968a68"), done: uiText("ui.62ccae77aeae6db8") };
-            const label = labels[progress.phase] || uiText("ui.29e59575e38eaf03");
-            const percent = progress.total > 0 ? Math.min(100, Math.round(progress.completed / progress.total * 100)) : 0;
-            appState.launchStatusText = `${label} · ${percent}%`;
-        }).then(unlisten => { if (disposed) unlisten(); else unsubscribe = unlisten; }).catch(() => {});
-        return () => { disposed = true; unsubscribe?.(); };
-    });
 
 	onMount(() => {
         try {
@@ -467,7 +453,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					clientId: settings.value.discordClientId || undefined,
 					buttons: [
 						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
-						{ label: "Discord Oficial", url: "https://discord.gg/MYd7HspVYv" }
+						{ label: "Discord Oficial", url: "https://discord.gg/8EJyMWg59e" }
 					]
 				}).catch(() => {});
 			}
@@ -833,32 +819,32 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 			{#if jumpInProfiles.length > 0 && selectedGroup === null && !searchQuery}
 				<section class="space-y-3.5" aria-labelledby="home-jump-in-title">
-					<button type="button" class="group flex cursor-pointer items-center gap-1.5 rounded-lg text-left transition-transform duration-150 active:scale-[0.99]" aria-expanded={!jumpCollapsed} aria-controls="home-jump-in-cards" onclick={toggleJumpCollapsed}>
+					<button type="button" class="home-jump-toggle group -my-1.5 flex cursor-pointer items-center gap-1.5 border-0 bg-transparent px-0 py-1.5 text-left shadow-none transition-transform duration-150 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70" aria-expanded={!jumpCollapsed} aria-controls="home-jump-in-cards" onclick={toggleJumpCollapsed}>
 						<h2 id="home-jump-in-title" class="text-xl font-semibold tracking-tight text-fg">{uiText("library.jumpIn")}</h2>
-						<ChevronDown class="h-5 w-5 text-fg-muted transition-transform duration-200 ease-out group-hover:text-fg {!jumpCollapsed ? 'rotate-180' : ''}" />
+						<ChevronDown class="h-5 w-5 text-fg-muted transition-[transform,color] duration-200 ease-out group-hover:text-brand-400 {!jumpCollapsed ? 'rotate-180' : ''}" />
 					</button>
 					{#if !jumpCollapsed}
 						<div id="home-jump-in-cards" class="grid gap-4 xl:grid-cols-2" transition:slide={{ easing: quintOut, duration: 220 }}>
 							{#each jumpInProfiles as jumpProfile, jumpIndex (jumpProfile.id)}
 								{@const jumpIcon = getIconSrc(jumpProfile.icon)}
 								{@const jumpMeta = `${jumpProfile.loader} · ${jumpProfile.mcVersion} · ${jumpProfile.lastPlayed ? lastSeenLabel(new Date(jumpProfile.lastPlayed).toISOString()) : uiText("library.neverPlayed")}`}
-								<div class="home-card-in flex min-w-0 items-center gap-4 rounded-2xl border border-border bg-bg-elevated px-5 py-4 transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-border-strong hover:shadow-soft active:scale-[0.995] motion-reduce:transform-none" style="animation-delay: {jumpIndex * 45}ms">
-									<button type="button" class="flex min-w-0 flex-1 cursor-pointer items-center gap-4 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70" onclick={() => void goto(`/instances/${jumpProfile.id}`)} aria-label={uiText("library.openInstance", {name: jumpProfile.name})}>
-										<span class="grid h-[52px] w-[52px] shrink-0 place-items-center overflow-hidden rounded-xl border border-border bg-bg-subtle">
-											<img src={jumpIcon} alt="" loading="eager" decoding="async" class="h-full w-full object-cover" onerror={event => { (event.currentTarget as HTMLImageElement).src = "/grass_block.png"; }} />
+								<div class="home-card-in flex min-w-0 items-center gap-4 rounded-2xl border border-dashed border-brand-500/30 bg-transparent p-4 transition-[border-color,background-color,transform] duration-200 ease-out hover:border-brand-500/60 hover:bg-brand-500/[0.04] active:scale-[0.995] motion-reduce:transform-none" style="animation-delay: {jumpIndex * 45}ms">
+									<button type="button" class="home-jump-open flex min-w-0 flex-1 cursor-pointer items-center gap-4 rounded-xl bg-transparent p-0 text-left shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70" onclick={() => void goto(`/instances/${jumpProfile.id}`)} aria-label={uiText("library.openInstance", {name: jumpProfile.name})}>
+										<span class="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl border border-border bg-bg-subtle p-1">
+											<img src={jumpIcon} alt="" loading="eager" decoding="async" class="h-full w-full rounded-[10px] object-cover" onload={event => { const img = event.currentTarget as HTMLImageElement; if (img.naturalWidth > 0 && img.naturalWidth <= 128 && img.naturalHeight <= 128) img.classList.add("instance-icon-pixel"); }} onerror={event => { const img = event.currentTarget as HTMLImageElement; img.src = "/grass_block.png"; img.classList.add("instance-icon-pixel"); }} />
 										</span>
 										<span class="min-w-0">
-											<span class="flex min-w-0 items-center gap-2"><span class="truncate text-base font-semibold text-fg" title={jumpProfile.name}>{jumpProfile.name}</span>{#if !jumpProfile.lastPlayed}<span class="inline-flex shrink-0 items-center gap-1 rounded-full border border-brand-500/35 bg-brand-500/10 px-2 py-0.5 text-[11px] font-medium text-brand-400"><Sparkles class="h-3 w-3" />{t("library.newInstanceBadge")}</span>{/if}</span>
+											<span class="flex min-w-0 items-center gap-2"><span class="min-w-0 truncate text-[15px] font-semibold text-fg" title={jumpProfile.name}>{jumpProfile.name}</span>{#if !jumpProfile.lastPlayed}<span class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-brand-500/35 bg-brand-500/10 px-2 py-0.5 text-[11px] font-medium text-brand-400"><Sparkles class="h-3 w-3" />{t("library.newInstanceBadge")}</span>{/if}</span>
 											<span class="mt-1 block truncate text-[13px] capitalize text-fg-muted" title={jumpMeta}>{jumpMeta}</span>
 										</span>
 									</button>
 									<div class="flex shrink-0 items-center gap-1.5">
 										{#if appState.isGameRunning && appState.activeGameDetails?.profileId === jumpProfile.id}
-											<button type="button" class={launcherButton({ variant: "danger", size: "xl", class: "min-w-[94px] px-6" })} disabled={appState.isStopping} onclick={() => void handleStopGame()} aria-label={uiText("library.stopInstance", {name: jumpProfile.name})}><Square class="h-4 w-4 fill-current" /><span>{uiText("ui.d36c5e504eb7c04c")}</span></button>
+											<button type="button" class={launcherButton({ variant: "danger", size: "md", class: "min-w-[84px] px-4" })} disabled={appState.isStopping} onclick={() => void handleStopGame()} aria-label={uiText("library.stopInstance", {name: jumpProfile.name})}><Square class="h-4 w-4 fill-current" /><span>{uiText("ui.d36c5e504eb7c04c")}</span></button>
 										{:else}
-											<button type="button" class={launcherButton({ variant: "play", size: "xl", class: "min-w-[94px] px-6" })} disabled={isLaunching || appState.isLaunching} onclick={() => void handleLaunch(jumpProfile)} aria-label={`${uiText("instances.play")} ${jumpProfile.name}`}>{#if (isLaunching || appState.isLaunching) && (launchingProfileId === jumpProfile.id || appState.launchingProfileId === jumpProfile.id)}<Loader2 class="h-[18px] w-[18px] animate-spin" />{:else}<Play class="h-[18px] w-[18px] fill-current" />{/if}<span>{uiText("instances.play")}</span></button>
+											<button type="button" class={launcherButton({ variant: "play", size: "md", class: "min-w-[84px] px-4" })} disabled={isLaunching || appState.isLaunching} onclick={() => void handleLaunch(jumpProfile)} aria-label={`${uiText("instances.play")} ${jumpProfile.name}`}>{#if (isLaunching || appState.isLaunching) && (launchingProfileId === jumpProfile.id || appState.launchingProfileId === jumpProfile.id)}<Loader2 class="h-[18px] w-[18px] animate-spin" />{:else}<Play class="h-[18px] w-[18px] fill-current" />{/if}<span>{uiText("instances.play")}</span></button>
 										{/if}
-										{@render instanceMenu(jumpProfile, `jump-${jumpProfile.id}`, "h-11 w-11")}
+										{@render instanceMenu(jumpProfile, `jump-${jumpProfile.id}`, "home-jump-menu h-[38px] w-[38px]")}
 									</div>
 								</div>
 							{/each}
@@ -968,7 +954,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				{/if}
 
 				{#if filteredProfiles.length === 0 && !visibleFolders.length}
-					<div class="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-bg-elevated px-6 py-16 text-center" in:fade={{ easing: quintOut, duration: 200 }}>
+					<div class="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-brand-500/30 bg-transparent px-6 py-16 text-center" in:fade={{ easing: quintOut, duration: 200 }}>
 						<Layers class="h-10 w-10 text-fg-subtle" />
 						{#if profiles.list.length === 0}
 							<p class="text-sm font-semibold text-fg">{t("home.emptyInstancesTitle")}</p>
@@ -989,20 +975,22 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						{/if}
 					</div>
 				{:else}
-					<div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,164px),176px))] gap-4">
+					<div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))] gap-5">
                         {#if selectedGroup === null}
                             {#each visibleFolders as folder, folderIndex (folder)}
-                                <div animate:flip={{ duration: 220, easing: quintOut }} out:fade={{ duration: 160 }} style="animation-delay: {Math.min(folderIndex, 11) * 35}ms" class="home-card-in group relative flex flex-col rounded-[18px] border border-border bg-bg-elevated p-3 transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-border-strong hover:shadow-soft active:scale-[0.99] motion-reduce:transform-none {groupHover === folder ? 'border-brand-400/70 ring-1 ring-brand-400/40' : ''}">
+                                <div animate:flip={{ duration: 220, easing: quintOut }} out:fade={{ duration: 160 }} style="animation-delay: {Math.min(folderIndex, 11) * 35}ms" class="home-card-in group relative flex flex-col rounded-[18px] border border-border bg-bg-elevated p-3.5 transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-border-strong hover:shadow-soft active:scale-[0.99] motion-reduce:transform-none {groupHover === folder ? 'border-brand-400/70 ring-1 ring-brand-400/40' : ''}">
                                 <button type="button" data-library-folder={folder} aria-label={uiText('library.openFolder', {name:folder})}
                                     class="block w-full flex-1 cursor-pointer text-left disabled:cursor-default"
                                     disabled={!!movingProfile} ondragover={event => { if (event.dataTransfer?.types.includes('application/x-luxmc-instance')) { event.preventDefault(); groupHover=folder; event.dataTransfer.dropEffect='move'; } }}
                                     ondragleave={() => groupHover=null} ondrop={event => dropIntoGroup(event,folder)} onclick={() => selectedGroup=folder}>
-                                    <span class="relative grid aspect-square w-full place-items-center overflow-hidden rounded-[14px] border border-border bg-bg-subtle">
-                                        <FolderOpen class="h-12 w-12 text-fg-subtle" strokeWidth={1.4} />
-                                        {#if folderImage(folder)}<img data-folder-image src={folderImage(folder)} alt="" loading="eager" decoding="async" class="absolute inset-0 h-full w-full bg-bg-elevated object-cover" onload={event => { (event.currentTarget as HTMLImageElement).style.visibility='visible'; }} onerror={event => { (event.currentTarget as HTMLImageElement).style.visibility='hidden'; }} />{/if}
+                                    <span class="relative block aspect-[4/3] w-full overflow-hidden rounded-xl bg-bg-subtle">
+                                        <span class="relative grid h-full w-full place-items-center">
+                                        <FolderOpen class="h-11 w-11 text-fg-subtle" strokeWidth={1.4} />
+                                        {#if folderImage(folder)}<img data-folder-image src={folderImage(folder)} alt="" loading="eager" decoding="async" class="absolute inset-0 h-full w-full object-cover" onload={event => { (event.currentTarget as HTMLImageElement).style.visibility='visible'; }} onerror={event => { (event.currentTarget as HTMLImageElement).style.visibility='hidden'; }} />{/if}
+                                        </span>
                                     </span>
                                     <span class="block min-w-0 px-0.5 pb-0.5 pt-3">
-                                        <span class="block truncate text-[15px] font-semibold leading-snug text-fg" title={folder}>{folder}</span>
+                                        <span class="line-clamp-2 break-words text-[15px] font-semibold leading-snug text-fg" title={folder}>{folder}</span>
                                         <span class="mt-1 block truncate text-[13px] text-fg-muted" title={`${groupMembers(folder).length} · ${uiText('library.folderItems')}`}>{groupMembers(folder).length} · {uiText('library.folderItems')}</span>
                                     </span>
                                 </button>
@@ -1026,28 +1014,22 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								draggable={!movingProfile}
                                 ondragstart={event => { if (event.dataTransfer) { event.dataTransfer.setData('application/x-luxmc-instance',inst.id); event.dataTransfer.effectAllowed='move'; } }}
                                 ondragend={() => groupHover=null}
-                                animate:flip={{ duration: 220, easing: quintOut }} out:fade={{ duration: 160 }} style="animation-delay: {Math.min(instIndex, 11) * 35}ms" class="home-card-in group relative flex cursor-pointer flex-col rounded-[18px] border border-border bg-bg-elevated p-3 text-left transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-border-strong hover:shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 focus-within:z-30 active:scale-[0.99] motion-reduce:transform-none"
+                                animate:flip={{ duration: 220, easing: quintOut }} out:fade={{ duration: 160 }} style="animation-delay: {Math.min(instIndex, 11) * 35}ms" class="home-card-in group relative flex cursor-pointer flex-col rounded-[18px] border border-border bg-bg-elevated p-3.5 text-left transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-border-strong hover:shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 focus-within:z-30 active:scale-[0.99] motion-reduce:transform-none"
 								onpointerenter={() => preloadRoute(`/instances/${inst.id}`)}
 								onpointerdown={event => { if (!(event.target instanceof Element && event.target.closest('button,a,input,select,textarea'))) preloadRoute(`/instances/${inst.id}`, true); }}
 								onclick={event => { if (event.target instanceof Element && event.target.closest("button,select,label,input,a")) return; void goto(`/instances/${inst.id}`); }}
 								onkeydown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); void goto(`/instances/${inst.id}`); } }}
 							>
-								<div class="relative aspect-square w-full shrink-0 overflow-hidden rounded-[14px] border border-border {cardIconSrc !== '/grass_block.png' ? 'bg-bg-subtle' : tileCol.bg}">
-									{#if cardIconSrc !== '/grass_block.png'}
-										{@const tileIsPixel = cardIconSrc.includes("/branding/loaders/fabric") || cardIconSrc.includes("/branding/loaders/neoforge")}
+								<div class="relative grid aspect-[4/3] w-full shrink-0 place-items-center overflow-hidden rounded-xl border border-border {cardIconSrc !== '/grass_block.png' ? 'bg-bg-subtle' : tileCol.bg}">
+									<span class="grid aspect-square h-[76%] max-w-[76%] place-items-center overflow-hidden rounded-lg border border-fg/10 bg-bg-elevated/40 shadow-soft">
 										<img loading="lazy" decoding="async"
 											src={cardIconSrc}
 											alt=""
-											class={tileIsPixel ? "h-full w-full object-contain p-7 [image-rendering:pixelated]" : "h-full w-full object-cover"}
-											onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; (e.currentTarget as HTMLImageElement).className = 'h-full w-full p-7 object-contain [image-rendering:pixelated]'; }}
+											class="h-full w-full object-contain {cardIconSrc === '/grass_block.png' || cardIconSrc.includes('/branding/loaders/fabric') || cardIconSrc.includes('/branding/loaders/neoforge') ? 'instance-icon-pixel' : ''}"
+											onload={event => { const img = event.currentTarget as HTMLImageElement; if (img.naturalWidth > 0 && img.naturalWidth <= 128 && img.naturalHeight <= 128) img.classList.add("instance-icon-pixel"); }}
+											onerror={(e) => { const img = e.currentTarget as HTMLImageElement; img.src = '/grass_block.png'; img.classList.add('instance-icon-pixel'); }}
 										/>
-									{:else}
-										<img loading="lazy" decoding="async"
-											src="/grass_block.png"
-											alt=""
-											class="h-full w-full p-7 object-contain [image-rendering:pixelated]"
-										/>
-									{/if}
+									</span>
 									<button
 										type="button"
 										aria-label={inst.favorite ? uiText("library.removeFavorite") : uiText("library.addFavorite")}
@@ -1062,17 +1044,12 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 										<Star class="h-4 w-4 {inst.favorite ? 'fill-warning text-warning' : ''}" />
 									</button>
 
-									{#if !inst.lastPlayed}
-										<span class="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border border-brand-500/30 bg-bg-elevated/95 px-2 py-0.5 text-[11px] font-medium text-brand-400">
-											<Sparkles class="h-2.5 w-2.5" /> {t("library.newInstanceBadge")}
-										</span>
-									{/if}
 									{#if appState.isGameRunning && appState.activeGameDetails?.profileId === inst.id}
 										<button
 											type="button"
 											disabled={appState.isStopping}
 											onclick={(e) => { e.stopPropagation(); void handleStopGame(); }}
-											class={launcherButton({ variant: "danger", size: "md", class: "absolute bottom-2 right-2 h-10 px-4 text-sm bg-bg-elevated/95 opacity-100 shadow-soft disabled:opacity-100" })}
+											class={launcherButton({ variant: "danger", size: "md", class: "absolute bottom-2.5 right-2.5 h-[34px] px-3 text-[13px] bg-bg-elevated/95 opacity-100 shadow-soft disabled:opacity-100" })}
 											aria-label={uiText("library.stopInstance", {name: inst.name})}
 											title={uiText("ui.d36c5e504eb7c04c")}
 										>
@@ -1084,7 +1061,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 											type="button"
 											onclick={(e) => { e.stopPropagation(); handleLaunch(inst); }}
 											disabled={isLaunching || appState.isLaunching}
-											class={launcherButton({ variant: "play", size: "md", class: `absolute bottom-2 right-2 h-10 px-4 text-sm shadow-soft transition-[opacity,transform,background-color] duration-200 ease-out focus-visible:pointer-events-auto focus-visible:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100 ${isThisLaunching ? "translate-y-0 opacity-100 disabled:opacity-100" : "pointer-events-none translate-y-1 opacity-0 disabled:opacity-0"}` })}
+											class={launcherButton({ variant: "play", size: "md", class: `absolute bottom-2.5 right-2.5 h-[34px] px-3 text-[13px] shadow-soft transition-[opacity,transform,background-color] duration-200 ease-out focus-visible:pointer-events-auto focus-visible:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100 ${isThisLaunching ? "translate-y-0 opacity-100 disabled:opacity-100" : "pointer-events-none translate-y-1 opacity-0 disabled:opacity-0"}` })}
 											aria-label={`${uiText("instances.play")} ${inst.name}`}
 											title={isThisLaunching ? (appState.launchStatusText || uiText("ui.dc0546b3e22c8f9e")) : uiText("instances.play")}
 										>
@@ -1094,10 +1071,17 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 									{/if}
 								</div>
 
-								<div class="min-w-0 px-0.5 pb-0.5 pt-3">
+								<div class="min-w-0 px-0.5 pb-0.5 pt-3.5">
 									<div class="flex items-start gap-1">
-										<h3 title={inst.name} class="min-w-0 flex-1 truncate text-[15px] font-semibold leading-snug text-fg">{inst.name}</h3>
-										{@render instanceMenu(inst, `card-${inst.id}`, "-mr-1.5 -mt-1.5 h-8 w-8 transition-[opacity,background-color,color,transform] duration-200 ease-out " + (activeContextMenuId === `card-${inst.id}` ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"))}
+										<div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+											<h3 title={inst.name} class="line-clamp-2 min-w-0 break-words text-[15px] font-semibold leading-snug text-fg">{inst.name}</h3>
+											{#if !inst.lastPlayed}
+												<span class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-brand-500/35 bg-brand-500/10 px-2 py-0.5 text-[11px] font-medium text-brand-400">
+													<Sparkles class="h-3 w-3" />{t("library.newInstanceBadge")}
+												</span>
+											{/if}
+										</div>
+										{@render instanceMenu(inst, `card-${inst.id}`, "-mr-1.5 -mt-1 h-8 w-8 shrink-0 transition-[opacity,background-color,color,transform] duration-200 ease-out " + (activeContextMenuId === `card-${inst.id}` ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"))}
 									</div>
 									<p class="mt-1 truncate text-[13px] capitalize text-fg-muted" title={`${inst.loader} · ${inst.mcVersion}`}>{inst.loader} · {inst.mcVersion}</p>
 								</div>

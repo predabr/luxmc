@@ -1,4 +1,12 @@
 {
+  "launchProgress": {
+    "label": "Minecraft launch progress",
+    "step": "Step {{arg0}} of {{arg1}}",
+    "elapsed": "{{arg0}}s elapsed",
+    "cancel": "Cancel launch",
+    "cancelling": "Cancelling...",
+    "checkingInstance": "Checking the instance..."
+  },
   "contentMedia": {
     "previewAlt": "Video preview",
     "playVideo": "Play in launcher",
@@ -121,6 +129,7 @@
   "membershipPanel": {
     "activeUntil": "Active until {{date}} · {{collections}} collections · {{presets}} appearance presets",
     "free": "Your complete launcher. Expand your profile with Plus or Pro.",
+    "prices": "Plus {{plus}} · Pro {{pro}} for 30 days.",
     "favourites": "profile favourites",
     "palettes": "profile palettes",
     "plus": "Six profile palettes, Halo and Double Outline frames. Friends can see your style.",
@@ -178,7 +187,8 @@
     "backupShort": "World backup",
     "otherVersions": "Choose another version",
     "alreadyInstalled": "Already installed",
-    "extractedPack": "Extracted pack"
+    "extractedPack": "Extracted pack",
+    "moreWarnings": "Show {{count}} more warnings"
   },
   "planPrompt": {
     "title": "Personalize with Plus or Pro",
@@ -186,6 +196,8 @@
     "wallpaper": "Wallpapers, including videos, remain free with Luxmc Free.",
     "later": "Not now",
     "plans": "Explore plans",
+    "price": "{{plan}} for {{price}} / 30 days.",
+    "priceNote": "The final price is confirmed on the plans page before payment.",
     "openError": "Could not open plans. Please try again.",
     "checkPlan": "Wait for your plan to be confirmed, then try again.",
     "folderGif": "Folder GIFs require Luxmc Plus or Pro.",
@@ -203,7 +215,7 @@
   "app": {
     "name": "Luxmc",
     "tagline": "Minecraft launcher for Windows and Linux",
-    "version": "v4.2.4",
+    "version": "v4.3.0",
     "pressForShortcuts": "Press {{key}} for shortcuts",
     "systemOnline": "System Online",
     "navigation": "Navigation",
@@ -1754,9 +1766,6 @@
     "0382ae6075ad8e0a": "TNT explosion countdown",
     "fd4b64274351a9d6": "Corrugated Physics for Player Capes",
     "45ab9100638178eb": "Modules restored to the default.",
-    "5b63975b7d828550": "Command palette",
-    "264777c968f2dba3": "Search for instances, actions, pages...",
-    "c03e4e4fbca406c2": "No results found for \"",
     "a659d3e33d649113": "Manage Instances",
     "8c9059dd7c2e7a90": "Content Center (Mods & Modpacks)",
     "d5986b954d27350d": "Diagnosis of the Launcher",
@@ -2929,7 +2938,6 @@
     "ed7ad2f20f94a37f": "Java Manager",
     "0266cae02b862726": "Silence Sleepy Effects",
     "e907f5d07d99bc56": "navigate",
-    "199f6f88d1fcf30b": "Ctrl+K",
     "f130559f0e7ff9f8": "vs",
     "d88febcb6438066f": "Added",
     "71d1a9a7ef41cdb1": "Removed",
@@ -3355,7 +3363,19 @@
     "navigation": "Navigation",
     "removeCapeFile": "Remove cape",
     "steveClassic": "Steve (Classic)",
-    "zoomReset": "Zoom and reset"
+    "zoomReset": "Zoom and reset",
+    "selectorTitle": "Skin selector",
+    "searchSkins": "Search skins",
+    "addSkin": "Add skin",
+    "defaultSkins": "Default skins",
+    "editSkin": "Edit skin",
+    "demoTitle": "Editing with a demo account",
+    "localAccountTitle": "Editing with a local account",
+    "demoHelp": "Sign in to your Microsoft account to save and apply skins to your Minecraft profile. Local changes stay on this computer.",
+    "signInMicrosoft": "Sign in to Microsoft",
+    "capeEquipped": "Equipped",
+    "capeClickToEquip": "Click to equip",
+    "noCapesSaved": "No capes saved yet. Add a PNG or pick one on NameMC to build your cape list."
   },
   "design": {
     "expandMenu": "Expand menu",
@@ -3835,6 +3855,7 @@
     "favorite": "Favorite: {{title}}",
     "unfavorite": "Remove from favorites: {{title}}",
     "details": "Details: {{title}}",
+    "detailsShort": "Details",
     "eyebrow": "FIND YOUR NEXT ADVENTURE",
     "title": "A new world starts here.",
     "description": "Explore modpacks, discover new ways to play and install straight into your library.",
@@ -4786,18 +4807,6 @@
     "namePlaceholder": "My Tool",
     "official": "Official"
   },
-  "commandPalette": {
-    "triggerTitle": "Quick search and launch (Ctrl+K)",
-    "triggerPlaceholder": "Search or play...",
-    "emptyHint": "Try another term or check the spelling.",
-    "emptyTitle": "Nothing found",
-    "hintClose": "close",
-    "hintNavigate": "navigate",
-    "hintOpen": "open",
-    "placeholder": "Search instances, mods and actions…",
-    "results": "{{count}} results",
-    "title": "Quick search"
-  },
   "socialUi": {
     "subtitle": "Your party, your worlds. All in one place.",
     "connected": "Social network connected",
@@ -5174,7 +5183,8 @@
     "playingGame": "Playing · {{game}}"
   },
   "titlebar": {
-    "noInstancesRunning": "No instances running"
+    "noInstancesRunning": "No instances running",
+    "instanceRunning": "Running instance: {{name}}"
   },
   "boostUi": {
     "genericGpu": "Generic",
@@ -5287,6 +5297,10 @@
     "perfDesc": "Tune CPU, RAM, parallel downloads, and native performance features.",
     "gamemodeTitle": "Automatic GameMode (Linux)",
     "gamemodeDesc": "Automatically applies Feral GameMode CPU governor and priority when launching any instance.",
+    "highPriorityTitle": "High priority for the Minecraft process",
+    "highPriorityBadge": "Performance",
+    "highPriorityDesc": "Prioritizes the game process in the operating system to reduce stutters and FPS drops.",
+    "storageAssetsLegend": "Assets & Libraries",
     "waylandTitle": "Native Wayland (LWJGL)",
     "waylandDesc": "Runs modern Minecraft versions natively on Wayland without XWayland when supported.",
     "ramTitle": "Default Minecraft RAM",
@@ -5322,9 +5336,6 @@
     "channelBeta": "Beta",
     "shortcutsTitle": "Shortcuts & Behavior",
     "shortcutsDesc": "Navigate Luxmc faster with keyboard shortcuts and customize window behavior.",
-    "scPaletteTitle": "Quick search & commands",
-    "scPaletteDesc": "Opens the command palette to switch tabs or launch any instance.",
-    "scOpenNow": "Open now",
     "scSettingsTitle": "Toggle Settings",
     "scSettingsDesc": "Opens or closes this settings window from anywhere in the launcher.",
     "scEscTitle": "Close modal or popover",
@@ -5398,7 +5409,16 @@
     "noRecents": "No recent icons yet.",
     "preview": "Icon preview",
     "hint": "Pick a background and a symbol. The icon is saved with the instance.",
-    "saveIcon": "Save icon"
+    "saveIcon": "Save icon",
+    "searchSymbols": "Search symbols…",
+    "categoryAll": "All",
+    "categoryItems": "Items",
+    "categoryBlocks": "Blocks",
+    "categoryMobs": "Mobs",
+    "categoryNature": "Nature",
+    "categoryFood": "Food",
+    "categoryLogos": "Logos",
+    "noSymbols": "No symbols match your search."
   },
   "instanceContent": {
     "emptyModsTitle": "No mods installed",
@@ -5408,43 +5428,6 @@
     "uploadFiles": "Upload files",
     "browseContent": "Browse content",
     "shareTab": "Share"
-  },
-  "commandPaletteData": {
-    "groups": {
-      "instances": "Instances",
-      "pages": "Pages",
-      "settings": "Settings",
-      "actions": "Actions",
-      "mods": "Mods",
-      "servers": "Servers"
-    },
-    "pages": {
-      "servers": "Public servers",
-      "plugins": "Plugins",
-      "workshop": "Workshop",
-      "boost": "Performance boost"
-    },
-    "settings": {
-      "general": "General",
-      "appearance": "Appearance",
-      "interface": "Interface",
-      "wallpapers": "Wallpapers",
-      "language": "Language",
-      "java": "Java",
-      "accounts": "Accounts",
-      "privacy": "Privacy",
-      "commands": "Commands",
-      "catalog": "Catalog"
-    },
-    "actions": {
-      "profile": "Open profile",
-      "enableSound": "Enable sound effects",
-      "muteSound": "Mute sound effects",
-      "java": "Java manager",
-      "diagnostics": "Launcher diagnostics",
-      "openInstanceFolder": "Open active instance folder",
-      "onboarding": "Redo the initial setup"
-    }
   },
   "onboarding": {
     "accountAddAnother": "Add another account",

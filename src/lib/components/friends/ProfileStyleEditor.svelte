@@ -15,6 +15,7 @@
 	} from "$lib/utils/profileStyle";
 	import { translateUi as t } from "$lib/i18n/useTranslation.svelte";
 	import ProfileSignature from "$lib/components/ui/ProfileSignature.svelte";
+	import ProfileBanner from "$lib/components/friends/ProfileBanner.svelte";
 	import { planPrompt } from "$lib/stores/planPrompt.svelte";
 	import { Check, LockKeyhole, RotateCcw, Sparkles } from "lucide-svelte";
 
@@ -169,22 +170,14 @@
 						{:else}
 							<ProfileSignature signature={{ ...defaultProfileStyle, accent: value.accent, [group.key]: option }} class="signature-mini block">
 								<div class="signature-sample relative isolate mb-2 overflow-hidden rounded-[8px] border border-fg/[0.08] bg-bg-elevated">
-									<div data-profile-banner class="pointer-events-none !absolute inset-0 -z-10 overflow-hidden">
-										{#if previewBanner}
-											<img src={previewBanner} alt="" loading="lazy" class="h-full w-full object-cover object-center" />
-											<div class="pointer-events-none absolute inset-0 bg-gradient-to-b from-bg-elevated/35 via-bg-elevated/70 to-bg-elevated/95" aria-hidden="true"></div>
-										{:else}
+									{#if previewBanner}
+										<ProfileBanner src={previewBanner} variant="card" />
+									{:else}
+										<div data-profile-banner class="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
 											<div class="signature-cover-lines" aria-hidden="true"></div>
-										{/if}
-									</div>
+										</div>
+									{/if}
 									<div data-profile-heading class="relative isolate flex min-h-14 items-center gap-2.5 overflow-visible px-2.5 py-2.5">
-										{#if group.key === "cardBackground" && option === "cover"}
-											<div class="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-br from-brand-500/25 via-transparent to-info/20">
-												{#if previewBanner}
-													<img src={previewBanner} alt="" loading="lazy" class="h-full w-full object-cover object-center opacity-40" />
-												{/if}
-											</div>
-										{/if}
 										{@render avatar("h-8 w-8 text-[10px]")}
 										<div class="min-w-0 flex-1">
 											<span data-profile-name class="block truncate text-[10px] font-semibold">{previewName || "Luxmc"}</span>

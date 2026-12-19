@@ -42,7 +42,18 @@ pub fn compute_offline_uuid(username: &str) -> String {
     uuid::Uuid::from_bytes(bytes).simple().to_string()
 }
 
+struct AbortOnDrop<T>(Option<tokio::task::JoinHandle<T>>);
+
+impl<T> Drop for AbortOnDrop<T> {
+    fn drop(&mut self) {
+        if let Some(handle) = self.0.take() {
+            handle.abort();
+        }
+    }
+}
+
 pub(crate) async fn scan_before_launch(profile: &crate::db::models::ProfileRow, app: &Option<tauri::AppHandle>) -> AppResult<()> {
+    let shield_started = std::time::Instant::now();
     let mods_dir = std::path::PathBuf::from(&profile.game_dir).join("mods");
     let mut result = tokio::task::spawn_blocking(move || crate::commands::shield::scan_mods_directory(&mods_dir))
         .await.map_err(|error| AppError::Internal(error.to_string()))?;
@@ -60,7 +71,108 @@ pub(crate) async fn scan_before_launch(profile: &crate::db::models::ProfileRow, 
     if result.purged {
         return Err(AppError::InvalidState("Luxmc Shield detectou e removeu arquivo(s) malicioso(s) da pasta mods antes do lançamento. Seus mundos e configurações foram preservados.".into()));
     }
+    tracing::info!(target: "launch_timing", "[launch-timing] shield_before_launch jars={} clean={} ms={}", result.total_scanned, result.is_clean, shield_started.elapsed().as_millis());
     crate::commands::shield::enforce_scan(&result)
+}
+
+/// Candidatos de versão em ordem de prioridade, sem duplicatas
+/// (ex.: "1.21.1" gera raw == clean == profile e antes eram 3 consultas/stats iguais).
+fn version_candidates(raw_req: &str, profile_mc_ver: &str) -> Vec<String> {
+    let clean_req_ver = raw_req.split('-').next().unwrap_or(raw_req);
+    let mut candidates: Vec<String> = Vec::with_capacity(3);
+    for candidate in [raw_req, clean_req_ver, profile_mc_ver] {
+        if !candidates.iter().any(|existing| existing == candidate) {
+            candidates.push(candidate.to_string());
+        }
+    }
+    candidates
+}
+
+/// Resolve o VersionDetail (cache local ou rede). Roda numa task própria para
+/// sobrepor isolate/fingerprint/integridade/backup/auth: depende só de
+/// version_id + mc_version do perfil + data_dir, nunca do resultado da
+/// integridade — o lançamento continua bloqueado se a integridade falhar,
+/// apenas o cache oficial de metadados pode ter sido aquecido.
+async fn resolve_version_detail(
+    db: std::sync::Arc<crate::db::Db>,
+    http: reqwest::Client,
+    data_dir: std::path::PathBuf,
+    raw_req: String,
+    profile_mc_ver: String,
+    app: Option<tauri::AppHandle>,
+) -> AppResult<minecraft::VersionDetail> {
+    let emit_log = |msg: &str| {
+        if let Some(ref a) = app {
+            a.emit("launcher-log", msg).ok();
+        }
+        tracing::info!(target: "launch", "{}", msg);
+    };
+    let candidates = version_candidates(&raw_req, &profile_mc_ver);
+    // Cache local primeiro: havendo JSON local, o detalhe vem dele e a linha
+    // em mc_versions (e o possível fetch do manifesto oficial, timeout de
+    // 12s) era trabalho serial jogado fora, pois version_row.url só é usado
+    // para buscar o detalhe na rede.
+    let local_json = candidates.iter()
+        .map(|candidate| data_dir.join("versions").join(candidate).join(format!("{candidate}.json")))
+        .find(|path| path.exists());
+    if let Some(local_json) = local_json {
+        emit_log("Modo offline ativo: carregando especificações locais da versão...");
+        let content = tokio::fs::read(&local_json).await.map_err(AppError::Io)?;
+        return serde_json::from_slice::<minecraft::VersionDetail>(&content).map_err(AppError::Serde);
+    }
+    let mut version_row = None;
+    for (index, candidate) in candidates.iter().enumerate() {
+        match crate::db::schema::versions::get(&db, candidate).await {
+            Ok(Some(row)) => { version_row = Some(row); break; }
+            Ok(None) => {}
+            // Preserva a semântica anterior: erro na consulta principal propaga,
+            // erros nos fallbacks são ignorados.
+            Err(error) if index == 0 => return Err(error),
+            Err(_) => {}
+        }
+    }
+    let version_row = match version_row {
+        Some(row) => row,
+        None => {
+            emit_log(&format!("Versão {} não encontrada localmente. Buscando manifesto oficial...", raw_req));
+            let manifest = minecraft::fetch_version_manifest(&http).await?;
+            let Some(target) = manifest.versions.iter().find(|v| candidates.iter().any(|candidate| candidate == &v.id)) else {
+                let msg = format!(
+                    "Version {} (ou versão base {}) não encontrada no manifesto oficial. Atualize a lista de versões.",
+                    raw_req, profile_mc_ver
+                );
+                emit_log(&msg);
+                return Err(AppError::NotFound(msg));
+            };
+            let now = chrono::Utc::now().to_rfc3339();
+            let row = crate::db::schema::versions::VersionRow {
+                id: target.id.clone(),
+                version_type: target.version_type.clone(),
+                url: target.url.clone(),
+                time: target.release_time.clone(),
+                release_time: target.release_time.clone(),
+                fetched_at: now,
+            };
+            crate::db::schema::versions::upsert(&db, &row).await?;
+            row
+        }
+    };
+    emit_log(&format!("Fetching version detail for {}...", raw_req));
+    let detail = minecraft::fetch_version_detail(&http, &version_row.url).await?;
+    // Escrita atômica (temp + rename): esta task pode ser abortada se a
+    // integridade falhar ou o lançamento for cancelado, e um JSON truncado
+    // envenenaria o cache local usado pelos próximos lançamentos.
+    let version_dir = data_dir.join("versions").join(&detail.id);
+    if tokio::fs::create_dir_all(&version_dir).await.is_ok() {
+        if let Ok(serialized) = serde_json::to_string(&detail) {
+            let temporary = version_dir.join(format!(".{}.{}.part", detail.id, uuid::Uuid::new_v4()));
+            if tokio::fs::write(&temporary, serialized).await.is_ok()
+                && tokio::fs::rename(&temporary, version_dir.join(format!("{}.json", detail.id))).await.is_err() {
+                let _ = tokio::fs::remove_file(&temporary).await;
+            }
+        }
+    }
+    Ok(detail)
 }
 
 pub fn launch_game_core<'a>(
@@ -72,17 +184,33 @@ pub fn launch_game_core<'a>(
         let _guard = state.launch_lock.try_lock()
             .map_err(|_| AppError::InvalidState("Já existe um lançamento em andamento.".into()))?;
         let active_pid = crate::core::launcher::get_active_game_pid();
-        if active_pid > 0 && is_process_alive(active_pid).await {
-            return Err(AppError::InvalidState("O Minecraft já está aberto. Feche o jogo antes de iniciar outra instância.".into()));
-        }
-        if crate::core::launcher::session::current().is_none() {
-            if let Some(previous) = crate::core::launcher::session::previous() {
-                if previous.pid > 0 && previous.process_started_at.is_some()
-                    && previous.process_started_at == crate::core::process::process_started_at(previous.pid)
-                    && is_process_alive(previous.pid).await {
-                    return Err(AppError::InvalidState("Um Minecraft da sessão anterior ainda está aberto. Feche esse jogo antes de iniciar outra instância.".into()));
+        let previous = if crate::core::launcher::session::current().is_none() {
+            crate::core::launcher::session::previous()
+                .filter(|previous| previous.pid > 0 && previous.process_started_at.is_some())
+        } else {
+            None
+        };
+        // As duas checagens são independentes e ambas consultam o SO (sysinfo):
+        // rodam em paralelo. Para a sessão anterior, o started_at idêntico já
+        // prova que o processo (o mesmo, não um PID reciclado) está vivo, então
+        // o is_process_alive extra era uma segunda consulta duplicada; e o
+        // process_started_at síncrono sai do worker async via spawn_blocking.
+        let (active_alive, previous_alive) = tokio::join!(
+            async { active_pid > 0 && is_process_alive(active_pid).await },
+            async {
+                match previous {
+                    Some(previous) => tokio::task::spawn_blocking(move || {
+                        previous.process_started_at == crate::core::process::process_started_at(previous.pid)
+                    }).await.unwrap_or(false),
+                    None => false,
                 }
             }
+        );
+        if active_alive {
+            return Err(AppError::InvalidState("O Minecraft já está aberto. Feche o jogo antes de iniciar outra instância.".into()));
+        }
+        if previous_alive {
+            return Err(AppError::InvalidState("Um Minecraft da sessão anterior ainda está aberto. Feche esse jogo antes de iniciar outra instância.".into()));
         }
         let session_id = request.session_id.as_deref().map(uuid::Uuid::parse_str).transpose()
             .map_err(|_| AppError::InvalidInput("Identificador de sessão inválido.".into()))?;
@@ -135,13 +263,27 @@ async fn launch_game_inner(
 
     let db = crate::db::shared_db().await?;
 
-    let mut account: AccountRow =
+    // Defaults (app_settings) só são usados na construção do launcher, bem
+    // depois: a consulta sai já, em paralelo com todo o resto, em vez de
+    // serializar no caminho crítico perto do spawn.
+    let defaults_task = tokio::spawn({
+        let db = db.clone();
+        async move { load_launch_defaults(&db).await }
+    });
+
+    // Conta e perfil são consultas independentes (pool de 8 conexões):
+    // antes eram dois awaits seriais antes de qualquer trabalho paralelo.
+    let (account_row, profile_row) = tokio::try_join!(
         sqlx::query_as::<_, AccountRow>("SELECT * FROM accounts WHERE uuid = ? OR id = ? OR username = ?")
             .bind(&request.account_id)
             .bind(&request.account_id)
             .bind(&request.account_id)
+            .fetch_optional(db.pool()),
+        sqlx::query_as::<_, crate::db::models::ProfileRow>("SELECT * FROM profiles WHERE id = ?")
+            .bind(&request.profile_id)
             .fetch_optional(db.pool())
-            .await?
+    )?;
+    let mut account: AccountRow = account_row
             .unwrap_or_else(|| {
                 let fallback_username = if request.account_id.contains("offline") {
                     request
@@ -166,11 +308,7 @@ async fn launch_game_inner(
                 }
             });
 
-    let mut profile =
-        sqlx::query_as::<_, crate::db::models::ProfileRow>("SELECT * FROM profiles WHERE id = ?")
-            .bind(&request.profile_id)
-            .fetch_optional(db.pool())
-            .await?
+    let mut profile = profile_row
             .ok_or_else(|| {
                 let msg = "No profile found. Please create a profile first.";
                 emit_log(msg);
@@ -182,26 +320,41 @@ async fn launch_game_inner(
         account.username, profile.mc_version, profile.name
     ));
 
+    let auth_refresh = spawn_auth_refresh(state, &db, &account);
+
     let data_dir = crate::core::download_root::data_root();
+    // Metadados da versão em paralelo com isolate/fingerprint/integridade/
+    // backup/auth (ver resolve_version_detail). AbortOnDrop: se a
+    // integridade bloquear o lançamento, não sobra fetch/cache órfão.
+    let metadata_started = std::time::Instant::now();
+    let mut metadata_task = AbortOnDrop(Some(tokio::spawn(resolve_version_detail(
+        db.clone(),
+        state.http.clone(),
+        data_dir.clone(),
+        request.version_id.trim().trim_matches('\'').trim_matches('"').to_string(),
+        profile.mc_version.trim().trim_matches('\'').trim_matches('"').to_string(),
+        app.clone(),
+    ))));
     crate::core::instance_paths::isolate(&mut profile, &data_dir).await?;
-    let backup_started = std::time::Instant::now();
-    match crate::commands::world_backup::automatic(&profile.id).await {
-        Ok(created) if !created.is_empty() => emit_log(&format!("Backup automático: {} mundo(s) protegido(s) antes de jogar.", created.len())),
-        Ok(_) => {}
-        Err(err) => {
-            emit_log(&format!("Backup automático falhou ({err}); o lançamento continua sem um backup novo."));
-            tracing::warn!(error = %err, "Automatic world backup failed before launch; launch continues");
-        }
-    }
-    phases.push(serde_json::json!({"name":"backup","seconds":backup_started.elapsed().as_secs_f64()}));
+    let backup_profile_id = profile.id.clone();
+    let mut backup_task = AbortOnDrop(Some(tokio::spawn(async move {
+        let started = std::time::Instant::now();
+        let result = crate::commands::world_backup::automatic(&backup_profile_id).await;
+        (result, started.elapsed())
+    })));
     let verification_started=std::time::Instant::now();
     let fingerprint_profile = profile.clone();
-    let verified = tokio::task::spawn_blocking(move || crate::core::launcher::launch_state::is_valid(&fingerprint_profile))
-        .await.map_err(|error| AppError::Internal(error.to_string()))?;
-    let already_played = profile.last_played.is_some();
-    let fast_launch = !crate::commands::instance_lab::isolation_testing(&profile.id)? && (verified || (already_played && !profile.force_full_verification));
+    // isolation_testing é leitura síncrona de arquivo: vai junto no mesmo
+    // spawn_blocking do fingerprint em vez de bloquear o worker async depois.
+    let (verified, isolation_testing) = tokio::task::spawn_blocking(move || {
+        let isolation = crate::commands::instance_lab::isolation_testing(&fingerprint_profile.id);
+        (crate::core::launcher::launch_state::is_valid(&fingerprint_profile), isolation)
+    }).await.map_err(|error| AppError::Internal(error.to_string()))?;
+    let isolation_testing = isolation_testing?;
+    let fast_launch = !isolation_testing && verified;
+    tracing::info!(target: "launch_timing", "[launch-timing] fingerprint verified={} fast_launch={} ms={}", verified, fast_launch, verification_started.elapsed().as_millis());
 
-    if crate::commands::instance_lab::isolation_testing(&profile.id)? {
+    if isolation_testing {
         emit_log("Diagnóstico de mods ativo: teste iniciado com a seleção temporária de JARs.");
     } else if fast_launch {
         emit_log("Fast Launch: integridade local preservada; verificação profunda ignorada.");
@@ -228,7 +381,6 @@ async fn launch_game_inner(
         }
         if !audit.errors.is_empty() { return Err(AppError::InvalidInput(audit.errors.join("\n"))); }
         for warning in audit.warnings { emit_log(&warning); }
-        crate::core::launcher::launch_state::store(&profile)?;
         if profile.force_full_verification {
             profile.force_full_verification = false;
             crate::db::schema::profiles::upsert(&db, &profile).await?;
@@ -237,99 +389,32 @@ async fn launch_game_inner(
     }
 
     phases.push(serde_json::json!({"name":"integrity","seconds":verification_started.elapsed().as_secs_f64()}));
-    let metadata_started=std::time::Instant::now();
-    let raw_req = request.version_id.trim().trim_matches('\'').trim_matches('"');
-    let clean_req_ver = raw_req.split('-').next().unwrap_or(raw_req);
-    let profile_mc_ver = profile.mc_version.trim().trim_matches('\'').trim_matches('"');
-
-    let version_row = match crate::db::schema::versions::get(&db, raw_req).await? {
-        Some(v) => v,
-        None => {
-            if let Ok(Some(v_clean)) = crate::db::schema::versions::get(&db, clean_req_ver).await {
-                v_clean
-            } else if let Ok(Some(v_prof)) = crate::db::schema::versions::get(&db, profile_mc_ver).await {
-                v_prof
-            } else {
-                emit_log(&format!("Versão {} não encontrada localmente. Buscando manifesto oficial...", raw_req));
-                let manifest = minecraft::fetch_version_manifest(&state.http).await?;
-                if let Some(target) = manifest.versions.iter().find(|v| {
-                    v.id == raw_req || v.id == clean_req_ver || v.id == profile_mc_ver
-                }) {
-                    let now = chrono::Utc::now().to_rfc3339();
-                    let vrow = crate::db::schema::versions::VersionRow {
-                        id: target.id.clone(),
-                        version_type: target.version_type.clone(),
-                        url: target.url.clone(),
-                        time: target.release_time.clone(),
-                        release_time: target.release_time.clone(),
-                        fetched_at: now,
-                    };
-                    crate::db::schema::versions::upsert(&db, &vrow).await?;
-                    vrow
-                } else {
-                    let msg = format!(
-                        "Version {} (ou versão base {}) não encontrada no manifesto oficial. Atualize a lista de versões.",
-                        raw_req, profile_mc_ver
-                    );
-                    emit_log(&msg);
-                    return Err(AppError::NotFound(msg));
-                }
-            }
-        }
-    };
-
-    let local_ver_json = data_dir.join("versions").join(raw_req).join(format!("{}.json", raw_req));
-    let local_clean_ver_json = data_dir.join("versions").join(clean_req_ver).join(format!("{}.json", clean_req_ver));
-    let local_prof_ver_json = data_dir.join("versions").join(profile_mc_ver).join(format!("{}.json", profile_mc_ver));
-
-    emit_log(&format!("Fetching version detail for {}...", raw_req));
-    let detail_request = if local_ver_json.exists() || local_clean_ver_json.exists() || local_prof_ver_json.exists() {
-        Err(AppError::NotFound("Usando manifesto local em cache".into()))
-    } else {
-        minecraft::fetch_version_detail(&state.http, &version_row.url).await
-    };
-    let detail = match detail_request {
-        Ok(d) => {
-            let version_dir = data_dir.join("versions").join(&d.id);
-            if tokio::fs::create_dir_all(&version_dir).await.is_ok() {
-                let json_path = version_dir.join(format!("{}.json", d.id));
-                if let Ok(serialized) = serde_json::to_string(&d) {
-                    let _ = tokio::fs::write(&json_path, serialized).await;
-                }
-            }
-            d
-        }
-        Err(err) => {
-            if local_ver_json.exists() {
-                emit_log("Modo offline ativo: carregando especificações locais da versão...");
-                let content = tokio::fs::read_to_string(&local_ver_json).await
-                    .map_err(AppError::Io)?;
-                serde_json::from_str::<minecraft::VersionDetail>(&content)
-                    .map_err(AppError::Serde)?
-            } else if local_clean_ver_json.exists() {
-                emit_log("Modo offline ativo: carregando especificações locais da versão base...");
-                let content = tokio::fs::read_to_string(&local_clean_ver_json).await
-                    .map_err(AppError::Io)?;
-                serde_json::from_str::<minecraft::VersionDetail>(&content)
-                    .map_err(AppError::Serde)?
-            } else if local_prof_ver_json.exists() {
-                emit_log("Modo offline ativo: carregando especificações da versão da instância...");
-                let content = tokio::fs::read_to_string(&local_prof_ver_json).await
-                    .map_err(AppError::Io)?;
-                serde_json::from_str::<minecraft::VersionDetail>(&content)
-                    .map_err(AppError::Serde)?
-            } else {
-                return Err(err);
-            }
-        }
-    };
-
+    // prepare_java (essentials/options/skin agent no game_dir) só depende do
+    // perfil já isolado e da integridade concluída — rodar antes do
+    // fingerprint mudaria resourcepacks e invalidaria o Fast Launch. Daqui
+    // em diante sobrepõe metadados/downloads/backup/auth; o await fica no
+    // mesmo ponto de antes, antes de backup/hook/spawn. O create_dir_all do
+    // game_dir que existia aqui era duplicado: o isolate já garante a pasta
+    // e o próprio prepare_java cria a raiz.
+    let game_dir = std::path::PathBuf::from(&profile.game_dir);
+    let mut prepare_task = AbortOnDrop(Some(tokio::spawn({
+        let game_dir = game_dir.clone();
+        let mc_version = profile.mc_version.clone();
+        async move { crate::core::luxmc_pack::prepare_java(&game_dir, &mc_version).await }
+    })));
+    let detail = std::sync::Arc::new(
+        metadata_task.0.take().expect("metadata task").await
+            .map_err(|error| AppError::Internal(error.to_string()))??,
+    );
     emit_log(&format!(
         "Version detail fetched. Main class: {}",
         detail.main_class.as_deref().unwrap_or("unknown")
     ));
 
     emit_log("Verifying download...");
+    // Wall total da task de metadados, incluindo o trecho sobreposto à
+    // integridade; a espera residual é o que custou no caminho crítico.
+    let metadata_ms = metadata_started.elapsed().as_millis();
     phases.push(serde_json::json!({"name":"metadata","seconds":metadata_started.elapsed().as_secs_f64()}));
     let downloads_started=std::time::Instant::now();
     let mut downloader = DownloadManager::new(state.http.clone(), data_dir.clone());
@@ -342,16 +427,35 @@ async fn launch_game_inner(
     }
 
     let assets_marker = detail.asset_index.as_ref().map(|index| downloader.assets_dir().join(format!(".complete_{}", index.id)));
-    let assets_ready = downloader.fast_validate_assets(&detail).await;
+    let assets_started = std::time::Instant::now();
+    // fast_validate_version é síncrono e faz join de threads de stat: dentro
+    // do join! ele bloqueava um worker async inteiro. Em spawn_blocking, os
+    // dois validates rodam de verdade em paralelo e o worker fica livre para
+    // backup/auth/prepare concluírem. O Arc evita clonar o VersionDetail.
+    let (assets_ready, version_files_ready) = tokio::join!(
+        downloader.fast_validate_assets(&detail),
+        tokio::task::spawn_blocking({
+            let detail = detail.clone();
+            let http = state.http.clone();
+            let data_dir = data_dir.clone();
+            move || DownloadManager::new(http, data_dir).fast_validate_version(&detail)
+        })
+    );
+    let version_files_ready = version_files_ready.unwrap_or(false);
+    tracing::info!(target: "launch_timing", "[launch-timing] assets_ready={} version_files_ready={} ms={}", assets_ready, version_files_ready, assets_started.elapsed().as_millis());
     if assets_ready {
-        if let Some(marker) = assets_marker.filter(|marker| !marker.exists()) {
-            if let Some(parent) = marker.parent() {
-                let _ = tokio::fs::create_dir_all(parent).await;
-            }
-            let _ = tokio::fs::write(marker, b"ok").await;
+        if let Some(marker) = assets_marker {
+            // Marker é só cache para o próximo lançamento (erro já era
+            // ignorado): escreve em background, sem create_dir_all — se os
+            // assets estão prontos, o diretório pai comprovadamente existe.
+            tokio::spawn(async move {
+                if !tokio::fs::try_exists(&marker).await.unwrap_or(false) {
+                    let _ = tokio::fs::write(marker, b"ok").await;
+                }
+            });
         }
     }
-    let version_ready = assets_ready && downloader.fast_validate_version(&detail);
+    let version_ready = assets_ready && version_files_ready;
     if version_ready {
         emit_log("Arquivos do Minecraft e dependências estão no cache local; a instância pode ser preparada sem rede.");
     } else {
@@ -360,77 +464,113 @@ async fn launch_game_inner(
     emit_log("Download verified. Validating version...");
     emit_log("Version validated.");
 
-    let launcher_defaults = load_launch_defaults(&db).await;
+    let launcher_defaults = defaults_task.await.unwrap_or_default();
     let mut launcher = GameLauncher::new(downloader, java)
         .with_session(session.clone())
         .with_defaults(launcher_defaults)
-        .with_fast_verified(fast_launch);
+        .with_fast_verified(fast_launch && profile.pre_launch_hook.is_none());
+    tracing::info!(target: "launch", "[launch-timing] metadata_ms={} minecraft_files_ms={}", metadata_ms, downloads_started.elapsed().as_millis());
     phases.push(serde_json::json!({"name":"minecraftFiles","seconds":downloads_started.elapsed().as_secs_f64()}));
     let runtime_started=std::time::Instant::now();
     if let Some(ref a) = app {
         launcher = launcher.with_app(a.clone());
     }
 
-    let game_dir = std::path::PathBuf::from(&profile.game_dir);
-    tokio::fs::create_dir_all(&game_dir).await?;
-    crate::core::luxmc_pack::prepare_java(&game_dir,&profile.mc_version).await?;
+    prepare_task.0.take().expect("prepare task").await
+        .map_err(|error| AppError::Internal(error.to_string()))??;
 
+
+    let backup_wait_started = std::time::Instant::now();
+    match backup_task.0.take().expect("backup task").await {
+        Ok((Ok(created), elapsed)) => {
+            if !created.is_empty() {
+                emit_log(&format!("Backup automático: {} mundo(s) protegido(s) antes de jogar.", created.len()));
+            }
+            tracing::info!(target: "launch_timing", "[launch-timing] backup_total_ms={} backup_wait_ms={}", elapsed.as_millis(), backup_wait_started.elapsed().as_millis());
+        }
+        Ok((Err(err), _)) => {
+            emit_log(&format!("Backup automático falhou ({err}); o lançamento continua sem um backup novo."));
+            tracing::warn!(error = %err, "Automatic world backup failed before launch; launch continues");
+        }
+        Err(error) => {
+            emit_log(&format!("Backup automático falhou ({error}); o lançamento continua sem um backup novo."));
+            tracing::warn!(error = %error, "Automatic world backup task failed before launch; launch continues");
+        }
+    }
+    phases.push(serde_json::json!({"name":"backup","seconds":backup_wait_started.elapsed().as_secs_f64()}));
+
+    if let Some(hook) = profile.pre_launch_hook.as_deref() {
+        emit_log(&format!("Executando hook pré-lançamento: {}", hook.trim()));
+        let hook_env = crate::core::hooks::HookEnv {
+            profile_id: &profile.id,
+            profile_name: &profile.name,
+            version_id: &detail.id,
+            game_dir: &game_dir,
+            exit_code: None,
+        };
+        crate::core::hooks::run("pré-lançamento", hook, &hook_env).await?;
+        emit_log("Hook pré-lançamento concluído.");
+        // Sem scan serial aqui: com hook, fast_verified é false (ver
+        // with_fast_verified acima), então o GameLauncher roda o
+        // scan_before_launch pós-hook em paralelo com nativos/aparência e
+        // continua bloqueando o spawn se houver malware. O scan duplicado
+        // neste ponto só somava o tempo inteiro do Shield ao caminho crítico.
+    }
 
     let mut use_offline_session = false;
-    if !account.refresh_token.is_empty() && account.expires_at.map_or(true, |expiry| expiry <= chrono::Utc::now() + chrono::Duration::minutes(10)) {
-        let _guard = crate::core::auth::AUTH_REFRESH_LOCK.lock().await;
-        if let Ok(Some(latest)) = crate::db::schema::accounts::get_by_id(&db, &account.id).await {
-            account = latest;
-        }
-        if !account.refresh_token.is_empty() && account.expires_at.map_or(true, |expiry| expiry <= chrono::Utc::now() + chrono::Duration::minutes(10)) {
-            let previous_refresh = account.refresh_token.clone();
-            let client_id = crate::commands::auth::get_configured_client_id().await;
-            match state.auth.refresh_account_with_client_id(&previous_refresh, Some(&client_id)).await {
-                Ok(refreshed) => {
-                    account.access_token = Some(refreshed.access_token.clone());
-                    account.refresh_token = refreshed.refresh_token.clone();
-                    account.expires_at = Some(chrono::DateTime::from_timestamp(refreshed.expires_at, 0).unwrap_or_default());
-                    if account.skin_url.is_none() && refreshed.skin_url.is_some() {
-                        account.skin_url = refreshed.skin_url;
-                    }
-                    if account.skin_variant.is_none() && refreshed.skin_variant.is_some() {
-                        account.skin_variant = refreshed.skin_variant;
-                    }
-                    account.updated_at = chrono::Utc::now();
-                    if let Err(error) = sqlx::query(
-                        "UPDATE accounts SET access_token = ?, refresh_token = ?, expires_at = ?, updated_at = ?, skin_url = ?, skin_variant = ? WHERE id = ? AND refresh_token = ?",
-                    )
-                    .bind(&account.access_token)
-                    .bind(&account.refresh_token)
-                    .bind(&account.expires_at)
-                    .bind(&account.updated_at)
-                    .bind(&account.skin_url)
-                    .bind(&account.skin_variant)
-                    .bind(&account.id)
-                    .bind(&previous_refresh)
-                    .execute(db.pool())
-                    .await
-                    {
-                        tracing::error!(
-                            target: "auth",
-                            "Falha ao persistir o refresh_token rotacionado para {}: {error}. A sessão pode exigir novo login na próxima execução.",
-                            account.username
-                        );
-                    }
+    if let Some((handle, auth_started)) = auth_refresh {
+        let wait_started = std::time::Instant::now();
+        let token_still_valid = account.access_token.as_deref().is_some_and(|token| !token.is_empty())
+            && account.expires_at.is_some_and(|expiry| expiry > chrono::Utc::now() + chrono::Duration::minutes(2));
+        // O teto conta desde o spawn do refresh: a preparação inteira
+        // (integridade/metadados/downloads/backup/hook) já foi tempo de
+        // espera. Antes o relógio só começava aqui e um refresh travado
+        // somava +4s/+30s seriais mesmo após minutos de preparação.
+        let cap = auth_wait_remaining(auth_started, if token_still_valid {
+            std::time::Duration::from_secs(4)
+        } else {
+            std::time::Duration::from_secs(30)
+        });
+        let outcome = if cap.is_zero() && handle.is_finished() {
+            Ok(handle.await)
+        } else {
+            tokio::time::timeout(cap, handle).await
+        };
+        match outcome {
+            Ok(Ok(AuthRefreshOutcome::Current(latest))) => {
+                account = latest;
+            }
+            Ok(Ok(AuthRefreshOutcome::Refreshed(latest))) => {
+                account = latest;
+            }
+            Ok(Ok(AuthRefreshOutcome::Failed(error))) => {
+                emit_log(&format!("Aviso: falha ao renovar a sessão Microsoft: {}", error));
+                let expired = account
+                    .expires_at
+                    .map(|exp| exp <= chrono::Utc::now() - chrono::Duration::minutes(5))
+                    .unwrap_or(true);
+                if expired {
+                    use_offline_session = true;
+                    emit_log("A sessão Microsoft expirou e não há conexão disponível. Tentando abrir a instância em modo offline; recursos online do Minecraft não estarão disponíveis.");
                 }
-                Err(error) => {
-                    emit_log(&format!("Aviso: falha ao renovar a sessão Microsoft: {}", error));
-                    let expired = account
-                        .expires_at
-                        .map(|exp| exp <= chrono::Utc::now() - chrono::Duration::minutes(5))
-                        .unwrap_or(true);
-                    if expired {
-                        use_offline_session = true;
-                        emit_log("A sessão Microsoft expirou e não há conexão disponível. Tentando abrir a instância em modo offline; recursos online do Minecraft não estarão disponíveis.");
-                    }
+            }
+            Ok(Err(error)) => {
+                emit_log(&format!("Aviso: falha ao renovar a sessão Microsoft: {}", error));
+                if !token_still_valid {
+                    use_offline_session = true;
+                }
+            }
+            Err(_) => {
+                if token_still_valid {
+                    emit_log("Renovação da sessão Microsoft continua em segundo plano; abrindo com o token atual ainda válido.");
+                } else {
+                    use_offline_session = true;
+                    emit_log("A sessão Microsoft expirou e a renovação demorou demais. Tentando abrir a instância em modo offline; recursos online do Minecraft não estarão disponíveis.");
                 }
             }
         }
+        tracing::info!(target: "launch", "[launch-timing] auth_refresh_wait_ms={}", wait_started.elapsed().as_millis());
+        phases.push(serde_json::json!({"name":"authRefreshWait","seconds":wait_started.elapsed().as_secs_f64()}));
     }
 
     let token_str = account.access_token.as_deref().unwrap_or("");
@@ -463,20 +603,6 @@ async fn launch_game_inner(
         .cape_url
         .filter(|c| !c.trim().is_empty())
         .or_else(|| account.cape_url.filter(|c| !c.trim().is_empty()));
-
-    if let Some(hook) = profile.pre_launch_hook.as_deref() {
-        scan_before_launch(&profile, &app).await?;
-        emit_log(&format!("Executando hook pré-lançamento: {}", hook.trim()));
-        let hook_env = crate::core::hooks::HookEnv {
-            profile_id: &profile.id,
-            profile_name: &profile.name,
-            version_id: &detail.id,
-            game_dir: &game_dir,
-            exit_code: None,
-        };
-        crate::core::hooks::run("pré-lançamento", hook, &hook_env).await?;
-        emit_log("Hook pré-lançamento concluído.");
-    }
 
     emit_log(&format!(
         "Spawning Java process for {} ({}, {})...",
@@ -528,6 +654,83 @@ pub async fn launch_game_daemon(
     launch_game_core(state, None, request).await
 }
 
+enum AuthRefreshOutcome {
+    Current(AccountRow),
+    Refreshed(AccountRow),
+    Failed(String),
+}
+
+fn auth_refresh_needed(account: &AccountRow) -> bool {
+    !account.refresh_token.is_empty()
+        && account.expires_at.map_or(true, |expiry| expiry <= chrono::Utc::now() + chrono::Duration::minutes(10))
+}
+
+fn auth_wait_remaining(started: std::time::Instant, cap: std::time::Duration) -> std::time::Duration {
+    cap.saturating_sub(started.elapsed())
+}
+
+fn spawn_auth_refresh(
+    state: &AppState,
+    db: &crate::db::Db,
+    account: &AccountRow,
+) -> Option<(tokio::task::JoinHandle<AuthRefreshOutcome>, std::time::Instant)> {
+    if !auth_refresh_needed(account) {
+        return None;
+    }
+    let auth = state.auth.clone();
+    let db = db.clone();
+    let mut account = account.clone();
+    let started = std::time::Instant::now();
+    Some((tokio::spawn(async move {
+        let _guard = crate::core::auth::AUTH_REFRESH_LOCK.lock().await;
+        if let Ok(Some(latest)) = crate::db::schema::accounts::get_by_id(&db, &account.id).await {
+            account = latest;
+        }
+        if !auth_refresh_needed(&account) {
+            return AuthRefreshOutcome::Current(account);
+        }
+        let previous_refresh = account.refresh_token.clone();
+        let client_id = crate::commands::auth::get_configured_client_id().await;
+        match auth.refresh_account_with_client_id(&previous_refresh, Some(&client_id)).await {
+            Ok(refreshed) => {
+                account.access_token = Some(refreshed.access_token.clone());
+                account.refresh_token = refreshed.refresh_token.clone();
+                account.expires_at = Some(chrono::DateTime::from_timestamp(refreshed.expires_at, 0).unwrap_or_default());
+                if account.skin_url.is_none() && refreshed.skin_url.is_some() {
+                    account.skin_url = refreshed.skin_url;
+                }
+                if account.skin_variant.is_none() && refreshed.skin_variant.is_some() {
+                    account.skin_variant = refreshed.skin_variant;
+                }
+                account.updated_at = chrono::Utc::now();
+                if let Err(error) = sqlx::query(
+                    "UPDATE accounts SET access_token = ?, refresh_token = ?, expires_at = ?, updated_at = ?, skin_url = ?, skin_variant = ? WHERE id = ? AND refresh_token = ?",
+                )
+                .bind(&account.access_token)
+                .bind(&account.refresh_token)
+                .bind(&account.expires_at)
+                .bind(&account.updated_at)
+                .bind(&account.skin_url)
+                .bind(&account.skin_variant)
+                .bind(&account.id)
+                .bind(&previous_refresh)
+                .execute(db.pool())
+                .await
+                {
+                    tracing::error!(
+                        target: "auth",
+                        "Falha ao persistir o refresh_token rotacionado para {}: {error}. A sessão pode exigir novo login na próxima execução.",
+                        account.username
+                    );
+                }
+                tracing::info!(target: "launch", "[launch-timing] auth_refresh_total_ms={}", started.elapsed().as_millis());
+                AuthRefreshOutcome::Refreshed(account)
+            }
+            Err(error) => AuthRefreshOutcome::Failed(error.to_string()),
+        }
+    }), started))
+}
+
 async fn load_launch_defaults(db: &crate::db::Db) -> crate::core::launcher::LaunchDefaults {
     use sqlx::Row;
     let Ok(Some(row)) = sqlx::query("SELECT value FROM app_settings WHERE key = 'app'")
@@ -551,14 +754,33 @@ async fn load_launch_defaults(db: &crate::db::Db) -> crate::core::launcher::Laun
 }
 
 async fn is_process_alive(pid: u32) -> bool {
-    tokio::task::spawn_blocking(move || {
-        let spid = sysinfo::Pid::from_u32(pid);
-        let mut sys = sysinfo::System::new();
-        sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[spid]), true);
-        sys.process(spid).is_some()
-    })
-    .await
-    .unwrap_or(false)
+    if pid == 0 {
+        return false;
+    }
+    // Checagem de existência não precisa do sysinfo (System::new + refresh
+    // por chamada, no Play, no polling de status e no loop de parada):
+    // /proc no Linux e OpenProcess+creation time no Windows respondem o
+    // mesmo "existe?" com uma syscall. Identidade (PID reciclado) continua
+    // sendo conferida separadamente via process_started_at onde importa.
+    #[cfg(target_os = "linux")]
+    {
+        std::path::Path::new(&format!("/proc/{pid}")).exists()
+    }
+    #[cfg(windows)]
+    {
+        crate::core::process::process_started_at(pid).is_some()
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        tokio::task::spawn_blocking(move || {
+            let spid = sysinfo::Pid::from_u32(pid);
+            let mut sys = sysinfo::System::new();
+            sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[spid]), true);
+            sys.process(spid).is_some()
+        })
+        .await
+        .unwrap_or(false)
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -831,6 +1053,21 @@ mod stop_tests {
         }).unwrap().join().unwrap();
         eprintln!("launch future: {bytes} bytes");
         assert!(bytes <= 64 * 1024, "Launch future consumes {bytes} bytes before its first poll");
+    }
+
+    #[test]
+    fn version_candidates_are_deduplicated_in_priority_order() {
+        assert_eq!(version_candidates("1.21.1", "1.21.1"), ["1.21.1"]);
+        assert_eq!(version_candidates("1.21.1-fabric", "1.21.1"), ["1.21.1-fabric", "1.21.1"]);
+        assert_eq!(version_candidates("26.3-snapshot", "26.2"), ["26.3-snapshot", "26.3", "26.2"]);
+    }
+
+    #[test]
+    fn auth_wait_cap_counts_from_refresh_spawn() {
+        let started = std::time::Instant::now() - std::time::Duration::from_secs(5);
+        assert_eq!(auth_wait_remaining(started, std::time::Duration::from_secs(4)), std::time::Duration::ZERO);
+        let remaining = auth_wait_remaining(started, std::time::Duration::from_secs(30));
+        assert!(remaining <= std::time::Duration::from_secs(25) && remaining > std::time::Duration::from_secs(24));
     }
 
     #[test]

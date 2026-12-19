@@ -2,7 +2,6 @@
     import { settings, type AppSettings } from '$lib/stores/settings.svelte';
     import { schedulePersist } from '$lib/stores/persistence.svelte';
     import { versionsList } from '$lib/api/launch';
-    import { settingsSetConcurrentDownloads } from '$lib/api/settings';
     import { translateUi as t } from '$lib/i18n/useTranslation.svelte';
     import { button } from '$lib/components/ui/button';
     import { RefreshCw } from 'lucide-svelte';
@@ -17,10 +16,6 @@
         catch (cause) { error = String(cause); }
         finally { busy = false; }
     }
-    async function downloads(value: number) {
-        try { await settingsSetConcurrentDownloads(value); update({concurrentDownloads: value}); error = ''; }
-        catch (cause) { error = String(cause); }
-    }
 </script>
 
 <section class="space-y-6">
@@ -29,11 +24,6 @@
         <p class="text-xs leading-relaxed text-fg-muted">{t('extendedSettings.catalogHelp')}</p>
     </header>
     <div class="divide-y divide-border/60">
-        <label class="block space-y-2 py-4 text-left text-sm">
-            <span class="block text-sm font-semibold text-fg">{t('settings.concurrentDownloads')}</span>
-            <select class="h-[42px] w-full rounded-md border border-border bg-bg-subtle px-2.5 text-left text-[13px] text-fg outline-none transition-colors focus:border-brand-500" value={settings.value.concurrentDownloads ?? 24} onchange={event => void downloads(Number(event.currentTarget.value))}>{#each [2,4,8,16,24] as count}<option value={count}>{count}</option>{/each}</select>
-            <small class="block text-[11px] leading-5 text-fg-muted">{t('settings.concurrentDownloadsDesc')}</small>
-        </label>
         <label class="block space-y-2 py-4 text-left text-sm">
             <span class="block text-sm font-semibold text-fg">{t('settings.catalog.pageSize')}</span>
             <select class="h-[42px] w-full rounded-md border border-border bg-bg-subtle px-2.5 text-left text-[13px] text-fg outline-none transition-colors focus:border-brand-500" value={settings.value.catalogPageSize || 36} onchange={event => update({catalogPageSize: Number(event.currentTarget.value) as 24|36|48})}>{#each [24,36,48] as count}<option value={count}>{count}</option>{/each}</select>

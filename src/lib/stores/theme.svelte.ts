@@ -281,11 +281,16 @@ function runThemeTransition(update: () => void) {
 		update();
 		return;
 	}
+	const root = document.documentElement;
 	const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+	if ((reduced && !root.classList.contains("force-ui-motion")) || root.classList.contains("no-anim") || root.classList.contains("no-ui-motion")) {
+		update();
+		return;
+	}
 	const host = document as Document & {
 		startViewTransition?: (callback: () => void) => { finished?: Promise<unknown> };
 	};
-	if (!reduced && typeof host.startViewTransition === "function" && !themeTransitionInFlight) {
+	if (!root.classList.contains("platform-linux") && typeof host.startViewTransition === "function" && !themeTransitionInFlight) {
 		try {
 			themeTransitionInFlight = true;
 			const transition = host.startViewTransition(() => update());
@@ -299,13 +304,12 @@ function runThemeTransition(update: () => void) {
 			return;
 		}
 	}
-	const root = document.documentElement;
 	root.classList.add("theme-transitioning");
 	update();
 	window.clearTimeout((window as any).__themeTransitionTimer);
 	(window as any).__themeTransitionTimer = window.setTimeout(() => {
 		root.classList.remove("theme-transitioning");
-	}, 220);
+	}, root.classList.contains("platform-linux") ? 160 : 220);
 }
 
 export const themeStore = {

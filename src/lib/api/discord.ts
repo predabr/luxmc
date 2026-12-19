@@ -5,7 +5,7 @@ import { settings } from "$lib/stores/settings.svelte";
 export const LUXMC_DISCORD_LOGO_URL = "https://luxmc-official-3.sldz.shop/assets/logo.png?v=4.1.8";
 export const LUXMC_DISCORD_BUTTONS = [
 	{ label: "Baixar Luxmc", url: "https://luxmc-official-3.sldz.shop" },
-	{ label: "Discord Oficial", url: "https://discord.gg/MYd7HspVYv" }
+	{ label: "Discord Oficial", url: "https://discord.gg/8EJyMWg59e" }
 ] as const;
 
 function sanitizeDiscordButtons(buttons?: Array<{ label: string; url: string }>) {

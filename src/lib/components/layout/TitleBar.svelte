@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { goto, afterNavigate } from "$app/navigation";
+	import { goto } from "$app/navigation";
+	import { fly } from "svelte/transition";
+	import { quintOut } from "svelte/easing";
 	import { page } from "$app/state";
 	import {
-		Search,
 		ChevronLeft,
 		ChevronRight,
 		Home,
@@ -53,15 +54,7 @@
 	let controls = $state(false);
 	let active = $state(true);
 	let win: WindowLike | null = null;
-	// Pin the displayed route path to committed navigations so transient route states never flicker the indicator.
-	let committedPath = $state<string>(page.url.pathname);
-
-	afterNavigate(({ to }) => {
-		const nextPath = to?.url?.pathname;
-		if (nextPath && nextPath !== committedPath) {
-			committedPath = nextPath;
-		}
-	});
+	const reducedMotion = typeof window !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 	function safeUiText(key: string, fallback: string): string {
 		const value = uiText(key);
@@ -81,7 +74,7 @@
 		if (appState.showSettingsModal) {
 			return { kind: "settings", label: safeUiText("nav.settings", "Ajustes") };
 		}
-		const path = committedPath;
+		const path = page.url.pathname;
 		if (path === "/") {
 			return { kind: "home", label: safeUiText("nav.home", "Início") };
 		}
@@ -198,8 +191,7 @@
 			type="button"
 			class="lux-titlebar-brand cursor-pointer rounded-md px-1.5 py-1 transition-colors duration-150 hover:bg-fg/[0.06]"
 			onclick={() => {
-				appState.closeSettings();
-				void goto("/");
+				void goto("/").then(() => appState.closeSettings());
 			}}
 			title="Luxmc"
 		>
@@ -231,7 +223,9 @@
 
 			<span class="mx-1 hidden h-4 w-px shrink-0 bg-border sm:block" aria-hidden="true"></span>
 
-			<div class="lux-titlebar-crumb hidden min-w-0 max-w-[210px] items-center gap-1.5 px-1 text-[12px] font-medium text-fg sm:inline-flex">
+			<div class="lux-titlebar-crumb hidden min-w-0 max-w-[210px] items-center px-1 text-[12px] font-medium text-fg sm:inline-flex">
+				{#key routeCrumb.kind + routeCrumb.label}
+				<span class="inline-flex min-w-0 items-center gap-1.5" in:fly={{ y: 4, duration: reducedMotion ? 0 : 160, easing: quintOut }}>
 				{#if routeCrumb.kind === "home"}
 					<Home class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
 				{:else if routeCrumb.kind === "instances"}
@@ -260,28 +254,13 @@
 					<Wrench class="h-3.5 w-3.5 shrink-0 text-fg-muted" strokeWidth={2} />
 				{/if}
 				<span class="truncate">{routeCrumb.label}</span>
+				</span>
+				{/key}
 			</div>
 		{/if}
 	</div>
 
 	<div class="lux-titlebar-drag" role="presentation" data-tauri-drag-region ondblclick={toggleMaximize}></div>
-
-	{#if account.value}
-		<div class="lux-titlebar-center">
-			<button
-				type="button"
-				onclick={() => window.dispatchEvent(new CustomEvent("luxmc-toggle-palette"))}
-				class="lux-titlebar-search hidden h-7 w-[210px] cursor-pointer items-center justify-between gap-2.5 rounded-md border border-border bg-bg-subtle px-2.5 text-[11.5px] text-fg-muted transition-colors duration-150 hover:border-border-strong hover:text-fg lg:inline-flex xl:w-[244px]"
-				title={uiText("commandPalette.triggerTitle")}
-			>
-				<span class="inline-flex min-w-0 items-center gap-2">
-					<Search class="h-3 w-3 shrink-0 text-fg-subtle" />
-					<span class="truncate">{uiText("commandPalette.triggerPlaceholder")}</span>
-				</span>
-				<kbd class="shrink-0 rounded border border-border bg-bg-elevated px-1.5 py-0.5 font-mono text-[9.5px] leading-none text-fg-subtle">Ctrl+K</kbd>
-			</button>
-		</div>
-	{/if}
 
 	<div class="lux-titlebar-right">
 		{#if account.value}
@@ -291,28 +270,26 @@
 				<button
 					type="button"
 					onclick={() => {
-						appState.closeSettings();
-						void goto("/logs");
+						void goto("/logs").then(() => appState.closeSettings());
 					}}
-					class="inline-flex h-9 max-w-[220px] cursor-pointer items-center gap-2 rounded-md border border-border bg-bg-subtle px-3 text-xs font-medium text-fg transition-colors duration-150 hover:border-border-strong hover:bg-fg/[0.06]"
+					class="lux-instance-pill is-running"
 					title={safeUiText("nav.logs", "Abrir console de logs")}
-					aria-label={`Instância em execução: ${appState.activeGameDetails?.name || "Minecraft"}`}
+					aria-label={uiText("titlebar.instanceRunning", { name: appState.activeGameDetails?.name || "Minecraft" })}
 				>
-					<span class="h-1.5 w-1.5 shrink-0 rounded-full bg-success"></span>
+					<span class="lux-instance-dot is-running" aria-hidden="true"><span class="lux-running-dot-ring"></span></span>
 					<span class="truncate">{appState.activeGameDetails?.name || "Minecraft"}</span>
 				</button>
 			{:else}
 				<button
 					type="button"
 					onclick={() => {
-						appState.closeSettings();
-						void goto("/instances");
+						void goto("/instances").then(() => appState.closeSettings());
 					}}
-					class="inline-flex h-9 max-w-[220px] cursor-pointer items-center gap-2 rounded-md border border-border bg-bg-subtle px-3 text-xs font-medium text-fg-muted transition-colors duration-150 hover:border-border-strong hover:text-fg sm:max-w-[240px]"
+					class="lux-instance-pill"
 					title={safeUiText("nav.instances", "Instâncias")}
 					aria-label={noInstancesRunningLabel}
 				>
-					<span class="h-1.5 w-1.5 shrink-0 rounded-full bg-fg-subtle" aria-hidden="true"></span>
+					<span class="lux-instance-dot" aria-hidden="true"></span>
 					<span class="truncate">{noInstancesRunningLabel}</span>
 				</button>
 			{/if}
@@ -323,19 +300,88 @@
 			{/if}
 			<div class="lux-titlebar-actions">
 				<button type="button" class="lux-titlebar-button is-minimize" onclick={minimize} title={uiText("window.minimize")} aria-label={uiText("window.minimize")}>
-					<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6h7" /></svg>
+					<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.8 6h8.4" /></svg>
 				</button>
 				<button type="button" class="lux-titlebar-button is-maximize" onclick={toggleMaximize} title={maximized ? uiText("window.restore") : uiText("window.maximize")} aria-label={maximized ? uiText("window.restore") : uiText("window.maximize")}>
 					{#if maximized}
-						<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 3.5V2.5h5.5V8h-1" /><rect x="2.5" y="4" width="5.5" height="5.5" rx="0.8" /></svg>
+						<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4.2 3.4V2h5.8v5.8H8.6" /><rect x="2" y="4.2" width="6" height="6" rx="1" /></svg>
 					{:else}
-						<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.5" y="2.5" width="7" height="7" rx="1" /></svg>
+						<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="1.9" y="1.9" width="8.2" height="8.2" rx="1.4" /></svg>
 					{/if}
 				</button>
 				<button type="button" class="lux-titlebar-button is-close" onclick={closeWindow} title={uiText("window.close")} aria-label={uiText("window.close")}>
-					<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" /></svg>
+					<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.6 2.6l6.8 6.8M9.4 2.6l-6.8 6.8" /></svg>
 				</button>
 			</div>
 		{/if}
 	</div>
 </header>
+
+<style>
+	.lux-instance-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		height: 30px;
+		max-width: 240px;
+		min-width: 0;
+		padding: 0 13px;
+		border: 1px solid rgb(var(--fg) / 0.1);
+		border-radius: 999px;
+		background: rgb(var(--fg) / 0.045);
+		color: rgb(var(--fg-muted));
+		font-size: 12px;
+		font-weight: 550;
+		line-height: 1;
+		white-space: nowrap;
+		cursor: pointer;
+		transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+	}
+	.lux-instance-pill:hover { background: rgb(var(--fg) / 0.09); border-color: rgb(var(--fg) / 0.18); color: rgb(var(--fg)); }
+	.lux-instance-pill:active { transform: scale(0.98); }
+	.lux-instance-pill:focus-visible { outline: 2px solid rgb(var(--brass-400)); outline-offset: 2px; }
+	.lux-instance-pill.is-running { color: rgb(var(--fg)); border-color: rgb(var(--success) / 0.28); background: rgb(var(--success) / 0.07); }
+	.lux-instance-pill.is-running:hover { background: rgb(var(--success) / 0.12); border-color: rgb(var(--success) / 0.4); }
+	.lux-instance-dot {
+		position: relative;
+		flex: none;
+		width: 6px;
+		height: 6px;
+		border-radius: 999px;
+		background: rgb(var(--fg-subtle) / 0.75);
+	}
+	.lux-instance-dot.is-running { background: rgb(var(--success)); }
+	.lux-instance-dot .lux-running-dot-ring {
+		position: absolute;
+		inset: 0;
+		border-radius: 999px;
+		background: rgb(var(--success) / 0.55);
+	}
+	:global(.lux-titlebar-actions) { gap: 4px; }
+	:global(.lux-titlebar-button) {
+		width: 40px;
+		height: 32px;
+		border-radius: 9px;
+		color: rgb(var(--fg) / 0.72);
+		transition: background-color 150ms ease, color 150ms ease, transform 110ms cubic-bezier(0.22, 1, 0.36, 1);
+	}
+	:global(.lux-titlebar-button svg) { width: 15px; height: 15px; stroke-width: 1.7; }
+	:global(.lux-titlebar-button:hover) { background-color: rgb(var(--fg) / 0.09); color: rgb(var(--fg)); }
+	:global(.lux-titlebar-button.is-close:hover) { background-color: rgb(var(--danger) / 0.16); color: rgb(var(--danger)); }
+	:global(.lux-titlebar-button:active) { transform: scale(0.94); }
+	:global(.lux-titlebar-button:focus-visible) { outline: 2px solid rgb(var(--brass-400)); outline-offset: 1px; }
+	@media (max-width: 720px) {
+		.lux-instance-pill { max-width: 150px; padding: 0 10px; }
+		:global(.lux-titlebar-button) { width: 36px; }
+	}
+	:global(html.no-ui-motion) .lux-instance-pill,
+	:global(html.no-anim) .lux-instance-pill,
+	:global(html.no-ui-motion .lux-titlebar-button),
+	:global(html.no-anim .lux-titlebar-button) { transition: none; }
+	@media (prefers-reduced-motion: reduce) {
+		:global(html:not(.force-ui-motion)) .lux-instance-pill,
+		:global(html:not(.force-ui-motion) .lux-titlebar-button) { transition: none; }
+		:global(html:not(.force-ui-motion)) .lux-instance-pill:active,
+		:global(html:not(.force-ui-motion) .lux-titlebar-button:active) { transform: none; }
+	}
+</style>

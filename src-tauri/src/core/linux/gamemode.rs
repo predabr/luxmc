@@ -25,7 +25,8 @@ pub fn find_gamemode_preload() -> Option<&'static str> {
 pub fn is_gamemode_available() -> bool {
     #[cfg(target_os = "linux")]
     {
-        which::which("gamemoderun").is_ok() || find_gamemode_preload().is_some()
+        static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *AVAILABLE.get_or_init(|| which::which("gamemoderun").is_ok() || find_gamemode_preload().is_some())
     }
     #[cfg(not(target_os = "linux"))]
     {

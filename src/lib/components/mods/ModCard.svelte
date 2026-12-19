@@ -33,10 +33,11 @@
 </script>
 
 <script lang="ts">
-import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
-	import { Download, Users, Loader2, Check, Box, PackagePlus, Heart, Info, RefreshCw, Plus } from "lucide-svelte";
+import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation.svelte";
+	import { Download, Users, Loader2, Check, Box, PackagePlus, Heart, Info, RefreshCw, Plus, Clock } from "lucide-svelte";
 	import LazyImage from "$lib/components/ui/LazyImage.svelte";
 	import SourceBadge from "./SourceBadge.svelte";
+	import CatalogTag from "./CatalogTag.svelte";
     import LoaderBadge from "$lib/components/instances/LoaderBadge.svelte";
 	import { button } from "$lib/components/ui/button";
 	import type { ModSearchResultItem } from "$lib/api";
@@ -89,6 +90,24 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	const isModpack = $derived(contentType === "Modpack");
     const latest = $derived(latestMinecraftVersion(item.versions));
 	const isFavorite = $derived(favorites.has(item.source, item.sourceId));
+	const followers = $derived(item.followers != null ? new Intl.NumberFormat(currentUiLocale()).format(item.followers) : null);
+	const tagCategories = $derived([...new Set(item.categories.filter(category => !["fabric", "forge", "neoforge", "quilt", "modpack", "mod", "resourcepack", "resource-pack", "datapack", "data-pack", "shader", "world"].includes(category.toLowerCase())))].slice(0, 3));
+	function tagLabel(category: string): string {
+		const translated = uiText(`catalogFilters.categories.${category}`);
+		return translated.startsWith("catalogFilters.") ? category : translated;
+	}
+	const updatedAgo = $derived.by(() => {
+		if (!item.updatedAt) return null;
+		const then = new Date(item.updatedAt).getTime();
+		if (!Number.isFinite(then)) return null;
+		const seconds = Math.max(0, Math.floor((Date.now() - then) / 1000));
+		const units: Array<[Intl.RelativeTimeFormatUnit, number]> = [["year", 31_536_000], ["month", 2_592_000], ["week", 604_800], ["day", 86_400], ["hour", 3_600], ["minute", 60]];
+		const format = new Intl.RelativeTimeFormat(currentUiLocale(), { numeric: "auto", style: "narrow" });
+		for (const [unit, size] of units) {
+			if (seconds >= size) return format.format(-Math.floor(seconds / size), unit);
+		}
+		return format.format(0, "minute");
+	});
 
 	import { catalogBannerCandidates, projectLandscape } from "$lib/utils/curatedBanners";
 
@@ -204,7 +223,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	class="catalog-card catalog-card--{presentation} catalog-size--{cardSize} group relative h-full flex flex-col overflow-hidden rounded-lg border border-border bg-bg-elevated cursor-pointer transition-colors duration-150 hover:border-border-strong {interactive ? 'cursor-grab active:cursor-grabbing' : ''}"
 	class:catalog-item-dragging={isDragging}
 >
-	<div class="catalog-cover relative h-56 shrink-0 bg-bg-subtle overflow-hidden">
+	<div class="catalog-cover-wrap shrink-0"><div class="catalog-cover relative h-56 bg-bg-subtle overflow-hidden">
 		{#if effectiveBanner}
 			{#key effectiveBanner}
 			{@const artworkUrl = effectiveBanner}
@@ -233,14 +252,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			</div>
 		{/if}
 		{#if !bannerLoaded && effectiveBanner}<div aria-hidden="true" class="catalog-cover-loading pointer-events-none absolute inset-0"></div>{/if}
-		<div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-bg-overlay/40 via-transparent to-transparent" ></div>
 		<div class="absolute right-3 top-3 z-10 flex flex-col items-end gap-1.5">
 			<SourceBadge source={item.source} />
 			<button
 				type="button"
 				class="favorite-btn"
 				aria-pressed={isFavorite}
-				aria-label={isFavorite ? `Remover dos favoritos: ${item.title}` : `Favoritar: ${item.title}`}
+				aria-label={isFavorite ? uiText("catalogDesign.unfavorite", { title: item.title }) : uiText("catalogDesign.favorite", { title: item.title })}
 				onclick={toggleFavorite}
 			>
 				<Heart class="h-[18px] w-[18px] {isFavorite ? 'filled-heart' : ''}" />
@@ -249,33 +267,44 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         {#if !isModpack && loaders.length}<div class="catalog-loaders absolute left-3 top-3 z-10 flex gap-1">{#each loaders.slice(0,2) as loader}<LoaderBadge {loader} />{/each}</div>{/if}
         {#if latest}<span class="catalog-version absolute bottom-3 right-3">MC {latest}</span>{/if}
 
-	</div>
 		{#if showCatalogLogo}
-			<div data-catalog-logo class="catalog-logo absolute left-5 z-10 flex h-16 w-16 items-center justify-center overflow-hidden rounded-[12px] border border-border-strong bg-bg-elevated shadow-elevated">
-				<LazyImage src={item.iconUrl ?? ""} alt={item.title} loading="eager" class="h-full w-full object-cover" fallback="/grass_block.png" />
+			<div data-catalog-logo class="catalog-logo absolute bottom-3 left-3 z-10 flex h-[68px] w-[68px] items-center justify-center overflow-hidden rounded-xl border border-border-strong bg-bg-elevated p-1">
+				<LazyImage src={item.iconUrl ?? ""} alt={item.title} loading="eager" class="h-full w-full rounded-lg object-cover" fallback="/grass_block.png" />
 			</div>
 		{/if}
-	<div class="flex flex-1 flex-col min-h-0 catalog-card-body gap-2 p-5" class:pt-9={Boolean(item.iconUrl)}>
+	</div></div>
+	<div class="flex flex-1 flex-col min-h-0 catalog-card-body gap-2 px-5 pb-5 pt-4">
 		<h3 title={item.title} class="catalog-card-title line-clamp-2 min-h-11 shrink-0 text-lg leading-tight font-semibold text-fg group-hover:text-brand-400">
 			<span>{item.title}</span>
 		</h3>
-		<p class="line-clamp-2 min-h-8 shrink-0 text-xs leading-relaxed text-fg-muted">{item.description}</p>
-		<div class="flex items-center gap-3 text-[11px] text-fg-muted">
-			<span class="flex min-w-0 items-center gap-1.5"><Users class="h-3 w-3 shrink-0" /><span class="truncate">{item.author || item.slug}</span></span>
+		<p class="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted"><Users class="h-3.5 w-3.5 shrink-0" /><span class="truncate">{item.author ? uiText("catalogDesign.byAuthor", { author: item.author }) : item.slug}</span></p>
+		<p class="line-clamp-2 min-h-9 shrink-0 text-xs leading-relaxed text-fg-muted">{item.description}</p>
+		<div class="flex h-[22px] shrink-0 flex-wrap gap-[5px] overflow-hidden">
+			{#each tagCategories as category (category)}
+				<CatalogTag label={tagLabel(category)} {category} />
+			{/each}
+		</div>
+		<div class="flex shrink-0 items-center justify-end gap-4 text-[15px] font-semibold text-fg">
 			{#if item.downloads > 0}
-				<span class="flex shrink-0 items-center gap-1"><Download class="h-3 w-3" />{downloads}</span>
+				<span class="inline-flex items-center gap-1.5 tabular-nums" title={uiText("mods.downloads")}><Download class="h-[18px] w-[18px] text-fg-muted" />{downloads}</span>
+			{/if}
+			{#if followers}
+				<span class="inline-flex items-center gap-1.5 tabular-nums"><Heart class="h-[18px] w-[18px] text-fg-muted" />{followers}</span>
+			{/if}
+			{#if updatedAgo}
+				<span class="inline-flex items-center gap-1.5 text-sm font-medium text-fg-muted" title={item.updatedAt ? new Date(item.updatedAt).toLocaleDateString(currentUiLocale()) : undefined}><Clock class="h-[18px] w-[18px]" />{updatedAgo}</span>
 			{/if}
 		</div>
 
-		<div class="mt-auto flex shrink-0 items-center justify-between gap-2 border-t border-border pt-3">
+		<div class="mt-auto flex shrink-0 items-center justify-between gap-2 pt-2">
 			<button
 				type="button"
-				class={button({ variant: updateAvailable ? "primary" : isInstalled ? "secondary" : "primary", size: "xl", class: "catalog-install relative z-10 px-6 text-[15px]" })}
+				class={button({ variant: updateAvailable ? "primary" : isInstalled ? "secondary" : "primary", size: "lg", class: "catalog-install relative z-10 min-w-[128px] justify-center px-6 text-sm" })}
 				onclick={(e) => { e.stopPropagation(); updateAvailable ? onUpdate?.(item) : installItem(); }}
 				disabled={isInstalling || isUpdating}
 				aria-label={`${updateAvailable ? uiText("contentInstall.update") : isInstalled ? uiText("contentInstall.chooseAnotherTarget") : uiText("mods.install")}: ${item.title}`}
 			>
-				{#if isInstalling || isUpdating}<Loader2 class="h-5 w-5 animate-spin" />{uiText("ui.f4200333ccfd750e")}{:else if updateAvailable}<RefreshCw class="h-5 w-5" />{uiText("contentInstall.update")}{:else if isInstalled}<Check class="h-5 w-5 text-success" /><span class="max-w-36 truncate">{uiText("contentInstall.chooseAnotherTarget")}</span>{:else if isModpack}<PackagePlus class="h-5 w-5" />{uiText("catalogDesign.installPack")}{:else}<Download class="h-5 w-5" />{uiText("mods.install")}{/if}
+				{#if isInstalling || isUpdating}<Loader2 class="h-[18px] w-[18px] animate-spin" />{uiText("ui.f4200333ccfd750e")}{:else if updateAvailable}<RefreshCw class="h-[18px] w-[18px]" />{uiText("contentInstall.update")}{:else if isInstalled}<Check class="h-[18px] w-[18px] text-success" /><span class="max-w-36 truncate">{uiText("contentInstall.chooseAnotherTarget")}</span>{:else if isModpack}<PackagePlus class="h-[18px] w-[18px]" />{uiText("catalogDesign.installPack")}{:else}<Download class="h-[18px] w-[18px]" />{uiText("mods.install")}{/if}
 			</button>
 			{#if updateAvailable && isInstalled}
 				<button type="button" class="details-btn" title={uiText("contentInstall.chooseAnotherTarget")} aria-label={uiText("contentInstall.chooseAnotherTarget")} onclick={(e) => { e.stopPropagation(); installItem(); }}>
@@ -290,21 +319,23 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				onclick={(e) => { e.stopPropagation(); onOpenDetails(item); }}
 			>
 				<Info class="h-[18px] w-[18px]" />
-				<span>Detalhes</span>
+				<span>{uiText("catalogDesign.detailsShort")}</span>
 			</button>
 		</div>
 	</div>
 </div>
 
 <style>
-	.catalog-card { contain: layout; font-family: var(--font-sans, Inter, sans-serif); border-radius: 12px; box-shadow: none; }
-    .catalog-cover { border-bottom: 1px solid rgb(var(--border)); }
+	.catalog-card { contain: layout; font-family: var(--font-sans, Inter, sans-serif); border-radius: 12px; border-color: rgb(var(--border-strong)); box-shadow: none; }
+    .catalog-cover-wrap { padding: 12px 12px 0; background: rgb(var(--bg-elevated)); }
+    .catalog-cover { border: 1px solid rgb(var(--border-strong)); border-radius: 10px; box-sizing: border-box; }
+    .catalog-logo { box-sizing: border-box; }
+    .catalog-logo :global(img) { border-radius: 8px; }
     .catalog-cover-image { display: block; object-fit: cover; }
     .catalog-cover-image.catalog-cover-icon { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; object-fit: cover; }
     .catalog-cover-fallback-icon :global(img) { width: 100%; height: 100%; border-radius: 0; object-fit: cover; opacity: .8; }
     .catalog-cover-loading { background: linear-gradient(110deg, transparent 20%, rgb(var(--fg) / .04) 42%, transparent 64%); }
     .catalog-loaders { padding: 3px; border-radius: 12px; background: rgb(var(--bg-elevated) / .94); }
-    .catalog-logo { top: 188px; }
     .catalog-cover { background: rgb(var(--bg-subtle)); }
 	.catalog-card--square { border-radius:12px; }
 	.catalog-cover-image.catalog-cover-portrait { object-fit:contain; }
@@ -339,7 +370,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	.favorite-btn :global(.filled-heart) { fill: rgb(var(--danger)); color: rgb(var(--danger)); }
 	.details-btn {
 		display: inline-flex; align-items: center; gap: 7px;
-		min-height: 44px; padding: 10px 16px; border-radius: 9px; border: 1px solid rgb(var(--border));
+		min-height: 44px; padding: 8px 14px; border-radius: 9px; border: 1px solid rgb(var(--border));
 		background: rgb(var(--bg-subtle)); color: rgb(var(--fg-muted));
 		font-size: 13.5px; font-weight: 600;
 		opacity: 1; translate: none;

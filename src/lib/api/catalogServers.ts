@@ -1,5 +1,5 @@
 import { api } from "./client";
-import { CatalogCache } from "./catalogCache";
+import { CatalogCache, catalogCacheKey } from "./catalogCache";
 
 export interface PublicServer {
 	projectId: string;
@@ -57,6 +57,7 @@ export async function catalogServersSearch(request: {
 	limit?: number;
 	offset?: number;
 	sortBy?: PublicServerSort;
+	refresh?: boolean;
 }): Promise<PublicServerPage> {
 	const args = {
 		query: request.query,
@@ -67,7 +68,11 @@ export async function catalogServersSearch(request: {
 		offset: request.offset ?? 0,
 		sortBy: request.sortBy ?? "relevance"
 	};
-	return catalogServersCache.get({ cmd: "catalog_servers_search", ...args }, () =>
+	const parts = { cmd: "catalog_servers_search", ...args };
+	if (request.refresh) {
+		catalogServersCache.markStaleWhere((entry) => catalogCacheKey(entry) === catalogCacheKey(parts));
+	}
+	return catalogServersCache.get(parts, () =>
 		api.invoke<PublicServerPage>("catalog_servers_search", args)
 	);
 }

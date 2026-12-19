@@ -27,6 +27,8 @@
 	const activeTask = $derived(modpackUpdates.task?.profileId === profileId ? modpackUpdates.task : null);
 	const updating = $derived(modpackUpdates.task?.busy ?? false);
 	const planWarnings = $derived([...new Set([...(plan?.risks ?? []), ...(plan?.dependencies ?? [])])]);
+	const visibleWarnings = $derived(planWarnings.slice(0, 5));
+	const hiddenWarnings = $derived(planWarnings.slice(5));
 
 	$effect(() => {
 		const key = `${profileId}:${info.source}:${info.projectId}`;
@@ -160,11 +162,24 @@
 				{#if plan.targetMinecraft}<span class="rounded-full border border-border bg-bg-subtle px-3 py-1 tabular-nums text-fg-muted">{plan.targetMinecraft}{plan.targetLoader ? ` · ${plan.targetLoader}` : ""}</span>{/if}
 				{#if plan.worlds}<span class="rounded-full border border-border bg-bg-subtle px-3 py-1 tabular-nums text-fg-muted">{uiText("updateCenter.backupShort")}: {plan.worlds}</span>{/if}
 			</div>
-			{#each planWarnings as risk (risk)}
+			{#each visibleWarnings as risk (risk)}
 				<p class="rounded-xl border border-warning/25 bg-warning/10 px-4 py-3 text-[13px] leading-relaxed text-fg-muted break-words">{risk}</p>
 			{/each}
+			{#if hiddenWarnings.length}
+				<details class="group">
+					<summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl px-2 text-[13px] font-semibold text-brand-400 transition-colors duration-150 motion-reduce:transition-none hover:bg-bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70">
+						<ChevronDown class="h-4 w-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none group-open:rotate-180" />
+						{uiText("updateCenter.moreWarnings", { count: hiddenWarnings.length })}
+					</summary>
+					<div class="mt-2 space-y-4">
+						{#each hiddenWarnings as risk (risk)}
+							<p class="rounded-xl border border-warning/25 bg-warning/10 px-4 py-3 text-[13px] leading-relaxed text-fg-muted break-words">{risk}</p>
+						{/each}
+					</div>
+				</details>
+			{/if}
 			{#if plan.configuration?.length}
-				<p class="text-[13px] leading-relaxed text-fg-muted break-words">{plan.configuration.join(", ")}</p>
+				<p class="text-[13px] leading-relaxed text-fg-muted break-words">{plan.configuration.slice(0, 6).join(", ")}{plan.configuration.length > 6 ? ` +${plan.configuration.length - 6}` : ""}</p>
 			{/if}
 			<div class="flex flex-wrap justify-end gap-2.5 border-t border-border pt-4">
 				<button type="button" class={button({ variant: "secondary", size: "lg", class: "h-12 px-6 text-sm rounded-xl" })} disabled={busy || updating} onclick={() => { plan = null; pendingVersionId = ""; pendingVersionLabel = ""; }}>{uiText("common.cancel")}</button>

@@ -465,6 +465,7 @@ mod win {
         max_w: u32,
         max_h: u32,
         _target_fps: u32,
+        _quality: u8,
         _last_seq: u64,
         keep_alive: bool,
         cors_origin: &str,
@@ -662,6 +663,12 @@ pub(crate) mod linux {
         target_w: u32,
         target_h: u32,
         target_fps: u32,
+        target_quality: u8,
+        preview_w: u32,
+        preview_h: u32,
+        preview_fps: u32,
+        last_stream_requested: Instant,
+        last_preview_requested: Instant,
         worker_running: bool,
     }
 
@@ -684,11 +691,50 @@ pub(crate) mod linux {
                     target_w: 1280,
                     target_h: 720,
                     target_fps: 60,
+                    target_quality: 66,
+                    preview_w: 1280,
+                    preview_h: 720,
+                    preview_fps: 15,
+                    last_stream_requested: old,
+                    last_preview_requested: old,
                     worker_running: false,
                 }),
                 Condvar::new(),
             ))
         })
+    }
+
+    pub(crate) fn effective_capture_params(
+        stream_recent: bool,
+        preview_recent: bool,
+        target: (u32, u32, u32, u8),
+        preview: (u32, u32, u32),
+    ) -> (u32, u32, u32, u8) {
+        let (tw, th, tfps, quality) = target;
+        let (pw, ph, pfps) = preview;
+        let fps = match (stream_recent, preview_recent) {
+            (true, true) => tfps.max(pfps),
+            (true, false) => tfps,
+            (false, true) => pfps,
+            (false, false) => tfps,
+        }
+        .clamp(4, 120);
+        if stream_recent || !preview_recent {
+            (tw, th, fps, quality)
+        } else {
+            (pw, ph, fps, quality)
+        }
+    }
+
+    impl FrameSlot {
+        fn effective_params(&self) -> (u32, u32, u32, u8) {
+            effective_capture_params(
+                self.last_stream_requested.elapsed() <= Duration::from_secs(2),
+                self.last_preview_requested.elapsed() <= Duration::from_secs(2),
+                (self.target_w, self.target_h, self.target_fps, self.target_quality),
+                (self.preview_w, self.preview_h, self.preview_fps),
+            )
+        }
     }
 
     struct HyprWindow {
@@ -909,8 +955,9 @@ pub(crate) mod linux {
         (1920, 1080)
     }
 
-    fn capture_grim_jpeg(source_id: &str, max_w: u32, max_h: u32, screen_w: i32, screen_h: i32) -> Option<Vec<u8>> {
-        let quality = if max_h >= 1080 { "82" } else { "78" };
+    fn capture_grim_jpeg(source_id: &str, max_w: u32, max_h: u32, screen_w: i32, screen_h: i32, quality: u8) -> Option<Vec<u8>> {
+        let quality = quality.clamp(40, 92).to_string();
+        let quality = quality.as_str();
         if let Some(addr) = source_id.strip_prefix("window:") {
             if let Some((wx, wy, ww, wh)) = resolve_hypr_window_geometry(addr) {
                 let geom = format!("{wx},{wy} {ww}x{wh}");
@@ -966,14 +1013,17 @@ pub(crate) mod linux {
     }
 
     fn run_x11_ffmpeg_stream(shared: &Arc<(Mutex<FrameSlot>, Condvar)>, display: &str, screen_w: i32, screen_h: i32) -> bool {
-        let (target_w, target_h, target_fps) = {
+        let (target_w, target_h, target_fps, target_quality) = {
             let guard = shared.0.lock().unwrap();
+            let (w, h, fps, quality) = guard.effective_params();
             (
-                guard.target_w.clamp(320, screen_w.max(320) as u32),
-                guard.target_h.clamp(240, screen_h.max(240) as u32),
-                guard.target_fps.clamp(15, 120),
+                w.clamp(320, screen_w.max(320) as u32),
+                h.clamp(240, screen_h.max(240) as u32),
+                fps,
+                quality,
             )
         };
+        let qscale = (((100u32).saturating_sub(target_quality as u32)) / 4).clamp(2, 15).to_string();
         let scale_filter = format!(
             "scale=min(iw\\,{target_w}):min(ih\\,{target_h}):force_original_aspect_ratio=decrease"
         );
@@ -988,7 +1038,7 @@ pub(crate) mod linux {
                 "-i", display,
                 "-vf", &scale_filter,
                 "-f", "mjpeg",
-                "-q:v", "6",
+                "-q:v", &qscale,
                 "-",
             ])
             .stdout(Stdio::piped())
@@ -1050,7 +1100,14 @@ pub(crate) mod linux {
         produced_any
     }
 
-    fn ensure_live_worker(source_id: &str, max_w: u32, max_h: u32, target_fps: u32) {
+    fn ensure_live_worker(
+        source_id: &str,
+        max_w: u32,
+        max_h: u32,
+        target_fps: u32,
+        quality: u8,
+        preview: bool,
+    ) {
         let shared = live_stream().clone();
         let should_spawn = {
             let mut guard = shared.0.lock().unwrap();
@@ -1059,9 +1116,18 @@ pub(crate) mod linux {
                 guard.source_id = source_id.to_string();
                 guard.bytes = Arc::new(Vec::new());
             }
-            guard.target_w = max_w;
-            guard.target_h = max_h;
-            guard.target_fps = target_fps.clamp(15, 120);
+            if preview {
+                guard.preview_w = max_w;
+                guard.preview_h = max_h;
+                guard.preview_fps = target_fps.clamp(4, 120);
+                guard.last_preview_requested = Instant::now();
+            } else {
+                guard.target_w = max_w;
+                guard.target_h = max_h;
+                guard.target_fps = target_fps.clamp(4, 120);
+                guard.target_quality = quality.clamp(40, 92);
+                guard.last_stream_requested = Instant::now();
+            }
             if guard.worker_running {
                 false
             } else {
@@ -1103,6 +1169,7 @@ pub(crate) mod linux {
                             String,
                             u32,
                             u32,
+                            u8,
                             &'static str,
                             Instant,
                         )>,
@@ -1133,10 +1200,9 @@ pub(crate) mod linux {
                                 }
                                 g.frame.take()
                             };
-                            let Some((raw, src_id, max_w, max_h, engine_name, started)) = job else {
+                            let Some((raw, src_id, max_w, max_h, quality, engine_name, started)) = job else {
                                 continue;
                             };
-                            let quality = if max_h >= 1080 { 86 } else { 88 };
                             if let Ok(jpeg) = encoder.encode_raw(
                                 &raw.pixels,
                                 raw.width,
@@ -1183,13 +1249,15 @@ pub(crate) mod linux {
                     let mut next_deadline = Instant::now();
 
                     loop {
-                        let (src_id, w, h, fps, stale) = {
+                        let (src_id, w, h, fps, quality, stale) = {
                             let guard = shared.0.lock().unwrap();
+                            let (w, h, fps, quality) = guard.effective_params();
                             (
                                 guard.source_id.clone(),
-                                guard.target_w,
-                                guard.target_h,
-                                guard.target_fps.clamp(15, 120),
+                                w,
+                                h,
+                                fps,
+                                quality,
                                 guard.last_requested.elapsed() > Duration::from_secs(3),
                             )
                         };
@@ -1230,7 +1298,7 @@ pub(crate) mod linux {
                             Ok(raw) => {
                                 consecutive_errors = 0;
                                 let mut g = pipe.0.lock().unwrap();
-                                g.frame = Some((raw, src_id, w, h, engine_name, started));
+                                g.frame = Some((raw, src_id, w, h, quality, engine_name, started));
                                 pipe.1.notify_one();
                             }
                             Err(_) => {
@@ -1294,13 +1362,15 @@ pub(crate) mod linux {
                             std::thread::sleep(Duration::from_millis(initial_delay_ms));
                         }
                         loop {
-                            let (src_id, w, h, fps, stale) = {
+                            let (src_id, w, h, fps, quality, stale) = {
                                 let guard = shared_w.0.lock().unwrap();
+                                let (w, h, fps, quality) = guard.effective_params();
                                 (
                                     guard.source_id.clone(),
-                                    guard.target_w,
-                                    guard.target_h,
-                                    guard.target_fps.clamp(15, 120),
+                                    w,
+                                    h,
+                                    fps,
+                                    quality,
                                     guard.last_requested.elapsed() > Duration::from_secs(3),
                                 )
                             };
@@ -1308,7 +1378,7 @@ pub(crate) mod linux {
                                 break;
                             }
                             let started = Instant::now();
-                            if let Some(bytes) = capture_grim_jpeg(&src_id, w, h, screen_w, screen_h) {
+                            if let Some(bytes) = capture_grim_jpeg(&src_id, w, h, screen_w, screen_h, quality) {
                                 let mut guard = shared_w.0.lock().unwrap();
                                 if started >= guard.last_captured_at && guard.source_id == src_id {
                                     guard.bytes = Arc::new(bytes);
@@ -1333,13 +1403,15 @@ pub(crate) mod linux {
                 let worker_b = spawn_grim_worker(shared.clone(), 5);
                 let worker_c = spawn_grim_worker(shared.clone(), 10);
                 loop {
-                    let (src_id, w, h, fps, stale) = {
+                    let (src_id, w, h, fps, quality, stale) = {
                         let guard = shared.0.lock().unwrap();
+                        let (w, h, fps, quality) = guard.effective_params();
                         (
                             guard.source_id.clone(),
-                            guard.target_w,
-                            guard.target_h,
-                            guard.target_fps.clamp(15, 120),
+                            w,
+                            h,
+                            fps,
+                            quality,
                             guard.last_requested.elapsed() > Duration::from_secs(3),
                         )
                     };
@@ -1347,7 +1419,7 @@ pub(crate) mod linux {
                         break;
                     }
                     let started = Instant::now();
-                    if let Some(bytes) = capture_grim_jpeg(&src_id, w, h, screen_w, screen_h) {
+                    if let Some(bytes) = capture_grim_jpeg(&src_id, w, h, screen_w, screen_h, quality) {
                         let mut guard = shared.0.lock().unwrap();
                         if started >= guard.last_captured_at && guard.source_id == src_id {
                             guard.bytes = Arc::new(bytes);
@@ -1408,7 +1480,7 @@ pub(crate) mod linux {
         }
 
         if is_wayland && which::which("grim").is_ok() {
-            if let Some(bytes) = capture_grim_jpeg(source_id, max_w, max_h, screen_w, screen_h) {
+            if let Some(bytes) = capture_grim_jpeg(source_id, max_w, max_h, screen_w, screen_h, 72) {
                 return Ok((bytes, "image/jpeg", true));
             }
         }
@@ -1597,7 +1669,7 @@ pub(crate) mod linux {
                         })
                         .unwrap_or_default()
                 } else if which::which("grim").is_ok() {
-                    capture_grim_jpeg(&win_id, 320, 180, width, height)
+                    capture_grim_jpeg(&win_id, 320, 180, width, height, 72)
                         .map(|bytes| {
                             format!(
                                 "data:image/jpeg;base64,{}",
@@ -1626,11 +1698,34 @@ pub(crate) mod linux {
         max_w: u32,
         max_h: u32,
         target_fps: u32,
+        quality: u8,
         last_seq: u64,
     ) -> Result<(Arc<Vec<u8>>, &'static str, &'static str, bool, u64, u16), String> {
-        ensure_live_worker(source_id, max_w, max_h, target_fps);
+        wait_next_frame_inner(source_id, max_w, max_h, target_fps, quality, last_seq, false)
+    }
+
+    pub fn wait_next_frame_preview(
+        source_id: &str,
+        max_w: u32,
+        max_h: u32,
+        target_fps: u32,
+        last_seq: u64,
+    ) -> Result<(Arc<Vec<u8>>, &'static str, &'static str, bool, u64, u16), String> {
+        wait_next_frame_inner(source_id, max_w, max_h, target_fps, 66, last_seq, true)
+    }
+
+    fn wait_next_frame_inner(
+        source_id: &str,
+        max_w: u32,
+        max_h: u32,
+        target_fps: u32,
+        quality: u8,
+        last_seq: u64,
+        preview: bool,
+    ) -> Result<(Arc<Vec<u8>>, &'static str, &'static str, bool, u64, u16), String> {
+        ensure_live_worker(source_id, max_w, max_h, target_fps, quality, preview);
         let shared = live_stream();
-        let wait_budget = Duration::from_millis((1000 / target_fps.clamp(15, 120) as u64).clamp(8, 35));
+        let wait_budget = Duration::from_millis((1000 / target_fps.clamp(4, 120) as u64).clamp(8, 35));
         let cached = {
             let mut guard = shared.0.lock().unwrap();
             if guard.worker_running && (guard.bytes.is_empty() || (last_seq > 0 && guard.seq == last_seq)) {
@@ -1669,12 +1764,13 @@ pub(crate) mod linux {
         max_w: u32,
         max_h: u32,
         target_fps: u32,
+        quality: u8,
         last_seq: u64,
         keep_alive: bool,
         cors_origin: &str,
     ) -> Result<Vec<u8>, String> {
         let (bytes, mime, engine, fast, seq, backend_fps) =
-            wait_next_frame(source_id, max_w, max_h, target_fps, last_seq)?;
+            wait_next_frame(source_id, max_w, max_h, target_fps, quality, last_seq)?;
         let conn = if keep_alive {
             "Connection: keep-alive\r\nKeep-Alive: timeout=15"
         } else {
@@ -1698,11 +1794,12 @@ pub fn capture_bmp_http_response_with_origin(
     max_w: u32,
     max_h: u32,
     target_fps: u32,
+    quality: u8,
     last_seq: u64,
     keep_alive: bool,
     cors_origin: &str,
 ) -> Result<Vec<u8>, String> {
-    win::capture_bmp_http_response_with_origin(source_id, max_w, max_h, target_fps, last_seq, keep_alive, cors_origin)
+    win::capture_bmp_http_response_with_origin(source_id, max_w, max_h, target_fps, quality, last_seq, keep_alive, cors_origin)
 }
 
 #[cfg(target_os = "linux")]
@@ -1711,11 +1808,12 @@ pub fn capture_bmp_http_response_with_origin(
     max_w: u32,
     max_h: u32,
     target_fps: u32,
+    quality: u8,
     last_seq: u64,
     keep_alive: bool,
     cors_origin: &str,
 ) -> Result<Vec<u8>, String> {
-    linux::capture_bmp_http_response_with_origin(source_id, max_w, max_h, target_fps, last_seq, keep_alive, cors_origin)
+    linux::capture_bmp_http_response_with_origin(source_id, max_w, max_h, target_fps, quality, last_seq, keep_alive, cors_origin)
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "linux")))]
@@ -1724,6 +1822,7 @@ pub fn capture_bmp_http_response_with_origin(
     _max_w: u32,
     _max_h: u32,
     _target_fps: u32,
+    _quality: u8,
     _last_seq: u64,
     _keep_alive: bool,
     _cors_origin: &str,
@@ -1765,5 +1864,28 @@ pub async fn screen_capture_hide_indicator() -> AppResult<u32> {
     #[cfg(not(target_os = "windows"))]
     {
         Ok(0)
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod screen_capture_tests {
+    use super::linux::effective_capture_params;
+
+    #[test]
+    fn preview_never_downgrades_stream_capture() {
+        let params = effective_capture_params(true, true, (1920, 1080, 60, 66), (1920, 1080, 15));
+        assert_eq!(params, (1920, 1080, 60, 66));
+    }
+
+    #[test]
+    fn preview_only_uses_preview_params() {
+        let params = effective_capture_params(false, true, (1920, 1080, 60, 66), (1280, 720, 15));
+        assert_eq!(params, (1280, 720, 15, 66));
+    }
+
+    #[test]
+    fn idle_stream_fps_is_not_clamped_up_to_15() {
+        let params = effective_capture_params(true, false, (1280, 720, 8, 66), (1280, 720, 15));
+        assert_eq!(params.2, 8);
     }
 }

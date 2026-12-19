@@ -103,6 +103,11 @@ pub fn default_tenant_id() -> String {
 
 pub static AUTH_REFRESH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+pub fn account_expires_at(now: i64, microsoft_expires_in: i64, minecraft_expires_in: i64) -> i64 {
+    let ttl = if minecraft_expires_in > 0 { minecraft_expires_in } else { microsoft_expires_in };
+    now + ttl.clamp(0, 7 * 24 * 60 * 60)
+}
+
 #[derive(Clone)]
 pub struct AuthService {
     microsoft: MicrosoftOAuth,
@@ -175,20 +180,23 @@ impl AuthService {
 
     async fn complete_login(&self, ms_tokens: MicrosoftTokens) -> AppResult<AuthAccount> {
         let xbox_tokens = self.xbox.user_token(&ms_tokens.access_token).await?;
-        let mc_token = self
+        let mc_session = self
             .minecraft
             .login(&xbox_tokens.user_hash, &xbox_tokens.xsts_token)
             .await?;
-        self.minecraft.check_entitlements(&mc_token).await?;
-        let profile = self.minecraft.profile(&mc_token).await?;
+        let mc_token = mc_session.access_token.as_str();
+        let (_, profile) = tokio::try_join!(
+            self.minecraft.check_entitlements(&mc_token),
+            self.minecraft.profile(&mc_token)
+        )?;
 
         let account = AuthAccount {
             id: profile.id.clone(),
             username: profile.name,
             uuid: profile.id,
-            access_token: mc_token,
+            access_token: mc_session.access_token,
             refresh_token: ms_tokens.refresh_token,
-            expires_at: Utc::now().timestamp() + ms_tokens.expires_in,
+            expires_at: account_expires_at(Utc::now().timestamp(), ms_tokens.expires_in, mc_session.expires_in),
             skin_url: profile.skin_url,
             skin_variant: profile.skin_variant,
             cape_url: profile.cape_url,
@@ -197,5 +205,27 @@ impl AuthService {
             portal::queue(account.clone(), proof);
         }
         Ok(account)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::account_expires_at;
+
+    #[test]
+    fn expiry_uses_minecraft_token_lifetime_not_microsoft() {
+        assert_eq!(account_expires_at(1_000, 3_600, 86_400), 1_000 + 86_400);
+    }
+
+    #[test]
+    fn expiry_falls_back_to_microsoft_when_minecraft_ttl_missing() {
+        assert_eq!(account_expires_at(1_000, 3_600, 0), 1_000 + 3_600);
+        assert_eq!(account_expires_at(1_000, 3_600, -5), 1_000 + 3_600);
+    }
+
+    #[test]
+    fn expiry_clamps_absurd_ttl() {
+        assert_eq!(account_expires_at(1_000, 3_600, i64::MAX), 1_000 + 7 * 24 * 60 * 60);
+        assert_eq!(account_expires_at(1_000, -10, 0), 1_000);
     }
 }

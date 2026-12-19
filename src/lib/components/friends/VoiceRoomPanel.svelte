@@ -32,6 +32,7 @@
 	import { account } from "$lib/stores/account.svelte";
 	import { activeSkinStore } from "$lib/stores/skin.svelte";
 	import Character3DAvatar from "./Character3DAvatar.svelte";
+	import ProfileBanner from "./ProfileBanner.svelte";
 	import ScreenShareModal from "./ScreenShareModal.svelte";
 	import VoiceAudioSettings from "./VoiceAudioSettings.svelte";
 	import { publicProfile } from "$lib/stores/publicProfile.svelte";
@@ -715,10 +716,9 @@
 
 		{#if !embedded}
 		<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-			<div class="relative flex flex-col items-center gap-2 overflow-hidden rounded-sm border p-3 text-center transition-colors {voiceChat.localSpeaking ? 'border-success/60' : 'border-fg/10'}">
-				{#if selfBanner}
-					<img src={selfBanner} alt="" aria-hidden="true" class="pointer-events-none absolute inset-0 h-full w-full object-cover" />
-				{/if}
+			<div class="relative flex flex-col items-center overflow-hidden rounded-sm border bg-bg-elevated text-center transition-colors {voiceChat.localSpeaking ? 'border-success/60' : 'border-fg/10'}">
+				<ProfileBanner src={selfBanner} variant="tile" />
+				<div class="relative z-10 flex w-full flex-1 flex-col items-center justify-end gap-2 p-3 pt-10">
 				<Character3DAvatar
 					username={selfUsername}
 					skinUrl={selfSkinUrl}
@@ -735,7 +735,7 @@
 					class="relative z-10"
 				/>
 				<div class="relative z-10 min-w-0 w-full">
-					<p class="truncate text-xs font-semibold text-fg">{selfName}</p>
+					<p class="profile-banner-text truncate text-xs font-semibold text-fg">{selfName}</p>
 					<p class="mt-0.5 text-[10px] {voiceChat.muted ? 'text-danger' : voiceChat.localSpeaking ? 'text-success' : 'text-fg-muted'}">
 						{voiceChat.deafened ? uiText("socialUi.audioOff") : voiceChat.muted ? uiText("socialUi.muted") : voiceChat.localSpeaking ? uiText("socialUi.speaking") : voiceChat.isHost ? uiText("socialUi.youLeader") : uiText("socialUi.youInRoom")}
 					</p>
@@ -746,14 +746,14 @@
 						style:transform={`scaleX(${(voiceChat.muted ? 0 : voiceChat.localAudioLevel) / 100})`}
 					></div>
 				</div>
+				</div>
 			</div>
 
 			{#each voiceChat.participants as peer (peer.id)}
 				{@const banner = peerBanner(peer.id)}
-				<div class="relative flex flex-col items-center gap-2 overflow-hidden rounded-sm border p-3 text-center transition-colors {peer.speaking ? 'border-success/60' : 'border-fg/10'}">
-					{#if banner}
-						<img src={banner} alt="" aria-hidden="true" class="pointer-events-none absolute inset-0 h-full w-full object-cover" />
-					{/if}
+				<div class="relative flex flex-col items-center overflow-hidden rounded-sm border bg-bg-elevated text-center transition-colors {peer.speaking ? 'border-success/60' : 'border-fg/10'}">
+					<ProfileBanner src={banner} variant="tile" />
+					<div class="relative z-10 flex w-full flex-1 flex-col items-center justify-end gap-2 p-3 pt-10">
 					<button
 						type="button"
 						onclick={() => publicProfile.show({ id: peer.id, username: peer.username, avatarUrl: peer.avatarUrl })}
@@ -772,7 +772,7 @@
 						/>
 						<div class="min-w-0 w-full">
 							<div class="flex items-center justify-center gap-1">
-								<p class="truncate text-xs font-semibold text-fg">{peer.displayName || peer.username}</p>
+								<p class="profile-banner-text truncate text-xs font-semibold text-fg">{peer.displayName || peer.username}</p>
 								{#if peer.pingMs !== null}
 									<span class="inline-flex items-center gap-0.5 font-mono text-[9px] {peer.pingMs < 90 ? 'text-success' : peer.pingMs < 180 ? 'text-warning' : 'text-danger'}">
 										<Signal class="h-2.5 w-2.5" />{peer.pingMs}ms
@@ -807,6 +807,7 @@
 							<span class="w-7 shrink-0 text-right font-mono text-[9px] tabular-nums text-fg-subtle">{peer.volume}%</span>
 						</div>
 					{/if}
+					</div>
 				</div>
 			{/each}
 

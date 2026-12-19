@@ -11,16 +11,18 @@
 		<path d="M18.326 9.2145S23.2261 8.4418 24 6.1882h-7.5066V4.4H0l2.0318 2.3576V9.173s5.1267-.2665 7.1098 1.2372c2.7146 2.516-3.053 5.917-3.053 5.917L5.0995 19.6c1.5465-1.4726 4.494-3.3775 9.8983-3.2857-2.0565.65-4.1245 1.6651-5.7344 3.2857h10.9248l-1.0288-3.2726s-7.918-4.6688-.8336-7.1127z"/>
 	</svg>
 {:else if source === "ftb"}
-	<svg class={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-		<text x="12" y="16.4" text-anchor="middle" font-size="9.2" font-weight="900" font-family="system-ui, sans-serif" letter-spacing="-0.4">FTB</text>
+	<svg class={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true">
+		<path d="M2.5 5.5h5M2.5 5.5v13M2.5 11.5h4" />
+		<path d="M9.5 5.5h6M12.5 5.5v13" />
+		<path d="M17.5 5.5v13M17.5 5.5h2.2a3 3 0 0 1 0 6h-2.2M17.5 11.5h2.7a3.5 3.5 0 0 1 0 7h-2.7" />
 	</svg>
 {:else if source === "atlauncher"}
 	<svg class={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-		<path d="M12 2.5 3 20.5h4.2l1.8-3.8h6l1.8 3.8H21L12 2.5zm0 7.1 1.9 4.1h-3.8L12 9.6z" />
+		<path d="M12 2.2 2.6 21h4.6l2-4.2h5.6l2 4.2h4.6L12 2.2zm0 8.1 1.7 3.6H10.3L12 10.3z" />
 	</svg>
 {:else if source === "technic"}
 	<svg class={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-		<path d="M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.07-.98l2.11-1.65a.5.5 0 0 0 .12-.64l-2-3.46a.5.5 0 0 0-.61-.22l-2.49 1a7.3 7.3 0 0 0-1.69-.98l-.38-2.65A.49.49 0 0 0 14 2h-4a.49.49 0 0 0-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1a.49.49 0 0 0-.61.22l-2 3.46a.49.49 0 0 0 .12.64l2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65a.5.5 0 0 0-.12.64l2 3.46a.5.5 0 0 0 .61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.04.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1a.49.49 0 0 0 .61-.22l2-3.46a.49.49 0 0 0-.12-.64l-2.11-1.65zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z" />
+		<path fill-rule="evenodd" d="M12 1.8a10.2 10.2 0 1 0 10.2 10.2A10.2 10.2 0 0 0 12 1.8zm4.9 7.1H13.6v9.3h-3.2V8.9H7.1V5.7h9.8v3.2z" />
 	</svg>
 {/if}
 

@@ -162,6 +162,11 @@ fn detect_gpu_uncached() -> GpuInfo {
 }
 
 pub fn get_total_memory_mb() -> i64 {
+    static TOTAL_MEMORY_MB: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    *TOTAL_MEMORY_MB.get_or_init(get_total_memory_mb_uncached)
+}
+
+fn get_total_memory_mb_uncached() -> i64 {
     #[cfg(target_os = "linux")]
     {
         if let Ok(meminfo) = std::fs::read_to_string("/proc/meminfo") {
@@ -182,9 +187,9 @@ pub fn get_total_memory_mb() -> i64 {
 
 pub fn generate_aikar_flags(ram_mb: u64) -> Vec<String> {
     let mut flags = Vec::new();
-    let initial_ram = std::cmp::min(1024, ram_mb / 2).max(512);
+    let initial_ram = std::cmp::min(1024, ram_mb / 2).max(512).min(ram_mb.max(256));
     flags.push(format!("-Xms{}M", initial_ram));
-    flags.push(format!("-Xmx{}M", ram_mb));
+    flags.push(format!("-Xmx{}M", ram_mb.max(256)));
 
     flags.push("-XX:+UseG1GC".into());
     flags.push("-XX:+ParallelRefProcEnabled".into());
@@ -231,20 +236,15 @@ pub fn generate_optimized_flags(ram_mb: u64, java_major: u32, heavy_modpack: boo
     }
     if java_major >= 21 {
         let mut flags = Vec::new();
-        let initial_ram = if ram_mb >= 8192 {
-            (ram_mb * 3 / 4).max(4096)
-        } else if ram_mb >= 4096 {
-            (ram_mb / 2).max(2048)
-        } else {
-            std::cmp::min(1024, ram_mb / 2).max(512)
-        };
+        let initial_ram = (ram_mb / 6).clamp(512, 1024).min(ram_mb.max(256));
         flags.push(format!("-Xms{}M", initial_ram));
-        flags.push(format!("-Xmx{}M", ram_mb));
+        flags.push(format!("-Xmx{}M", ram_mb.max(256)));
         flags.push("-XX:+UnlockExperimentalVMOptions".into());
         flags.push("-XX:+UseZGC".into());
         if java_major < 23 { flags.push("-XX:+ZGenerational".into()); }
+        flags.push("-XX:+DisableExplicitGC".into());
+        flags.push("-XX:+PerfDisableSharedMem".into());
         flags.push("-XX:+OptimizeStringConcat".into());
-        flags.push("-XX:+UseStringDeduplication".into());
         flags
     } else {
         generate_aikar_flags(ram_mb)
@@ -303,6 +303,24 @@ mod windows_client_tests {
             assert!(flags.contains(&"-XX:MaxGCPauseMillis=150".to_string()));
             assert!(!flags.iter().any(|flag| flag.contains("AlwaysPreTouch") || flag.contains("UseZGC")));
             assert_eq!(flags.iter().filter(|flag| flag.contains("UseG1GC")).count(), 1);
+        }
+    }
+
+    #[test]
+    fn aikar_and_zgc_presets_keep_a_lean_initial_heap_within_the_maximum() {
+        for ram in [256, 512, 1024, 4096, 8192, 16384] {
+            for flags in [generate_aikar_flags(ram), generate_optimized_flags(ram, 21, false)] {
+                let initial = flags.iter().find(|flag| flag.starts_with("-Xms")).unwrap()
+                    .trim_start_matches("-Xms").trim_end_matches('M').parse::<u64>().unwrap();
+                assert!(initial <= ram.max(256), "{flags:?}");
+                assert!(initial <= 1024, "initial heap must stay lean for startup: {flags:?}");
+                assert!(!flags.iter().any(|flag| flag.contains("AlwaysPreTouch")));
+            }
+            let zgc = generate_optimized_flags(ram, 21, true);
+            if !cfg!(target_os = "windows") {
+                assert!(zgc.iter().any(|flag| flag == "-XX:+UseZGC"));
+                assert!(!zgc.iter().any(|flag| flag.contains("UseStringDeduplication")));
+            }
         }
     }
 

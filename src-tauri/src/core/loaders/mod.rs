@@ -111,8 +111,11 @@ pub async fn fetch_loader_versions(
 
 pub async fn supported_game_versions(http: &reqwest::Client, loader: &str) -> AppResult<Option<Vec<String>>> {
     match LoaderKind::from_str(loader) {
+        LoaderKind::Fabric => Ok(Some(fabric::supported_game_versions(http, "https://meta.fabricmc.net/v2").await?)),
         LoaderKind::LegacyFabric => Ok(Some(fabric::supported_game_versions(http, "https://meta.legacyfabric.net/v2").await?)),
         LoaderKind::Babric => Ok(Some(fabric::supported_game_versions(http, "https://meta.babric.glass-launcher.net/v2").await?)),
+        LoaderKind::Forge => Ok(Some(forge::supported_game_versions(http).await?)),
+        LoaderKind::NeoForge => Ok(Some(neoforge::supported_game_versions(http).await?)),
         LoaderKind::Quilt => Ok(Some(quilt::supported_game_versions(http).await?)),
         _ => Ok(None),
     }
@@ -151,23 +154,77 @@ mod installer;
 mod installer_java;
 
 fn is_valid_jar(path: &std::path::Path) -> bool {
-    let file = match std::fs::File::open(path) {
-        Ok(f) => f,
-        Err(_) => return false,
-    };
-    let meta = match file.metadata() {
-        Ok(m) => m,
-        Err(_) => return false,
-    };
+    static VALIDATED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, String>>> =
+        std::sync::LazyLock::new(Default::default);
+    let Ok(meta) = std::fs::metadata(path) else { return false };
     if meta.len() < 22 {
         return false;
     }
-    zip::ZipArchive::new(file).is_ok()
+    let stamp = crate::core::launcher::launch_state::metadata_stamp(&meta);
+    if let Some(stamp) = &stamp {
+        if VALIDATED.lock().is_ok_and(|cache| cache.get(path) == Some(stamp)) {
+            return true;
+        }
+    }
+    let Ok(file) = std::fs::File::open(path) else { return false };
+    let valid = zip::ZipArchive::new(file).is_ok();
+    if valid {
+        if let Some(stamp) = stamp {
+            if let Ok(mut cache) = VALIDATED.lock() {
+                if cache.len() > 1024 { cache.clear(); }
+                cache.insert(path.to_owned(), stamp);
+            }
+        }
+    }
+    valid
+}
+
+fn jar_receipt_path(path: &std::path::Path) -> std::path::PathBuf {
+    path.with_file_name(format!("{}.luxmc-verified", path.file_name().unwrap_or_default().to_string_lossy()))
+}
+
+fn jar_stamp(path: &std::path::Path) -> Option<String> {
+    let metadata = std::fs::metadata(path).ok()?;
+    if !metadata.is_file() || metadata.len() < 22 {
+        return None;
+    }
+    crate::core::launcher::launch_state::metadata_stamp(&metadata)
+}
+
+fn jar_receipt_valid(path: &std::path::Path) -> bool {
+    let Some(stamp) = jar_stamp(path) else { return false };
+    let Ok(saved) = std::fs::read_to_string(jar_receipt_path(path)) else { return false };
+    saved == format!("jar:{stamp}") || saved.starts_with(&format!("{stamp}:"))
+}
+
+fn remember_valid_jar(path: &std::path::Path) {
+    let Some(stamp) = jar_stamp(path) else { return };
+    let receipt = jar_receipt_path(path);
+    if std::fs::read_to_string(&receipt).is_ok_and(|saved| saved.starts_with(&format!("{stamp}:"))) {
+        return;
+    }
+    let temporary = receipt.with_extension(format!("verified-{}", uuid::Uuid::new_v4()));
+    if std::fs::write(&temporary, format!("jar:{stamp}")).is_ok() {
+        let _ = std::fs::rename(&temporary, &receipt);
+    }
+    let _ = std::fs::remove_file(temporary);
 }
 
 async fn ensure_maven_jar(http: &reqwest::Client, path: &std::path::Path, url: &str) -> crate::error::AppResult<()> {
-    if path.exists() && is_valid_jar(path) {
+    if jar_receipt_valid(path) {
         return Ok(());
+    }
+    let checked_path = path.to_path_buf();
+    let valid = tokio::task::spawn_blocking(move || is_valid_jar(&checked_path))
+        .await
+        .unwrap_or(false);
+    if valid {
+        let receipt_path = path.to_path_buf();
+        let _ = tokio::task::spawn_blocking(move || remember_valid_jar(&receipt_path)).await;
+        return Ok(());
+    }
+    if path.exists() {
+        tokio::fs::remove_file(path).await?;
     }
     let sha = match http.get(format!("{url}.sha1")).timeout(std::time::Duration::from_secs(6)).send().await {
         Ok(resp) if resp.status().is_success() => {
@@ -185,5 +242,140 @@ async fn ensure_maven_jar(http: &reqwest::Client, path: &std::path::Path, url: &
         }
         _ => String::new(),
     };
-    crate::core::downloader::ensure_artifact(http, path, url, 0, &sha).await
+    crate::core::downloader::ensure_artifact(http, path, url, 0, &sha).await?;
+    let receipt_path = path.to_path_buf();
+    let _ = tokio::task::spawn_blocking(move || remember_valid_jar(&receipt_path)).await;
+    Ok(())
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct LatestLoaderCache {
+    key: String,
+    version: String,
+    fetched_at: u64,
+}
+
+fn latest_loader_cache_path(libraries_dir: &std::path::Path, key: &str) -> std::path::PathBuf {
+    libraries_dir
+        .join(".luxmc-loader-versions")
+        .join(format!("{:016x}.json", xxhash_rust::xxh3::xxh3_64(key.as_bytes())))
+}
+
+fn read_latest_loader_cache(libraries_dir: &std::path::Path, key: &str) -> Option<String> {
+    let bytes = std::fs::read(latest_loader_cache_path(libraries_dir, key)).ok()?;
+    let cached: LatestLoaderCache = serde_json::from_slice(&bytes).ok()?;
+    (cached.key == key && !cached.version.trim().is_empty()).then_some(cached.version)
+}
+
+fn write_latest_loader_cache(libraries_dir: &std::path::Path, key: &str, version: &str) {
+    if version.trim().is_empty() {
+        return;
+    }
+    let path = latest_loader_cache_path(libraries_dir, key);
+    let Some(parent) = path.parent() else { return };
+    if std::fs::create_dir_all(parent).is_err() {
+        return;
+    }
+    let fetched_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    let cached = LatestLoaderCache { key: key.to_owned(), version: version.to_owned(), fetched_at };
+    let Ok(bytes) = serde_json::to_vec(&cached) else { return };
+    let temporary = path.with_extension(format!("{}.part", uuid::Uuid::new_v4()));
+    if std::fs::write(&temporary, bytes).is_ok() {
+        let _ = std::fs::rename(&temporary, &path);
+    }
+    let _ = std::fs::remove_file(temporary);
+}
+
+pub(super) async fn latest_loader_version<F>(
+    libraries_dir: &std::path::Path,
+    key: String,
+    fetch: F,
+) -> AppResult<String>
+where
+    F: std::future::Future<Output = AppResult<String>> + Send + 'static,
+{
+    if let Some(cached) = read_latest_loader_cache(libraries_dir, &key) {
+        let libraries_dir = libraries_dir.to_path_buf();
+        tokio::spawn(async move {
+            if let Ok(version) = fetch.await {
+                write_latest_loader_cache(&libraries_dir, &key, &version);
+            }
+        });
+        return Ok(cached);
+    }
+    let version = fetch.await?;
+    write_latest_loader_cache(libraries_dir, &key, &version);
+    Ok(version)
+}
+
+#[cfg(test)]
+mod latest_loader_cache_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn cached_latest_version_is_used_immediately_and_refreshed_in_background() {
+        let root = tempfile::tempdir().unwrap();
+        let key = "fabric:https://meta.fabricmc.net/v2:1.21.1".to_string();
+        let first = latest_loader_version(root.path(), key.clone(), async { Ok("0.16.0".to_string()) }).await.unwrap();
+        assert_eq!(first, "0.16.0");
+        let started = std::time::Instant::now();
+        let second = latest_loader_version(root.path(), key.clone(), async {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            Ok("0.16.1".to_string())
+        }).await.unwrap();
+        assert_eq!(second, "0.16.0");
+        assert!(started.elapsed() < std::time::Duration::from_millis(100));
+        for _ in 0..50 {
+            if read_latest_loader_cache(root.path(), &key).as_deref() == Some("0.16.1") { break; }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(read_latest_loader_cache(root.path(), &key).as_deref(), Some("0.16.1"));
+        let offline = latest_loader_version(root.path(), key, async {
+            Err(crate::error::AppError::Internal("offline".into()))
+        }).await.unwrap();
+        assert_eq!(offline, "0.16.1");
+    }
+
+    #[tokio::test]
+    async fn maven_jar_receipt_invalidates_when_the_jar_changes() {
+        use std::io::Write;
+        let root = tempfile::tempdir().unwrap();
+        let jar = root.path().join("library.jar");
+        let mut writer = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
+        writer.start_file("fixture.txt", zip::write::FileOptions::default()).unwrap();
+        writer.write_all(b"fixture").unwrap();
+        writer.finish().unwrap();
+        let http = reqwest::Client::builder().no_proxy().timeout(std::time::Duration::from_millis(50)).build().unwrap();
+        ensure_maven_jar(&http, &jar, "https://example.invalid/library.jar").await.unwrap();
+        for _ in 0..50 {
+            if jar_receipt_valid(&jar) { break; }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(jar_receipt_valid(&jar));
+        ensure_maven_jar(&http, &jar, "https://example.invalid/library.jar").await.unwrap();
+        let modified = std::fs::metadata(&jar).unwrap().modified().unwrap();
+        std::fs::write(&jar, vec![b'x'; std::fs::metadata(&jar).unwrap().len() as usize]).unwrap();
+        std::fs::File::options().write(true).open(&jar).unwrap()
+            .set_times(std::fs::FileTimes::new().set_modified(modified)).unwrap();
+        assert!(!jar_receipt_valid(&jar));
+        assert!(ensure_maven_jar(&http, &jar, "https://example.invalid/library.jar").await.is_err());
+    }
+}
+
+#[cfg(test)]
+mod jar_validation_cache_tests {
+    #[test]
+    fn changed_jar_is_revalidated_instead_of_trusting_the_cache() {
+        let temporary = tempfile::tempdir().unwrap();
+        let jar = temporary.path().join("library.jar");
+        zip::ZipWriter::new(std::fs::File::create(&jar).unwrap()).finish().unwrap();
+        assert!(super::is_valid_jar(&jar));
+        assert!(super::is_valid_jar(&jar));
+        std::fs::write(&jar, b"not a zip archive, definitely longer than twenty-two bytes").unwrap();
+        assert!(!super::is_valid_jar(&jar));
+        assert!(!super::is_valid_jar(&temporary.path().join("missing.jar")));
+    }
 }

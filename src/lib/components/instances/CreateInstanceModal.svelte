@@ -31,8 +31,10 @@
 	import { settings } from "$lib/stores/settings.svelte";
 	import { open } from "@tauri-apps/plugin-dialog";
 	import { convertFileSrc } from "@tauri-apps/api/core";
-	import { getIconSrc, pushIconRecent, randomIconDataUrl } from "$lib/utils/icons";
+	import { getIconSrc } from "$lib/utils/icons";
+	import { pushIconRecent, randomIconDataUrl } from "$lib/utils/iconEditor";
 	import { loadersVersions } from "$lib/api/launch";
+	import { resolveLoaderGameVersion } from "$lib/utils/loaderGameVersion";
 	interface Props {
 		isOpen: boolean;
 		onClose?: () => void;
@@ -274,14 +276,11 @@
 		const loader = newLoader;
 		const currentVersion = newVersion;
 		const supportedVersions = supportedGameVersions;
-		if (!isOpen || loader === "vanilla" || supportedLoader !== loader || !supportedVersions?.length) return;
-		if (supportedVersions.includes(currentVersion)) return;
-		const compatibleVersion = versions
-			.filter((version) => supportedVersions.includes(version.id))
-			.toSorted((a, b) => b.releaseTime.localeCompare(a.releaseTime))[0];
+		if (!isOpen || loader === "vanilla" || supportedLoader !== loader) return;
+		const compatibleVersion = resolveLoaderGameVersion(currentVersion, supportedVersions, versions);
 		if (!compatibleVersion) return;
-		newVersion = compatibleVersion.id;
-		handleVersionChange(compatibleVersion.id);
+		newVersion = compatibleVersion;
+		handleVersionChange(compatibleVersion);
 	});
 	$effect(() => {
 		if (!loaderVersionPickerOpen) return;
@@ -501,7 +500,7 @@
 							<div class="h-1 bg-success/80"></div>
 							<div class="p-6 sm:p-8">
 								<div class="mb-6 flex items-center gap-4">
-									<div class="relative grid h-[76px] w-[76px] shrink-0 place-items-center rounded-xl border border-fg/10 bg-bg-elevated p-2.5">
+									<div class="relative grid h-[84px] w-[84px] shrink-0 place-items-center rounded-xl border border-fg/10 bg-bg-elevated p-3">
 										<img src={getIconSrc(newIcon)} alt="" class="h-full w-full object-contain [image-rendering:pixelated]" />
 										<span class="absolute -bottom-2 -right-2 grid h-7 w-7 place-items-center rounded-full border-2 border-bg-subtle bg-success text-bg">
 											<Check class="h-4 w-4 stroke-[3]" />
@@ -537,11 +536,11 @@
 				{:else}
 						<div class="create-grid-setup">
 							<div class="create-grid-identity space-y-3">
-								<div class="flex items-start gap-4">
+								<div class="flex items-stretch gap-4">
 									<button
 										type="button"
 										onclick={() => (showIconEditor = true)}
-										class="group relative grid h-24 w-24 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-xl border border-border bg-bg-subtle transition-[border-color,transform] duration-150 ease-out hover:border-brand-500/60 active:scale-[0.98] min-[480px]:h-[108px] min-[480px]:w-[108px] {newIcon.startsWith('data:') ? '' : 'p-3'}"
+										class="group relative grid h-[104px] w-[104px] shrink-0 cursor-pointer place-items-center overflow-hidden rounded-[14px] border border-border bg-bg-subtle p-2 transition-[border-color,transform] duration-150 ease-out hover:border-brand-500/60 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 min-[480px]:h-[120px] min-[480px]:w-[120px]"
 										title={uiText("createInstance.changeIcon")}
 										aria-label={uiText("createInstance.changeIcon")}
 									>
@@ -551,37 +550,37 @@
 											src={getIconSrc(newIcon)}
 											alt={uiText("ui.f15f8f19139853cf")}
 											class={newIcon.startsWith("data:")
-												? "h-full w-full object-cover"
-												: "h-14 w-14 object-contain transition-transform duration-150 group-hover:scale-105"}
+												? "h-full w-full rounded-[10px] object-cover"
+												: "h-[72px] w-[72px] object-contain transition-transform duration-150 group-hover:scale-105"}
 											onerror={(e) => {
 												(e.currentTarget as HTMLImageElement).src = "/grass_block.png";
 											}}
 										/>
 									</button>
-									<div class="flex min-w-0 flex-1 flex-col gap-1.5 min-[480px]:max-w-[184px]">
+									<div class="flex min-w-0 flex-1 flex-col gap-1.5 min-[480px]:max-w-[196px]">
 										<button
 											type="button"
 											onclick={handleCustomIconUpload}
-											class="inline-flex h-8 w-full cursor-pointer items-center justify-start gap-2.5 rounded-md border border-border bg-bg-subtle px-4 text-[13px] font-semibold text-fg transition-[border-color,background-color,transform] duration-150 ease-out hover:border-border-strong hover:bg-fg/[0.06] active:scale-[0.98]"
+											class="inline-flex min-h-9 w-full flex-1 cursor-pointer items-center justify-start gap-2.5 rounded-[10px] border border-border bg-transparent px-3.5 text-[13px] font-medium text-fg transition-[border-color,background-color,transform] duration-150 ease-out hover:border-border-strong hover:bg-fg/[0.05] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 										>
-											<Upload class="h-3.5 w-3.5 text-fg-muted" />
+											<Upload class="h-4 w-4 shrink-0 text-fg-muted" />
 											{uiText("ui.e1d12d1a29a77b00")}
 										</button>
 										<button
 											type="button"
 											onclick={handleRandomizeIcon}
-											class="inline-flex h-8 w-full cursor-pointer items-center justify-start gap-2.5 rounded-md border border-border bg-bg-subtle px-4 text-[13px] font-semibold text-fg transition-[border-color,background-color,transform] duration-150 ease-out hover:border-border-strong hover:bg-fg/[0.06] active:scale-[0.98]"
+											class="inline-flex min-h-9 w-full flex-1 cursor-pointer items-center justify-start gap-2.5 rounded-[10px] border border-border bg-transparent px-3.5 text-[13px] font-medium text-fg transition-[border-color,background-color,transform] duration-150 ease-out hover:border-border-strong hover:bg-fg/[0.05] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 										>
-											<Shuffle class="h-3.5 w-3.5 text-fg-muted" />
+											<Shuffle class="h-4 w-4 shrink-0 text-fg-muted" />
 											{uiText("ui.b095078f355b4721")}
 										</button>
 										<button
 											type="button"
 											onclick={() => (showIconEditor = true)}
 											aria-haspopup="dialog"
-											class="inline-flex h-8 w-full cursor-pointer items-center justify-start gap-2.5 rounded-md border border-border bg-bg-subtle px-4 text-[13px] font-semibold text-fg transition-[border-color,background-color,transform] duration-150 ease-out hover:border-border-strong hover:bg-fg/[0.06] active:scale-[0.98]"
+											class="inline-flex min-h-9 w-full flex-1 cursor-pointer items-center justify-start gap-2.5 rounded-[10px] border border-border bg-transparent px-3.5 text-[13px] font-medium text-fg transition-[border-color,background-color,transform] duration-150 ease-out hover:border-border-strong hover:bg-fg/[0.05] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 										>
-											<Palette class="h-3.5 w-3.5 text-fg-muted" />
+											<Palette class="h-4 w-4 shrink-0 text-fg-muted" />
 											{uiText("createInstance.customize")}
 										</button>
 									</div>

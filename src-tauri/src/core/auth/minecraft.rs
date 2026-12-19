@@ -56,6 +56,11 @@ struct EntitlementsResponse {
     keyId: String,
 }
 
+pub struct MinecraftSession {
+    pub access_token: String,
+    pub expires_in: i64,
+}
+
 #[derive(Clone)]
 pub struct MinecraftClient {
     pub http: reqwest::Client,
@@ -66,11 +71,12 @@ impl MinecraftClient {
         Self { http }
     }
 
-    pub async fn login(&self, user_hash: &str, xsts: &str) -> AppResult<String> {
+    pub async fn login(&self, user_hash: &str, xsts: &str) -> AppResult<MinecraftSession> {
         let identity = format!("XBL3.0 x={user_hash};{xsts}");
         let resp = self
             .http
             .post(MC_LOGIN)
+            .timeout(std::time::Duration::from_secs(15))
             .json(&MinecraftLoginRequest {
                 identityToken: identity,
             })
@@ -78,13 +84,14 @@ impl MinecraftClient {
             .await?
             .error_for_status()?;
         let body: MinecraftLoginResponse = resp.json().await?;
-        Ok(body.access_token)
+        Ok(MinecraftSession { access_token: body.access_token, expires_in: body.expires_in })
     }
 
     pub async fn check_entitlements(&self, mc_token: &str) -> AppResult<Vec<super::Entitlement>> {
         let resp = self
             .http
             .get(MC_ENTITLEMENT)
+            .timeout(std::time::Duration::from_secs(15))
             .bearer_auth(mc_token)
             .send()
             .await?
@@ -97,6 +104,7 @@ impl MinecraftClient {
         let resp = self
             .http
             .get(MC_PROFILE)
+            .timeout(std::time::Duration::from_secs(15))
             .bearer_auth(mc_token)
             .send()
             .await?;

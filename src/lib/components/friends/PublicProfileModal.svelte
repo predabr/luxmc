@@ -3,12 +3,17 @@
 	import { quintOut } from "svelte/easing";
 	import AccountBadges from "$lib/components/ui/AccountBadges.svelte";
 	import Character3DAvatar from "$lib/components/friends/Character3DAvatar.svelte";
+	import ProfileBanner from "$lib/components/friends/ProfileBanner.svelte";
 	import { publicProfile } from "$lib/stores/publicProfile.svelte";
 	import { friendsState } from "$lib/stores/friends.svelte";
 	import { socialPublicProfile, socialSaveProfile, type PublicProfile, type PublicProfileDraft } from "$lib/api/social";
 	import { translateUi as t } from "$lib/i18n/useTranslation.svelte";
 	import { focusTrap } from "$lib/utils/focusTrap";
-	import { X, Pencil, Save, LoaderCircle, Check, Undo2, AlertTriangle, Sparkles } from "lucide-svelte";
+	import { X, Pencil, Save, LoaderCircle, Check, Undo2, AlertTriangle, Sparkles, PhoneCall, ArrowRight, Star } from "lucide-svelte";
+	import { voiceChat } from "$lib/stores/voiceChat.svelte";
+	import { joinWorld } from "$lib/utils/directJoin";
+	import { lastSeenLabel } from "$lib/utils/lastSeen";
+	import { toast } from "$lib/stores/toasts.svelte";
 	import { goto } from "$app/navigation";
 	import PackCollections from "./PackCollections.svelte";
 	import ProfileFavourites from "./ProfileFavourites.svelte";
@@ -88,6 +93,13 @@
 	);
 	const ownCapeType = $derived(publicProfile.own ? (activeSkinStore.current.capeType ?? "none") : "none");
 	const ownCustomCapeUrl = $derived(publicProfile.own ? (activeSkinStore.current.customCapeUrl ?? "") : "");
+	const friendEntry = $derived.by(() => {
+		const current = profile;
+		if (!current || publicProfile.own) return null;
+		return friendsState.list.find((f) => f.id === current.id) ?? null;
+	});
+	const friendReachable = $derived(friendEntry?.status === "online" || friendEntry?.status === "in_game");
+	const friendFavourite = $derived(Boolean(profile && friendsState.favourites.includes(profile.id)));
 
 	$effect(() => {
 		const open = publicProfile.open;
@@ -256,7 +268,7 @@
 						type="button"
 						disabled={busy && !!profile}
 						onclick={() => requestClose()}
-						class="absolute right-3.5 top-3.5 z-30 grid h-10 w-10 cursor-pointer place-items-center !rounded-full bg-black/55 text-white/85 transition-colors hover:bg-black/75 hover:text-white disabled:opacity-45"
+						class="absolute right-3.5 top-3.5 z-30 grid h-10 w-10 cursor-pointer place-items-center !rounded-full border border-fg/[0.12] bg-bg-elevated text-fg-muted shadow-elevated transition-colors hover:text-fg disabled:opacity-45"
 						aria-label={t("common.close")}
 					>
 						<X class="h-4 w-4" />
@@ -290,14 +302,15 @@
 							/>
 						{/if}
 					{:else}
-						<div class="relative isolate min-h-full">
+						<div class="relative isolate">
 							<div
 								data-profile-banner
 								aria-hidden="true"
-								class="h-36 w-full shrink-0 overflow-hidden border-b border-brand-500/20 bg-brand-500/10 sm:h-40"
+								class="profile-banner-frame border-b border-fg/[0.07]"
 							>
+								<ProfileBanner src={draft.banner} variant="header" />
 								{#if draft.banner}
-									<img src={draft.banner} alt="" aria-hidden="true" class="h-full w-full object-cover object-center" />
+									<div aria-hidden="true" class="profile-accent-line absolute inset-x-0 bottom-0 z-10 h-px"></div>
 								{/if}
 							</div>
 
@@ -312,14 +325,14 @@
 									</p>
 								{/if}
 								{#if profile}
-									<div data-profile-heading class="relative -mt-12 flex flex-wrap items-end justify-between gap-4">
+									<div data-profile-heading class="relative -mt-14 flex flex-wrap items-end justify-between gap-4">
 										<div class="flex min-w-0 items-end gap-4">
 											{#if draft.portrait}
 												<div data-profile-avatar class="h-24 w-24 shrink-0 overflow-hidden rounded-[14px] border-4 border-bg-elevated bg-bg-subtle shadow-elevated">
 													<img src={draft.portrait} alt="" class="h-full w-full rounded-[inherit] object-cover" />
 												</div>
 											{:else}
-												<div data-profile-avatar class="shrink-0">
+												<div data-profile-avatar class="shrink-0 {draft.banner ? 'profile-banner-avatar' : ''}">
 													<Character3DAvatar
 														username={profile.username}
 														skinUrl={ownSkinUrl}
@@ -329,24 +342,30 @@
 														slim={ownSlim}
 														liveMini={true}
 														interactiveMini={true}
-														status="online"
+														status={friendEntry?.status ?? "online"}
 														headSizeClass="h-16 w-16"
 														miniSizeClass="h-24 w-16"
 													/>
 												</div>
 											{/if}
-											<div class="min-w-0 pb-1">
-												<h2 id="public-profile-title" data-profile-name class="break-words text-2xl font-semibold tracking-tight text-fg">
+											<div class="min-w-0 pb-1 {draft.banner ? 'profile-banner-copy' : ''}">
+												<h2 id="public-profile-title" data-profile-name class="break-words text-2xl font-semibold tracking-tight text-fg {draft.banner ? 'profile-banner-text' : ''}">
 													{draft.displayName || profile.username}
 												</h2>
-												<p class="mt-0.5 truncate font-mono text-xs text-fg-muted">
+												<p class="mt-0.5 truncate font-mono text-xs {draft.banner ? 'text-fg/80' : 'text-fg-muted'}">
 													@{profile.username} · #{profile.id.slice(0, 8)}
 												</p>
+											{#if friendEntry}
+												<p class="mt-1.5 flex items-center gap-2 text-[12px] {friendEntry.status === 'in_game' ? 'font-medium text-brand-300' : draft.banner ? 'text-fg/85' : 'text-fg-muted'}">
+													<span aria-hidden="true" class="h-2 w-2 shrink-0 {friendEntry.status === 'in_game' ? 'rotate-45 rounded-[2px] bg-brand-400' : friendEntry.status === 'online' ? 'rounded-full bg-success' : 'rounded-full border-2 border-fg-subtle'}"></span>
+													<span class="truncate">{friendEntry.status === "in_game" ? `${t("socialUi.playing")} · ${friendEntry.activity || "Minecraft"}` : friendEntry.status === "online" ? t("friendsDesign.onlineLauncher") : lastSeenLabel(friendEntry.lastSeen)}</span>
+												</p>
+											{/if}
 											</div>
 										</div>
 
 										{#if draft.portrait}
-											<div class="shrink-0">
+											<div class="shrink-0 {draft.banner ? 'profile-banner-avatar' : ''}">
 												<Character3DAvatar
 													username={profile.username}
 													skinUrl={ownSkinUrl}
@@ -357,7 +376,7 @@
 													liveMini={true}
 													interactiveMini={true}
 													showMini={true}
-													status="online"
+													status={friendEntry?.status ?? "online"}
 													headSizeClass="h-11 w-11"
 													miniSizeClass="h-16 w-11"
 												/>
@@ -375,21 +394,22 @@
 									{/if}
 
 									{#if draft.status}
-										<p data-profile-status class="rounded-[10px] border border-brand-400/25 bg-brand-500/10 px-4 py-2.5 text-sm text-fg">
-											{draft.status}
-										</p>
+										<p data-profile-status class="inline-flex max-w-full items-center gap-2 rounded-full border px-3.5 py-1.5 text-[13px] font-medium text-fg">
+									<span aria-hidden="true" class="profile-status-dot h-1.5 w-1.5 shrink-0 rounded-full"></span>
+									<span class="truncate">{draft.status}</span>
+								</p>
 									{/if}
 
 									{#if draft.description}
-										<section class="rounded-[12px] border border-fg/[0.08] bg-bg-subtle p-4">
-											<h3 class="text-xs font-semibold text-fg-muted">{t("publicProfile.about")}</h3>
+										<section class="rounded-2xl border border-fg/[0.07] bg-bg-subtle/50 p-4">
+											<h3 class="text-[11px] font-bold uppercase tracking-[0.12em] text-fg-subtle">{t("publicProfile.about")}</h3>
 											<p class="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-fg">{draft.description}</p>
 										</section>
 									{/if}
 
 									{#if draft.packs.length}
-										<section class="rounded-[12px] border border-fg/[0.08] bg-bg-subtle p-4">
-											<h3 class="text-xs font-semibold text-fg-muted">{t("publicProfile.packs")}</h3>
+										<section class="rounded-2xl border border-fg/[0.07] bg-bg-subtle/50 p-4">
+											<h3 class="text-[11px] font-bold uppercase tracking-[0.12em] text-fg-subtle">{t("publicProfile.packs")}</h3>
 											<div class="mt-3">
 												<ProfileFavourites
 													names={draft.packs}
@@ -409,7 +429,48 @@
 										<PackCollections value={draft.collections} disabled={editing} />
 									{/if}
 
-									{#if publicProfile.own && !editing}
+									{#if friendEntry}
+									<div class="flex flex-wrap items-center gap-2 pt-1">
+										{#if friendEntry.status === "in_game" && friendEntry.serverIp}
+											<button
+												type="button"
+												onclick={() => {
+													const target = friendEntry.serverIp?.includes(":") ? friendEntry.serverIp : `${friendEntry.serverIp}:${friendEntry.serverPort || 25565}`;
+													publicProfile.close();
+													void joinWorld(target, friendEntry).catch((error) => toast(String(error), "error"));
+												}}
+												class="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl bg-brand-500 px-4 text-[13px] font-bold text-brand-foreground transition-colors hover:bg-brand-400"
+											>
+												{t("socialUi.join")}
+												<ArrowRight class="h-4 w-4" />
+											</button>
+										{/if}
+										{#if friendReachable}
+											<button
+												type="button"
+												onclick={() => {
+													publicProfile.close();
+													void voiceChat.inviteFriend(friendEntry);
+												}}
+												class="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-fg/[0.1] bg-bg-subtle px-4 text-[13px] font-semibold text-fg transition-colors hover:border-brand-400/50 hover:text-brand-300"
+											>
+												<PhoneCall class="h-4 w-4" />
+												{t("socialUi.callVoice")}
+											</button>
+										{/if}
+										<button
+											type="button"
+											aria-pressed={friendFavourite}
+											onclick={() => friendsState.toggleFavourite(friendEntry.id)}
+											class="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-fg/[0.1] bg-bg-subtle px-4 text-[13px] font-semibold text-fg transition-colors hover:border-warning/50"
+										>
+											<Star class="h-4 w-4 {friendFavourite ? 'fill-warning text-warning' : 'text-fg-muted'}" />
+											{friendFavourite ? t("socialUi.removeFavorite") : t("socialUi.addFavorite")}
+										</button>
+									</div>
+								{/if}
+
+								{#if publicProfile.own && !editing}
 										<button
 											type="button"
 											class="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-brand-400/40 bg-brand-500/15 px-4 text-sm font-semibold text-fg transition-[background-color,translate] hover:-translate-y-px hover:bg-brand-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 motion-reduce:transition-none motion-reduce:hover:translate-y-0 disabled:opacity-45"
@@ -519,6 +580,13 @@
 <style>
 	.profile-dialog {
 		animation: profile-enter 180ms cubic-bezier(0.16, 1, 0.3, 1);
+	}
+	.profile-accent-line {
+		background: linear-gradient(90deg, transparent, var(--profile-accent, rgb(var(--brand-400))), transparent);
+		opacity: 0.55;
+	}
+	.profile-status-dot {
+		background: var(--profile-accent, rgb(var(--brand-400)));
 	}
 	@keyframes profile-enter {
 		from {

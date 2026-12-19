@@ -87,12 +87,10 @@ async function apply(profileId: string, versionId: string, source: string, proje
         operation.complete = true;
         operation.percent = 100;
         operation.text = t('ui.d438a4bceadd94fb');
-        toast(operation.text, 'success');
         await profiles.refresh().catch(error => toast(String(error), 'warning'));
     } catch (error) {
         operation.error = String(error);
         operation.text = t('downloadsDesign.failed');
-        toast(operation.error, 'error');
         throw error;
     } finally {
         stop?.();
