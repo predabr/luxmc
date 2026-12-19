@@ -27,7 +27,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { fade } from "svelte/transition";
 	import { quintOut } from "svelte/easing";
 	import { page } from "$app/state";
-	import { afterNavigate } from "$app/navigation";
+	import { afterNavigate, goto } from "$app/navigation";
 	import Sidebar from "$lib/components/layout/Sidebar.svelte";
 	import ProfileModal from "$lib/components/profile/ProfileModal.svelte";
 	import SettingsModal from "$lib/components/settings/SettingsModal.svelte";
@@ -44,7 +44,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import ErrorBoundary from "$lib/components/ui/ErrorBoundary.svelte";
 	import Cutscene from "$lib/components/visuals/Cutscene.svelte";
 	import CrashDoctorModal from "$lib/components/ui/CrashDoctorModal.svelte";
-	import CommandPalette from "$lib/components/ui/CommandPalette.svelte";
+	import CommandPalette from "$lib/components/command-palette/CommandPalette.svelte";
+	import WhatsNewModal from "$lib/components/whats-new/WhatsNewModal.svelte";
+	import type { PaletteItem } from "$lib/utils/commandPalette";
+	import JavaManagerModal from "$lib/components/ui/JavaManagerModal.svelte";
+	import EnvironmentDiagnostics from "$lib/components/ui/EnvironmentDiagnostics.svelte";
+	import { modsSearch } from "$lib/api/mods";
+	import { catalogServersSearch } from "$lib/api/catalogServers";
+	import { instancesOpenFolder } from "$lib/api/instances";
 	import { ShieldAlert } from "lucide-svelte";
 	import MiniPlayer from "$lib/components/ui/MiniPlayer.svelte";
 	import LiveWallpaper from "$lib/components/visuals/LiveWallpaper.svelte";
@@ -291,17 +298,221 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		if (root && root.scrollTop > 0) root.scrollTop = 0;
 		unlockStalePointerLock();
 	});
+
+	let paletteOpen = $state(false);
+	let paletteLoading = $state(false);
+	let paletteRemoteItems = $state<PaletteItem[]>([]);
+	let paletteJavaOpen = $state(false);
+	let paletteDiagnosticsOpen = $state(false);
+	let paletteQueryTimer: ReturnType<typeof setTimeout> | null = null;
+	let paletteQueryToken = 0;
+
+	const paletteStaticItems = $derived.by<PaletteItem[]>(() => {
+		const groupInstances = uiText("commandPaletteData.groups.instances");
+		const groupPages = uiText("commandPaletteData.groups.pages");
+		const groupSettings = uiText("commandPaletteData.groups.settings");
+		const groupActions = uiText("commandPaletteData.groups.actions");
+		const instances = [...profiles.list]
+			.sort((a, b) => Number(b.favorite ?? false) - Number(a.favorite ?? false) || (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
+			.map((profile): PaletteItem => ({
+				id: `instance:${profile.id}`,
+				title: profile.name,
+				subtitle: `${profile.mcVersion} · ${profile.loader}${profile.modCount ? ` · ${profile.modCount} mods` : ""}`,
+				group: groupInstances,
+				keywords: `${profile.loader} ${profile.mcVersion} ${profile.group ?? ""}`,
+				icon: profile.icon || undefined
+			}));
+		const pages: Array<[string, string]> = [
+			["/", uiText("nav.home")],
+			["/instances", uiText("nav.instances")],
+			["/mods", uiText("nav.mods")],
+			["/mods?type=servers", uiText("commandPaletteData.pages.servers")],
+			["/hosting/server", uiText("nav.serverManager")],
+			["/friends", uiText("nav.friends")],
+			["/skins", uiText("nav.skins")],
+			["/news", uiText("nav.news")],
+			["/screenshots", uiText("nav.screenshots")],
+			["/downloads", uiText("nav.downloads")],
+			["/logs", uiText("nav.logs")],
+			["/organizer", uiText("nav.organizer")],
+			["/plugins", uiText("commandPaletteData.pages.plugins")],
+			["/workshop", uiText("commandPaletteData.pages.workshop")],
+			["/boost", uiText("commandPaletteData.pages.boost")]
+		];
+		const settingsTabs = ["general", "appearance", "interface", "wallpapers", "language", "java", "accounts", "privacy", "commands", "catalog"] as const;
+		const soundOn = settings.value.soundEnabled !== false;
+		return [
+			...instances,
+			...pages.map(([href, title]): PaletteItem => ({ id: `route:${href}`, title, group: groupPages })),
+			...settingsTabs.map((tab): PaletteItem => ({
+				id: `settings:${tab}`,
+				title: uiText(`commandPaletteData.settings.${tab}`),
+				subtitle: uiText("nav.settings"),
+				group: groupSettings,
+				keywords: `${uiText("nav.settings")} ${tab}`
+			})),
+			{ id: "action:new-instance", title: uiText("instances.newInstance"), group: groupActions, keywords: "criar create nueva nova" },
+			{ id: "action:profile", title: uiText("commandPaletteData.actions.profile"), group: groupActions },
+			{ id: "action:toggle-sound", title: uiText(soundOn ? "commandPaletteData.actions.muteSound" : "commandPaletteData.actions.enableSound"), group: groupActions, keywords: "som sound sonido audio" },
+			{ id: "action:java", title: uiText("commandPaletteData.actions.java"), group: groupActions, keywords: "java runtime jdk" },
+			{ id: "action:diagnostics", title: uiText("commandPaletteData.actions.diagnostics"), group: groupActions },
+			{ id: "action:onboarding", title: uiText("commandPaletteData.actions.onboarding"), group: groupActions, keywords: "onboarding setup configuração inicial configuracion" },
+			...(profiles.activeId ? [{ id: "action:open-instance-folder", title: uiText("commandPaletteData.actions.openInstanceFolder"), subtitle: profiles.active?.name, group: groupActions } satisfies PaletteItem] : [])
+		];
+	});
+	const paletteItems = $derived([...paletteStaticItems, ...paletteRemoteItems]);
+
+	function closePalette() {
+		paletteOpen = false;
+		paletteQueryToken += 1;
+		paletteLoading = false;
+		paletteRemoteItems = [];
+		if (paletteQueryTimer) clearTimeout(paletteQueryTimer);
+		paletteQueryTimer = null;
+	}
+
+	function togglePalette() {
+		if (!account.value || showSplash) return;
+		if (paletteOpen) closePalette();
+		else paletteOpen = true;
+	}
+
+	function handlePaletteQuery(query: string) {
+		const trimmed = query.trim();
+		const token = ++paletteQueryToken;
+		if (paletteQueryTimer) clearTimeout(paletteQueryTimer);
+		if (trimmed.length < 2) {
+			paletteLoading = false;
+			paletteRemoteItems = [];
+			return;
+		}
+		paletteLoading = true;
+		paletteQueryTimer = setTimeout(() => {
+			const version = profiles.active?.mcVersion ?? "";
+			const groupMods = uiText("commandPaletteData.groups.mods");
+			const groupServers = uiText("commandPaletteData.groups.servers");
+			void Promise.allSettled([
+				modsSearch(trimmed, version, 6, 0, "mod", "relevance"),
+				catalogServersSearch({ query: trimmed, limit: 6 })
+			]).then(([modsResult, serversResult]) => {
+				if (token !== paletteQueryToken || !paletteOpen) return;
+				const items: PaletteItem[] = [];
+				if (modsResult.status === "fulfilled") {
+					for (const mod of modsResult.value) {
+						items.push({
+							id: `mod:${mod.sourceId}:${mod.title}`,
+							title: mod.title,
+							subtitle: mod.author ? `${mod.author} · ${mod.source}` : mod.source,
+							group: groupMods,
+							keywords: [mod.slug, mod.source, ...mod.categories].join(" "),
+							icon: mod.iconUrl ?? undefined
+						});
+					}
+				}
+				if (serversResult.status === "fulfilled") {
+					for (const server of serversResult.value.items) {
+						const players = server.playersOnline !== null && server.playersMax !== null ? ` · ${server.playersOnline}/${server.playersMax}` : "";
+						items.push({
+							id: `server:${server.projectId}:${server.name}`,
+							title: server.name,
+							subtitle: `${server.address}${players}`,
+							group: groupServers,
+							keywords: [server.address, server.slug, ...server.categories].join(" "),
+							icon: server.iconUrl ?? undefined
+						});
+					}
+				}
+				paletteRemoteItems = items;
+				paletteLoading = false;
+			});
+		}, 250);
+	}
+
+	function handlePaletteSelect(item: PaletteItem) {
+		const separator = item.id.indexOf(":");
+		const kind = separator >= 0 ? item.id.slice(0, separator) : "";
+		const value = separator >= 0 ? item.id.slice(separator + 1) : "";
+		closePalette();
+		if (kind === "instance") {
+			appState.closeSettings();
+			void goto(`/instances/${encodeURIComponent(value)}`);
+		} else if (kind === "route") {
+			appState.closeSettings();
+			void goto(value);
+		} else if (kind === "settings") {
+			appState.openSettings(value);
+		} else if (kind === "mod") {
+			appState.closeSettings();
+			void goto(`/mods?type=mod&search=${encodeURIComponent(value.slice(value.indexOf(":") + 1))}`);
+		} else if (kind === "server") {
+			appState.closeSettings();
+			void goto(`/mods?type=servers&search=${encodeURIComponent(value.slice(value.indexOf(":") + 1))}`);
+		} else if (value === "new-instance") {
+			appState.closeSettings();
+			void goto("/instances?new=true");
+		} else if (value === "profile") {
+			appState.showProfileModal = true;
+		} else if (value === "toggle-sound") {
+			const next = settings.value.soundEnabled === false;
+			settings.patch({ soundEnabled: next });
+			schedulePersist();
+			if (!next) stopSoundscape();
+		} else if (value === "java") {
+			paletteJavaOpen = true;
+		} else if (value === "diagnostics") {
+			paletteDiagnosticsOpen = true;
+		} else if (value === "onboarding") {
+			appState.closeSettings();
+			window.dispatchEvent(new CustomEvent("luxmc:open-onboarding"));
+		} else if (value === "open-instance-folder" && profiles.activeId) {
+			void instancesOpenFolder(profiles.activeId).catch((error) => toast(String(error), "error"));
+		}
+	}
+
+	onMount(() => {
+		const onKeydown = (event: KeyboardEvent) => {
+			if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+				if (!account.value) return;
+				event.preventDefault();
+				togglePalette();
+			} else if (event.key === "Escape" && paletteOpen) {
+				closePalette();
+			}
+		};
+		const onToggleEvent = () => togglePalette();
+		const onDiagnosticsEvent = () => { paletteDiagnosticsOpen = true; };
+		window.addEventListener("keydown", onKeydown);
+		window.addEventListener("luxmc-toggle-palette", onToggleEvent);
+		window.addEventListener("luxmc-open-diagnostics", onDiagnosticsEvent);
+		return () => {
+			window.removeEventListener("keydown", onKeydown);
+			window.removeEventListener("luxmc-toggle-palette", onToggleEvent);
+			window.removeEventListener("luxmc-open-diagnostics", onDiagnosticsEvent);
+			if (paletteQueryTimer) clearTimeout(paletteQueryTimer);
+		};
+	});
+
 	let initialized = $state(false);
 	let showSplash = $state(true);
 	let showGithubStarModal = $state(false);
 	let showDiscordInviteModal = $state(false);
 	let showOnboarding = $state(false);
+	let onboardingForced = $state(false);
 	let onboardingImport: Promise<typeof import("$lib/components/ui/OnboardingModal.svelte")> | null = null;
 
 	function loadOnboarding() {
 		onboardingImport ??= import("$lib/components/ui/OnboardingModal.svelte");
 		return onboardingImport;
 	}
+
+	$effect(() => {
+		function openOnboarding() {
+			onboardingForced = true;
+			showOnboarding = true;
+		}
+		window.addEventListener("luxmc:open-onboarding", openOnboarding);
+		return () => window.removeEventListener("luxmc:open-onboarding", openOnboarding);
+	});
 
 	function showPostOnboardingPrompt() {
 		try {
@@ -315,6 +526,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	function finishOnboarding() {
 		showOnboarding = false;
+		onboardingForced = false;
 		try { localStorage.setItem("luxmc_onboarding_completed_v1", "1"); } catch {}
 		showPostOnboardingPrompt();
 	}
@@ -327,8 +539,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				import.meta.env.MODE === "browser-test" ||
 				(typeof navigator !== "undefined" && Boolean(navigator.webdriver));
 			if (isAutomatedTest) return;
-			if (localStorage.getItem("luxmc_onboarding_completed_v1") !== "1") showOnboarding = true;
-			else showPostOnboardingPrompt();
+			void (async () => {
+				await profiles.refresh().catch(() => {});
+				if (localStorage.getItem("luxmc_onboarding_completed_v1") !== "1" || profiles.list.length === 0) showOnboarding = true;
+				else showPostOnboardingPrompt();
+			})();
 		} catch {}
 	}
 
@@ -944,12 +1159,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let paletteDebounce: ReturnType<typeof setTimeout> | null = null;
 	$effect(() => {
 		const bannerOrIcon = profiles.active?.banner || profiles.active?.icon;
-		if (bannerOrIcon) {
-			if (paletteDebounce) clearTimeout(paletteDebounce);
-			paletteDebounce = setTimeout(() => {
-				applyAdaptivePalette(bannerOrIcon);
-			}, 300);
-		}
+		if (paletteDebounce) clearTimeout(paletteDebounce);
+		paletteDebounce = setTimeout(() => {
+			applyAdaptivePalette(bannerOrIcon ?? null);
+		}, 300);
 		return () => {
 			if (paletteDebounce) clearTimeout(paletteDebounce);
 		};
@@ -1161,7 +1374,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					{/if}
 				{/if}
 			</div>
-			<main use:scrollActivity data-scroll-root data-refined-ui={page.url.pathname !== '/skins'} class="relative z-10 min-h-0 flex-1 overflow-x-hidden overflow-y-auto {page.url.pathname === "/" ? "p-0" : "px-6 py-6"} custom-scrollbar custom-scrollbar-root">
+			<main use:scrollActivity data-scroll-root data-refined-ui={page.url.pathname !== '/skins'} class="lux-content-surface relative z-10 min-h-0 flex-1 overflow-x-hidden overflow-y-auto {page.url.pathname === "/" ? "p-0" : "px-6 py-6"} custom-scrollbar custom-scrollbar-root">
 				{#key page.url.pathname}
 					<div use:pageMotion={page.url.pathname} data-page-route={page.url.pathname} class="lux-route-stage mx-auto {page.url.pathname === "/" ? "" : "max-w-[1600px]"} min-h-full flex flex-col w-full">
 						{@render children?.()}
@@ -1172,6 +1385,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	</div>
 {/if}
 <UpdateModal />
+<WhatsNewModal />
 <LaunchSessionStatus />
 <PlanRequiredModal />
 {#if shieldInfection}
@@ -1189,14 +1403,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			</ul>
 			<p class="mt-3 text-[11px] leading-relaxed text-red-300/80">{uiText("ui.f0500719756fc632")}</p>
 			<div class="mt-6 flex flex-wrap items-center justify-center gap-3">
-				<button type="button" class="cursor-pointer rounded-sm border border-red-500/50 bg-red-500/25 px-5 py-2.5 text-sm font-bold text-red-100 transition hover:bg-red-500/35" onclick={dismissInfectionToCatalog}>{uiText("ui.88e27f9304a23fbf")}</button>
+				<button type="button" class="lux-press min-h-[42px] cursor-pointer rounded-[11px] border border-danger/50 bg-danger/25 px-5 text-sm font-bold text-fg transition-colors duration-[120ms] hover:bg-danger/35" onclick={dismissInfectionToCatalog}>{uiText("ui.88e27f9304a23fbf")}</button>
 				<button type="button" class="cursor-pointer rounded-sm border border-border px-5 py-2.5 text-sm font-semibold text-fg-muted transition hover:text-fg" onclick={() => shieldInfection = null}>{uiText("ui.5ad3dbd1242a4cea")}</button>
 			</div>
 		</div>
 	</div>
 {/if}
 <CrashDoctorModal />
-<CommandPalette />
+<CommandPalette open={paletteOpen} items={paletteItems} loading={paletteLoading} onClose={closePalette} onSelect={handlePaletteSelect} onQuery={handlePaletteQuery} />
+<JavaManagerModal open={paletteJavaOpen} onClose={() => (paletteJavaOpen = false)} />
+<EnvironmentDiagnostics open={paletteDiagnosticsOpen} onClose={() => (paletteDiagnosticsOpen = false)} />
 <MiniPlayer />
 <ClientOverlayModal />
 {#if appState.showProfileModal}
@@ -1207,7 +1423,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	{#await loadOnboarding()}
 		<div class="fixed inset-0 z-40 grid place-items-center bg-bg-overlay/70 text-sm text-fg-muted" role="status">Preparando configuração inicial…</div>
 	{:then onboarding}
-		<onboarding.default onComplete={finishOnboarding} />
+		<onboarding.default onComplete={finishOnboarding} force={onboardingForced} />
 	{:catch}
 		<div class="fixed inset-0 z-40 grid place-items-center bg-bg-overlay/80 p-6" role="alert">
 			<div class="rounded-2xl border border-fg/10 bg-bg-elevated p-6 text-sm text-fg">Não foi possível abrir a configuração inicial. <button type="button" class="ml-2 font-bold text-brand-300" onclick={finishOnboarding}>Continuar</button></div>
