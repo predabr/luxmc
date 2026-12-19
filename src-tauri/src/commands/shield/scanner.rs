@@ -2,7 +2,7 @@ use super::{ShieldScanResult, ShieldThreat};
 use crate::error::{AppError, AppResult};
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -138,6 +138,7 @@ struct Inspection {
     entries: usize,
     webhook: bool,
     suspicious_name: bool,
+    duplicate_names: bool,
     fractureiser: bool,
     skyrage: bool,
     known_malware: bool,
@@ -149,23 +150,23 @@ fn inspect_archive<R: Read + Seek>(archive: &mut zip::ZipArchive<R>, evidence: &
     let mut names = 0usize;
     let mut executable = Vec::new();
     let mut undecodable_name = false;
-    let mut seen_names = HashSet::new();
+    // zip 9 mantem uma entrada por nome: com nome duplicado, a entrada
+    // anterior fica inacessivel e nao da para garantir o scan completo.
+    evidence.duplicate_names |= archive.has_duplicate_names();
     for name in archive.file_names() {
         names += 1;
-        // zip 9: nomes sao decodificados na leitura e file_names() nao
-        // deduplica mais; nome indecodificavel ou repetido forca a
-        // varredura por indice abaixo para nao escapar do scan.
+        // zip 9: nomes sao decodificados na leitura; nome indecodificavel
+        // forca a varredura por indice abaixo para nao escapar do scan.
         let Ok(name) = name else { undecodable_name = true; continue; };
-        seen_names.insert(name.clone().into_owned());
         let normalized = name.to_ascii_lowercase();
         evidence.suspicious_name |= normalized.rsplit('/').next() == Some("l10.class") || normalized.ends_with("/updater.jar") || normalized == "updater.jar" || normalized.ends_with("/libwebgl64.jar") || normalized == "libwebgl64.jar" || normalized == "lib.jar" || normalized.contains("skyrage");
         if normalized.ends_with(".class") || normalized.ends_with(".jar") { executable.push(name.into_owned()); }
     }
     executable.sort();
-    let duplicates = undecodable_name || seen_names.len() != names;
-    let count = if duplicates { archive.len() } else { executable.len() };
+    let by_index = undecodable_name;
+    let count = if by_index { archive.len() } else { executable.len() };
     for index in 0..count {
-        let mut entry = if duplicates { archive.by_index(index) } else { archive.by_name(&executable[index]) }.map_err(|error| error.to_string())?;
+        let mut entry = if by_index { archive.by_index(index) } else { archive.by_name(&executable[index]) }.map_err(|error| error.to_string())?;
         let name = String::from_utf8_lossy(entry.name_raw()).to_ascii_lowercase();
         evidence.suspicious_name |= name.rsplit('/').next() == Some("l10.class") || name.ends_with("/updater.jar") || name == "updater.jar" || name.ends_with("/libwebgl64.jar") || name == "libwebgl64.jar" || name == "lib.jar" || name.contains("skyrage");
         let nested = name.ends_with(".jar");
@@ -286,6 +287,7 @@ fn scan_file(
     if evidence.known_malware { findings.push(("critical", "Malware conhecido", "Uma biblioteca interna corresponde a um hash malicioso documentado.")); }
     if evidence.fractureiser { findings.push(("critical", "Indicadores de Fractureiser", "O bytecode combina indicadores documentados de carregamento remoto do Fractureiser.")); }
     if evidence.skyrage { findings.push(("critical", "Indicadores de SkyRage", "O bytecode contém indicadores documentados do malware SkyRage: C&C skyrage.de, roubo de credenciais ou persistência vmd-gnu.")); }
+    if evidence.duplicate_names { findings.push(("critical", "Estrutura duplicada", "O JAR contém entradas com o mesmo nome; a verificação não consegue inspecionar todas elas, e uma entrada pode esconder outra. Baixe o mod de novo da fonte oficial.")); }
     if evidence.suspicious_name { findings.push(("warning", "Estrutura suspeita", "O JAR contém L10.class, updater.jar, lib.jar ou libWebGL64.jar, nomes usados pelo SkyRage. O nome isolado não comprova malware; confira a origem do mod.")); }
     if evidence.webhook { findings.push(("warning", "Webhook Discord embutido", "O bytecode embute uma URL completa de webhook do Discord (id e token), capaz de enviar dados para um canal externo. Mods de integração normalmente pedem essa URL na configuração, em vez de trazê-la no código.")); }
     if findings.is_empty() {
