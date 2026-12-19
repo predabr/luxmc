@@ -57,6 +57,7 @@ export function processDescriptionMedia(html: string, labels: DescriptionMediaLa
 		}
 	);
 
+	for (let pass = 0; pass < 5 && /<iframe/i.test(out); pass++) {
 	out = out.replace(/<iframe[^>]*src=["']([^"']+)["'][^>]*>[\s\S]*?<\/iframe>/gi, (_match, rawUrl: string) => {
 		let url: URL;
 		try {
@@ -70,6 +71,8 @@ export function processDescriptionMedia(html: string, labels: DescriptionMediaLa
 		const href = url.href.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
 		return `<div class="lux-video-card lux-video-external"><p>${labels.externalEmbed}</p><a href="${href}" target="_blank" rel="noopener noreferrer">${labels.openInBrowser}</a></div>`;
 	});
+	out = out.replace(/<\/?iframe[^>]*>/gi, "");
+	}
 
 	out = out.replace(
 		/<img[^>]*src=["'](?:https?:\/\/)?img\.youtube\.com\/vi\/([\w-]{11})\/[^"']*["'][^>]*>/gi,

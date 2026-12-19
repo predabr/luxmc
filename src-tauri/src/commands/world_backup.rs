@@ -634,7 +634,7 @@ fn extract_backup(source: &std::path::Path, staging: &std::path::Path) -> AppRes
             if file.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000) { return Err(AppError::InvalidInput("Link simbólico no backup".into())); }
             total = total.saturating_add(file.size());
             if total > 32 * 1024 * 1024 * 1024 { return Err(AppError::InvalidInput("Backup descompactado acima de 32 GiB".into())); }
-            if file.name() == MANIFEST_NAME { continue; }
+            if file.name().unwrap_or_default() == MANIFEST_NAME { continue; }
             let target = crate::core::mods::pack_download::destination(staging,&file.name().unwrap_or_default())?;
             if file.is_dir() { std::fs::create_dir_all(target)?; }
             else { if let Some(parent) = target.parent() { std::fs::create_dir_all(parent)?; } std::io::copy(&mut file,&mut std::fs::File::create(target)?)?; }
