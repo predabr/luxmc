@@ -30,9 +30,6 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
       "zod",
       "bits-ui",
       "@tanstack/svelte-virtual",
-      "canvas-confetti",
-      "skinview3d",
-      "three",
       "clsx",
       "tailwind-merge",
       "tailwind-variants",
@@ -53,6 +50,9 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
             "idb-keyval",
             "qrcode",
             "wavesurfer.js",
+            "canvas-confetti",
+            "skinview3d",
+            "three",
           ]
         : []),
     ],
@@ -75,6 +75,8 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
               if (/\/node_modules\/(?:@codemirror|codemirror|@lezer)\//.test(id)) return "editor-runtime";
               if (/\/node_modules\/(?:three|skinview3d)\//.test(id)) return "skin3d-runtime";
               if (/\/node_modules\/wavesurfer\.js\//.test(id)) return "audio-runtime";
+              if (/\/node_modules\/@vibrant\//.test(id)) return "vibrant-runtime";
+              if (/\/node_modules\/canvas-confetti\//.test(id)) return "confetti-runtime";
               if (/\/node_modules\/(?:marked|dompurify)\//.test(id)) return "markdown-runtime";
               if (/\/node_modules\/(?:bits-ui|tailwind-variants|clsx|tailwind-merge)\//.test(id)) return "ui-primitives";
             },

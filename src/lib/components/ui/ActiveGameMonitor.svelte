@@ -17,19 +17,48 @@
 			metrics = null;
 			return;
 		}
+		if (minimized) return;
 		let active = true;
+		let inFlight = false;
+		let timer: ReturnType<typeof setInterval> | null = null;
 		const sample = async () => {
-			if (!active || document.hidden) return;
+			if (!active || inFlight || document.hidden) return;
+			inFlight = true;
 			try {
 				const res = await activeGameMetrics();
-				if (active) metrics = res;
-			} catch {}
+				if (!active || !res) return;
+				if (
+					!metrics ||
+					metrics.memoryMb !== res.memoryMb ||
+					metrics.cpuPercent !== res.cpuPercent ||
+					metrics.uptimeSecs !== res.uptimeSecs
+				) {
+					metrics = res;
+				}
+			} catch {
+			} finally {
+				inFlight = false;
+			}
 		};
-		void sample();
-		const timer = setInterval(() => void sample(), 2500);
+		const start = () => {
+			if (timer !== null || document.hidden) return;
+			void sample();
+			timer = setInterval(() => void sample(), 2500);
+		};
+		const stop = () => {
+			if (timer !== null) clearInterval(timer);
+			timer = null;
+		};
+		const onVisibility = () => {
+			if (document.hidden) stop();
+			else start();
+		};
+		document.addEventListener("visibilitychange", onVisibility);
+		start();
 		return () => {
 			active = false;
-			clearInterval(timer);
+			stop();
+			document.removeEventListener("visibilitychange", onVisibility);
 		};
 	});
 
