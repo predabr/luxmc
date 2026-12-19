@@ -129,12 +129,26 @@ fn names_alone_are_warnings_and_documented_hashes_are_recognized() {
 fn duplicate_class_paths_cannot_hide_an_earlier_indicator() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("duplicates.jar");
-    let mut writer = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
-    for bytes in [b"inert markers java/net/URLClassLoader 85.217.144.130".as_slice(), b"benign replacement".as_slice()] {
-        writer.start_file("Example.class", zip::write::SimpleFileOptions::default()).unwrap();
+    let mut writer = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    // zip 9 recusa escrever nome duplicado; o segundo nome nasce
+    // "Example.clasx" e e renomeado nos bytes (mesmo tamanho), como
+    // um jar malicioso de verdade faria.
+    for (name, bytes) in [("Example.class", b"inert markers java/net/URLClassLoader 85.217.144.130".as_slice()), ("Example.clasx", b"benign replacement".as_slice())] {
+        writer.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
         writer.write_all(bytes).unwrap();
     }
     writer.finish().unwrap();
+    let mut bytes = std::fs::read(&path).unwrap();
+    let mut patched = Vec::with_capacity(bytes.len());
+    let mut rest = bytes.as_slice();
+    while let Some(position) = rest.windows(b"Example.clasx".len()).position(|window| window == b"Example.clasx") {
+        patched.extend_from_slice(&rest[..position]);
+        patched.extend_from_slice(b"Example.class");
+        rest = &rest[position + b"Example.clasx".len()..];
+    }
+    patched.extend_from_slice(rest);
+    bytes = patched;
+    std::fs::write(&path, bytes).unwrap();
     let result = scan_mods_directory(root.path());
     assert!(enforce_scan(&result).is_err());
 }

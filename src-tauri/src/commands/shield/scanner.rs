@@ -2,7 +2,7 @@ use super::{ShieldScanResult, ShieldThreat};
 use crate::error::{AppError, AppResult};
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -149,17 +149,20 @@ fn inspect_archive<R: Read + Seek>(archive: &mut zip::ZipArchive<R>, evidence: &
     let mut names = 0usize;
     let mut executable = Vec::new();
     let mut undecodable_name = false;
+    let mut seen_names = HashSet::new();
     for name in archive.file_names() {
         names += 1;
-        // zip 9: nomes sao decodificados na leitura; nome indecodificavel
-        // forca a varredura por indice abaixo para nao escapar do scan.
+        // zip 9: nomes sao decodificados na leitura e file_names() nao
+        // deduplica mais; nome indecodificavel ou repetido forca a
+        // varredura por indice abaixo para nao escapar do scan.
         let Ok(name) = name else { undecodable_name = true; continue; };
+        seen_names.insert(name.clone().into_owned());
         let normalized = name.to_ascii_lowercase();
         evidence.suspicious_name |= normalized.rsplit('/').next() == Some("l10.class") || normalized.ends_with("/updater.jar") || normalized == "updater.jar" || normalized.ends_with("/libwebgl64.jar") || normalized == "libwebgl64.jar" || normalized == "lib.jar" || normalized.contains("skyrage");
         if normalized.ends_with(".class") || normalized.ends_with(".jar") { executable.push(name.into_owned()); }
     }
     executable.sort();
-    let duplicates = undecodable_name || names != archive.len();
+    let duplicates = undecodable_name || seen_names.len() != names;
     let count = if duplicates { archive.len() } else { executable.len() };
     for index in 0..count {
         let mut entry = if duplicates { archive.by_index(index) } else { archive.by_name(&executable[index]) }.map_err(|error| error.to_string())?;
