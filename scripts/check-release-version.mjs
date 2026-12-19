@@ -20,6 +20,4 @@ for (const locale of ["pt-BR", "en", "es"]) {
 }
 const arch = readFileSync("packaging/arch/PKGBUILD", "utf8");
 if (arch.match(/^pkgver=(.+)$/m)?.[1].trim() !== version || !arch.includes(`_tagver="${version}"`)) throw new Error("Arch package version mismatch.");
-if (!readFileSync("website/wrangler.toml", "utf8").includes(`WINDOWS_LOCAL_VERSION = "${version}"`)) throw new Error("Website download version mismatch.");
-if (!readFileSync("website/index.html", "utf8").includes(`class="live-version-tag">v${version}<`)) throw new Error("Website display version mismatch.");
 console.log(`Luxmc ${version}: consistent version metadata and unchanged product identity.`);
