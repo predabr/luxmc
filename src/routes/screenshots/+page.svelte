@@ -24,7 +24,7 @@
 	import { profiles } from "$lib/stores/profiles.svelte";
 	import { instancesScreenshots, screenshotDelete, screenshotsOpenFolder, profilesUpdate } from "$lib/api";
 	import { toast } from "$lib/stores/toasts.svelte";
-	import Panzoom, { type PanzoomObject } from "@panzoom/panzoom";
+	import type { PanzoomObject } from "@panzoom/panzoom";
 
 	type ScreenshotItem = {
 		name: string;
@@ -98,13 +98,9 @@
 
 	$effect(() => {
 		if (selectedImage && imgElement) {
-			panzoomInstance = Panzoom(imgElement, {
-				maxScale: 5,
-				minScale: 0.5,
-				contain: "outside"
-			});
-
-			const parent = imgElement.parentElement;
+			const img = imgElement;
+			const parent = img.parentElement;
+			let cancelled = false;
 			const onWheel = (e: WheelEvent) => {
 				if (panzoomInstance) {
 					e.preventDefault();
@@ -113,8 +109,18 @@
 				}
 			};
 			parent?.addEventListener("wheel", onWheel, { passive: false });
-
+			void import("@panzoom/panzoom")
+				.then(({ default: Panzoom }) => {
+					if (cancelled) return;
+					panzoomInstance = Panzoom(img, {
+						maxScale: 5,
+						minScale: 0.5,
+						contain: "outside"
+					});
+				})
+				.catch(() => {});
 			return () => {
+				cancelled = true;
 				parent?.removeEventListener("wheel", onWheel);
 				panzoomInstance?.destroy();
 				panzoomInstance = null;
@@ -238,7 +244,7 @@
 			const img = await new Promise<HTMLImageElement>((resolve, reject) => {
 				const el = new Image();
 				el.onload = () => resolve(el);
-				el.onerror = () => reject(new Error("Falha ao decodificar imagem"));
+				el.onerror = () => reject(new Error(t("screenshots.decodeFailed")));
 				el.src = url;
 			});
 			const canvas = document.createElement("canvas");
@@ -265,7 +271,7 @@
 		} catch (e) {
 			try {
 				await navigator.clipboard.writeText(screenshot.path);
-				toast("Caminho da captura copiado para a área de transferência.", "info");
+				toast(t("screenshots.pathCopied"), "info");
 			} catch {
 				toast(t("screenshots.copyFailed", { error: String(e) }), "error");
 			}
@@ -317,12 +323,11 @@
 	}
 </script>
 
-<div class="flex h-full flex-col gap-5">
-	<!-- Clean Modrinth-inspired Toolbar Header -->
-	<div class="product-header flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-fg/[0.08] bg-bg-elevated p-4">
+<div class="lux-page-enter flex h-full flex-col gap-5 text-left">
+	<div data-solid-surface class="product-header flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface-card p-5 shadow-soft">
 		<div class="flex items-center gap-3 min-w-0">
-			<div class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-brand-500/25 bg-brand-500/15 text-brand-400">
-				<Camera class="h-5 w-5" />
+			<div class="grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-brand-500/30 bg-brand-500/15 text-brand-400">
+				<Camera class="h-6 w-6" />
 			</div>
 			<div class="min-w-0">
 				<div class="flex items-center gap-2">
@@ -342,7 +347,7 @@
 				<select
 					bind:value={selectedInstanceId}
 					aria-label={t("screenshots.filterByInstance")}
-					class="h-9 max-w-[220px] cursor-pointer rounded-xl border border-fg/[0.1] bg-bg-subtle px-3 text-xs font-semibold text-fg outline-none transition-colors focus:border-brand-400/60"
+					data-solid-surface class="h-[42px] max-w-[240px] cursor-pointer rounded-[11px] border border-border bg-surface-input px-3.5 text-left text-sm font-semibold text-fg outline-none transition-colors hover:border-border-strong focus:border-brand-400 focus-visible:ring-2 focus-visible:ring-brand-400/70"
 				>
 					{#each profiles.list as p (p.id)}
 						<option value={p.id} class="bg-bg-elevated text-fg">{p.name} ({p.mcVersion})</option>
@@ -351,39 +356,39 @@
 			{/if}
 
 			<div class="relative">
-				<Search class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
+				<Search class="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-fg-subtle" />
 				<input
 					type="search"
 					bind:value={searchQuery}
 					placeholder={t("screenshots.searchPlaceholder")}
 					aria-label={t("screenshots.searchLabel")}
-					class="h-9 w-48 rounded-xl border border-fg/[0.1] bg-bg-subtle pl-8 pr-7 text-xs text-fg outline-none placeholder:text-fg-subtle transition-colors focus:border-brand-400/60"
+					data-solid-surface class="h-[42px] w-56 rounded-[11px] border border-border bg-surface-input pl-11 pr-11 text-left text-sm text-fg outline-none placeholder:text-fg-subtle transition-colors hover:border-border-strong focus:border-brand-400 focus-visible:ring-2 focus-visible:ring-brand-400/70"
 				/>
 				{#if searchQuery}
 					<button
 						type="button"
 						aria-label={t("screenshots.clearSearch")}
 						onclick={() => (searchQuery = "")}
-						class="absolute right-2 top-1/2 -translate-y-1/2 grid h-5 w-5 cursor-pointer place-items-center rounded-md text-fg-subtle transition-colors hover:bg-fg/[0.08] hover:text-fg"
+						class="lux-press absolute right-1 top-1/2 grid h-9 w-9 -translate-y-1/2 cursor-pointer place-items-center rounded-[10px] text-fg-subtle transition-colors hover:bg-surface-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 					>
-						<X class="h-3 w-3" />
+						<X class="h-5 w-5" />
 					</button>
 				{/if}
 			</div>
 
-			<Button variant="secondary" onclick={loadScreenshots} disabled={loading || !activeProfile}>
-				<RefreshCw class="h-4 w-4 {loading ? 'animate-spin' : ''}" />
+			<Button variant="secondary" size="md" onclick={loadScreenshots} disabled={loading || !activeProfile}>
+				<RefreshCw class="h-5 w-5 shrink-0 {loading ? 'animate-spin' : ''}" />
 				<span class="hidden sm:inline">{t("screenshots.refreshBtn")}</span>
 			</Button>
-			<Button variant="solid" onclick={handleOpenFolder} disabled={!activeProfile}>
-				<FolderOpen class="h-4 w-4" />
+			<Button variant="solid" size="lg" onclick={handleOpenFolder} disabled={!activeProfile}>
+				<FolderOpen class="h-5 w-5 shrink-0" />
 				<span class="hidden sm:inline">{t("screenshots.openFolderBtn")}</span>
 			</Button>
 		</div>
 	</div>
 
 	{#if !activeProfile}
-		<div class="flex flex-col items-center justify-center rounded-2xl border border-fg/[0.08] bg-bg-elevated px-6 py-20 text-center">
+		<div role="status" data-solid-surface class="flex flex-col items-start justify-center rounded-2xl border border-dashed border-border bg-surface-card px-6 py-14 text-left shadow-soft">
 			<div class="mb-4 grid h-14 w-14 place-items-center rounded-2xl border border-brand-500/20 bg-brand-500/10 text-brand-400">
 				<Camera class="h-7 w-7" />
 			</div>
@@ -391,13 +396,13 @@
 			<p class="max-w-md text-xs leading-relaxed text-fg-muted">{t("screenshots.selectInstanceHint")}</p>
 		</div>
 	{:else if loading && screenshots.length === 0}
-		<div class="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
+		<div class="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4" role="status" aria-label={t("common.loading")}>
 			{#each Array(8) as _, idx (idx)}
-				<div class="aspect-video w-full animate-pulse rounded-xl border border-fg/[0.08] bg-bg-elevated"></div>
+				<div class="lux-skeleton-surface aspect-video w-full rounded-2xl border border-border"></div>
 			{/each}
 		</div>
 	{:else if filteredScreenshots.length === 0}
-		<div class="flex flex-col items-center justify-center rounded-2xl border border-fg/[0.08] bg-bg-elevated px-6 py-20 text-center">
+		<div role="status" data-solid-surface class="flex flex-col items-start justify-center rounded-2xl border border-dashed border-border bg-surface-card px-6 py-14 text-left shadow-soft">
 			<div class="mb-4 grid h-14 w-14 place-items-center rounded-2xl border border-fg/[0.08] bg-bg-subtle text-fg-subtle">
 				<Camera class="h-7 w-7" />
 			</div>
@@ -406,25 +411,25 @@
 				<p class="mb-4 max-w-md text-xs leading-relaxed text-fg-muted">
 					{t("screenshots.noSearchResultsHint", { count: screenshots.length, instance: activeProfile.name })}
 				</p>
-				<Button variant="secondary" onclick={() => (searchQuery = "")}>{t("screenshots.clearSearch")}</Button>
+				<Button variant="secondary" size="md" onclick={() => (searchQuery = "")}>{t("screenshots.clearSearch")}</Button>
 			{:else}
 				<h3 class="mb-1.5 text-base font-bold text-fg">{t("screenshots.noScreenshotsFound")}</h3>
 				<p class="mb-4 max-w-md text-xs leading-relaxed text-fg-muted">{t("screenshots.takeSomeHint")}</p>
-				<Button variant="secondary" onclick={handleOpenFolder}>
-					<FolderOpen class="h-4 w-4" />
+				<Button variant="secondary" size="md" onclick={handleOpenFolder}>
+					<FolderOpen class="h-5 w-5 shrink-0" />
 					<span>{t("screenshots.openFolderBtn")}</span>
 				</Button>
 			{/if}
 		</div>
 	{:else}
-		<div class="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
+		<div class="lux-list-stagger grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
 			{#each filteredScreenshots as s (s.path)}
 				{@const isSettingIcon = settingIconPath === s.path}
 				<div
 					role="button"
 					tabindex="0"
 					style="content-visibility: auto; contain-intrinsic-size: 240px 150px;"
-					class="group relative aspect-video overflow-hidden rounded-xl border border-fg/[0.08] bg-bg-elevated cursor-zoom-in transition-[border-color,transform] duration-200 hover:border-brand-400/50"
+					data-solid-surface class="lux-card-interactive group flex cursor-zoom-in flex-col gap-3 rounded-2xl border border-border bg-surface-card p-3 text-left shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 					onclick={() => {
 						selectedImage = s;
 						zoomScale = 1;
@@ -437,70 +442,72 @@
 						}
 					}}
 				>
-					<img
-						decoding="async"
-						src={s.thumbPath ? convertFileSrc(s.thumbPath) : s.dataUrl || convertFileSrc(s.path)}
-						alt={s.name}
-						class="h-full w-full object-cover transition-transform duration-200 ease-out group-hover:scale-[1.04]"
-						loading="lazy"
-					/>
-					<div class="pointer-events-none absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-bg/90 via-bg/25 to-transparent p-3 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
-						<p class="truncate text-xs font-semibold text-fg">{s.name}</p>
-						<p class="text-[10.5px] font-medium text-brand-400">{new Date(s.modified).toLocaleString()}</p>
-					</div>
-					<div class="absolute right-2 top-2 flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+					<span data-solid-surface class="block aspect-video w-full overflow-hidden rounded-xl border border-border bg-surface-raised">
+						<img
+							decoding="async"
+							src={s.thumbPath ? convertFileSrc(s.thumbPath) : s.dataUrl || convertFileSrc(s.path)}
+							alt={s.name}
+							class="h-full w-full object-cover"
+							loading="lazy"
+						/>
+					</span>
+					<span class="block min-w-0 px-1 text-left">
+						<span class="block truncate text-sm font-semibold text-fg" title={s.name}>{s.name}</span>
+						<span class="mt-0.5 block text-xs font-medium text-fg-muted">{new Date(s.modified).toLocaleString()}</span>
+					</span>
+					<div class="flex flex-wrap items-center justify-start gap-2 px-1 pb-1">
 						<button
 							type="button"
 							title={t("screenshots.useAsIconOf", { name: activeProfile.name })}
 							aria-label={t("screenshots.useFileAsIcon", { file: s.name })}
 							disabled={Boolean(settingIconPath)}
-							class={launcherButton({ variant: "primary", size: "iconSm", class: "disabled:opacity-60" })}
+							class={launcherButton({ variant: "primary", size: "icon" })}
 							onclick={(e) => {
 								e.stopPropagation();
 								void useAsInstanceIcon(s);
 							}}
 						>
 							{#if isSettingIcon}
-								<Loader2 class="h-3.5 w-3.5 animate-spin" />
+								<Loader2 class="h-5 w-5 shrink-0 animate-spin" />
 							{:else}
-								<ImagePlus class="h-3.5 w-3.5" />
+								<ImagePlus class="h-5 w-5 shrink-0" />
 							{/if}
 						</button>
 						<button
 							type="button"
 							title={t("screenshots.copyToClipboard")}
 							aria-label={t("screenshots.copyFile", { file: s.name })}
-							class={launcherButton({ variant: "secondary", size: "iconSm" })}
+							class={launcherButton({ variant: "secondary", size: "icon" })}
 							onclick={(e) => {
 								e.stopPropagation();
 								void copyImage(s);
 							}}
 						>
-							<Copy class="h-3.5 w-3.5" />
+							<Copy class="h-5 w-5 shrink-0" />
 						</button>
 						<button
 							type="button"
 							title={t("screenshots.saveExport")}
 							aria-label={t("screenshots.exportFile", { file: s.name })}
-							class={launcherButton({ variant: "secondary", size: "iconSm" })}
+							class={launcherButton({ variant: "secondary", size: "icon" })}
 							onclick={(e) => {
 								e.stopPropagation();
 								exportImage(s);
 							}}
 						>
-							<Share2 class="h-3.5 w-3.5" />
+							<Share2 class="h-5 w-5 shrink-0" />
 						</button>
 						<button
 							type="button"
 							title={t("screenshots.deleteBtn")}
 							aria-label={t("screenshots.deleteFile", { file: s.name })}
-							class={launcherButton({ variant: "danger", size: "iconSm" })}
+							class={launcherButton({ variant: "danger", size: "icon" })}
 							onclick={(e) => {
 								e.stopPropagation();
 								confirmDelete(s);
 							}}
 						>
-							<Trash2 class="h-3.5 w-3.5" />
+							<Trash2 class="h-5 w-5 shrink-0" />
 						</button>
 					</div>
 				</div>
@@ -514,28 +521,28 @@
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
-		class="fixed inset-0 z-[100] flex select-none flex-col items-center justify-center bg-bg/95 p-4"
+		role="dialog" aria-modal="true" tabindex="-1" aria-label={selectedImage.name} class="lux-backdrop-enter fixed inset-0 z-[100] flex select-none flex-col gap-4 bg-surface-content p-4 text-left sm:p-6"
 		onclick={() => (selectedImage = null)}
 		transition:fade={{ easing: quintOut, duration: 180 }}
 	>
-		<div class="absolute left-6 right-6 top-5 z-10 flex items-center justify-between gap-4" onclick={(e) => e.stopPropagation()}>
+		<div data-solid-surface class="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface-card px-5 py-4 shadow-soft" onclick={(e) => e.stopPropagation()}>
 			<div class="min-w-0">
-				<span class="block max-w-md truncate text-xs font-bold text-fg">{selectedImage.name}</span>
-				<span class="block text-[10.5px] text-fg-muted">{new Date(selectedImage.modified).toLocaleString()}</span>
+				<span class="block max-w-md truncate text-left text-sm font-semibold text-fg" title={selectedImage.name}>{selectedImage.name}</span>
+				<span class="mt-0.5 block text-left text-xs text-fg-muted">{new Date(selectedImage.modified).toLocaleString()}</span>
 			</div>
 			<div class="flex items-center gap-2 shrink-0">
-				<div class="flex items-center gap-1 rounded-xl border border-fg/[0.1] bg-bg-elevated px-1.5 py-1">
+				<div data-solid-surface class="flex items-center gap-1 rounded-xl border border-border bg-surface-raised p-1">
 					<button
 						type="button"
-						class={launcherButton({ variant: "ghost", size: "iconSm" })}
+						class={launcherButton({ variant: "ghost", size: "icon" })}
 						onclick={zoomOut}
 						title={uiText("ui.f433fd692956a9ac")}
 					>
-						<ZoomOut class="h-3.5 w-3.5" />
+						<ZoomOut class="h-5 w-5 shrink-0" />
 					</button>
 					<button
 						type="button"
-						class={launcherButton({ variant: "ghost", size: "sm", class: "font-mono text-[11px] h-7 px-2" })}
+						class={launcherButton({ variant: "ghost", size: "md", class: "font-mono tabular-nums" })}
 						onclick={resetZoom}
 						title={uiText("ui.b3c135b66a00b0ef")}
 					>
@@ -543,11 +550,11 @@
 					</button>
 					<button
 						type="button"
-						class={launcherButton({ variant: "ghost", size: "iconSm" })}
+						class={launcherButton({ variant: "ghost", size: "icon" })}
 						onclick={zoomIn}
 						title={uiText("ui.dbdc887294502696")}
 					>
-						<ZoomIn class="h-3.5 w-3.5" />
+						<ZoomIn class="h-5 w-5 shrink-0" />
 					</button>
 				</div>
 				<button
@@ -556,12 +563,12 @@
 					class={launcherButton({ variant: "secondary", size: "icon" })}
 					onclick={() => (selectedImage = null)}
 				>
-					<X class="h-4 w-4" />
+					<X class="h-5 w-5 shrink-0" />
 				</button>
 			</div>
 		</div>
 
-		<div class="flex w-full flex-1 cursor-default items-center justify-center overflow-hidden p-6" onclick={(e) => e.stopPropagation()}>
+		<div data-solid-surface class="lux-modal-enter flex w-full min-h-0 flex-1 cursor-default items-center justify-center overflow-hidden rounded-2xl border border-border bg-surface-card p-4 shadow-soft" onclick={(e) => e.stopPropagation()}>
 			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 			<img
 				loading="lazy"
@@ -569,59 +576,59 @@
 				bind:this={imgElement}
 				src={selectedImage.dataUrl || convertFileSrc(selectedImage.path)}
 				alt={selectedImage.name}
-				class="max-h-[75vh] max-w-full cursor-grab select-none rounded-xl border border-fg/[0.1] object-contain active:cursor-grabbing"
+				class="max-h-full max-w-full cursor-grab select-none rounded-xl border border-border object-contain active:cursor-grabbing"
 				onclick={(e) => e.stopPropagation()}
 			/>
 		</div>
 
 		<div
-			class="absolute bottom-5 z-10 flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-fg/[0.1] bg-bg-elevated px-3 py-2"
+			data-solid-surface class="flex flex-wrap items-center justify-start gap-2 rounded-2xl border border-border bg-surface-card px-4 py-3 shadow-soft"
 			onclick={(e) => e.stopPropagation()}
 		>
 			<button
 				type="button"
 				disabled={Boolean(settingIconPath) || !activeProfile}
-				class={launcherButton({ variant: "primary", size: "sm", class: "flex items-center gap-1.5 disabled:opacity-60" })}
+				class={launcherButton({ variant: "primary", size: "lg" })}
 				onclick={() => void useAsInstanceIcon(selectedImage!)}
 			>
 				{#if isSettingLightboxIcon}
-					<Loader2 class="h-3.5 w-3.5 animate-spin" />
+					<Loader2 class="h-5 w-5 shrink-0 animate-spin" />
 					<span>{t("screenshots.applying")}</span>
 				{:else}
-					<ImagePlus class="h-3.5 w-3.5" />
+					<ImagePlus class="h-5 w-5 shrink-0" />
 					<span>{t("screenshots.useAsIcon")}</span>
 				{/if}
 			</button>
 			<button
 				type="button"
-				class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-1.5" })}
+				class={launcherButton({ variant: "secondary", size: "md" })}
 				onclick={() => void copyImage(selectedImage!)}
 			>
-				<Copy class="h-3.5 w-3.5" />
+				<Copy class="h-5 w-5 shrink-0" />
 				<span>{uiText("ui.fcfa0a511cf841dd")}</span>
 			</button>
 			<button
 				type="button"
-				class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-1.5" })}
+				class={launcherButton({ variant: "secondary", size: "md" })}
 				onclick={() => exportImage(selectedImage!)}
 			>
-				<Share2 class="h-3.5 w-3.5" />
+				<Share2 class="h-5 w-5 shrink-0" />
 				<span>{t("screenshots.exportPng")}</span>
 			</button>
 			<button
 				type="button"
-				class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-1.5" })}
+				class={launcherButton({ variant: "secondary", size: "md" })}
 				onclick={() => copyToClipboard(selectedImage!.path)}
 			>
-				<Copy class="h-3.5 w-3.5" />
+				<Copy class="h-5 w-5 shrink-0" />
 				<span>{uiText("ui.1c031de96f1a554d")}</span>
 			</button>
 			<button
 				type="button"
-				class={launcherButton({ variant: "danger", size: "sm", class: "flex items-center gap-1.5" })}
+				class={launcherButton({ variant: "danger", size: "md" })}
 				onclick={() => confirmDelete(selectedImage!)}
 			>
-				<Trash2 class="h-3.5 w-3.5" />
+				<Trash2 class="h-5 w-5 shrink-0" />
 				<span>{t("screenshots.deleteBtn")}</span>
 			</button>
 		</div>
@@ -635,9 +642,9 @@
 		</p>
 		<p class="mt-2 text-sm text-fg-subtle">{t("screenshots.deleteIrreversible")}</p>
 	</div>
-	<div class="mt-6 flex justify-end gap-3">
-		<Button variant="ghost" onclick={() => (showDeleteConfirm = false)}>{t("app.cancel")}</Button>
-		<Button variant="danger" onclick={deleteImage} loading={deleting}>
+	<div class="mt-6 flex flex-wrap justify-start gap-3">
+		<Button variant="ghost" size="md" onclick={() => (showDeleteConfirm = false)}>{t("app.cancel")}</Button>
+		<Button variant="danger" size="lg" onclick={deleteImage} loading={deleting}>
 			{t("screenshots.deleteBtn")}
 		</Button>
 	</div>

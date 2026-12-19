@@ -5,6 +5,7 @@
 	import { gameLogs, type LogEntry } from "$lib/stores/app.svelte";
 	import { listenGameExit, shareLogMclogs, type GameExitEvent } from "$lib/api";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
+	import { button as launcherButton } from "$lib/components/ui/button";
 	import { toast } from "$lib/stores/toasts.svelte";
 	import VirtualList from "$lib/components/ui/VirtualList.svelte";
 
@@ -182,11 +183,11 @@
 	}
 </script>
 
-<div class="mx-auto flex h-full w-full max-w-6xl flex-col gap-4">
+<div class="lux-page-enter mx-auto flex h-full w-full max-w-6xl flex-col gap-4 text-left">
 	<div class="flex flex-wrap items-center justify-between gap-3">
 		<div class="flex items-center gap-3">
-			<span class="grid h-10 w-10 place-items-center rounded-[12px] border border-brand-400/28 bg-brand-500/14 text-brand-300">
-				<Terminal class="h-4.5 w-4.5" />
+			<span class="grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-brand-500/30 bg-brand-500/15 text-brand-400">
+				<Terminal class="h-6 w-6" />
 			</span>
 			<div>
 				<h1 class="text-[20px] font-bold tracking-[-0.02em] text-fg">{t("logs.title")}</h1>
@@ -200,23 +201,22 @@
 					{t("logs.lastExit", { code: exitInfo.code })}
 				</span>
 			{/if}
-			<span class="rounded-[8px] border border-fg/[0.1] bg-bg-elevated/90 px-2.5 py-1 font-mono text-[11px] font-semibold text-fg-muted tabular-nums">
+			<span data-solid-surface class="rounded-lg border border-border bg-surface-raised px-3 py-1.5 font-mono text-xs font-semibold text-fg-muted tabular-nums">
 				{t("logs.linesCount", { count: filteredEntries.length })}
 			</span>
 		</div>
 	</div>
 
-	<section class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[18px] border border-fg/[0.1] bg-[rgb(var(--bg-elevated)/0.94)] shadow-[0_18px_42px_-18px_rgb(0_0_0/0.55)]">
-		<!-- Toolbar -->
-		<div class="space-y-3 border-b border-fg/[0.08] bg-[rgb(var(--bg-frame)/0.5)] px-4 py-3.5 sm:px-5">
+	<section data-solid-surface class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-surface-card shadow-soft">
+		<div data-solid-surface class="space-y-3 border-b border-border bg-surface-raised px-4 py-4 sm:px-5">
 			<div class="flex flex-wrap items-center gap-2">
 				<div class="relative min-w-[200px] flex-1">
-					<Search class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
+					<Search class="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-fg-subtle" />
 					<input
 						type="search"
 						bind:value={searchQuery}
 						placeholder={t("logs.filterPlaceholder")}
-						class="h-9 w-full rounded-[10px] border border-fg/[0.1] bg-bg/75 pl-9 pr-3 text-xs text-fg placeholder:text-fg-subtle outline-none transition-colors focus:border-brand-400/60"
+						data-solid-surface class="h-[42px] w-full rounded-[11px] border border-border bg-surface-input pl-11 pr-3.5 text-left text-sm text-fg placeholder:text-fg-subtle outline-none transition-colors hover:border-border-strong focus:border-brand-400 focus-visible:ring-2 focus-visible:ring-brand-400/70"
 					/>
 				</div>
 
@@ -224,57 +224,56 @@
 					<button
 						type="button"
 						onclick={copyAll}
-						class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border border-fg/[0.1] bg-fg/[0.04] px-3 text-xs font-semibold text-fg transition-colors hover:border-fg/[0.2] hover:bg-fg/[0.08]"
+						class={launcherButton({ variant: "secondary", size: "md" })}
 					>
-						<Copy class="h-3.5 w-3.5 text-fg-muted" />
+						<Copy class="h-5 w-5 shrink-0" />
 						<span>{t("logs.copyAll")}</span>
 					</button>
 					<button
 						type="button"
 						onclick={exportLogs}
-						class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border border-fg/[0.1] bg-fg/[0.04] px-3 text-xs font-semibold text-fg transition-colors hover:border-fg/[0.2] hover:bg-fg/[0.08]"
+						class={launcherButton({ variant: "secondary", size: "md" })}
 					>
-						<Download class="h-3.5 w-3.5 text-fg-muted" />
+						<Download class="h-5 w-5 shrink-0" />
 						<span>{t("logs.export")}</span>
 					</button>
 					<button
 						type="button"
 						data-solid-cta
-						disabled={isSharing}
+						aria-busy={isSharing} disabled={isSharing}
 						onclick={handleShareMclogs}
-						class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] bg-brand-500 px-3.5 text-xs font-bold text-brand-foreground transition-[background-color,transform] duration-140 hover:bg-brand-400 active:scale-[0.98] disabled:opacity-60"
+						class={launcherButton({ variant: "primary", size: "lg" })}
 					>
 						{#if isSharing}
-							<Loader2 class="h-3.5 w-3.5 animate-spin" />
+							<Loader2 class="h-5 w-5 shrink-0 animate-spin" />
 						{:else}
-							<Share2 class="h-3.5 w-3.5" />
+							<Share2 class="h-5 w-5 shrink-0" />
 						{/if}
 						<span>{uiText("ui.0b9e28ba7cefdf8d")}</span>
 					</button>
 					<button
 						type="button"
 						onclick={clearLogs}
-						class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border border-fg/[0.1] bg-fg/[0.04] px-3 text-xs font-semibold text-fg-muted transition-colors hover:border-danger/35 hover:bg-danger/12 hover:text-danger"
+						class={launcherButton({ variant: "danger", size: "md" })}
 					>
-						<Trash2 class="h-3.5 w-3.5" />
+						<Trash2 class="h-5 w-5 shrink-0" />
 						<span>{t("logs.clear")}</span>
 					</button>
 				</div>
 			</div>
 
-			<!-- Quick Level Filter Chips -->
 			<div class="flex flex-wrap items-center gap-1.5">
 				<button
 					type="button"
 					onclick={() => (levelFilter = "all")}
-					class="h-7 cursor-pointer rounded-[7px] border px-2.5 text-[11px] font-semibold transition-colors {levelFilter === 'all' ? 'border-brand-400/40 bg-brand-500/15 text-fg' : 'border-transparent bg-fg/[0.04] text-fg-muted hover:text-fg'}"
+					aria-pressed={levelFilter === "all"} class="lux-chip"
 				>
 					{t("logs.linesCountPlain", { count: gameLogs.entries.length })}
 				</button>
 				<button
 					type="button"
 					onclick={() => (levelFilter = "error")}
-					class="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[7px] border px-2.5 text-[11px] font-semibold transition-colors {levelFilter === 'error' ? 'border-danger/45 bg-danger/15 text-danger' : 'border-transparent bg-fg/[0.04] text-fg-muted hover:text-fg'}"
+					aria-pressed={levelFilter === "error"} class="lux-chip"
 				>
 					<span>ERROR</span>
 					<span class="font-mono text-[10px] opacity-80 tabular-nums">{errorCount}</span>
@@ -282,7 +281,7 @@
 				<button
 					type="button"
 					onclick={() => (levelFilter = "warn")}
-					class="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[7px] border px-2.5 text-[11px] font-semibold transition-colors {levelFilter === 'warn' ? 'border-warning/45 bg-warning/15 text-warning' : 'border-transparent bg-fg/[0.04] text-fg-muted hover:text-fg'}"
+					aria-pressed={levelFilter === "warn"} class="lux-chip"
 				>
 					<span>WARN</span>
 					<span class="font-mono text-[10px] opacity-80 tabular-nums">{warnCount}</span>
@@ -290,19 +289,18 @@
 				<button
 					type="button"
 					onclick={() => (levelFilter = "system")}
-					class="h-7 cursor-pointer rounded-[7px] border px-2.5 text-[11px] font-semibold transition-colors {levelFilter === 'system' ? 'border-brand-400/40 bg-brand-500/15 text-brand-300' : 'border-transparent bg-fg/[0.04] text-fg-muted hover:text-fg'}"
+					aria-pressed={levelFilter === "system"} class="lux-chip"
 				>
 					SYSTEM
 				</button>
 			</div>
 		</div>
 
-		<!-- Terminal Viewport -->
 		<div class="min-h-0 flex-1 p-3.5 sm:p-4">
 			{#if filteredEntries.length === 0}
-				<div class="flex h-full min-h-[260px] flex-col items-center justify-center rounded-[12px] border border-fg/[0.07] bg-[#080a0f] p-8 text-center">
-					<Terminal class="mb-2.5 h-6 w-6 text-fg-subtle/50" />
-					<p class="text-xs font-medium text-fg-muted">{t("logs.noLogs")}</p>
+				<div role="status" data-solid-surface class="flex h-full min-h-[260px] flex-col items-start justify-center rounded-xl border border-dashed border-border bg-machine-deep p-8 text-left">
+					<Terminal class="mb-3 h-7 w-7 text-fg-subtle" />
+					<p class="text-sm font-medium text-fg-muted">{t("logs.noLogs")}</p>
 				</div>
 			{:else}
 				<div class="relative h-full min-h-0">
@@ -311,10 +309,10 @@
 						items={filteredEntries}
 						itemHeight={25}
 						height="100%"
-						class="custom-scrollbar h-full select-text rounded-[12px] border border-fg/[0.08] bg-[#080a0f] p-3 font-mono text-[11.5px] leading-relaxed"
+						class="custom-scrollbar h-full select-text rounded-xl border border-border bg-machine-deep p-3 text-left font-mono text-xs leading-relaxed"
 					>
 						{#snippet children(entry)}
-							<div class="flex items-baseline gap-2.5 rounded-[5px] px-1.5 py-0.5 hover:bg-white/[0.04] {getLineClass(entry)}">
+							<div class="flex items-baseline gap-2.5 rounded-[5px] px-1.5 py-0.5 hover:bg-fg/[0.06] {getLineClass(entry)}">
 								<span class="w-[62px] shrink-0 text-right text-[10px] text-fg-subtle/70 tabular-nums">
 									{formatClock(entry.timestamp)}
 								</span>
@@ -329,8 +327,7 @@
 			{/if}
 		</div>
 
-		<!-- Status Footer -->
-		<footer class="flex flex-wrap items-center justify-between gap-2 border-t border-fg/[0.07] bg-[rgb(var(--bg-frame)/0.45)] px-4 py-2.5 text-[11px] text-fg-muted sm:px-5">
+		<footer data-solid-surface class="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface-raised px-4 py-3 text-xs text-fg-muted sm:px-5">
 			<div class="flex items-center gap-3">
 				<span class="font-mono tabular-nums">{t("logs.linesCountPlain", { count: filteredEntries.length })}</span>
 				{#if searchQuery.trim() || levelFilter !== "all"}
@@ -346,13 +343,13 @@
 				{/if}
 				<button
 					type="button"
-					class="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[8px] border px-2.5 text-[11px] font-semibold transition-colors {autoScroll ? 'border-brand-400/35 bg-brand-500/15 text-brand-300' : 'border-fg/[0.09] bg-fg/[0.04] text-fg-muted hover:text-fg'}"
+					aria-pressed={autoScroll} class="lux-chip"
 					onclick={() => {
 						autoScroll = !autoScroll;
 						if (autoScroll) scrollToBottom();
 					}}
 				>
-					<ArrowDown class="h-3 w-3" />
+					<ArrowDown class="h-4 w-4 shrink-0" />
 					<span>{t("logs.autoScroll", { status: autoScroll ? t("logs.on") : t("logs.off") })}</span>
 				</button>
 			</div>

@@ -276,8 +276,8 @@
 	<title>{uiText("downloadsDesign.title")}</title>
 </svelte:head>
 
-<div class="downloads-page">
-	<header class="page-head">
+<div class="downloads-page lux-page-enter text-left">
+	<header data-solid-surface class="page-head">
 		<div class="head-left">
 			<div class="head-icon">
 				<Download class="h-6 w-6" />
@@ -288,20 +288,20 @@
 			</div>
 		</div>
 		<button type="button" class="ghost-btn" onclick={openDownloadsFolder} disabled={!rootPath}>
-			<FolderOpen class="h-4 w-4" />
+			<FolderOpen class="h-5 w-5 shrink-0" />
 			{uiText("downloadsDesign.openFolder")}
 		</button>
 	</header>
 
 	<div class="stats-row">
-		<div class="stat">
+		<div data-solid-surface class="stat">
 			<span class="stat-icon"><Download class="h-5 w-5" /></span>
 			<div>
 				<p class="stat-label">{uiText("downloadsDesign.totalDownloaded")}</p>
 				<p class="stat-value">{formatBytes(totalDownloaded)}</p>
 			</div>
 		</div>
-		<div class="stat">
+		<div data-solid-surface class="stat">
 			<span class="stat-icon"><CheckCircle2 class="h-5 w-5" /></span>
 			<div>
 				<p class="stat-label">{uiText("downloadsDesign.completed")}</p>
@@ -313,13 +313,12 @@
 	<div class="content-grid">
 		<div class="main-col">
 			{#if active}
-				<section class="hero">
+				<section data-solid-surface class="hero">
 					<div class="hero-cover">
 						{#if activeIconUrl}
 							<img src={activeIconUrl} alt="" class="hero-cover-img" />
 						{:else}
 							<Package class="h-9 w-9" />
-							<div class="cover-shine"></div>
 						{/if}
 					</div>
 
@@ -357,11 +356,11 @@
 								<div class="hero-actions">
 									{#if waitingQueue.length > 0}
 										<button type="button" class="mini-action" onclick={() => modpackInstallation.pause()} disabled={modpackTask.cancelling}>
-											<Pause class="h-3.5 w-3.5" /> Pausar
+											<Pause class="h-5 w-5 shrink-0" /> {uiText("downloadsDesign.pause")}
 										</button>
 									{/if}
 									<button type="button" class="mini-action danger" onclick={() => modpackInstallation.cancel()} disabled={modpackTask.cancelling}>
-										<X class="h-3.5 w-3.5" /> Cancelar
+										<X class="h-5 w-5 shrink-0" /> {uiText("downloadsDesign.cancel")}
 									</button>
 								</div>
 							{/if}
@@ -369,7 +368,7 @@
 					</div>
 				</section>
 			{:else}
-				<section class="hero idle-hero">
+				<section data-solid-surface class="hero idle-hero">
 					<div class="hero-cover idle-cover">
 						<CircleDashed class="h-9 w-9" />
 					</div>
@@ -378,41 +377,41 @@
 							<span class="eyebrow">{uiText("downloadsDesign.progress")}</span>
 							<h2 class="hero-name">{uiText("downloadsDesign.noTransfers")}</h2>
 						</div>
-						<p class="idle-hint">Inicie a instalação de um modpack, mod, shader ou resource pack para acompanhar aqui.</p>
+						<p class="idle-hint" role="status">{uiText("downloadsDesign.idleHint")}</p>
 					</div>
 				</section>
 			{/if}
 
-			<section class="card chart-card">
+			<section data-solid-surface class="card chart-card">
 				<div class="card-head">
-					<h3><Activity class="h-4 w-4" />Rede &amp; Disco</h3>
+					<h3><Activity class="h-5 w-5 shrink-0" />{uiText("downloadsDesign.networkDisk")}</h3>
 					<span class="live-tag" class:on={active}><span class="live-dot"></span>{uiText("downloadsDesign.live")}</span>
 				</div>
 				<TransferChart
 					values={speedSamples}
 					diskValues={diskSamples}
 					format={formatSpeed}
-					title="Velocidade de download"
-					diskTitle="Velocidade de leitura / disco"
+					title={uiText("downloadsDesign.downloadSpeedTitle")}
+					diskTitle={uiText("downloadsDesign.diskSpeedTitle")}
 					live={active}
 				/>
 			</section>
 		</div>
 
 		<aside class="side-col">
-			<section class="storage-panel">
+			<section data-solid-surface class="storage-panel">
 				<div class="card-head">
-					<h3><HardDrive class="h-4 w-4" />{uiText("downloadsDesign.diskSpace")}</h3>
+					<h3><HardDrive class="h-5 w-5 shrink-0" />{uiText("downloadsDesign.diskSpace")}</h3>
 					<span class="drive-chip">{driveLetter}:</span>
 				</div>
 
-				<p class="storage-used">{formatBytes(activeDrive ? activeDrive.totalBytes - activeDrive.freeBytes : 0)} <span>de {formatBytes(activeDrive?.totalBytes ?? 0)}</span></p>
+				<p class="storage-used">{formatBytes(activeDrive ? activeDrive.totalBytes - activeDrive.freeBytes : 0)} <span>{uiText("downloadsDesign.ofTotal", { total: formatBytes(activeDrive?.totalBytes ?? 0) })}</span></p>
 				<div class="disk-bar">
 					<div class="disk-fill" style="width: {diskUsedPercent}%"></div>
 				</div>
 				<div class="disk-meta">
-					<span>{Math.round(diskUsedPercent)}% usado</span>
-					<span>{formatBytes(activeDrive?.freeBytes ?? 0)} livres</span>
+					<span>{uiText("downloadsDesign.percentUsed", { percent: Math.round(diskUsedPercent) })}</span>
+					<span>{uiText("downloadsDesign.freeAmount", { amount: formatBytes(activeDrive?.freeBytes ?? 0) })}</span>
 				</div>
 
 				<div class="storage-divider"></div>
@@ -424,22 +423,22 @@
 
 				<div class="storage-actions">
 					<button type="button" class="mini-btn" onclick={openDownloadsFolder} disabled={!rootPath}>
-						<FolderOpen class="h-3.5 w-3.5" />
+						<FolderOpen class="h-5 w-5 shrink-0" />
 						{uiText("downloadsDesign.openFolder")}
 					</button>
 					<button type="button" class="mini-btn" onclick={changeRoot} disabled={rootBusy}>
-						<HardDrive class="h-3.5 w-3.5" />
+						<HardDrive class="h-5 w-5 shrink-0" />
 						{uiText("downloadsDesign.browseFolder")}
 					</button>
 					{#if customRoot}
 						<button type="button" class="mini-btn" onclick={resetRoot} disabled={rootBusy}>
-							<RotateCcw class="h-3.5 w-3.5" />
+							<RotateCcw class="h-5 w-5 shrink-0" />
 							{uiText("downloadsDesign.resetLocation")}
 						</button>
 					{/if}
 				</div>
 				{#if rootError}
-					<p class="storage-error">{rootError}</p>
+					<p class="storage-error" role="alert">{rootError}</p>
 				{/if}
 
 				{#if visibleDrives.length > 1}
@@ -447,60 +446,60 @@
 					<div class="drive-list">
 						{#each visibleDrives as drive (drive.path)}
 							<div class="drive-row" class:selected={drive.path === activeDrive?.path}>
-								<span class="drive-name">{drive.path === "/" ? "Sistema (/)" : drive.path.replace("\\", "").replace(":", "")}</span>
-								<span class="drive-free">{formatBytes(drive.freeBytes)} livres</span>
+								<span class="drive-name">{drive.path === "/" ? uiText("downloadsDesign.systemDrive") : drive.path.replace("\\", "").replace(":", "")}</span>
+								<span class="drive-free">{uiText("downloadsDesign.freeAmount", { amount: formatBytes(drive.freeBytes) })}</span>
 							</div>
 						{/each}
 					</div>
 				{/if}
 			</section>
 
-			<section class="storage-panel">
+			<section data-solid-surface class="storage-panel">
 				<div class="card-head">
-					<h3><Package class="h-4 w-4" />Fila</h3>
+					<h3><Package class="h-5 w-5 shrink-0" />{uiText("downloadsDesign.queue")}</h3>
 					<span class="queue-count">{waitingQueue.length}</span>
 				</div>
 				{#if waitingQueue.length > 0}
-					<div class="queued-list">
+					<div class="queued-list lux-list-stagger">
 						{#each waitingQueue as job (job.id)}
 							<div class="queued-row">
 								<span class="queued-title" title={job.name}>{job.name}</span>
 								<div class="queued-actions">
-									<span class="queued-badge">{job.status === "paused" ? "Pausado" : "Na fila"}</span>
+									<span class="queued-badge">{job.status === "paused" ? uiText("downloadsDesign.pausedLabel") : uiText("downloadsDesign.queuedLabel")}</span>
 									<button
 										type="button"
 										class="queued-remove"
-										title="Remover da fila"
+										title={uiText("downloadsDesign.removeFromQueue")} aria-label={uiText("downloadsDesign.removeFromQueue")}
 										onclick={() => modpackInstallation.remove(job.id)}
 									>
-										<X class="h-3.5 w-3.5" />
+										<X class="h-5 w-5 shrink-0" />
 									</button>
 								</div>
 							</div>
 						{/each}
 					</div>
 				{:else}
-					<p class="queue-empty">Nenhum item aguardando na fila.</p>
+					<p class="queue-empty" role="status">{uiText("downloadsDesign.queueEmptyHint")}</p>
 				{/if}
 			</section>
 		</aside>
 	</div>
 
-	<section class="card history-card">
+	<section data-solid-surface class="card history-card">
 		<div class="card-head">
-			<h3><CheckCircle2 class="h-4 w-4" />{uiText("downloadsDesign.transfers")}</h3>
+			<h3><CheckCircle2 class="h-5 w-5 shrink-0" />{uiText("downloadsDesign.transfers")}</h3>
 			{#if history.length > 0}
-				<button type="button" class="text-btn" onclick={clearHistory}><Trash2 class="h-3.5 w-3.5" />Limpar</button>
+				<button type="button" class="text-btn" onclick={clearHistory}><Trash2 class="h-5 w-5 shrink-0" />{uiText("common.clear")}</button>
 			{/if}
 		</div>
 
 		{#if history.length === 0}
 			<div class="empty-history">
 				<CircleDashed class="h-9 w-9" />
-				<p>Nenhum modpack ou mod instalado recentemente.</p>
+				<p role="status">{uiText("downloadsDesign.historyEmptyHint")}</p>
 			</div>
 		{:else}
-			<ul class="history-list">
+			<ul class="history-list lux-list-stagger">
 				{#each history as item (item.id)}
 					<li class="history-item">
 						<span class="history-icon">
@@ -525,7 +524,7 @@
 								<span class="history-name" title={item.name}>{item.name}</span>
 								<span class="history-kind">{kindLabel(item.kind)}</span>
 							</div>
-							<span class="history-sub">Instalado com sucesso · {timeAgo(item.finishedAt)}</span>
+							<span class="history-sub">{uiText("downloadsDesign.installedOk", { time: timeAgo(item.finishedAt) })}</span>
 						</div>
 						<div class="history-side">
 							{#if (item.totalBytes || item.bytes) > 0}
@@ -555,6 +554,12 @@
 		gap: 16px;
 		flex-wrap: wrap;
 		margin-bottom: 18px;
+		padding: 20px;
+		border: 1px solid rgb(var(--border));
+		border-radius: 16px;
+		background: rgb(var(--surface-card));
+		box-shadow: var(--shadow-soft);
+		text-align: left;
 	}
 	.head-left { display: flex; align-items: center; gap: 14px; }
 	.head-icon {
@@ -563,28 +568,33 @@
 		justify-content: center;
 		width: 48px;
 		height: 48px;
+		border: 1px solid rgb(var(--brand-500) / 0.3);
 		border-radius: 12px;
-		color: rgb(var(--brand-foreground));
-		background: linear-gradient(135deg, rgb(var(--brand-500)), rgb(var(--brand-600)));
-		box-shadow: 0 8px 24px -8px rgb(var(--brand-500) / 0.55);
+		color: rgb(var(--brand-400));
+		background: rgb(var(--brand-500) / 0.15);
 	}
-	.page-head h1 { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
-	.page-head p { margin-top: 2px; font-size: 13px; color: rgb(var(--fg-muted)); }
+	.page-head h1 { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; text-align: left; }
+	.page-head p { margin-top: 4px; font-size: 14px; color: rgb(var(--fg-muted)); text-align: left; }
 
 	.ghost-btn {
 		display: inline-flex;
 		align-items: center;
+		justify-content: flex-start;
 		gap: 8px;
-		padding: 8px 14px;
-		border-radius: 9px;
+		min-height: var(--btn-h-md);
+		padding: 0 var(--btn-px-md);
+		border-radius: var(--btn-radius);
 		border: 1px solid rgb(var(--fg) / 0.1);
-		background: rgb(var(--fg) / 0.04);
-		font-size: 12px;
+		background: rgb(var(--surface-input));
+		font-size: var(--btn-font-md);
 		font-weight: 600;
 		color: rgb(var(--fg));
-		transition: background 0.15s ease, border-color 0.15s ease;
+		cursor: pointer;
+		transition: background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-out);
 	}
-	.ghost-btn:hover { background: rgb(var(--fg) / 0.08); border-color: rgb(var(--brand-400) / 0.4); }
+	.ghost-btn:hover:not(:disabled) { background: rgb(var(--surface-hover)); border-color: rgb(var(--fg) / 0.18); }
+	.ghost-btn:active:not(:disabled) { transform: scale(var(--motion-press-scale)); }
+	.ghost-btn:focus-visible, .mini-btn:focus-visible, .mini-action:focus-visible, .text-btn:focus-visible, .queued-remove:focus-visible { outline: 2px solid rgb(var(--brand-action)); outline-offset: 2px; }
 	.ghost-btn:disabled, .mini-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
 	.stats-row {
@@ -597,9 +607,12 @@
 		display: flex;
 		align-items: center;
 		gap: 14px;
-		padding: 14px 16px;
-		border-radius: 12px;
-		background: rgb(var(--bg-elevated) / 0.72);
+		padding: 16px;
+		border: 1px solid rgb(var(--border));
+		border-radius: 16px;
+		background: rgb(var(--surface-card));
+		box-shadow: var(--shadow-soft);
+		text-align: left;
 	}
 	.stat-icon {
 		display: flex;
@@ -627,11 +640,12 @@
 	.hero {
 		display: flex;
 		gap: 18px;
-		padding: 18px;
-		border-radius: 14px;
-		background:
-			radial-gradient(110% 130% at 0% 0%, rgb(var(--brand-500) / 0.14), transparent 55%),
-			rgb(var(--bg-elevated) / 0.78);
+		padding: 20px;
+		border: 1px solid rgb(var(--border));
+		border-radius: 16px;
+		background: rgb(var(--surface-card));
+		box-shadow: var(--shadow-soft);
+		text-align: left;
 	}
 	.hero-cover {
 		position: relative;
@@ -642,23 +656,17 @@
 		height: 88px;
 		border-radius: 12px;
 		flex-shrink: 0;
-		color: rgb(var(--brand-foreground));
-		background: linear-gradient(150deg, rgb(var(--brand-500)), rgb(var(--brand-700)));
+		padding: 6px;
+		border: 1px solid rgb(var(--brand-500) / 0.3);
+		color: rgb(var(--brand-400));
+		background: rgb(var(--brand-500) / 0.15);
 		overflow: hidden;
 	}
 	.hero-cover-img {
 		width: 100%;
 		height: 100%;
+		border-radius: 8px;
 		object-fit: cover;
-	}
-	.cover-shine {
-		position: absolute;
-		inset: -40% -40% auto auto;
-		width: 110px;
-		height: 110px;
-		border-radius: 50%;
-		background: rgb(255 255 255 / 0.2);
-		filter: blur(20px);
 	}
 	.hero-body { flex: 1; min-width: 0; }
 	.hero-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
@@ -731,40 +739,49 @@
 	.mini-action {
 		display: inline-flex;
 		align-items: center;
-		gap: 5px;
-		padding: 5px 10px;
-		border-radius: 8px;
-		background: rgb(var(--fg) / 0.06);
-		font-size: 11px;
+		justify-content: flex-start;
+		gap: 8px;
+		min-height: var(--btn-h-md);
+		padding: 0 var(--btn-px-md);
+		border: 1px solid rgb(var(--fg) / 0.1);
+		border-radius: var(--btn-radius);
+		background: rgb(var(--surface-input));
+		font-size: var(--btn-font-md);
 		font-weight: 600;
 		color: rgb(var(--fg));
-		transition: background 0.15s ease;
+		cursor: pointer;
+		transition: background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-out);
 	}
-	.mini-action:hover:not(:disabled) { background: rgb(var(--fg) / 0.12); }
+	.mini-action:hover:not(:disabled) { background: rgb(var(--surface-hover)); }
+	.mini-action:active:not(:disabled) { transform: scale(var(--motion-press-scale)); }
+	.mini-action:disabled { opacity: 0.45; cursor: not-allowed; }
 	.mini-action.danger { color: rgb(var(--danger)); background: rgb(var(--danger) / 0.1); }
 	.mini-action.danger:hover:not(:disabled) { background: rgb(var(--danger) / 0.18); }
 
-	.idle-cover { background: rgb(var(--fg) / 0.06); color: rgb(var(--fg-subtle)); }
+	.idle-cover { border-color: rgb(var(--border)); background: rgb(var(--surface-raised)); color: rgb(var(--fg-subtle)); }
 	.idle-hero { align-items: center; }
 	.idle-hint { margin-top: 5px; font-size: 12px; color: rgb(var(--fg-muted)); }
 
 	.card {
 		padding: 20px;
-		border-radius: 18px;
-		border: 1px solid rgb(var(--fg) / 0.08);
-		background: rgb(var(--bg-elevated) / 0.82);
+		border-radius: 16px;
+		border: 1px solid rgb(var(--border));
+		background: rgb(var(--surface-card));
+		box-shadow: var(--shadow-soft);
+		text-align: left;
 	}
 
 	.storage-panel {
 		padding: 20px;
-		border-radius: 18px;
-		background: rgb(var(--bg-elevated) / 0.78);
-		border: 1px solid rgb(var(--fg) / 0.08);
-		box-shadow: none;
+		border-radius: 16px;
+		background: rgb(var(--surface-card));
+		border: 1px solid rgb(var(--border));
+		box-shadow: var(--shadow-soft);
+		text-align: left;
 	}
 
 	.card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
-	.card-head h3 { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: rgb(var(--fg)); }
+	.card-head h3 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: rgb(var(--fg)); text-align: left; }
 	.card-head h3 :global(svg) { color: rgb(var(--brand-400)); }
 
 	.live-tag {
@@ -795,8 +812,8 @@
 	}
 	.storage-used { font-size: 22px; font-weight: 800; font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 	.storage-used span { font-size: 12px; font-weight: 500; color: rgb(var(--fg-muted)); }
-	.disk-bar { margin-top: 10px; height: 7px; border-radius: 999px; background: rgb(var(--fg) / 0.08); overflow: hidden; }
-	.disk-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, rgb(var(--brand-600)), rgb(var(--brand-400))); transition: width 0.5s ease; }
+	.disk-bar { margin-top: 10px; height: 8px; border-radius: 999px; background: rgb(var(--surface-input)); overflow: hidden; }
+	.disk-fill { height: 100%; border-radius: 999px; background: rgb(var(--brand-500)); transition: width var(--motion-slow) var(--ease-out); }
 	.disk-meta { display: flex; justify-content: space-between; margin-top: 7px; font-size: 11px; color: rgb(var(--fg-muted)); font-family: ui-monospace, monospace; }
 
 	.storage-divider {
@@ -831,18 +848,22 @@
 	.mini-btn {
 		display: inline-flex;
 		align-items: center;
-		gap: 6px;
-		padding: 6px 10px;
-		border-radius: 8px;
-		border: none;
-		background: rgb(var(--fg) / 0.06);
-		font-size: 11px;
+		justify-content: flex-start;
+		gap: 8px;
+		min-height: var(--btn-h-md);
+		padding: 0 var(--btn-px-md);
+		border-radius: var(--btn-radius);
+		border: 1px solid rgb(var(--fg) / 0.1);
+		background: rgb(var(--surface-input));
+		font-size: var(--btn-font-md);
 		font-weight: 600;
 		color: rgb(var(--fg));
-		transition: background 0.15s ease;
+		cursor: pointer;
+		transition: background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-out);
 	}
-	.mini-btn:hover:not(:disabled) { background: rgb(var(--brand-500) / 0.18); }
-	.storage-error { margin-top: 8px; font-size: 11px; color: rgb(var(--danger)); }
+	.mini-btn:hover:not(:disabled) { background: rgb(var(--surface-hover)); border-color: rgb(var(--fg) / 0.18); }
+	.mini-btn:active:not(:disabled) { transform: scale(var(--motion-press-scale)); }
+	.storage-error { margin-top: 10px; padding: 12px 14px; border: 1px solid rgb(var(--danger) / 0.4); border-radius: 12px; background: rgb(var(--surface-raised)); font-size: 14px; font-weight: 500; color: rgb(var(--danger)); text-align: left; }
 
 	.drive-list { display: flex; flex-direction: column; gap: 4px; }
 	.drive-row {
@@ -861,32 +882,37 @@
 	.drive-free { font-family: ui-monospace, monospace; }
 
 	.queue-count { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; color: rgb(var(--brand-300)); background: rgb(var(--brand-500) / 0.14); }
-	.queue-empty { font-size: 12px; color: rgb(var(--fg-subtle)); }
+	.queue-empty { padding: 14px; border: 1px dashed rgb(var(--border)); border-radius: 12px; background: rgb(var(--surface-raised)); font-size: 14px; color: rgb(var(--fg-muted)); text-align: left; }
 	.queued-list { display: flex; flex-direction: column; gap: 6px; }
-	.queued-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border-radius: 8px; background: rgb(var(--fg) / 0.035); font-size: 12px; }
+	.queued-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 8px 14px; border: 1px solid rgb(var(--border)); border-radius: 12px; background: rgb(var(--surface-raised)); font-size: 14px; text-align: left; }
 	.queued-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 	.queued-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
 	.queued-badge { font-size: 10px; color: rgb(var(--fg-muted)); }
-	.queued-remove { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: rgb(var(--fg-muted)); transition: color 0.15s ease, background 0.15s ease; }
+	.queued-remove { display: inline-flex; align-items: center; justify-content: center; width: var(--btn-h-md); height: var(--btn-h-md); border-radius: var(--btn-radius); color: rgb(var(--fg-muted)); cursor: pointer; transition: color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-out); }
+	.queued-remove:active { transform: scale(var(--motion-press-scale)); }
 	.queued-remove:hover { color: rgb(var(--danger)); background: rgb(var(--danger) / 0.12); }
 
 	.history-card { margin-top: 16px; }
-	.text-btn { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: rgb(var(--fg-muted)); padding: 5px 10px; border-radius: 8px; transition: color 0.15s ease, background 0.15s ease; }
+	.text-btn { display: inline-flex; align-items: center; justify-content: flex-start; gap: 8px; min-height: var(--btn-h-md); font-size: var(--btn-font-md); font-weight: 600; color: rgb(var(--fg-muted)); padding: 0 var(--btn-px-md); border-radius: var(--btn-radius); cursor: pointer; transition: color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-out); }
+	.text-btn:active { transform: scale(var(--motion-press-scale)); }
 	.text-btn:hover { color: rgb(var(--danger)); background: rgb(var(--danger) / 0.1); }
-	.empty-history { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 36px 0; color: rgb(var(--fg-subtle)); }
-	.empty-history p { font-size: 13px; }
+	.empty-history { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 12px; padding: 28px; border: 1px dashed rgb(var(--border)); border-radius: 12px; background: rgb(var(--surface-raised)); color: rgb(var(--fg-muted)); text-align: left; }
+	.empty-history p { font-size: 14px; }
 	.history-list { display: flex; flex-direction: column; gap: 6px; }
 	.history-item {
 		display: flex;
 		align-items: center;
 		gap: 14px;
-		padding: 10px 12px;
-		border-radius: 10px;
-		background: rgb(var(--fg) / 0.025);
-		transition: background 0.15s ease;
+		padding: 12px;
+		border: 1px solid rgb(var(--border));
+		border-radius: 12px;
+		background: rgb(var(--surface-raised));
+		text-align: left;
+		transition: background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
 	}
-	.history-item:hover { background: rgb(var(--fg) / 0.05); }
+	.history-item:hover { background: rgb(var(--surface-hover)); border-color: rgb(var(--border-strong)); }
 	.history-icon {
+		padding: 4px;
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -898,7 +924,7 @@
 		color: rgb(var(--brand-400));
 		background: rgb(var(--brand-500) / 0.12);
 	}
-	.history-thumb { width: 100%; height: 100%; object-fit: cover; }
+	.history-thumb { width: 100%; height: 100%; border-radius: 6px; object-fit: cover; }
 	.history-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 	.history-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 	.history-name { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

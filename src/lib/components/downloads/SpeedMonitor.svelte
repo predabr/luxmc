@@ -3,21 +3,20 @@
 	import { downloadActivity } from '$lib/stores/downloadActivity.svelte';
 	import { translateUi as uiText } from '$lib/i18n/useTranslation.svelte';
 	import { formatSpeed, formatBytes } from '$lib/utils/downloadFormat';
-	import { Activity, HardDrive, Download, ArrowDown, ArrowUp } from 'lucide-svelte';
+	import { Activity, HardDrive, Download } from 'lucide-svelte';
 	import { storageListDrives, storageDownloadRoot } from '$lib/api/system';
 	import type { DriveInfo } from '$lib/api/types';
 	import TransferChart from '$lib/components/downloads/TransferChart.svelte';
 
 	let downloadSamples = $state<number[]>([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 	let writeSamples = $state<number[]>([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-	let drives = $state<DriveInfo[]>([]);
 	let currentRoot = $state('');
 	let activeDriveInfo = $state<DriveInfo | undefined>();
-	let now = $state(Date.now());
-	let writtenBytes = $state(0);
-	let smoothSpeed = $state(0);
-	let lastBytes = $state(0);
-	let lastSampleAt = $state(Date.now());
+	let drives: DriveInfo[] = [];
+	let smoothSpeed = 0;
+	let lastBytes = 0;
+	let lastSampleAt = Date.now();
+	let loadingDrives = false;
 
 	const driveLetter = $derived(
 		(currentRoot.match(/^([A-Za-z]):/)?.[1]
@@ -26,54 +25,80 @@
 	);
 
 	const active = $derived(downloadActivity.active);
-	const liveSpeed = $derived(active ? Math.max(downloadActivity.current?.speed?.bytesPerSecond ?? 0, smoothSpeed) : smoothSpeed);
-	const peak = $derived(Math.max(...downloadSamples, ...writeSamples));
-
-	$effect(() => {
-		if (active) now = Date.now();
-	});
 
 	async function loadDrives() {
+		if (loadingDrives || document.hidden) return;
+		loadingDrives = true;
 		try {
 			drives = await storageListDrives();
 			const info = await storageDownloadRoot();
-			currentRoot = info.path;
-			activeDriveInfo = drives.find(d => info.path.toLowerCase().startsWith(d.path.toLowerCase()));
+			if (info.path !== currentRoot) currentRoot = info.path;
+			const next = drives.find(d => info.path.toLowerCase().startsWith(d.path.toLowerCase()));
+			if (
+				next?.path !== activeDriveInfo?.path ||
+				next?.freeBytes !== activeDriveInfo?.freeBytes ||
+				next?.totalBytes !== activeDriveInfo?.totalBytes
+			) {
+				activeDriveInfo = next;
+			}
 		} catch {
-			// silent
+		} finally {
+			loadingDrives = false;
 		}
 	}
 
+	function sample() {
+		const ts = Date.now();
+		const bytes = downloadActivity.current?.bytesDownloaded ?? 0;
+		const elapsed = ts - lastSampleAt;
+		if (elapsed < 600) return;
+		const secs = Math.max(0.001, elapsed / 1000);
+		const write = bytes < lastBytes ? 0 : Math.max(0, (bytes - lastBytes) / secs);
+		lastBytes = bytes;
+		lastSampleAt = ts;
+		smoothSpeed = write > 0 ? smoothSpeed * 0.35 + write * 0.65 : smoothSpeed * 0.55;
+		if (smoothSpeed < 1) smoothSpeed = 0;
+		const download = downloadActivity.speedBps > 0 ? Math.max(smoothSpeed, downloadActivity.speedBps) : 0;
+		const idle =
+			!downloadActivity.active &&
+			download === 0 &&
+			write === 0 &&
+			smoothSpeed === 0 &&
+			downloadSamples.every(value => value === 0) &&
+			writeSamples.every(value => value === 0);
+		if (idle) return;
+		downloadSamples = [...downloadSamples.slice(1), download];
+		writeSamples = [...writeSamples.slice(1), write];
+	}
+
 	function init() {
-		void loadDrives();
-		const timer = setInterval(() => {
-			const ts = Date.now();
-			const bytes = downloadActivity.current?.bytesDownloaded ?? 0;
-			const elapsed = ts - lastSampleAt;
-
-			if (elapsed >= 600) {
-				activeDriveInfo = drives.find(d => currentRoot.toLowerCase().startsWith(d.path.toLowerCase())) || activeDriveInfo;
-				const secs = Math.max(0.001, elapsed / 1000);
-				const write = bytes < lastBytes ? 0 : Math.max(0, (bytes - lastBytes) / secs);
-				lastBytes = bytes;
-				lastSampleAt = ts;
-
-				if (write > 0) writtenBytes += Math.round(write * secs);
-				smoothSpeed = write > 0 ? smoothSpeed * 0.35 + write * 0.65 : smoothSpeed * 0.55;
-
-				downloadSamples = [...downloadSamples.slice(1), downloadActivity.speedBps > 0 ? Math.max(smoothSpeed, downloadActivity.speedBps) : 0];
-				writeSamples = [...writeSamples.slice(1), write];
-				now = ts;
-			} else if (active) {
-				now = ts;
-			}
-		}, 250);
-
-		const driveRefresh = setInterval(loadDrives, 30000);
-
+		let timer: ReturnType<typeof setInterval> | null = null;
+		let driveRefresh: ReturnType<typeof setInterval> | null = null;
+		const start = () => {
+			if (timer !== null || document.hidden) return;
+			if (!activeDriveInfo) void loadDrives();
+			lastBytes = downloadActivity.current?.bytesDownloaded ?? 0;
+			lastSampleAt = Date.now();
+			timer = setInterval(sample, 600);
+			driveRefresh = setInterval(() => {
+				if (downloadActivity.active) void loadDrives();
+			}, 30000);
+		};
+		const stop = () => {
+			if (timer !== null) clearInterval(timer);
+			if (driveRefresh !== null) clearInterval(driveRefresh);
+			timer = null;
+			driveRefresh = null;
+		};
+		const onVisibility = () => {
+			if (document.hidden) stop();
+			else start();
+		};
+		document.addEventListener('visibilitychange', onVisibility);
+		start();
 		return () => {
-			clearInterval(timer);
-			clearInterval(driveRefresh);
+			stop();
+			document.removeEventListener('visibilitychange', onVisibility);
 		};
 	}
 

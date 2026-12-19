@@ -10,6 +10,7 @@
     import ProfileBadge from '$lib/components/ui/ProfileBadge.svelte';
     import { button } from '$lib/components/ui/button';
     import { pageMotion } from '$lib/actions/pageMotion';
+    import { translateUi as t, currentUiLocale } from '$lib/i18n/useTranslation.svelte';
     let overview = $state<OwnerOverview | null>(null);
     let query = $state('');
     let offset = $state(0);
@@ -111,7 +112,7 @@
     }
     function formatPlanExpiry(ts: number | null | undefined): string {
         if (!ts) return '';
-        return new Date(ts * 1000).toLocaleDateString('pt-BR');
+        return new Date(ts * 1000).toLocaleDateString(currentUiLocale());
     }
     function askDelete(user: OwnerUser) { deletion = user; confirmation = ''; deletionError = ''; }
     function closeDelete() { if (!deleting) deletion = null; }
@@ -128,65 +129,65 @@
     }
 </script>
 
-<svelte:head><title>Administração · Luxmc</title></svelte:head>
-<div class="mx-auto w-full max-w-6xl space-y-6 pb-10" use:pageMotion={'owner'}>
-    <a href="/friends" class={button({variant:'ghost',size:'sm'})}><ArrowLeft class="h-4 w-4" />Amigos</a>
-    <header class="product-header rounded-3xl border border-brand-400/20 bg-bg-elevated luxmc-card p-6"><p class="page-eyebrow flex items-center gap-2"><ShieldCheck class="h-4 w-4" />Acesso do dono</p><h1 class="mt-3 text-3xl font-semibold text-fg">Comunidade Luxmc</h1><p class="mt-2 text-sm text-fg-muted">Acompanhe a comunidade, conceda planos Plus/Pro e gerencie tags e perfis.</p></header>
+<svelte:head><title>{t('ownerPanel.title')} · Luxmc</title></svelte:head>
+<div class="lux-page-enter mx-auto w-full max-w-6xl space-y-6 pb-10 text-left" use:pageMotion={'owner'}>
+    <a href="/friends" class={button({variant:'ghost',size:'md',class:'justify-start'})}><ArrowLeft class="h-5 w-5 shrink-0" />{t('ownerPanel.friends')}</a>
+    <header data-solid-surface class="product-header rounded-2xl border border-brand-400/25 bg-surface-card p-6 text-left shadow-soft"><p class="page-eyebrow flex items-center gap-2"><ShieldCheck class="h-5 w-5 shrink-0" />{t('ownerPanel.badge')}</p><h1 class="mt-3 text-3xl font-semibold tracking-tight text-fg">{t('ownerPanel.heading')}</h1><p class="mt-2 max-w-2xl text-sm leading-relaxed text-fg-muted">{t('ownerPanel.subtitle')}</p></header>
     {#if !allowed}
-        <div role="status" class="space-y-3 rounded-3xl border border-border bg-bg-elevated luxmc-card p-6 text-sm text-fg-muted">
-            <p>Este painel está disponível apenas para a conta autenticada do dono.</p>
+        <div role="status" data-solid-surface class="space-y-3 rounded-2xl border border-dashed border-border bg-surface-card p-6 text-left text-sm leading-relaxed text-fg-muted shadow-soft">
+            <p>{t('ownerPanel.restricted')}</p>
             {#if activeSocialId}
                 <div class="flex flex-wrap items-center gap-2 pt-1 text-xs">
-                    <span>ID social ativo nesta instalação: <code class="rounded bg-bg px-2 py-0.5 font-mono text-fg">{activeSocialId}</code></span>
-                    <button type="button" class={button({ variant: 'secondary', size: 'sm' })} onclick={() => void copyActiveSocialId()}>{copiedSocialId ? 'Copiado!' : 'Copiar ID'}</button>
+                    <span>{t('ownerPanel.activeSocialId')} <code data-solid-surface class="rounded-md border border-border bg-surface-raised px-2 py-0.5 font-mono text-fg">{activeSocialId}</code></span>
+                    <button type="button" class={button({ variant: 'secondary', size: 'md' })} onclick={() => void copyActiveSocialId()}>{copiedSocialId ? t('ownerPanel.copied') : t('ownerPanel.copyId')}</button>
                 </div>
-                <p class="text-xs text-fg-subtle">Em uma nova instalação no Linux/Debian, entre com a sua conta do portal Luxmc ou inclua este Social ID em <code>OWNER_SOCIAL_ID</code> no servidor do portal.</p>
+                <p class="text-xs leading-relaxed text-fg-subtle">{t('ownerPanel.restrictedHint')} <code>OWNER_SOCIAL_ID</code> {t('ownerPanel.restrictedHintEnd')}</p>
             {/if}
         </div>
     {:else}
         {#if error}
-            <div role="alert" class="space-y-3 rounded-2xl border border-danger/25 bg-danger/10 p-4 text-sm text-danger">
+            <div role="alert" data-solid-surface class="space-y-3 rounded-2xl border border-danger/40 bg-surface-card p-5 text-left text-sm text-danger shadow-soft">
                 <p>{error}</p>
                 {#if activeSocialId}
                     <div class="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
-                        <span>ID social ativo nesta instalação: <code class="rounded bg-bg px-2 py-0.5 font-mono text-fg">{activeSocialId}</code></span>
-                        <button type="button" class={button({ variant: 'secondary', size: 'sm' })} onclick={() => void copyActiveSocialId()}>{copiedSocialId ? 'Copiado!' : 'Copiar ID'}</button>
+                        <span>{t('ownerPanel.activeSocialId')} <code data-solid-surface class="rounded-md border border-border bg-surface-raised px-2 py-0.5 font-mono text-fg">{activeSocialId}</code></span>
+                        <button type="button" class={button({ variant: 'secondary', size: 'md' })} onclick={() => void copyActiveSocialId()}>{copiedSocialId ? t('ownerPanel.copied') : t('ownerPanel.copyId')}</button>
                     </div>
-                    <p class="text-xs text-fg-muted">Se o servidor retornou acesso restrito (403) nesta nova instalação no Linux/Debian, entre com a sua conta do portal Luxmc ou adicione este Social ID em <code>OWNER_SOCIAL_ID</code> no portal.</p>
+                    <p class="text-xs leading-relaxed text-fg-muted">{t('ownerPanel.forbiddenHint')} <code>OWNER_SOCIAL_ID</code> {t('ownerPanel.forbiddenHintEnd')}</p>
                 {/if}
             </div>
         {/if}
-        <div class="grid gap-4 sm:grid-cols-3">{#each [{label:'Online agora',value:overview?.stats.online,icon:Users},{label:'Jogando agora',value:overview?.stats.playing,icon:Gamepad2},{label:'Perfis cadastrados',value:overview?.stats.total,icon:ShieldCheck}] as metric (metric.label)}<section class="rounded-3xl border border-border bg-bg-elevated luxmc-card p-5"><metric.icon class="h-5 w-5 text-brand-400" /><p class="mt-4 text-3xl font-semibold text-fg">{metric.value ?? '—'}</p><p class="mt-1 text-sm text-fg-muted">{metric.label}</p></section>{/each}</div>
-        <section class="overflow-hidden rounded-3xl border border-border bg-bg-elevated luxmc-card"><form class="flex flex-wrap items-center gap-3 border-b border-border p-5" onsubmit={(event) => {event.preventDefault(); void refresh(query,0);}}><label class="relative min-w-56 flex-1"><span class="sr-only">Buscar usuário</span><Search class="absolute left-3 top-3.5 h-4 w-4 text-fg-muted" /><input bind:value={query} maxlength="80" placeholder="Buscar nome ou perfil" class="w-full rounded-sm border border-fg/[0.08] bg-fg/[0.07] py-3 pl-10 pr-4 text-sm text-fg" /></label><button type="submit" class={button({variant:'primary'})} disabled={busy}>Buscar</button><button type="button" aria-label="Atualizar usuários" class={button({variant:'secondary'})} disabled={busy} onclick={() => refresh()}>{#if busy}<LoaderCircle class="h-4 w-4 animate-spin" />{:else}<RefreshCw class="h-4 w-4" />{/if}</button></form>
-            <div class="space-y-3 p-5">
+        <div class="lux-list-stagger grid gap-4 sm:grid-cols-3">{#each [{label:t('ownerPanel.onlineNow'),value:overview?.stats.online,icon:Users},{label:t('ownerPanel.playingNow'),value:overview?.stats.playing,icon:Gamepad2},{label:t('ownerPanel.registeredProfiles'),value:overview?.stats.total,icon:ShieldCheck}] as metric (metric.label)}<section data-solid-surface class="rounded-2xl border border-border bg-surface-card p-5 text-left shadow-soft"><metric.icon class="h-6 w-6 text-brand-400" /><p class="mt-4 text-3xl font-semibold text-fg">{metric.value ?? '—'}</p><p class="mt-1 text-sm text-fg-muted">{metric.label}</p></section>{/each}</div>
+        <section data-solid-surface class="overflow-hidden rounded-2xl border border-border bg-surface-card text-left shadow-soft"><form class="flex flex-wrap items-center gap-3 border-b border-border p-5" onsubmit={(event) => {event.preventDefault(); void refresh(query,0);}}><label class="relative min-w-56 flex-1"><span class="sr-only">{t('ownerPanel.searchUser')}</span><Search class="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-fg-subtle" /><input bind:value={query} maxlength="80" placeholder={t('ownerPanel.searchPlaceholder')} data-solid-surface class="h-[42px] w-full rounded-[11px] border border-border bg-surface-input pl-11 pr-3.5 text-left text-sm text-fg placeholder:text-fg-subtle outline-none transition-colors hover:border-border-strong focus:border-brand-400 focus-visible:ring-2 focus-visible:ring-brand-400/70" /></label><button type="submit" class={button({variant:'primary',size:'lg'})} aria-busy={busy} disabled={busy}>{t('common.search')}</button><button type="button" aria-label={t('ownerPanel.refreshUsers')} class={button({variant:'secondary',size:'icon'})} aria-busy={busy} disabled={busy} onclick={() => refresh()}>{#if busy}<LoaderCircle class="h-5 w-5 shrink-0 animate-spin" />{:else}<RefreshCw class="h-5 w-5 shrink-0" />{/if}</button></form>
+            <div class="lux-list-stagger space-y-3 p-5">
                 {#each overview?.users ?? [] as user (user.id)}
                     {@const planDraft = getPlanDraft(user)}
-                    <article class="rounded-2xl border border-border bg-bg/35 p-4">
+                    <article data-solid-surface class="rounded-2xl border border-border bg-surface-raised p-4 text-left">
                         <div class="flex flex-wrap items-center gap-3">
                             <MinecraftAvatar username={user.username} avatarUrl={user.avatarUrl} status={user.status === 'offline' ? 'offline' : 'online'} class="h-12 w-12" />
                             <div class="min-w-0 flex-1">
                                 <div class="flex flex-wrap items-center gap-2">
                                     <p class="truncate font-semibold text-fg">{user.displayName || user.username}</p>
                                     {#if user.plan === 'pro'}
-                                        <span class="inline-flex items-center gap-1 rounded-full border border-amethyst-400/35 bg-amethyst-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amethyst-300"><Crown class="h-3 w-3" />Pro {user.planExpiresAt ? `· até ${formatPlanExpiry(user.planExpiresAt)}` : ''}</span>
+                                        <span class="inline-flex items-center gap-1 rounded-full border border-amethyst-400/35 bg-amethyst-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amethyst-300"><Crown class="h-3 w-3" />Pro {user.planExpiresAt ? t('ownerPanel.until', { date: formatPlanExpiry(user.planExpiresAt) }) : ''}</span>
                                     {:else if user.plan === 'plus'}
-                                        <span class="inline-flex items-center gap-1 rounded-full border border-brand-400/35 bg-brand-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-brand-300"><Crown class="h-3 w-3" />Plus {user.planExpiresAt ? `· até ${formatPlanExpiry(user.planExpiresAt)}` : ''}</span>
+                                        <span class="inline-flex items-center gap-1 rounded-full border border-brand-400/35 bg-brand-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-brand-300"><Crown class="h-3 w-3" />Plus {user.planExpiresAt ? t('ownerPanel.until', { date: formatPlanExpiry(user.planExpiresAt) }) : ''}</span>
                                     {:else}
-                                        <span class="rounded-full border border-fg/10 bg-fg/5 px-2.5 py-0.5 text-[11px] font-medium text-fg-muted">Plano Grátis</span>
+                                        <span data-solid-surface class="rounded-full border border-border bg-surface-card px-2.5 py-1 text-[11px] font-medium text-fg-muted">{t('ownerPanel.freePlan')}</span>
                                     {/if}
                                 </div>
-                                <p class="mt-1 text-xs text-fg-muted">{user.username} · {user.status === 'in_game' ? 'Jogando' : user.status === 'online' ? 'Online' : 'Offline'}</p>
+                                <p class="mt-1 text-xs text-fg-muted">{user.username} · {user.status === 'in_game' ? t('ownerPanel.playing') : user.status === 'online' ? t('ownerPanel.online') : t('ownerPanel.offline')}</p>
                             </div>
-                            {#if user.id === friendsState.me?.id}<span class="rounded-full bg-brand-500/10 px-3 py-1 text-xs text-brand-400">Você</span>{:else}<button type="button" aria-label={`Excluir perfil de ${user.username}`} class={button({variant:'ghostDanger',size:'sm'})} disabled={!!saving || !!planSaving || deleting} onclick={() => askDelete(user)}><Trash2 class="h-4 w-4" />Excluir perfil</button>{/if}
+                            {#if user.id === friendsState.me?.id}<span class="rounded-full border border-brand-400/30 bg-brand-500/15 px-3 py-1 text-xs font-semibold text-brand-300">{t('ownerPanel.you')}</span>{:else}<button type="button" aria-label={t('ownerPanel.deleteProfileOf', { username: user.username })} class={button({variant:'ghostDanger',size:'md'})} disabled={!!saving || !!planSaving || deleting} onclick={() => askDelete(user)}><Trash2 class="h-5 w-5 shrink-0" />{t('ownerPanel.deleteProfile')}</button>{/if}
                         </div>
 
-                        <div class="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-bg-elevated/40 p-3">
-                            <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-fg-muted mr-1"><Crown class="h-3.5 w-3.5 text-brand-400" />Plano:</span>
+                        <div data-solid-surface class="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface-card p-3 text-left">
+                            <span class="mr-1 inline-flex items-center gap-1.5 text-sm font-semibold text-fg-muted"><Crown class="h-5 w-5 shrink-0 text-brand-400" />{t('ownerPanel.plan')}</span>
                             <select
-                                aria-label="Plano"
+                                aria-label={t('ownerPanel.planLabel')}
                                 value={planDraft.plan}
                                 onchange={(e) => updatePlanDraft(user, { plan: (e.currentTarget.value === 'plus' ? 'plus' : 'pro') })}
-                                class="h-8 rounded-lg border border-fg/12 bg-bg-elevated px-2.5 text-xs font-semibold text-fg outline-none"
+                                data-solid-surface class="h-[42px] rounded-[11px] border border-border bg-surface-input px-3.5 text-left text-sm font-semibold text-fg outline-none transition-colors hover:border-border-strong focus:border-brand-400 focus-visible:ring-2 focus-visible:ring-brand-400/70"
                             >
                                 <option value="pro">Luxmc Pro</option>
                                 <option value="plus">Luxmc Plus</option>
@@ -199,7 +200,7 @@
                                     step="0.5"
                                     value={planDraft.days}
                                     oninput={(e) => updatePlanDraft(user, { days: e.currentTarget.value })}
-                                    class="h-8 w-16 rounded-lg border border-fg/12 bg-bg-elevated px-2 text-xs font-semibold text-fg outline-none"
+                                    data-solid-surface class="h-[42px] w-20 rounded-[11px] border border-border bg-surface-input px-3 text-left text-sm font-semibold text-fg outline-none transition-colors hover:border-border-strong focus:border-brand-400 focus-visible:ring-2 focus-visible:ring-brand-400/70"
                                 />
                                 <span>d</span>
                             </label>
@@ -211,60 +212,60 @@
                                     step="1"
                                     value={planDraft.hours}
                                     oninput={(e) => updatePlanDraft(user, { hours: e.currentTarget.value })}
-                                    class="h-8 w-14 rounded-lg border border-fg/12 bg-bg-elevated px-2 text-xs font-semibold text-fg outline-none"
+                                    data-solid-surface class="h-[42px] w-16 rounded-[11px] border border-border bg-surface-input px-3 text-left text-sm font-semibold text-fg outline-none transition-colors hover:border-border-strong focus:border-brand-400 focus-visible:ring-2 focus-visible:ring-brand-400/70"
                                 />
                                 <span>h</span>
                             </label>
-                            <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-fg/10 bg-bg/60 px-2.5 h-8 text-[11px] font-medium text-fg-muted hover:text-fg">
+                            <label data-solid-surface class="inline-flex h-[42px] cursor-pointer items-center gap-2 rounded-[11px] border border-border bg-surface-input px-3.5 text-sm font-medium text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg">
                                 <input
                                     type="checkbox"
                                     checked={planDraft.extend}
                                     onchange={(e) => updatePlanDraft(user, { extend: e.currentTarget.checked })}
-                                    class="accent-brand-400"
+                                    class="h-5 w-5 shrink-0 accent-brand-500"
                                 />
-                                <span>Somar ao tempo atual</span>
+                                <span>{t('ownerPanel.addToCurrent')}</span>
                             </label>
                             <button
                                 type="button"
                                 disabled={!!saving || !!planSaving}
                                 onclick={() => void applyCustomPlan(user)}
-                                class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-brand-500 px-3 text-xs font-semibold text-brand-foreground transition-colors hover:bg-brand-400 disabled:opacity-50"
+                                class={button({variant:'primary',size:'md'})}
                             >
-                                {planSaving.startsWith(`${user.id}:`) ? 'Salvando…' : planDraft.extend ? 'Somar tempo' : 'Aplicar plano'}
+                                {planSaving.startsWith(`${user.id}:`) ? t('ownerPanel.saving') : planDraft.extend ? t('ownerPanel.addTime') : t('ownerPanel.applyPlan')}
                             </button>
                             {#if user.plan && user.plan !== 'free'}
-                                <button type="button" disabled={!!saving || !!planSaving} onclick={() => void grantPlan(user, 'free', 0)} class="ml-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-danger/30 bg-danger/10 px-3 text-xs font-semibold text-danger transition-colors hover:bg-danger/20 disabled:opacity-50">
-                                    Remover plano
+                                <button type="button" disabled={!!saving || !!planSaving} onclick={() => void grantPlan(user, 'free', 0)} class={button({variant:'danger',size:'md',class:'sm:ml-auto'})}>
+                                    {t('ownerPanel.removePlan')}
                                 </button>
                             {/if}
                         </div>
 
-                        <div class="mt-3 rounded-xl border border-border bg-bg-elevated/40 p-3.5">
-                            <div class="mb-3 flex items-center gap-2 text-[11px] font-medium text-fg-muted"><Tags class="h-3.5 w-3.5" /><span>Tags do perfil</span><span class="ml-auto tabular-nums">{user.tags.length}/5</span></div>
+                        <div data-solid-surface class="mt-3 rounded-xl border border-border bg-surface-card p-4 text-left">
+                            <div class="mb-3 flex items-center gap-2 text-sm font-medium text-fg-muted"><Tags class="h-5 w-5 shrink-0" /><span>{t('ownerPanel.profileTags')}</span><span class="ml-auto tabular-nums">{user.tags.length}/5</span></div>
                             <div class="flex min-h-9 flex-wrap items-center gap-2">
-                                {#each user.tags as tag (tag)}<ProfileBadge label={tag} size="md" action="remove" disabled={!!saving || !!planSaving} onaction={() => save(user,user.tags.filter(value => value !== tag))} />{:else}<p class="text-xs text-fg-subtle">Escolha uma tag abaixo para destacar este perfil.</p>{/each}
+                                {#each user.tags as tag (tag)}<ProfileBadge label={tag} size="md" action="remove" disabled={!!saving || !!planSaving} onaction={() => save(user,user.tags.filter(value => value !== tag))} />{:else}<p class="text-sm text-fg-subtle">{t('ownerPanel.chooseTag')}</p>{/each}
                             </div>
                             <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
                                 {#each ['Testador','Amigo','Plus','Pro'].filter(tag => !user.tags.some(existing => existing.toLowerCase() === tag.toLowerCase())) as tag (tag)}<ProfileBadge label={tag} action="add" disabled={!!saving || !!planSaving || user.tags.length >= 5} onaction={() => save(user,[...user.tags,tag])} />{/each}
-                                <form class="flex min-w-0 flex-wrap gap-2 sm:ml-auto" onsubmit={(event) => {event.preventDefault(); const tag = drafts[user.id]?.trim(); if (tag) void save(user,[...user.tags,tag]);}}><input aria-label={`Nova tag para ${user.username}`} bind:value={drafts[user.id]} maxlength="24" placeholder="Tag personalizada" disabled={user.tags.length >= 5} class="w-40 rounded-lg border border-border bg-bg px-3 py-2 text-xs text-fg" /><button type="submit" disabled={!!saving || !!planSaving || user.tags.length >= 5 || !drafts[user.id]?.trim()} class={button({variant:'secondary',size:'sm'})}>{saving === user.id ? 'Salvando…' : 'Adicionar'}</button></form>
+                                <form class="flex min-w-0 flex-wrap gap-2 sm:ml-auto" onsubmit={(event) => {event.preventDefault(); const tag = drafts[user.id]?.trim(); if (tag) void save(user,[...user.tags,tag]);}}><input aria-label={t('ownerPanel.newTagFor', { username: user.username })} bind:value={drafts[user.id]} maxlength="24" placeholder={t('ownerPanel.customTag')} disabled={user.tags.length >= 5} data-solid-surface class="h-[42px] w-44 rounded-[11px] border border-border bg-surface-input px-3.5 text-left text-sm text-fg placeholder:text-fg-subtle outline-none transition-colors hover:border-border-strong focus:border-brand-400 focus-visible:ring-2 focus-visible:ring-brand-400/70 disabled:cursor-not-allowed disabled:opacity-45" /><button type="submit" disabled={!!saving || !!planSaving || user.tags.length >= 5 || !drafts[user.id]?.trim()} class={button({variant:'secondary',size:'md'})}>{saving === user.id ? t('ownerPanel.saving') : t('ownerPanel.add')}</button></form>
                             </div>
                         </div>
                     </article>
-                {:else}{#if !busy}<p class="p-5 text-center text-sm text-fg-muted">Nenhum perfil encontrado.</p>{/if}{/each}
+                {:else}{#if !busy}<p role="status" data-solid-surface class="rounded-xl border border-dashed border-border bg-surface-raised p-5 text-left text-sm text-fg-muted">{t('ownerPanel.noProfiles')}</p>{/if}{/each}
             </div>
-            <footer class="flex flex-wrap items-center justify-between gap-3 border-t border-border p-5 text-xs text-fg-muted"><p>{overview?.total ?? 0} perfis nesta busca · {updatedAt ? `Atualizado às ${updatedAt}` : 'Carregando…'}</p><div class="flex gap-2"><button class={button({variant:'secondary',size:'sm'})} disabled={busy || offset === 0} onclick={() => refresh(query,Math.max(0,offset-24))}><ArrowLeft class="h-4 w-4" />Anterior</button><button class={button({variant:'secondary',size:'sm'})} disabled={busy || overview?.nextOffset == null} onclick={() => refresh(query,overview!.nextOffset!)}>Próxima<ArrowRight class="h-4 w-4" /></button></div></footer>
-        </section><p class="text-xs leading-5 text-fg-muted">A contagem usa a presença recebida nos últimos 75 segundos. Conceder Plus ou Pro ativa o plano imediatamente no banco de dados e sincroniza a badge do perfil.</p>
+            <footer class="flex flex-wrap items-center justify-between gap-3 border-t border-border p-5 text-sm text-fg-muted"><p>{t('ownerPanel.profilesInSearch', { count: overview?.total ?? 0 })} · {updatedAt ? t('ownerPanel.updatedAt', { time: updatedAt }) : t('common.loading')}</p><div class="flex gap-2"><button class={button({variant:'secondary',size:'md'})} disabled={busy || offset === 0} onclick={() => refresh(query,Math.max(0,offset-24))}><ArrowLeft class="h-5 w-5 shrink-0" />{t('ownerPanel.previous')}</button><button class={button({variant:'secondary',size:'md'})} disabled={busy || overview?.nextOffset == null} onclick={() => refresh(query,overview!.nextOffset!)}>{t('ownerPanel.next')}<ArrowRight class="h-5 w-5 shrink-0" /></button></div></footer>
+        </section><p class="text-left text-xs leading-5 text-fg-muted">{t('ownerPanel.footnote')}</p>
     {/if}
 </div>
 
-<Modal isOpen={!!deletion} onClose={closeDelete} title="Excluir perfil da comunidade" showClose={!deleting}>
+<Modal isOpen={!!deletion} onClose={closeDelete} title={t('ownerPanel.deleteTitle')} showClose={!deleting}>
     {#if deletion}
         <form class="space-y-5" onsubmit={(event) => { event.preventDefault(); void removeProfile(); }}>
-            <p class="text-sm leading-6 text-fg-muted">O perfil de <strong class="text-fg">{deletion.username}</strong>, suas amizades, tags e personalização pública serão removidos da comunidade. A conta do jogo e os mundos no computador da pessoa são preservados.</p>
-            <p class="text-sm leading-6 text-fg-muted">Este perfil deixará de acessar o serviço social do Luxmc.</p>
-            <label class="block space-y-2 text-sm text-fg"><span>Digite <strong>{deletion.username}</strong> para confirmar</span><input bind:value={confirmation} autocomplete="off" disabled={deleting} class="w-full rounded-xl border border-border bg-bg px-4 py-3" /></label>
-            {#if deletionError}<p role="alert" class="text-sm text-danger">{deletionError}</p>{/if}
-            <div class="flex justify-end gap-3"><button type="button" class={button({variant:'secondary'})} disabled={deleting} onclick={closeDelete}>Cancelar</button><button type="submit" class={button({variant:'ghostDanger'})} disabled={deleting || confirmation !== deletion.username}>{#if deleting}<LoaderCircle class="h-4 w-4 animate-spin" />Excluindo…{:else}<Trash2 class="h-4 w-4" />Excluir perfil{/if}</button></div>
+            <p class="text-left text-sm leading-6 text-fg-muted">{t('ownerPanel.deleteBodyStart')} <strong class="text-fg">{deletion.username}</strong>{t('ownerPanel.deleteBodyEnd')}</p>
+            <p class="text-left text-sm leading-6 text-fg-muted">{t('ownerPanel.deleteBodySocial')}</p>
+            <label class="block space-y-2 text-left text-sm text-fg"><span>{t('ownerPanel.typeToConfirmStart')} <strong>{deletion.username}</strong> {t('ownerPanel.typeToConfirmEnd')}</span><input bind:value={confirmation} autocomplete="off" disabled={deleting} data-solid-surface class="h-[42px] w-full rounded-[11px] border border-border bg-surface-input px-3.5 text-left text-sm text-fg outline-none transition-colors hover:border-border-strong focus:border-brand-400 focus-visible:ring-2 focus-visible:ring-brand-400/70 disabled:cursor-not-allowed disabled:opacity-45" /></label>
+            {#if deletionError}<p role="alert" data-solid-surface class="rounded-xl border border-danger/40 bg-surface-raised p-4 text-left text-sm font-medium text-danger">{deletionError}</p>{/if}
+            <div class="flex flex-wrap justify-start gap-3"><button type="button" class={button({variant:'secondary',size:'md'})} disabled={deleting} onclick={closeDelete}>{t('common.cancel')}</button><button type="submit" class={button({variant:'danger',size:'lg'})} aria-busy={deleting} disabled={deleting || confirmation !== deletion.username}>{#if deleting}<LoaderCircle class="h-5 w-5 shrink-0 animate-spin" />{t('ownerPanel.deleting')}{:else}<Trash2 class="h-5 w-5 shrink-0" />{t('ownerPanel.deleteProfile')}{/if}</button></div>
         </form>
     {/if}
 </Modal>

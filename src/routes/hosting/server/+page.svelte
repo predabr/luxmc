@@ -63,6 +63,7 @@
 	import { dedicatedTunnels } from '$lib/stores/dedicatedTunnels.svelte';
 	import { toast } from '$lib/stores/toasts.svelte';
 	import { button } from '$lib/components/ui/button';
+	import { translateUi as uiText } from '$lib/i18n/useTranslation.svelte';
 	import LoaderLogo from '$lib/components/mods/LoaderLogo.svelte';
 	import LoaderBadge from '$lib/components/instances/LoaderBadge.svelte';
 	import CreateServerModal from '$lib/components/dedicated/CreateServerModal.svelte';
@@ -167,19 +168,19 @@
 	function phaseLabel(phase: string | undefined): string {
 		switch (phase) {
 			case 'running':
-				return 'Online';
+				return uiText('dedicatedHosting.online');
 			case 'starting':
-				return 'Iniciando';
+				return uiText('dedicatedHosting.phaseStarting');
 			case 'preparing':
 			case 'downloading':
 			case 'java':
-				return 'Preparando';
+				return uiText('dedicatedHosting.phasePreparing');
 			case 'stopping':
-				return 'Parando';
+				return uiText('dedicatedHosting.phaseStopping');
 			case 'failed':
-				return 'Erro';
+				return uiText('dedicatedHosting.phaseFailed');
 			default:
-				return 'Offline';
+				return uiText('dedicatedHosting.offline');
 		}
 	}
 
@@ -314,7 +315,7 @@
 				serverId: srv.id,
 				name: srv.name,
 				ownerSocialId: account.value?.id || 'local',
-				ownerUsername: account.value?.username || 'Anfitrião',
+				ownerUsername: account.value?.username || uiText('dedicatedHosting.hostFallback'),
 				mcVersion: srv.mcVersion,
 				loader: loaderById[srv.id]?.kind || meta?.loader || 'vanilla',
 				modpackName: meta?.modpackName ?? null,
@@ -327,7 +328,7 @@
 			});
 			dedicatedTunnels.tunnelByServer = { ...dedicatedTunnels.tunnelByServer, [srv.id]: registered };
 		} catch (err) {
-			tunnelError = errMsg(err, 'Não foi possível iniciar o túnel automático.');
+			tunnelError = errMsg(err, uiText('dedicatedHosting.errTunnelAuto'));
 		} finally {
 			activatingTunnel = false;
 		}
@@ -400,15 +401,15 @@
 				const nextAttempted = { ...dedicatedTunnels.autoNetworkAttempted };
 				delete nextAttempted[selectedServer.id];
 				dedicatedTunnels.autoNetworkAttempted = nextAttempted;
-				toast(`Servidor "${selectedServer.name}" parado e salvo.`, 'success');
+				toast(uiText('dedicatedHosting.toastStopped', { name: selectedServer.name }), 'success');
 			} else {
 				const st = await startLocalServer(selectedServer.id);
 				statesById = { ...statesById, [selectedServer.id]: st };
-				toast(`Iniciando "${selectedServer.name}"...`, 'success');
+				toast(uiText('dedicatedHosting.toastStarting', { name: selectedServer.name }), 'success');
 			}
 			await refreshServers(true);
 		} catch (err) {
-			toast(errMsg(err, 'Falha ao alterar estado do servidor.'), 'error');
+			toast(errMsg(err, uiText('dedicatedHosting.errStartStop')), 'error');
 		} finally {
 			busyAction = false;
 		}
@@ -417,7 +418,7 @@
 	async function handleToggleLuxTunnel() {
 		if (!selectedServer || activatingTunnel) return;
 		if (selectedState?.phase !== 'running') {
-			toast('Inicie o servidor primeiro para ativar o Túnel LuxMC.', 'error');
+			toast(uiText('dedicatedHosting.toastStartFirst'), 'error');
 			return;
 		}
 		activatingTunnel = true;
@@ -431,7 +432,7 @@
 					...dedicatedTunnels.tunnelByServer,
 					[selectedServer.id]: { ...selectedTunnel, status: 'offline', playersOnline: 0 }
 				};
-				toast('Túnel LuxMC encerrado.', 'success');
+				toast(uiText('dedicatedHosting.toastTunnelClosed'), 'success');
 			} else {
 				const status = await getOrCreateLuxSharing(selectedServer.id);
 				dedicatedTunnels.activeTunnelStatus = status;
@@ -440,7 +441,7 @@
 					serverId: selectedServer.id,
 					name: selectedServer.name,
 					ownerSocialId: account.value?.id || 'local',
-					ownerUsername: account.value?.username || 'Anfitrião',
+					ownerUsername: account.value?.username || uiText('dedicatedHosting.hostFallback'),
 					mcVersion: selectedServer.mcVersion,
 					loader: selectedLoader || meta?.loader || 'vanilla',
 					modpackName: meta?.modpackName ?? null,
@@ -452,10 +453,10 @@
 					playersOnline: selectedState?.playersOnline ?? 0
 				});
 				dedicatedTunnels.tunnelByServer = { ...dedicatedTunnels.tunnelByServer, [selectedServer.id]: registered };
-				toast(`Túnel ativo! Endereço exclusivo: ${registered.address}`, 'success');
+				toast(uiText('dedicatedHosting.toastTunnelActive', { address: registered.address }), 'success');
 			}
 		} catch (err) {
-			const msg = errMsg(err, 'Não foi possível ativar o Túnel LuxMC.');
+			const msg = errMsg(err, uiText('dedicatedHosting.errTunnel'));
 			tunnelError = msg;
 			toast(msg, 'error');
 		} finally {
@@ -470,7 +471,7 @@
 		try {
 			await sendServerCommand(selectedServer.id, cmd);
 		} catch (err) {
-			toast(errMsg(err, 'Falha ao enviar comando.'), 'error');
+			toast(errMsg(err, uiText('dedicatedHosting.errCommand')), 'error');
 		}
 	}
 
@@ -509,9 +510,9 @@
 			editMaxPlayers = safePlayers;
 			editRamMb = safeRam;
 			await refreshServers(true);
-			toast('Configurações salvas com sucesso!', 'success');
+			toast(uiText('dedicatedHosting.toastSettingsSaved'), 'success');
 		} catch (err) {
-			toast(errMsg(err, 'Erro ao salvar configurações.'), 'error');
+			toast(errMsg(err, uiText('dedicatedHosting.errSaveSettings')), 'error');
 		} finally {
 			savingSettings = false;
 		}
@@ -539,7 +540,7 @@
 			rpOffset = nextOffset + items.length;
 			rpHasMore = items.length >= pageSize;
 		} catch (err) {
-			toast(errMsg(err, 'Erro ao buscar resource packs.'), 'error');
+			toast(errMsg(err, uiText('dedicatedHosting.errSearchPacks')), 'error');
 		} finally {
 			searchingRp = false;
 		}
@@ -553,7 +554,7 @@
 			const chosen = versions?.[0];
 			const file = chosen?.files?.find((f) => f.filename.toLowerCase().endsWith('.zip')) ?? chosen?.files?.[0];
 			if (!file?.url) {
-				throw new Error('Nenhuma versão compatível (.zip) encontrada para este Minecraft.');
+				throw new Error(uiText('dedicatedHosting.errNoZip'));
 			}
 			currentSettings = {
 				...currentSettings,
@@ -563,9 +564,9 @@
 			};
 			appliedRpTitle = pack.title;
 			await handleSaveSettings();
-			toast(`Resource Pack "${pack.title}" aplicado e salvo no servidor!`, 'success');
+			toast(uiText('dedicatedHosting.toastPackApplied', { title: pack.title }), 'success');
 		} catch (err) {
-			toast(errMsg(err, 'Não foi possível aplicar o Resource Pack.'), 'error');
+			toast(errMsg(err, uiText('dedicatedHosting.errApplyPack')), 'error');
 		} finally {
 			applyingRpId = null;
 		}
@@ -602,7 +603,7 @@
 			contentOffset = nextOffset + items.length;
 			contentHasMore = items.length >= pageSize;
 		} catch (err) {
-			toast(errMsg(err, 'Erro ao pesquisar conteúdos.'), 'error');
+			toast(errMsg(err, uiText('dedicatedHosting.errSearchContent')), 'error');
 		} finally {
 			searchingContent = false;
 		}
@@ -615,7 +616,7 @@
 			return;
 		}
 		if (contentSubTab === 'shader') {
-			toast('Shaders são visuais do cliente — instale-os na aba Mods da sua instância para jogar no servidor!', 'info');
+			toast(uiText('dedicatedHosting.toastShader'), 'info');
 			return;
 		}
 		installingContentId = item.sourceId;
@@ -629,9 +630,9 @@
 			});
 			await serverManage({ action: 'apply_content', id: selectedServer.id }).catch(() => {});
 			await loadServerDetails(selectedServer.id);
-			toast(`${contentSubTab === 'datapack' ? 'Datapack' : 'Mod'} "${item.title}" instalado no servidor!`, 'success');
+			toast(uiText('dedicatedHosting.toastInstalled', { kind: contentSubTab === 'datapack' ? 'Datapack' : 'Mod', title: item.title }), 'success');
 		} catch (err) {
-			toast(errMsg(err, 'Erro ao instalar conteúdo no servidor.'), 'error');
+			toast(errMsg(err, uiText('dedicatedHosting.errInstall')), 'error');
 		} finally {
 			installingContentId = null;
 		}
@@ -643,9 +644,9 @@
 			await serverManage({ action: 'remove_content', id: selectedServer.id, kind: item.kind, name: item.name });
 			await serverManage({ action: 'apply_content', id: selectedServer.id }).catch(() => {});
 			await loadServerDetails(selectedServer.id);
-			toast(`Removido: ${item.name}`, 'success');
+			toast(uiText('dedicatedHosting.toastRemoved', { name: item.name }), 'success');
 		} catch (err) {
-			toast(errMsg(err, 'Erro ao remover conteúdo.'), 'error');
+			toast(errMsg(err, uiText('dedicatedHosting.errRemove')), 'error');
 		}
 	}
 
@@ -655,9 +656,9 @@
 		try {
 			await serverManage({ action: 'backup', id: selectedServer.id });
 			await loadServerDetails(selectedServer.id);
-			toast('Backup criado com sucesso!', 'success');
+			toast(uiText('dedicatedHosting.toastBackupCreated'), 'success');
 		} catch (err) {
-			toast(errMsg(err, 'Falha ao criar backup.'), 'error');
+			toast(errMsg(err, uiText('dedicatedHosting.errBackup')), 'error');
 		} finally {
 			creatingBackup = false;
 		}
@@ -667,9 +668,9 @@
 		if (!selectedServer) return;
 		try {
 			await serverManage({ action: 'restore_backup', id: selectedServer.id, backup: backupId });
-			toast('Backup restaurado!', 'success');
+			toast(uiText('dedicatedHosting.toastBackupRestored'), 'success');
 		} catch (err) {
-			toast(errMsg(err, 'Falha ao restaurar backup.'), 'error');
+			toast(errMsg(err, uiText('dedicatedHosting.errRestore')), 'error');
 		}
 	}
 
@@ -698,12 +699,12 @@
 			const nextTunnels = { ...dedicatedTunnels.tunnelByServer };
 			delete nextTunnels[target.id];
 			dedicatedTunnels.tunnelByServer = nextTunnels;
-			toast(`Servidor "${target.name}" excluído com sucesso!`, 'success');
+			toast(uiText('dedicatedHosting.toastDeleted', { name: target.name }), 'success');
 			confirmDeleteServer = null;
 			if (selectedId === target.id) selectedId = null;
 			await refreshServers(false);
 		} catch (err) {
-			toast(errMsg(err, 'Falha ao excluir servidor.'), 'error');
+			toast(errMsg(err, uiText('dedicatedHosting.errDelete')), 'error');
 		} finally {
 			deletingServer = false;
 		}
@@ -711,7 +712,7 @@
 
 	function copyText(value: string, label: string) {
 		void navigator.clipboard.writeText(value);
-		toast(`${label} copiado!`, 'success');
+		toast(uiText('dedicatedHosting.toastCopied', { label }), 'success');
 	}
 
 	function formatBytes(bytes: number): string {
@@ -721,113 +722,104 @@
 	}
 </script>
 
-<svelte:head><title>Servidores Dedicados · LuxMC</title></svelte:head>
+<svelte:head><title>{uiText('dedicatedHosting.title')} · LuxMC</title></svelte:head>
 
 {#if !DEDICATED_SERVERS_ENABLED}
 	<div class="mx-auto flex h-full min-h-0 w-full max-w-[1040px] flex-1 items-center justify-center p-4 sm:p-6">
-		<div class="relative w-full max-w-2xl overflow-hidden rounded-[18px] border border-fg/[0.11] bg-[rgb(var(--bg-elevated)/0.95)] p-7 shadow-[0_24px_60px_-16px_rgb(0_0_0/0.6)] sm:p-9">
-			<div aria-hidden="true" class="pointer-events-none absolute inset-x-0 top-0 h-36 bg-gradient-to-b from-brand-500/[0.1] to-transparent"></div>
-
-			<div class="relative flex flex-col items-center text-center">
-				<div class="grid h-14 w-14 place-items-center rounded-[15px] border border-brand-400/30 bg-brand-500/14 text-brand-300">
-					<Server class="h-6 w-6" />
+		<div class="w-full max-w-2xl animate-slide-up rounded-2xl border border-border bg-bg-elevated p-7 shadow-elevated sm:p-9">
+			<div class="flex flex-col items-center text-center">
+				<div class="grid h-16 w-16 place-items-center rounded-2xl border border-brand-400/30 bg-brand-500/15 text-brand-300">
+					<Server class="h-7 w-7" />
 				</div>
 
-				<span class="mt-4 inline-flex items-center gap-1.5 rounded-[7px] border border-warning/35 bg-warning/12 px-2.5 py-1 text-[11px] font-semibold text-warning">
+				<span class="mt-5 inline-flex items-center gap-2 rounded-md border border-warning/35 bg-warning/10 px-3 py-1.5 text-sm font-semibold text-warning">
 					<span class="h-1.5 w-1.5 rounded-full bg-warning"></span>
-					Em desenvolvimento
+					{uiText('dedicatedHosting.inDevelopment')}
 				</span>
 
-				<h1 class="mt-3 text-[24px] font-bold tracking-[-0.02em] text-fg">Servidores Dedicados Luxmc</h1>
-				<p class="mx-auto mt-2 max-w-lg text-[13px] leading-relaxed text-fg-muted">
-					Estamos finalizando a infraestrutura própria de túneis TCP zero portas para hospedar mundos dedicados direto do seu PC — mesmo atrás de CGNAT.
+				<h1 class="mt-4 text-3xl font-bold tracking-tight text-fg">{uiText('dedicatedHosting.comingTitle')}</h1>
+				<p class="mx-auto mt-3 max-w-lg text-base leading-relaxed text-fg-muted">
+					{uiText('dedicatedHosting.comingBody')}
 				</p>
 
-				<div class="mt-6 grid w-full grid-cols-1 gap-2.5 text-left sm:grid-cols-3">
-					<div class="rounded-[12px] border border-fg/[0.08] bg-bg-subtle/55 p-4">
-						<div class="flex items-center gap-2 text-[12.5px] font-semibold text-fg">
-							<Radio class="h-4 w-4 shrink-0 text-brand-300" />
-							<span>Túnel Próprio TCP</span>
+				<div class="mt-7 grid w-full grid-cols-1 gap-3 text-left sm:grid-cols-3">
+					<div class="rounded-lg border border-border bg-bg-subtle p-5">
+						<div class="flex items-center gap-2 text-sm font-semibold text-fg">
+							<Radio class="h-5 w-5 shrink-0 text-brand-300" />
+							<span>{uiText('dedicatedHosting.featTunnel')}</span>
 						</div>
-						<p class="mt-1.5 text-[11.5px] leading-relaxed text-fg-muted">Endereço exclusivo funcionando sem precisar abrir portas no roteador.</p>
+						<p class="mt-2 text-sm leading-relaxed text-fg-muted">{uiText('dedicatedHosting.featTunnelBody')}</p>
 					</div>
-					<div class="rounded-[12px] border border-fg/[0.08] bg-bg-subtle/55 p-4">
-						<div class="flex items-center gap-2 text-[12.5px] font-semibold text-fg">
-							<Package class="h-4 w-4 shrink-0 text-brand-300" />
-							<span>Modpacks &amp; Loaders</span>
+					<div class="rounded-lg border border-border bg-bg-subtle p-5">
+						<div class="flex items-center gap-2 text-sm font-semibold text-fg">
+							<Package class="h-5 w-5 shrink-0 text-brand-300" />
+							<span>{uiText('dedicatedHosting.featLoaders')}</span>
 						</div>
-						<p class="mt-1.5 text-[11.5px] leading-relaxed text-fg-muted">Vanilla, Fabric, Forge, NeoForge, Quilt e modpacks com 1 clique.</p>
+						<p class="mt-2 text-sm leading-relaxed text-fg-muted">{uiText('dedicatedHosting.featLoadersBody')}</p>
 					</div>
-					<div class="rounded-[12px] border border-fg/[0.08] bg-bg-subtle/55 p-4">
-						<div class="flex items-center gap-2 text-[12.5px] font-semibold text-fg">
-							<Layers class="h-4 w-4 shrink-0 text-brand-300" />
-							<span>Console &amp; Backups</span>
+					<div class="rounded-lg border border-border bg-bg-subtle p-5">
+						<div class="flex items-center gap-2 text-sm font-semibold text-fg">
+							<Layers class="h-5 w-5 shrink-0 text-brand-300" />
+							<span>{uiText('dedicatedHosting.featConsole')}</span>
 						</div>
-						<p class="mt-1.5 text-[11.5px] leading-relaxed text-fg-muted">Datapacks, resource packs obrigatórios, snapshots e console ao vivo.</p>
+						<p class="mt-2 text-sm leading-relaxed text-fg-muted">{uiText('dedicatedHosting.featConsoleBody')}</p>
 					</div>
 				</div>
 
-				<div class="mt-6 flex flex-wrap items-center justify-center gap-2.5 border-t border-fg/[0.07] pt-5 w-full">
-					<a
-						href="/friends?tab=p2p"
-						data-solid-cta
-						class="inline-flex h-10 items-center gap-2 rounded-[10px] bg-brand-500 px-5 text-xs font-bold text-brand-foreground transition-[background-color,transform] duration-140 hover:bg-brand-400 active:scale-[0.98]"
-					>
-						<Globe class="h-4 w-4" />
-						<span>Usar Rede LAN P2P agora</span>
+				<div class="mt-7 flex w-full flex-wrap items-center justify-center gap-3 border-t border-border pt-6">
+					<a href="/friends?tab=p2p" class={button({ variant: 'primary', size: 'lg' })}>
+						<Globe class="h-5 w-5" />
+						<span>{uiText('dedicatedHosting.useLanNow')}</span>
 					</a>
-					<a
-						href="/instances"
-						class="inline-flex h-10 items-center gap-2 rounded-[10px] border border-fg/[0.11] bg-fg/[0.045] px-4 text-xs font-semibold text-fg transition-colors hover:border-fg/[0.22] hover:bg-fg/[0.09]"
-					>
-						<Layers class="h-4 w-4 text-fg-muted" />
-						<span>Ver minhas instâncias</span>
+					<a href="/instances" class={button({ variant: 'secondary', size: 'lg' })}>
+						<Layers class="h-5 w-5 text-fg-muted" />
+						<span>{uiText('dedicatedHosting.viewInstances')}</span>
 					</a>
 				</div>
 			</div>
 		</div>
 	</div>
 {:else}
-<div class="mx-auto flex h-full min-h-0 w-full max-w-[1440px] flex-1 gap-4 pb-2">
-	<aside class="flex w-[276px] shrink-0 flex-col overflow-hidden rounded-[16px] border border-fg/[0.1] bg-[rgb(var(--bg-elevated)/0.95)] shadow-[0_18px_42px_-18px_rgb(0_0_0/0.5)]">
+<div class="mx-auto flex h-full min-h-0 w-full max-w-[1440px] flex-1 animate-fade-in gap-4 pb-2">
+	<aside class="flex w-[300px] shrink-0 flex-col overflow-hidden rounded-2xl border border-border bg-bg-elevated shadow-elevated">
 		<div class="border-b border-border p-4">
 			<div class="flex items-center justify-between">
 				<div class="flex items-center gap-2">
-					<div class="flex h-7 w-7 items-center justify-center rounded-[7px] border border-brand-500/30 bg-brand-500/15 text-brand-400">
-						<Server class="h-3.5 w-3.5" />
+					<div class="flex h-10 w-10 items-center justify-center rounded-lg border border-brand-500/30 bg-brand-500/15 text-brand-400">
+						<Server class="h-4 w-4" />
 					</div>
-					<h1 class="text-sm font-bold tracking-tight text-fg">Servidores</h1>
+					<h1 class="text-base font-bold tracking-tight text-fg">{uiText('dedicatedHosting.servers')}</h1>
 				</div>
-				<span class="rounded-[6px] border border-border bg-[rgb(var(--bg))] px-2 py-0.5 font-mono text-[11px] font-semibold text-fg-muted">
+				<span class="rounded-md border border-border bg-bg px-2.5 py-1 font-mono text-xs font-semibold text-fg-muted">
 					{servers.length}
 				</span>
 			</div>
 
-			<div class="mt-3 grid grid-cols-2 gap-2">
-				<button type="button" onclick={() => (showCreateModal = true)} class={button({ variant: 'primary', size: 'sm' })}>
-					<Plus class="h-3.5 w-3.5" /> Novo
+			<div class="mt-4 grid grid-cols-2 gap-2">
+				<button type="button" onclick={() => (showCreateModal = true)} class={button({ variant: 'primary', size: 'md' })}>
+					<Plus class="h-5 w-5" /> {uiText('dedicatedHosting.newServer')}
 				</button>
-				<button type="button" onclick={() => (showModpackBrowser = true)} class={button({ variant: 'secondary', size: 'sm' })}>
-					<Package class="h-3.5 w-3.5 text-brand-400" /> Modpack
+				<button type="button" onclick={() => (showModpackBrowser = true)} class={button({ variant: 'secondary', size: 'md' })}>
+					<Package class="h-5 w-5 text-brand-400" /> {uiText('dedicatedHosting.modpack')}
 				</button>
 			</div>
 			<button
 				type="button"
 				onclick={() => (showConnectModal = true)}
-				class="{button({ variant: 'outline', size: 'sm', block: true })} mt-2"
+				class="{button({ variant: 'outline', size: 'md', block: true })} mt-2"
 			>
-				<Globe class="h-3.5 w-3.5 text-brand-400" /> Conectar por endereço
+				<Globe class="h-5 w-5 text-brand-400" /> {uiText('dedicatedHosting.connectByAddress')}
 			</button>
 		</div>
 
 		<div class="flex-1 space-y-2 overflow-y-auto p-3">
 			{#if loadingList && servers.length === 0}
-				<div class="flex items-center justify-center py-8 text-xs text-fg-muted">
-					<Loader2 class="mr-2 h-4 w-4 animate-spin" /> Carregando...
+				<div class="flex items-center justify-center gap-2 py-10 text-sm text-fg-muted" role="status">
+					<Loader2 class="h-5 w-5 animate-spin" /> {uiText('dedicatedHosting.loadingServers')}
 				</div>
 			{:else if servers.length === 0}
-				<div class="rounded-[8px] border border-dashed border-border-strong bg-[rgb(var(--bg)/0.6)] p-4 text-center text-xs text-fg-muted">
-					Nenhum servidor criado ainda.
+				<div class="rounded-lg border border-dashed border-border-strong bg-bg p-5 text-center text-sm text-fg-muted">
+					{uiText('dedicatedHosting.noServers')}
 				</div>
 			{:else}
 				{#each servers as srv (srv.id)}
@@ -839,30 +831,31 @@
 					<button
 						type="button"
 						onclick={() => selectServer(srv.id)}
-						class="w-full rounded-[8px] border p-3 text-left transition-colors {active
+						aria-current={active ? 'true' : undefined}
+						class="w-full rounded-lg border p-3.5 text-left transition-colors duration-fast ease-out {active
 							? 'border-brand-400 bg-brand-500/15'
-							: 'border-border bg-[rgb(var(--bg)/0.85)] hover:border-border-strong hover:bg-[rgb(var(--bg))]'}"
+							: 'border-border bg-bg hover:border-border-strong hover:bg-bg-subtle'}"
 					>
 						<div class="flex items-center gap-2.5">
-							<div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] border border-border bg-bg-subtle">
-								<LoaderLogo loader={srvLoader} size={18} />
+							<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-bg-subtle">
+								<LoaderLogo loader={srvLoader} size={22} />
 							</div>
 							<div class="min-w-0 flex-1">
 								<div class="flex items-center justify-between gap-2">
-									<span class="truncate text-xs font-bold text-fg">{srv.name}</span>
+									<span class="truncate text-sm font-bold text-fg" title={srv.name}>{srv.name}</span>
 									<span
-										class="h-2 w-2 shrink-0 rounded-full {online ? 'bg-success shadow-[0_0_8px_rgb(var(--success))]' : 'bg-fg-subtle/50'}"
+										class="h-2 w-2 shrink-0 rounded-full {online ? 'bg-success' : 'bg-fg-subtle/50'}"
 										title={phaseLabel(st?.phase)}
 									></span>
 								</div>
-								<div class="mt-0.5 flex items-center justify-between text-[11px] text-fg-muted">
+								<div class="mt-1 flex items-center justify-between text-xs text-fg-muted">
 									<span>MC {srv.mcVersion}</span>
 									<span class="font-mono">{online ? `${st?.playersOnline ?? 0}/${srv.maxPlayers}` : `${(srv.ramMb / 1024).toFixed(0)} GB`}</span>
 								</div>
 							</div>
 						</div>
 						{#if tun?.status === 'online'}
-							<div class="mt-2 truncate rounded-[6px] border border-success/30 bg-success/10 px-2 py-0.5 font-mono text-[10px] font-medium text-success">
+							<div class="mt-2.5 truncate rounded-md border border-success/30 bg-success/10 px-2.5 py-1 font-mono text-xs font-medium text-success" title={tun.address}>
 								{tun.address}
 							</div>
 						{/if}
@@ -872,77 +865,69 @@
 		</div>
 	</aside>
 
-	<section class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[16px] border border-fg/[0.1] bg-[rgb(var(--bg-elevated)/0.95)] shadow-[0_18px_42px_-18px_rgb(0_0_0/0.5)]">
+	<section class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-bg-elevated shadow-elevated">
 		{#if !selectedServer}
 			<div class="flex flex-1 flex-col items-center justify-center p-8">
 				<div class="max-w-2xl text-center">
-					<span class="inline-flex items-center gap-1.5 rounded-[6px] border border-brand-500/35 bg-brand-500/15 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-brand-300">
-						<Radio class="h-3.5 w-3.5" /> Hospedagem Dedicada + Túnel Zero Portas
+					<span class="inline-flex items-center gap-2 rounded-md border border-brand-500/35 bg-brand-500/15 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-brand-300">
+						<Radio class="h-4 w-4" /> {uiText('dedicatedHosting.badge')}
 					</span>
-					<h2 class="mt-4 text-2xl font-bold tracking-tight text-fg">Seus servidores dedicados no seu PC</h2>
-					<p class="mt-2 text-sm text-fg-muted">
-						Crie servidores isolados em qualquer versão oficial do Minecraft com túnel automático zero portas (funciona mesmo atrás de CGNAT).
+					<h2 class="mt-5 text-3xl font-bold tracking-tight text-fg">{uiText('dedicatedHosting.emptyTitle')}</h2>
+					<p class="mt-3 text-base leading-relaxed text-fg-muted">
+						{uiText('dedicatedHosting.emptyBody')}
 					</p>
 
-					<div class="mt-6 grid grid-cols-1 gap-3 text-left sm:grid-cols-3">
+					<div class="mt-7 grid grid-cols-1 gap-3 text-left sm:grid-cols-3">
 						<button
 							type="button"
 							onclick={() => (showCreateModal = true)}
-							class="flex flex-col gap-2.5 rounded-[10px] border border-border-strong bg-[rgb(var(--bg)/0.92)] p-5 transition-colors hover:border-brand-400"
+							class="flex flex-col gap-3 rounded-lg border border-border-strong bg-bg p-6 text-left transition-[border-color,background-color,transform] duration-fast ease-out hover:-translate-y-0.5 hover:border-brand-400 hover:bg-bg-subtle active:translate-y-0"
 						>
-							<div class="flex h-9 w-9 items-center justify-center rounded-[8px] border border-brand-500/30 bg-brand-500/15 text-brand-400">
+							<div class="flex h-11 w-11 items-center justify-center rounded-lg border border-brand-500/30 bg-brand-500/15 text-brand-400">
 								<Plus class="h-4 w-4" />
 							</div>
-							<span class="text-sm font-bold text-fg">Criar Servidor</span>
-							<span class="text-xs text-fg-muted">Vanilla, Fabric, Forge, NeoForge ou Quilt com todas as versões.</span>
+							<span class="text-base font-bold text-fg">{uiText('dedicatedHosting.createServer')}</span>
+							<span class="text-sm leading-relaxed text-fg-muted">{uiText('dedicatedHosting.createServerBody')}</span>
 						</button>
 
 						<button
 							type="button"
 							onclick={() => (showModpackBrowser = true)}
-							class="flex flex-col gap-2.5 rounded-[10px] border border-border-strong bg-[rgb(var(--bg)/0.92)] p-5 transition-colors hover:border-brand-400"
+							class="flex flex-col gap-3 rounded-lg border border-border-strong bg-bg p-6 text-left transition-[border-color,background-color,transform] duration-fast ease-out hover:-translate-y-0.5 hover:border-brand-400 hover:bg-bg-subtle active:translate-y-0"
 						>
-							<div class="flex h-9 w-9 items-center justify-center rounded-[8px] border border-brand-500/30 bg-brand-500/15 text-brand-400">
+							<div class="flex h-11 w-11 items-center justify-center rounded-lg border border-brand-500/30 bg-brand-500/15 text-brand-400">
 								<Package class="h-4 w-4" />
 							</div>
-							<span class="text-sm font-bold text-fg">Servidor com Modpack</span>
-							<span class="text-xs text-fg-muted">Catálogo Modrinth &amp; CurseForge com instalação automática.</span>
+							<span class="text-base font-bold text-fg">{uiText('dedicatedHosting.modpackServer')}</span>
+							<span class="text-sm leading-relaxed text-fg-muted">{uiText('dedicatedHosting.modpackServerBody')}</span>
 						</button>
 
 						<button
 							type="button"
 							onclick={() => (showConnectModal = true)}
-							class="flex flex-col gap-2.5 rounded-[10px] border border-border-strong bg-[rgb(var(--bg)/0.92)] p-5 transition-colors hover:border-brand-400"
+							class="flex flex-col gap-3 rounded-lg border border-border-strong bg-bg p-6 text-left transition-[border-color,background-color,transform] duration-fast ease-out hover:-translate-y-0.5 hover:border-brand-400 hover:bg-bg-subtle active:translate-y-0"
 						>
-							<div class="flex h-9 w-9 items-center justify-center rounded-[8px] border border-brand-500/30 bg-brand-500/15 text-brand-400">
+							<div class="flex h-11 w-11 items-center justify-center rounded-lg border border-brand-500/30 bg-brand-500/15 text-brand-400">
 								<Globe class="h-4 w-4" />
 							</div>
-							<span class="text-sm font-bold text-fg">Conectar por Endereço</span>
-							<span class="text-xs text-fg-muted">Entre no servidor de um amigo pelo endereço exclusivo LuxMC.</span>
+							<span class="text-base font-bold text-fg">{uiText('dedicatedHosting.connectTitle')}</span>
+							<span class="text-sm leading-relaxed text-fg-muted">{uiText('dedicatedHosting.connectBody')}</span>
 						</button>
 					</div>
 				</div>
 			</div>
 		{:else}
-			<header class="relative overflow-hidden border-b border-border px-6 py-5">
-				<img
-					src={selectedBanner}
-					alt=""
-					aria-hidden="true"
-					class="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25"
-				/>
-				<div class="pointer-events-none absolute inset-0 bg-gradient-to-r from-[rgb(var(--bg-elevated)/0.97)] via-[rgb(var(--bg-elevated)/0.9)] to-[rgb(var(--bg-elevated)/0.8)]"></div>
-
-				<div class="relative flex flex-wrap items-center justify-between gap-3">
+			<header class="border-b border-border bg-bg-elevated px-6 py-5">
+				<div class="flex flex-wrap items-center justify-between gap-4">
 					<div class="flex min-w-0 items-center gap-3.5">
-						<div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] border border-border-strong bg-[rgb(var(--bg)/0.92)] shadow-soft">
-							<LoaderLogo loader={selectedLoader} size={28} />
+						<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-border-strong bg-bg">
+							<LoaderLogo loader={selectedLoader} size={32} />
 						</div>
 						<div class="min-w-0">
 							<div class="flex items-center gap-2.5">
-								<h2 class="truncate text-lg font-bold tracking-tight text-fg">{selectedServer.name}</h2>
+								<h2 class="truncate text-xl font-bold tracking-tight text-fg" title={selectedServer.name}>{selectedServer.name}</h2>
 								<span
-									class="inline-flex items-center gap-1.5 rounded-[6px] border px-2 py-0.5 text-[11px] font-bold {selectedState?.phase === 'running'
+									class="inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-bold {selectedState?.phase === 'running'
 										? 'border-success/40 bg-success/15 text-success'
 										: selectedState?.phase === 'failed'
 											? 'border-danger/40 bg-danger/15 text-danger'
@@ -952,10 +937,10 @@
 									{phaseLabel(selectedState?.phase)}
 								</span>
 							</div>
-							<div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-fg-muted">
+							<div class="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-fg-muted">
 								<LoaderBadge loader={selectedLoader} />
 								{#if selectedLoaderVersion}
-									<span class="font-mono text-[11px] text-fg-subtle">{selectedLoaderVersion}</span>
+									<span class="font-mono text-xs text-fg-subtle">{selectedLoaderVersion}</span>
 								{/if}
 								<span class="font-mono text-fg">MC {selectedServer.mcVersion}</span>
 								<span>·</span>
@@ -968,56 +953,63 @@
 						<button
 							type="button"
 							onclick={() => void openLocalServerFolder(selectedServer.id)}
-							class={button({ variant: 'secondary', size: 'sm' })}
-							title="Abrir pasta do servidor"
+							class={button({ variant: 'secondary', size: 'md' })}
+							title={uiText('dedicatedHosting.openFolder')}
 						>
-							<FolderOpen class="h-3.5 w-3.5" /> Pasta
+							<FolderOpen class="h-5 w-5" /> {uiText('dedicatedHosting.folder')}
 						</button>
 
 						<button
 							type="button"
 							onclick={() => requestDeleteServer(selectedServer)}
-							class={button({ variant: 'ghostDanger', size: 'sm' })}
-							title="Excluir servidor"
+							class={button({ variant: 'ghostDanger', size: 'md' })}
+							title={uiText('dedicatedHosting.deleteServer')}
 						>
-							<Trash2 class="h-3.5 w-3.5" /> Excluir
+							<Trash2 class="h-5 w-5" /> {uiText('common.delete')}
 						</button>
 
 						<button
 							type="button"
 							onclick={() => void handleStartStop()}
 							disabled={busyAction}
-							class={button({ variant: isRunning ? 'danger' : 'primary', size: 'sm' })}
+							class={button({ variant: isRunning ? 'danger' : 'primary', size: 'lg' })}
 						>
 							{#if busyAction}
-								<Loader2 class="h-3.5 w-3.5 animate-spin" />
+								<Loader2 class="h-4 w-4 animate-spin" />
 							{:else if isRunning}
-								<Square class="h-3.5 w-3.5" />
+								<Square class="h-4 w-4" />
 							{:else}
-								<Play class="h-3.5 w-3.5" />
+								<Play class="h-4 w-4" />
 							{/if}
-							{isRunning ? 'Parar Servidor' : 'Iniciar Servidor'}
+							{isRunning ? uiText('dedicatedHosting.stopServer') : uiText('dedicatedHosting.startServer')}
 						</button>
+						<img
+							src={selectedBanner}
+							alt=""
+							aria-hidden="true"
+							class="hidden h-12 w-24 shrink-0 rounded-lg border border-border object-cover xl:block"
+						/>
 					</div>
 				</div>
 			</header>
 
-			<nav class="flex items-center gap-1 border-b border-border bg-[rgb(var(--bg)/0.45)] px-6 py-2">
+			<nav class="flex flex-wrap items-center gap-1.5 border-b border-border bg-bg-subtle px-6 py-3">
 				{#each [
-					{ id: 'console', label: 'Console & Conexão', icon: Terminal },
-					{ id: 'content', label: isModdedLoader ? `Loja & Conteúdos (${serverContents.length})` : `Datapacks & Texturas (${serverContents.length})`, icon: isModdedLoader ? Boxes : Layers },
-					{ id: 'players', label: `Jogadores (${selectedState?.playersOnline ?? 0})`, icon: Users },
-					{ id: 'settings', label: 'Configurações', icon: Settings },
-					{ id: 'backups', label: 'Backups', icon: HardDrive }
+					{ id: 'console', label: uiText('dedicatedHosting.tabConsole'), icon: Terminal },
+					{ id: 'content', label: isModdedLoader ? uiText('dedicatedHosting.tabStoreModded', { count: serverContents.length }) : uiText('dedicatedHosting.tabStoreVanilla', { count: serverContents.length }), icon: isModdedLoader ? Boxes : Layers },
+					{ id: 'players', label: uiText('dedicatedHosting.tabPlayers', { count: selectedState?.playersOnline ?? 0 }), icon: Users },
+					{ id: 'settings', label: uiText('dedicatedHosting.tabSettings'), icon: Settings },
+					{ id: 'backups', label: uiText('dedicatedHosting.tabBackups'), icon: HardDrive }
 				] as tab (tab.id)}
 					<button
 						type="button"
 						onclick={() => (activeTab = tab.id as WorkspaceTab)}
-						class="flex items-center gap-1.5 rounded-[7px] px-3 py-1.5 text-xs font-semibold transition-colors {activeTab === tab.id
-							? 'border border-brand-500/35 bg-brand-500/15 text-brand-300'
-							: 'border border-transparent text-fg-muted hover:bg-fg/[0.06] hover:text-fg'}"
+						aria-pressed={activeTab === tab.id}
+						class="inline-flex h-11 items-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors duration-fast ease-out {activeTab === tab.id
+							? 'border border-brand-500/40 bg-brand-500/15 text-brand-300'
+							: 'border border-transparent text-fg-muted hover:bg-bg-elevated hover:text-fg'}"
 					>
-						<tab.icon class="h-3.5 w-3.5" />
+						<tab.icon class="h-5 w-5" />
 						{tab.label}
 					</button>
 				{/each}
@@ -1026,97 +1018,97 @@
 			<div class="flex min-h-0 flex-1 flex-col overflow-y-auto p-6">
 				{#if activeTab === 'console'}
 					<div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-						<div class="rounded-[10px] border border-border-strong bg-[rgb(var(--bg)/0.88)] p-3.5">
-							<div class="flex items-center gap-1.5 text-[11px] font-medium text-fg-muted"><Activity class="h-3.5 w-3.5 text-brand-400" /> Status</div>
-							<div class="mt-1 text-sm font-bold text-fg">{phaseLabel(selectedState?.phase)}</div>
+						<div class="rounded-lg border border-border bg-bg p-4">
+							<div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-fg-muted"><Activity class="h-4 w-4 text-brand-400" /> {uiText('dedicatedHosting.statStatus')}</div>
+							<div class="mt-2 text-base font-bold text-fg">{phaseLabel(selectedState?.phase)}</div>
 						</div>
-						<div class="rounded-[10px] border border-border-strong bg-[rgb(var(--bg)/0.88)] p-3.5">
-							<div class="flex items-center gap-1.5 text-[11px] font-medium text-fg-muted"><Users class="h-3.5 w-3.5 text-brand-400" /> Jogadores</div>
-							<div class="mt-1 font-mono text-sm font-bold text-fg">{selectedState?.playersOnline ?? 0} / {selectedServer.maxPlayers}</div>
+						<div class="rounded-lg border border-border bg-bg p-4">
+							<div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-fg-muted"><Users class="h-4 w-4 text-brand-400" /> {uiText('dedicatedHosting.statPlayers')}</div>
+							<div class="mt-2 font-mono text-base font-bold text-fg">{selectedState?.playersOnline ?? 0} / {selectedServer.maxPlayers}</div>
 						</div>
-						<div class="rounded-[10px] border border-border-strong bg-[rgb(var(--bg)/0.88)] p-3.5">
-							<div class="flex items-center gap-1.5 text-[11px] font-medium text-fg-muted"><Cpu class="h-3.5 w-3.5 text-brand-400" /> RAM / CPU</div>
-							<div class="mt-1 font-mono text-sm font-bold text-fg">
+						<div class="rounded-lg border border-border bg-bg p-4">
+							<div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-fg-muted"><Cpu class="h-4 w-4 text-brand-400" /> {uiText('dedicatedHosting.statRamCpu')}</div>
+							<div class="mt-2 font-mono text-base font-bold text-fg">
 								{telemetry?.processMemoryMb ? `${(telemetry.processMemoryMb / 1024).toFixed(2)} GB` : '—'}
 								{telemetry?.processCpuPercent != null ? ` · ${telemetry.processCpuPercent.toFixed(1)}%` : ''}
 							</div>
 						</div>
-						<div class="rounded-[10px] border border-border-strong bg-[rgb(var(--bg)/0.88)] p-3.5">
-							<div class="flex items-center gap-1.5 text-[11px] font-medium text-fg-muted"><ShieldCheck class="h-3.5 w-3.5 text-brand-400" /> Porta Local</div>
-							<div class="mt-1 font-mono text-sm font-bold text-fg">
-								{selectedState?.port ? `127.0.0.1:${selectedState.port}` : 'Offline'}
+						<div class="rounded-lg border border-border bg-bg p-4">
+							<div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-fg-muted"><ShieldCheck class="h-4 w-4 text-brand-400" /> {uiText('dedicatedHosting.statLocalPort')}</div>
+							<div class="mt-2 font-mono text-base font-bold text-fg">
+								{selectedState?.port ? `127.0.0.1:${selectedState.port}` : uiText('dedicatedHosting.offline')}
 							</div>
 						</div>
 					</div>
 
 					{#if selectedState?.phase === 'running'}
-						<div class="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
-							<div class="flex items-center justify-between gap-3 rounded-[10px] border {selectedTunnel?.status === 'online' ? 'border-success/40 bg-success/10' : 'border-border-strong bg-[rgb(var(--bg)/0.88)]'} px-4 py-3.5">
+						<div class="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
+							<div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border {selectedTunnel?.status === 'online' ? 'border-success/40 bg-success/10' : 'border-border bg-bg'} px-5 py-4">
 								<div class="min-w-0">
-									<div class="flex items-center gap-1.5 text-xs font-bold {selectedTunnel?.status === 'online' ? 'text-success' : 'text-fg'}">
-										<Radio class="h-3.5 w-3.5" />
-										Endereço LuxMC (Para Amigos no LuxMC · Zero Portas)
+									<div class="flex items-center gap-2 text-sm font-bold {selectedTunnel?.status === 'online' ? 'text-success' : 'text-fg'}">
+										<Radio class="h-4 w-4" />
+										{uiText('dedicatedHosting.luxAddressTitle')}
 									</div>
-									<div class="mt-1 truncate font-mono text-xs text-fg-muted">
+									<div class="mt-1.5 truncate font-mono text-sm text-fg-muted">
 										{#if selectedTunnel?.status === 'online'}
 											<span class="font-semibold text-fg">{selectedTunnel.address}</span>
 										{:else if activatingTunnel}
-											Conectando túnel criptografado LuxMC...
+											{uiText('dedicatedHosting.tunnelConnecting')}
 										{:else if tunnelError}
 											<span class="text-danger">{tunnelError}</span>
 										{:else}
-											Pronto para gerar endereço exclusivo
+											{uiText('dedicatedHosting.tunnelReady')}
 										{/if}
 									</div>
-									<div class="mt-0.5 text-[11px] text-fg-subtle">
-										Seus amigos entram em "Conectar por endereço" aqui no LuxMC (funciona em CGNAT).
+									<div class="mt-1 text-xs leading-relaxed text-fg-muted">
+										{uiText('dedicatedHosting.luxAddressHint')}
 									</div>
 								</div>
 								{#if selectedTunnel?.status === 'online'}
-									<button type="button" onclick={() => copyText(selectedTunnel.address, 'Endereço LuxMC')} class={button({ variant: 'secondary', size: 'sm' })}>
-										<Copy class="h-3.5 w-3.5" /> Copiar
+									<button type="button" onclick={() => copyText(selectedTunnel.address, uiText('dedicatedHosting.luxAddressLabel'))} class={button({ variant: 'secondary', size: 'md' })}>
+										<Copy class="h-5 w-5" /> {uiText('common.copy')}
 									</button>
 								{:else}
-									<button type="button" disabled={activatingTunnel} onclick={() => void handleToggleLuxTunnel()} class={button({ variant: 'primary', size: 'sm' })}>
-										<RefreshCw class="h-3.5 w-3.5 {activatingTunnel ? 'animate-spin' : ''}" /> Conectar
+									<button type="button" disabled={activatingTunnel} onclick={() => void handleToggleLuxTunnel()} class={button({ variant: 'primary', size: 'md' })}>
+										<RefreshCw class="h-5 w-5 {activatingTunnel ? 'animate-spin' : ''}" /> {uiText('dedicatedHosting.connect')}
 									</button>
 								{/if}
 							</div>
 
-							<div class="flex items-center justify-between gap-3 rounded-[10px] border border-brand-500/40 bg-brand-500/10 px-4 py-3.5">
+							<div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-brand-500/40 bg-brand-500/10 px-5 py-4">
 								<div class="min-w-0">
-									<div class="flex items-center gap-1.5 text-xs font-bold text-brand-300">
-										<Server class="h-3.5 w-3.5" />
-										Seu Acesso Direto (Multiplayer do seu PC)
+									<div class="flex items-center gap-2 text-sm font-bold text-brand-300">
+										<Server class="h-4 w-4" />
+										{uiText('dedicatedHosting.directAccessTitle')}
 									</div>
-									<div class="mt-1 truncate font-mono text-xs font-semibold text-fg">
+									<div class="mt-1.5 truncate font-mono text-sm font-semibold text-fg">
 										127.0.0.1:{selectedState?.port ?? 25565}
 									</div>
-									<div class="mt-0.5 text-[11px] text-fg-muted">
-										Cole este IP no Multijogador do Minecraft para entrar no seu próprio servidor.
+									<div class="mt-1 text-xs leading-relaxed text-fg-muted">
+										{uiText('dedicatedHosting.directAccessHint')}
 									</div>
 								</div>
 								<button
 									type="button"
-									onclick={() => copyText(`127.0.0.1:${selectedState?.port ?? 25565}`, 'IP Local')}
-									class={button({ variant: 'secondary', size: 'sm' })}
+									onclick={() => copyText(`127.0.0.1:${selectedState?.port ?? 25565}`, uiText('dedicatedHosting.localIpLabel'))}
+									class={button({ variant: 'secondary', size: 'md' })}
 								>
-									<Copy class="h-3.5 w-3.5" /> Copiar
+									<Copy class="h-5 w-5" /> {uiText('common.copy')}
 								</button>
 							</div>
 						</div>
 					{/if}
 
 					{#if selectedState?.error}
-						<div class="mt-3 rounded-[8px] border border-danger/40 bg-danger/10 p-3 text-xs text-danger">
+						<div class="mt-4 rounded-lg border border-danger/40 bg-danger/10 p-4 text-sm text-danger" role="alert">
 							{selectedState.error}
 						</div>
 					{/if}
 
-					<div class="mt-4 flex min-h-[280px] flex-1 flex-col overflow-hidden rounded-[10px] border border-border-strong bg-[rgb(var(--bg)/0.94)]">
-						<div bind:this={consoleBox} class="flex-1 overflow-y-auto p-4 font-mono text-xs leading-relaxed text-fg">
+					<div class="mt-4 flex min-h-[280px] flex-1 flex-col overflow-hidden rounded-lg border border-border bg-bg">
+						<div bind:this={consoleBox} class="flex-1 overflow-y-auto p-5 font-mono text-sm leading-6 text-fg" aria-live="polite">
 							{#if !selectedState?.console?.length}
-								<div class="text-fg-muted">Console pronto. Clique em Iniciar para acompanhar os logs do servidor em tempo real.</div>
+								<div class="text-fg-muted">{uiText('dedicatedHosting.consoleEmpty')}</div>
 							{:else}
 								{#each selectedState.console as line (line.sequence)}
 									<div class={line.stream === 'stderr' ? 'text-danger' : 'text-fg/95'}>{line.text}</div>
@@ -1124,7 +1116,7 @@
 							{/if}
 						</div>
 						<form
-							class="flex items-center gap-2 border-t border-border bg-[rgb(var(--bg-elevated))] px-3 py-2"
+							class="flex items-center gap-3 border-t border-border bg-bg-elevated px-4 py-3"
 							onsubmit={(e) => {
 								e.preventDefault();
 								void handleSendCommand();
@@ -1134,11 +1126,11 @@
 								type="text"
 								bind:value={consoleInput}
 								disabled={!isRunning}
-								placeholder={isRunning ? 'Digite um comando (ex.: op Nick, say Olá, list)...' : 'Inicie o servidor para enviar comandos'}
-								class="w-full bg-transparent font-mono text-xs text-fg placeholder:text-fg-subtle focus:outline-none disabled:opacity-50"
+								placeholder={isRunning ? uiText('dedicatedHosting.consolePlaceholder') : uiText('dedicatedHosting.consoleDisabled')}
+								class="h-11 min-w-0 flex-1 rounded-lg border border-border bg-surface-input px-4 font-mono text-sm text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none disabled:opacity-50"
 							/>
-							<button type="submit" disabled={!isRunning || !consoleInput.trim()} class={button({ variant: 'primary', size: 'sm' })}>
-								<Send class="h-3.5 w-3.5" /> Enviar
+							<button type="submit" disabled={!isRunning || !consoleInput.trim()} class={button({ variant: 'primary', size: 'md' })}>
+								<Send class="h-5 w-5" /> {uiText('dedicatedHosting.send')}
 							</button>
 						</form>
 					</div>
@@ -1150,53 +1142,57 @@
 									<button
 										type="button"
 										onclick={() => selectContentSubTab('mod')}
-										class="rounded-[7px] border px-3 py-1.5 text-xs font-semibold transition-colors {contentSubTab === 'mod'
+										aria-pressed={contentSubTab === 'mod'}
+									class="inline-flex h-11 items-center rounded-lg border px-4 text-sm font-semibold transition-colors duration-fast ease-out {contentSubTab === 'mod'
 											? 'border-brand-500/40 bg-brand-500/15 text-brand-300'
-											: 'border-border bg-[rgb(var(--bg))] text-fg-muted hover:text-fg'}"
+											: 'border-border bg-bg text-fg-muted hover:text-fg'}"
 									>
-										Mods ({selectedLoader})
+										{uiText('dedicatedHosting.modsFor', { loader: selectedLoader })}
 									</button>
 								{/if}
 								<button
 									type="button"
 									onclick={() => selectContentSubTab('datapack')}
-									class="rounded-[7px] border px-3 py-1.5 text-xs font-semibold transition-colors {contentSubTab === 'datapack'
+									aria-pressed={contentSubTab === 'datapack'}
+									class="inline-flex h-11 items-center rounded-lg border px-4 text-sm font-semibold transition-colors duration-fast ease-out {contentSubTab === 'datapack'
 										? 'border-brand-500/40 bg-brand-500/15 text-brand-300'
-										: 'border-border bg-[rgb(var(--bg))] text-fg-muted hover:text-fg'}"
+										: 'border-border bg-bg text-fg-muted hover:text-fg'}"
 								>
-									Datapacks
+									{uiText('dedicatedHosting.datapacks')}
 								</button>
 								<button
 									type="button"
 									onclick={() => selectContentSubTab('resourcepack')}
-									class="rounded-[7px] border px-3 py-1.5 text-xs font-semibold transition-colors {contentSubTab === 'resourcepack'
+									aria-pressed={contentSubTab === 'resourcepack'}
+									class="inline-flex h-11 items-center rounded-lg border px-4 text-sm font-semibold transition-colors duration-fast ease-out {contentSubTab === 'resourcepack'
 										? 'border-brand-500/40 bg-brand-500/15 text-brand-300'
-										: 'border-border bg-[rgb(var(--bg))] text-fg-muted hover:text-fg'}"
+										: 'border-border bg-bg text-fg-muted hover:text-fg'}"
 								>
-									Resource Packs
+									{uiText('dedicatedHosting.resourcePacks')}
 								</button>
 								{#if isModdedLoader}
 									<button
 										type="button"
 										onclick={() => selectContentSubTab('shader')}
-										class="rounded-[7px] border px-3 py-1.5 text-xs font-semibold transition-colors {contentSubTab === 'shader'
+										aria-pressed={contentSubTab === 'shader'}
+									class="inline-flex h-11 items-center rounded-lg border px-4 text-sm font-semibold transition-colors duration-fast ease-out {contentSubTab === 'shader'
 											? 'border-brand-500/40 bg-brand-500/15 text-brand-300'
-											: 'border-border bg-[rgb(var(--bg))] text-fg-muted hover:text-fg'}"
+											: 'border-border bg-bg text-fg-muted hover:text-fg'}"
 									>
-										Shaders
+										{uiText('dedicatedHosting.shaders')}
 									</button>
 								{/if}
 							</div>
 
 							{#if isModdedLoader}
-								<button type="button" onclick={() => (showModpackBrowser = true)} class={button({ variant: 'brandOutline', size: 'sm' })}>
-									<Package class="h-3.5 w-3.5" /> Catálogo de Modpacks
+								<button type="button" onclick={() => (showModpackBrowser = true)} class={button({ variant: 'brandOutline', size: 'md' })}>
+									<Package class="h-5 w-5" /> {uiText('dedicatedHosting.modpackCatalog')}
 								</button>
 							{/if}
 						</div>
 
 						<form
-							class="flex flex-wrap items-center gap-2 rounded-[8px] border border-border-strong bg-[rgb(var(--bg))] p-2"
+							class="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-bg p-2"
 							onsubmit={(e) => {
 								e.preventDefault();
 								void handleSearchContent(true);
@@ -1206,35 +1202,35 @@
 							<input
 								type="search"
 								bind:value={contentQuery}
-								placeholder="Pesquisar {contentSubTab === 'datapack' ? 'datapacks' : contentSubTab === 'resourcepack' ? 'resource packs' : contentSubTab === 'shader' ? 'shaders' : 'mods'} para MC {selectedServer.mcVersion}..."
-								class="min-w-[200px] flex-1 bg-transparent text-xs text-fg placeholder:text-fg-subtle focus:outline-none"
+								placeholder={uiText('dedicatedHosting.searchContent', { kind: uiText(contentSubTab === 'datapack' ? 'dedicatedHosting.kindDatapacks' : contentSubTab === 'resourcepack' ? 'dedicatedHosting.kindResourcePacks' : contentSubTab === 'shader' ? 'dedicatedHosting.kindShaders' : 'dedicatedHosting.kindMods'), version: selectedServer.mcVersion })}
+								class="h-11 min-w-[200px] flex-1 rounded-lg bg-surface-input px-4 text-sm text-fg placeholder:text-fg-subtle focus:outline-none"
 							/>
 							<select
 								bind:value={contentSort}
 								onchange={() => void handleSearchContent(true)}
-								class="rounded-[6px] border border-border bg-[rgb(var(--bg-elevated))] px-2.5 py-1.5 text-xs text-fg"
+								class="h-11 rounded-lg border border-border bg-surface-input px-3 text-sm font-semibold text-fg"
 							>
-								<option value="downloads">Mais baixados</option>
-								<option value="relevance">Relevância</option>
-								<option value="updated">Atualizados</option>
+								<option value="downloads">{uiText('dedicatedHosting.sortDownloads')}</option>
+								<option value="relevance">{uiText('dedicatedHosting.sortRelevance')}</option>
+								<option value="updated">{uiText('dedicatedHosting.sortUpdated')}</option>
 							</select>
-							<button type="submit" disabled={searchingContent} class={button({ variant: 'primary', size: 'sm' })}>
-								{searchingContent ? 'Buscando...' : 'Buscar'}
+							<button type="submit" disabled={searchingContent} class={button({ variant: 'primary', size: 'md' })}>
+								{searchingContent ? uiText('dedicatedHosting.searching') : uiText('common.search')}
 							</button>
 						</form>
 
 						{#if installedForSubTab.length > 0}
-							<div class="rounded-[10px] border border-border-strong bg-[rgb(var(--bg)/0.7)] p-4">
-								<div class="text-xs font-bold text-fg">Instalados neste servidor ({installedForSubTab.length})</div>
+							<div class="rounded-lg border border-border bg-bg p-5">
+								<div class="text-sm font-bold text-fg">{uiText('dedicatedHosting.installedHere', { count: installedForSubTab.length })}</div>
 								<div class="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
 									{#each installedForSubTab as item (item.name)}
-										<div class="flex items-center justify-between gap-2 rounded-[8px] border border-border bg-[rgb(var(--bg-elevated))] px-3 py-2">
+										<div class="flex items-center justify-between gap-3 rounded-lg border border-border bg-bg-elevated px-4 py-3">
 											<div class="min-w-0">
-												<div class="truncate text-xs font-semibold text-fg">{item.name}</div>
-												<div class="text-[10px] text-fg-muted">{formatBytes(item.bytes)}</div>
+												<div class="truncate text-sm font-semibold text-fg" title={item.name}>{item.name}</div>
+												<div class="text-xs text-fg-muted">{formatBytes(item.bytes)}</div>
 											</div>
-											<button type="button" onclick={() => void handleRemoveContent(item)} class={button({ variant: 'ghostDanger', size: 'iconSm' })} title="Remover">
-												<Trash2 class="h-3.5 w-3.5" />
+											<button type="button" onclick={() => void handleRemoveContent(item)} class={button({ variant: 'ghostDanger', size: 'icon' })} title={uiText('dedicatedHosting.remove')} aria-label={uiText('dedicatedHosting.remove')}>
+												<Trash2 class="h-4 w-4" />
 											</button>
 										</div>
 									{/each}
@@ -1245,30 +1241,30 @@
 						{#if contentResults.length > 0}
 							<div class="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
 								{#each contentResults as item (`${item.source}:${item.sourceId}`)}
-									<div class="flex items-center gap-3 rounded-[9px] border border-border-strong bg-[rgb(var(--bg))] p-3">
+									<div class="flex items-center gap-3 rounded-lg border border-border bg-bg p-4 transition-colors duration-fast ease-out hover:border-border-strong">
 										{#if item.iconUrl}
-											<img src={item.iconUrl} alt="" class="h-10 w-10 shrink-0 rounded-[7px] border border-border object-cover" />
+											<img src={item.iconUrl} alt="" class="h-12 w-12 shrink-0 rounded-lg border border-border object-cover" />
 										{:else}
-											<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-[7px] border border-border bg-bg-subtle text-fg-muted">
+											<div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-border bg-bg-subtle text-fg-muted">
 												<Boxes class="h-4 w-4" />
 											</div>
 										{/if}
 										<div class="min-w-0 flex-1">
-											<div class="truncate text-xs font-bold text-fg">{item.title}</div>
-											<div class="truncate text-[11px] text-fg-muted">{item.author}</div>
+											<div class="truncate text-sm font-bold text-fg" title={item.title}>{item.title}</div>
+											<div class="truncate text-xs text-fg-muted">{item.author}</div>
 										</div>
 										<button
 											type="button"
 											disabled={installingContentId === item.sourceId || applyingRpId === item.sourceId}
 											onclick={() => void handleInstallContentItem(item)}
-											class={button({ variant: 'primary', size: 'sm' })}
+											class={button({ variant: 'primary', size: 'md' })}
 										>
 											{#if installingContentId === item.sourceId || applyingRpId === item.sourceId}
-												<Loader2 class="h-3.5 w-3.5 animate-spin" />
+												<Loader2 class="h-4 w-4 animate-spin" />
 											{:else}
-												<Download class="h-3.5 w-3.5" />
+												<Download class="h-4 w-4" />
 											{/if}
-											{contentSubTab === 'resourcepack' ? 'Usar' : 'Instalar'}
+											{contentSubTab === 'resourcepack' ? uiText('dedicatedHosting.use') : uiText('dedicatedHosting.install')}
 										</button>
 									</div>
 								{/each}
@@ -1276,54 +1272,54 @@
 
 							{#if contentHasMore}
 								<div class="flex justify-center pt-2">
-									<button type="button" disabled={searchingContent} onclick={() => void handleSearchContent(false)} class={button({ variant: 'secondary', size: 'sm' })}>
-										{#if searchingContent}<Loader2 class="h-3.5 w-3.5 animate-spin" />{/if}
-										Carregar mais resultados
+									<button type="button" disabled={searchingContent} onclick={() => void handleSearchContent(false)} class={button({ variant: 'secondary', size: 'md' })}>
+										{#if searchingContent}<Loader2 class="h-4 w-4 animate-spin" />{/if}
+										{uiText('dedicatedHosting.loadMore')}
 									</button>
 								</div>
 							{/if}
 						{:else if !searchingContent}
-							<div class="rounded-[8px] border border-dashed border-border-strong bg-[rgb(var(--bg)/0.5)] p-8 text-center text-xs text-fg-muted">
-								Nenhum item encontrado para MC {selectedServer.mcVersion}.
+							<div class="rounded-lg border border-dashed border-border-strong bg-bg p-10 text-center text-sm leading-relaxed text-fg-muted">
+								{uiText('dedicatedHosting.noneForVersion', { version: selectedServer.mcVersion })}
 							</div>
 						{/if}
 					</div>
 				{:else if activeTab === 'players'}
 					<div class="space-y-3">
-						<h3 class="text-sm font-bold text-fg">Jogadores ({selectedState?.players?.length ?? 0})</h3>
+						<h3 class="text-base font-bold text-fg">{uiText('dedicatedHosting.playersTitle', { count: selectedState?.players?.length ?? 0 })}</h3>
 						{#if !selectedState?.players?.length}
-							<div class="rounded-[8px] border border-dashed border-border-strong bg-[rgb(var(--bg)/0.5)] p-8 text-center text-xs text-fg-muted">
-								Nenhum jogador registrado ainda. Quando alguém entrar no servidor, aparecerá aqui com controles de OP, Kick e Ban.
+							<div class="rounded-lg border border-dashed border-border-strong bg-bg p-10 text-center text-sm leading-relaxed text-fg-muted">
+								{uiText('dedicatedHosting.noPlayers')}
 							</div>
 						{:else}
 							{#each selectedState.players as player (player.uuid || player.name)}
-								<div class="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-border-strong bg-[rgb(var(--bg))] px-4 py-3">
+								<div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-bg px-5 py-4">
 									<div class="flex items-center gap-2.5">
 										<span class="h-2 w-2 rounded-full {player.online ? 'bg-success' : 'bg-fg-subtle/50'}"></span>
 										<div>
-											<div class="text-xs font-semibold text-fg">{player.name}</div>
-											<div class="text-[11px] text-fg-muted">{player.online ? 'Online agora' : `Visitas: ${player.visits}`}</div>
+											<div class="text-sm font-semibold text-fg">{player.name}</div>
+											<div class="text-xs text-fg-muted">{player.online ? uiText('dedicatedHosting.onlineNow') : uiText('dedicatedHosting.visits', { count: player.visits })}</div>
 										</div>
 									</div>
 									<div class="flex items-center gap-1.5">
 										<button
 											type="button"
-											onclick={() => void moderateServer(selectedServer.id, 'op', player.name, '', player.uuid).then(() => toast(`OP dado a ${player.name}`, 'success'))}
-											class={button({ variant: 'secondary', size: 'sm' })}
+											onclick={() => void moderateServer(selectedServer.id, 'op', player.name, '', player.uuid).then(() => toast(uiText('dedicatedHosting.toastOp', { name: player.name }), 'success'))}
+											class={button({ variant: 'secondary', size: 'md' })}
 										>
 											OP
 										</button>
 										<button
 											type="button"
-											onclick={() => void moderateServer(selectedServer.id, 'kick', player.name, 'Removido pelo anfitrião', player.uuid).then(() => toast(`${player.name} expulso`, 'success'))}
-											class={button({ variant: 'secondary', size: 'sm' })}
+											onclick={() => void moderateServer(selectedServer.id, 'kick', player.name, uiText('dedicatedHosting.kickReason'), player.uuid).then(() => toast(uiText('dedicatedHosting.toastKicked', { name: player.name }), 'success'))}
+											class={button({ variant: 'secondary', size: 'md' })}
 										>
 											Kick
 										</button>
 										<button
 											type="button"
-											onclick={() => void moderateServer(selectedServer.id, 'ban', player.name, 'Banido pelo anfitrião', player.uuid).then(() => toast(`${player.name} banido`, 'success'))}
-											class={button({ variant: 'danger', size: 'sm' })}
+											onclick={() => void moderateServer(selectedServer.id, 'ban', player.name, uiText('dedicatedHosting.banReason'), player.uuid).then(() => toast(uiText('dedicatedHosting.toastBanned', { name: player.name }), 'success'))}
+											class={button({ variant: 'danger', size: 'md' })}
 										>
 											Ban
 										</button>
@@ -1334,26 +1330,27 @@
 					</div>
 				{:else if activeTab === 'settings'}
 					{#if !currentSettings}
-						<div class="flex items-center gap-2 text-xs text-fg-muted">
-							<Loader2 class="h-4 w-4 animate-spin" /> Carregando configurações...
+						<div class="flex items-center gap-2 text-sm text-fg-muted" role="status">
+							<Loader2 class="h-5 w-5 animate-spin" /> {uiText('dedicatedHosting.loadingSettings')}
 						</div>
 					{:else}
 						<div class="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
 							<div class="flex flex-wrap items-center gap-1.5">
 								{#each [
-									{ id: 'general', label: 'Geral & Mundo', icon: Sliders },
-									{ id: 'resourcepack', label: 'Loja de Resource Packs', icon: Image },
-									{ id: 'rules', label: 'Regras do Jogo', icon: Sparkles },
-									{ id: 'performance', label: 'Desempenho & Segurança', icon: Shield }
+									{ id: 'general', label: uiText('dedicatedHosting.secGeneral'), icon: Sliders },
+									{ id: 'resourcepack', label: uiText('dedicatedHosting.secResourcePack'), icon: Image },
+									{ id: 'rules', label: uiText('dedicatedHosting.secRules'), icon: Sparkles },
+									{ id: 'performance', label: uiText('dedicatedHosting.secPerformance'), icon: Shield }
 								] as sec (sec.id)}
 									<button
 										type="button"
 										onclick={() => (settingsSection = sec.id as SettingsSection)}
-										class="flex items-center gap-1.5 rounded-[7px] border px-3 py-1.5 text-xs font-semibold transition-colors {settingsSection === sec.id
+										aria-pressed={settingsSection === sec.id}
+									class="inline-flex h-11 items-center gap-2 rounded-lg border px-4 text-sm font-semibold transition-colors duration-fast ease-out {settingsSection === sec.id
 											? 'border-brand-500/40 bg-brand-500/15 text-brand-300'
-											: 'border-border bg-[rgb(var(--bg))] text-fg-muted hover:border-border-strong hover:text-fg'}"
+											: 'border-border bg-bg text-fg-muted hover:border-border-strong hover:text-fg'}"
 									>
-										<sec.icon class="h-3.5 w-3.5" />
+										<sec.icon class="h-5 w-5" />
 										{sec.label}
 									</button>
 								{/each}
@@ -1363,94 +1360,96 @@
 								type="button"
 								disabled={savingSettings}
 								onclick={() => void handleSaveSettings()}
-								class={button({ variant: 'primary', size: 'sm' })}
+								class={button({ variant: 'primary', size: 'md' })}
 							>
 								{#if savingSettings}
-									<Loader2 class="h-3.5 w-3.5 animate-spin" /> Salvando...
+									<Loader2 class="h-5 w-5 animate-spin" /> {uiText('dedicatedHosting.saving')}
 								{:else}
-									<Check class="h-3.5 w-3.5" /> Salvar Configurações
+									<Check class="h-5 w-5" /> {uiText('dedicatedHosting.saveSettings')}
 								{/if}
 							</button>
 						</div>
 
 						<div class="mt-5 max-w-4xl space-y-5">
 							{#if settingsSection === 'general'}
-								<div class="grid grid-cols-1 gap-4 rounded-[10px] border border-border-strong bg-[rgb(var(--bg)/0.85)] p-5 sm:grid-cols-2">
+								<div class="grid grid-cols-1 gap-4 rounded-lg border border-border bg-bg p-5 sm:grid-cols-2">
 									<label class="block space-y-1.5">
-										<span class="text-xs font-semibold text-fg">Nome do Servidor</span>
-										<input type="text" bind:value={editName} class="w-full rounded-[8px] border border-border-strong bg-[rgb(var(--bg-elevated))] px-3.5 py-2.5 text-xs text-fg focus:border-brand-400 focus:outline-none" />
+										<span class="text-sm font-semibold text-fg">{uiText('dedicatedHosting.serverName')}</span>
+										<input type="text" bind:value={editName} class="h-[42px] w-full rounded-lg border border-border-strong bg-surface-input px-4 text-sm text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none" />
 									</label>
 									<label class="block space-y-1.5">
-										<span class="text-xs font-semibold text-fg">MOTD (Descrição na lista)</span>
-										<input type="text" bind:value={currentSettings.motd} class="w-full rounded-[8px] border border-border-strong bg-[rgb(var(--bg-elevated))] px-3.5 py-2.5 text-xs text-fg focus:border-brand-400 focus:outline-none" />
+										<span class="text-sm font-semibold text-fg">{uiText('dedicatedHosting.motd')}</span>
+										<input type="text" bind:value={currentSettings.motd} class="h-[42px] w-full rounded-lg border border-border-strong bg-surface-input px-4 text-sm text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none" />
 									</label>
 									<label class="block space-y-1.5">
-										<span class="text-xs font-semibold text-fg">Modo de Jogo</span>
-										<select bind:value={currentSettings.gamemode} class="w-full rounded-[8px] border border-border-strong bg-[rgb(var(--bg-elevated))] px-3.5 py-2.5 text-xs text-fg focus:border-brand-400 focus:outline-none">
-											<option value="survival">Sobrevivência</option>
-											<option value="creative">Criativo</option>
-											<option value="adventure">Aventura</option>
-											<option value="spectator">Espectador</option>
+										<span class="text-sm font-semibold text-fg">{uiText('dedicatedHosting.gamemode')}</span>
+										<select bind:value={currentSettings.gamemode} class="h-[42px] w-full rounded-lg border border-border-strong bg-surface-input px-4 text-sm text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none">
+											<option value="survival">{uiText('dedicatedHosting.gmSurvival')}</option>
+											<option value="creative">{uiText('dedicatedHosting.gmCreative')}</option>
+											<option value="adventure">{uiText('dedicatedHosting.gmAdventure')}</option>
+											<option value="spectator">{uiText('dedicatedHosting.gmSpectator')}</option>
 										</select>
 									</label>
 									<label class="block space-y-1.5">
-										<span class="text-xs font-semibold text-fg">Dificuldade</span>
-										<select bind:value={currentSettings.difficulty} class="w-full rounded-[8px] border border-border-strong bg-[rgb(var(--bg-elevated))] px-3.5 py-2.5 text-xs text-fg focus:border-brand-400 focus:outline-none">
-											<option value="peaceful">Pacífico</option>
-											<option value="easy">Fácil</option>
-											<option value="normal">Normal</option>
-											<option value="hard">Difícil</option>
+										<span class="text-sm font-semibold text-fg">{uiText('dedicatedHosting.difficulty')}</span>
+										<select bind:value={currentSettings.difficulty} class="h-[42px] w-full rounded-lg border border-border-strong bg-surface-input px-4 text-sm text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none">
+											<option value="peaceful">{uiText('dedicatedHosting.diffPeaceful')}</option>
+											<option value="easy">{uiText('dedicatedHosting.diffEasy')}</option>
+											<option value="normal">{uiText('dedicatedHosting.diffNormal')}</option>
+											<option value="hard">{uiText('dedicatedHosting.diffHard')}</option>
 										</select>
 									</label>
 									<label class="block space-y-1.5">
-										<span class="text-xs font-semibold text-fg">Seed do Mundo</span>
-										<input type="text" bind:value={currentSettings.seed} placeholder="Aleatória se vazio" class="w-full rounded-[8px] border border-border-strong bg-[rgb(var(--bg-elevated))] px-3.5 py-2.5 text-xs text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none" />
+										<span class="text-sm font-semibold text-fg">{uiText('dedicatedHosting.worldSeed')}</span>
+										<input type="text" bind:value={currentSettings.seed} placeholder={uiText('dedicatedHosting.seedPlaceholder')} class="h-[42px] w-full rounded-lg border border-border-strong bg-surface-input px-4 text-sm text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none" />
 									</label>
 									<div class="space-y-1.5">
 										<div class="flex items-center justify-between">
-											<span class="text-xs font-semibold text-fg">Máx. Jogadores</span>
+											<span class="text-sm font-semibold text-fg">{uiText('dedicatedHosting.maxPlayers')}</span>
 											<button
 												type="button"
 												onclick={() => (editMaxPlayers = 1000)}
-												class="text-[11px] font-semibold text-brand-400 hover:underline"
+												class="text-xs font-semibold text-brand-400 hover:underline"
 											>
-												Máximo (1000)
+												{uiText('dedicatedHosting.maxPlayers1000')}
 											</button>
 										</div>
-										<input type="number" min="1" max="1000" bind:value={editMaxPlayers} class="w-full rounded-[8px] border border-border-strong bg-[rgb(var(--bg-elevated))] px-3.5 py-2.5 text-xs text-fg focus:border-brand-400 focus:outline-none" />
+										<input type="number" min="1" max="1000" bind:value={editMaxPlayers} class="h-[42px] w-full rounded-lg border border-border-strong bg-surface-input px-4 text-sm text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none" />
 									</div>
 								</div>
 
 								<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
 									{#each [
-										{ key: 'forceGamemode', label: 'Forçar modo ao entrar', desc: 'Aplica o modo padrão a cada login' },
-										{ key: 'hardcore', label: 'Modo Hardcore', desc: 'Morte definitiva no mundo' },
-										{ key: 'generateStructures', label: 'Gerar estruturas', desc: 'Vilas, templos e fortalezas' }
+										{ key: 'forceGamemode', label: uiText('dedicatedHosting.forceGamemode'), desc: uiText('dedicatedHosting.forceGamemodeDesc') },
+										{ key: 'hardcore', label: uiText('dedicatedHosting.hardcore'), desc: uiText('dedicatedHosting.hardcoreDesc') },
+										{ key: 'generateStructures', label: uiText('dedicatedHosting.structures'), desc: uiText('dedicatedHosting.structuresDesc') }
 									] as item (item.key)}
 										{@const checked = Boolean((currentSettings as unknown as Record<string, unknown>)[item.key])}
 										<button
 											type="button"
 											onclick={() => ((currentSettings as unknown as Record<string, unknown>)[item.key] = !checked)}
-											class="flex items-center justify-between gap-3 rounded-[10px] border p-3.5 text-left transition-colors {checked
+											role="switch"
+										aria-checked={checked}
+										class="flex min-h-[64px] items-center justify-between gap-3 rounded-lg border p-4 text-left transition-colors duration-fast ease-out {checked
 												? 'border-brand-500/40 bg-brand-500/10'
-												: 'border-border bg-[rgb(var(--bg)/0.85)] hover:border-border-strong'}"
+												: 'border-border bg-bg hover:border-border-strong'}"
 										>
 											<div>
-												<div class="text-xs font-semibold text-fg">{item.label}</div>
-												<div class="mt-0.5 text-[11px] text-fg-muted">{item.desc}</div>
+												<div class="text-sm font-semibold text-fg">{item.label}</div>
+												<div class="mt-1 text-xs leading-relaxed text-fg-muted">{item.desc}</div>
 											</div>
-											<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors {checked ? 'bg-brand-500' : 'bg-border-strong'}">
-												<span class="inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform {checked ? 'translate-x-4' : 'translate-x-1'}"></span>
+											<span aria-hidden="true" class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-fast ease-out {checked ? 'bg-brand-500' : 'bg-border-strong'}">
+											<span class="inline-block h-5 w-5 transform rounded-full bg-fg transition-transform duration-fast ease-out {checked ? 'translate-x-[22px]' : 'translate-x-[2px]'}"></span>
 											</span>
 										</button>
 									{/each}
 								</div>
 							{:else if settingsSection === 'resourcepack'}
-								<div class="rounded-[10px] border border-border-strong bg-[rgb(var(--bg)/0.85)] p-5">
+								<div class="rounded-lg border border-border bg-bg p-5">
 									<div class="flex flex-wrap items-center justify-between gap-2">
 										<div>
-											<h3 class="text-sm font-bold text-fg">Resource Pack Ativo no Servidor</h3>
-											<p class="text-xs text-fg-muted">Escolha na loja abaixo para preencher automaticamente ou cole um link .zip.</p>
+											<h3 class="text-base font-bold text-fg">{uiText('dedicatedHosting.activePack')}</h3>
+											<p class="mt-1 text-sm leading-relaxed text-fg-muted">{uiText('dedicatedHosting.activePackBody')}</p>
 										</div>
 										{#if currentSettings.resourcePackUrl}
 											<button
@@ -1460,36 +1459,36 @@
 													currentSettings = { ...currentSettings, resourcePackUrl: '', resourcePackSha1: '', requireResourcePack: false };
 													appliedRpTitle = '';
 												}}
-												class={button({ variant: 'ghostDanger', size: 'sm' })}
+												class={button({ variant: 'ghostDanger', size: 'md' })}
 											>
-												<Trash2 class="h-3.5 w-3.5" /> Remover Pack
+												<Trash2 class="h-5 w-5" /> {uiText('dedicatedHosting.removePack')}
 											</button>
 										{/if}
 									</div>
 
 									{#if appliedRpTitle}
-										<div class="mt-3 rounded-[8px] border border-success/35 bg-success/10 px-3.5 py-2 text-xs font-medium text-success">
-											Pacote selecionado: {appliedRpTitle}
+										<div class="mt-4 rounded-lg border border-success/35 bg-success/10 px-4 py-3 text-sm font-medium text-success" role="status">
+											{uiText('dedicatedHosting.selectedPack', { title: appliedRpTitle })}
 										</div>
 									{/if}
 
 									<div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
 										<label class="block space-y-1 sm:col-span-2">
-											<span class="text-xs font-semibold text-fg">URL direta (.zip)</span>
+											<span class="text-sm font-semibold text-fg">{uiText('dedicatedHosting.packUrl')}</span>
 											<input
 												type="url"
 												bind:value={currentSettings.resourcePackUrl}
 												placeholder="https://cdn.modrinth.com/data/.../pack.zip"
-												class="w-full rounded-[8px] border border-border-strong bg-[rgb(var(--bg-elevated))] px-3.5 py-2 text-xs text-fg placeholder:text-fg-subtle"
+												class="h-[42px] w-full rounded-lg border border-border-strong bg-surface-input px-4 text-sm text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none"
 											/>
 										</label>
 										<label class="block space-y-1">
-											<span class="text-xs font-semibold text-fg">SHA-1 (preenchido automaticamente pela loja)</span>
+											<span class="text-sm font-semibold text-fg">{uiText('dedicatedHosting.packSha1')}</span>
 											<input
 												type="text"
 												bind:value={currentSettings.resourcePackSha1}
-												placeholder="Opcional"
-												class="w-full rounded-[8px] border border-border-strong bg-[rgb(var(--bg-elevated))] px-3.5 py-2 font-mono text-xs text-fg placeholder:text-fg-subtle"
+												placeholder={uiText('dedicatedHosting.optional')}
+												class="h-[42px] w-full rounded-lg border border-border-strong bg-surface-input px-4 font-mono text-sm text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none"
 											/>
 										</label>
 										<button
@@ -1498,28 +1497,30 @@
 												if (!currentSettings) return;
 												currentSettings.requireResourcePack = !currentSettings.requireResourcePack;
 											}}
-											class="flex items-center justify-between gap-3 self-end rounded-[8px] border px-3.5 py-2 text-left transition-colors {currentSettings.requireResourcePack
+											role="switch"
+										aria-checked={currentSettings.requireResourcePack}
+										class="flex h-[42px] items-center justify-between gap-3 self-end rounded-lg border px-4 text-left transition-colors duration-fast ease-out {currentSettings.requireResourcePack
 												? 'border-brand-500/45 bg-brand-500/15'
-												: 'border-border-strong bg-[rgb(var(--bg-elevated))]'}"
+												: 'border-border-strong bg-bg-elevated'}"
 										>
-											<span class="text-xs font-semibold text-fg">Obrigar uso ao entrar</span>
-											<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors {currentSettings.requireResourcePack ? 'bg-brand-500' : 'bg-border-strong'}">
-												<span class="inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform {currentSettings.requireResourcePack ? 'translate-x-4' : 'translate-x-1'}"></span>
+											<span class="text-sm font-semibold text-fg">{uiText('dedicatedHosting.requirePack')}</span>
+											<span aria-hidden="true" class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-fast ease-out {currentSettings.requireResourcePack ? 'bg-brand-500' : 'bg-border-strong'}">
+											<span class="inline-block h-5 w-5 transform rounded-full bg-fg transition-transform duration-fast ease-out {currentSettings.requireResourcePack ? 'translate-x-[22px]' : 'translate-x-[2px]'}"></span>
 											</span>
 										</button>
 									</div>
 								</div>
 
-								<div class="rounded-[10px] border border-border-strong bg-[rgb(var(--bg)/0.85)] p-5">
+								<div class="rounded-lg border border-border bg-bg p-5">
 									<div class="flex flex-wrap items-center justify-between gap-2">
 										<div>
-											<h3 class="text-sm font-bold text-fg">Loja de Resource Packs (Modrinth)</h3>
-											<p class="text-xs text-fg-muted">Compatível com Minecraft {selectedServer.mcVersion}. Role ou clique em Carregar mais para explorar centenas de pacotes.</p>
+											<h3 class="text-base font-bold text-fg">{uiText('dedicatedHosting.packStore')}</h3>
+											<p class="mt-1 text-sm leading-relaxed text-fg-muted">{uiText('dedicatedHosting.packStoreBody', { version: selectedServer.mcVersion })}</p>
 										</div>
 									</div>
 
 									<form
-										class="mt-3 flex flex-wrap items-center gap-2 rounded-[8px] border border-border-strong bg-[rgb(var(--bg-elevated))] p-2"
+										class="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-bg p-2"
 										onsubmit={(e) => {
 											e.preventDefault();
 											void handleSearchResourcePacks(true);
@@ -1529,68 +1530,68 @@
 										<input
 											type="search"
 											bind:value={rpQuery}
-											placeholder="Buscar resource pack (ex.: Faithful, Fresh Animations, Bare Bones)..."
-											class="min-w-[180px] flex-1 bg-transparent text-xs text-fg placeholder:text-fg-subtle focus:outline-none"
+											placeholder={uiText('dedicatedHosting.searchPackPlaceholder')}
+											class="h-11 min-w-[200px] flex-1 rounded-lg bg-surface-input px-4 text-sm text-fg placeholder:text-fg-subtle focus:outline-none"
 										/>
 										<select
 											bind:value={rpSort}
 											onchange={() => void handleSearchResourcePacks(true)}
-											class="rounded-[6px] border border-border bg-[rgb(var(--bg))] px-2.5 py-1.5 text-xs text-fg"
+											class="h-11 rounded-lg border border-border bg-surface-input px-3 text-sm font-semibold text-fg"
 										>
-											<option value="downloads">Mais baixados</option>
-											<option value="relevance">Relevância</option>
-											<option value="updated">Atualizados</option>
+											<option value="downloads">{uiText('dedicatedHosting.sortDownloads')}</option>
+											<option value="relevance">{uiText('dedicatedHosting.sortRelevance')}</option>
+											<option value="updated">{uiText('dedicatedHosting.sortUpdated')}</option>
 										</select>
-										<button type="submit" disabled={searchingRp} class={button({ variant: 'primary', size: 'sm' })}>
-											{searchingRp ? 'Buscando...' : 'Buscar'}
+										<button type="submit" disabled={searchingRp} class={button({ variant: 'primary', size: 'md' })}>
+											{searchingRp ? uiText('dedicatedHosting.searching') : uiText('common.search')}
 										</button>
 									</form>
 
 									{#if searchingRp && rpResults.length === 0}
-										<div class="flex items-center justify-center py-8 text-xs text-fg-muted">
-											<Loader2 class="mr-2 h-4 w-4 animate-spin" /> Carregando resource packs...
+										<div class="flex items-center justify-center gap-2 py-10 text-sm text-fg-muted" role="status">
+											<Loader2 class="h-5 w-5 animate-spin" /> {uiText('dedicatedHosting.loadingPacks')}
 										</div>
 									{:else if rpResults.length === 0}
-										<div class="mt-4 rounded-[8px] border border-dashed border-border-strong p-6 text-center text-xs text-fg-muted">
-											Nenhum resource pack encontrado para MC {selectedServer.mcVersion}.
+										<div class="mt-4 rounded-lg border border-dashed border-border-strong bg-bg p-10 text-center text-sm text-fg-muted">
+											{uiText('dedicatedHosting.noPacks', { version: selectedServer.mcVersion })}
 										</div>
 									{:else}
 										<div class="mt-4 max-h-[420px] overflow-y-auto pr-1">
 											<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 												{#each rpResults as pack (pack.sourceId)}
-													<div class="flex items-center gap-3 rounded-[9px] border border-border-strong bg-[rgb(var(--bg-elevated))] p-3">
+													<div class="flex items-center gap-3 rounded-lg border border-border bg-bg-elevated p-4 transition-colors duration-fast ease-out hover:border-border-strong">
 														{#if pack.iconUrl}
-															<img src={pack.iconUrl} alt="" class="h-11 w-11 shrink-0 rounded-[7px] border border-border object-cover" />
+															<img src={pack.iconUrl} alt="" class="h-12 w-12 shrink-0 rounded-lg border border-border object-cover" />
 														{:else}
-															<div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-[7px] border border-border bg-bg-subtle text-fg-muted">
+															<div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-border bg-bg-subtle text-fg-muted">
 																<Image class="h-5 w-5" />
 															</div>
 														{/if}
 														<div class="min-w-0 flex-1">
-															<div class="truncate text-xs font-bold text-fg">{pack.title}</div>
-															<div class="truncate text-[11px] text-fg-muted">{pack.author}</div>
+															<div class="truncate text-sm font-bold text-fg" title={pack.title}>{pack.title}</div>
+															<div class="truncate text-xs text-fg-muted">{pack.author}</div>
 														</div>
 														<button
 															type="button"
 															disabled={applyingRpId === pack.sourceId}
 															onclick={() => void handleApplyResourcePack(pack)}
-															class={button({ variant: 'primary', size: 'sm' })}
+															class={button({ variant: 'primary', size: 'md' })}
 														>
 															{#if applyingRpId === pack.sourceId}
-																<Loader2 class="h-3.5 w-3.5 animate-spin" />
+																<Loader2 class="h-4 w-4 animate-spin" />
 															{:else}
-																<Check class="h-3.5 w-3.5" />
+																<Check class="h-4 w-4" />
 															{/if}
-															Usar
+															{uiText('dedicatedHosting.use')}
 														</button>
 													</div>
 												{/each}
 											</div>
 											{#if rpHasMore}
 												<div class="mt-4 flex justify-center">
-													<button type="button" disabled={searchingRp} onclick={() => void handleSearchResourcePacks(false)} class={button({ variant: 'secondary', size: 'sm' })}>
-														{#if searchingRp}<Loader2 class="h-3.5 w-3.5 animate-spin" />{/if}
-														Carregar mais resource packs
+													<button type="button" disabled={searchingRp} onclick={() => void handleSearchResourcePacks(false)} class={button({ variant: 'secondary', size: 'md' })}>
+														{#if searchingRp}<Loader2 class="h-4 w-4 animate-spin" />{/if}
+														{uiText('dedicatedHosting.loadMorePacks')}
 													</button>
 												</div>
 											{/if}
@@ -1600,100 +1601,104 @@
 							{:else if settingsSection === 'rules'}
 								<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
 									{#each [
-										{ key: 'pvp', label: 'PvP ativo', desc: 'Combate entre jogadores' },
-										{ key: 'keepInventory', label: 'Manter inventário', desc: 'Não perde itens ao morrer' },
-										{ key: 'daylightCycle', label: 'Ciclo dia/noite', desc: 'Tempo avança normalmente' },
-										{ key: 'naturalRegeneration', label: 'Regeneração natural', desc: 'Vida recupera com fome cheia' },
-										{ key: 'mobSpawning', label: 'Spawn de mobs', desc: 'Animais e criaturas neutras' },
-										{ key: 'monsterSpawning', label: 'Spawn de monstros', desc: 'Zumbis, esqueletos, creepers' },
-										{ key: 'allowFlight', label: 'Permitir voar', desc: 'Evita kick com mods de voo' },
-										{ key: 'commandBlocks', label: 'Command Blocks', desc: 'Ativa blocos de comando' }
+										{ key: 'pvp', label: uiText('dedicatedHosting.rulePvp'), desc: uiText('dedicatedHosting.rulePvpDesc') },
+										{ key: 'keepInventory', label: uiText('dedicatedHosting.ruleKeepInventory'), desc: uiText('dedicatedHosting.ruleKeepInventoryDesc') },
+										{ key: 'daylightCycle', label: uiText('dedicatedHosting.ruleDaylight'), desc: uiText('dedicatedHosting.ruleDaylightDesc') },
+										{ key: 'naturalRegeneration', label: uiText('dedicatedHosting.ruleRegen'), desc: uiText('dedicatedHosting.ruleRegenDesc') },
+										{ key: 'mobSpawning', label: uiText('dedicatedHosting.ruleMobs'), desc: uiText('dedicatedHosting.ruleMobsDesc') },
+										{ key: 'monsterSpawning', label: uiText('dedicatedHosting.ruleMonsters'), desc: uiText('dedicatedHosting.ruleMonstersDesc') },
+										{ key: 'allowFlight', label: uiText('dedicatedHosting.ruleFlight'), desc: uiText('dedicatedHosting.ruleFlightDesc') },
+										{ key: 'commandBlocks', label: uiText('dedicatedHosting.ruleCommandBlocks'), desc: uiText('dedicatedHosting.ruleCommandBlocksDesc') }
 									] as item (item.key)}
 										{@const checked = Boolean((currentSettings as unknown as Record<string, unknown>)[item.key])}
 										<button
 											type="button"
 											onclick={() => ((currentSettings as unknown as Record<string, unknown>)[item.key] = !checked)}
-											class="flex items-center justify-between gap-2.5 rounded-[10px] border p-3.5 text-left transition-colors {checked
+											role="switch"
+										aria-checked={checked}
+										class="flex min-h-[64px] items-center justify-between gap-3 rounded-lg border p-4 text-left transition-colors duration-fast ease-out {checked
 												? 'border-brand-500/40 bg-brand-500/10'
-												: 'border-border bg-[rgb(var(--bg)/0.85)] hover:border-border-strong'}"
+												: 'border-border bg-bg hover:border-border-strong'}"
 										>
 											<div class="min-w-0">
-												<div class="truncate text-xs font-semibold text-fg">{item.label}</div>
-												<div class="mt-0.5 truncate text-[10px] text-fg-muted">{item.desc}</div>
+												<div class="text-sm font-semibold text-fg">{item.label}</div>
+												<div class="mt-1 text-xs leading-relaxed text-fg-muted">{item.desc}</div>
 											</div>
-											<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors {checked ? 'bg-brand-500' : 'bg-border-strong'}">
-												<span class="inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform {checked ? 'translate-x-4' : 'translate-x-1'}"></span>
+											<span aria-hidden="true" class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-fast ease-out {checked ? 'bg-brand-500' : 'bg-border-strong'}">
+											<span class="inline-block h-5 w-5 transform rounded-full bg-fg transition-transform duration-fast ease-out {checked ? 'translate-x-[22px]' : 'translate-x-[2px]'}"></span>
 											</span>
 										</button>
 									{/each}
 								</div>
 
-								<div class="grid grid-cols-1 gap-4 rounded-[10px] border border-border-strong bg-[rgb(var(--bg)/0.85)] p-5 sm:grid-cols-3">
+								<div class="grid grid-cols-1 gap-4 rounded-lg border border-border bg-bg p-5 sm:grid-cols-3">
 									<label class="block space-y-1.5">
-										<span class="text-xs font-semibold text-fg">Proteção de Spawn (blocos)</span>
-										<input type="number" min="0" max="64" bind:value={currentSettings.spawnProtection} class="w-full rounded-[8px] border border-border-strong bg-[rgb(var(--bg-elevated))] px-3.5 py-2 text-xs text-fg" />
+										<span class="text-sm font-semibold text-fg">{uiText('dedicatedHosting.spawnProtection')}</span>
+										<input type="number" min="0" max="64" bind:value={currentSettings.spawnProtection} class="h-[42px] w-full rounded-lg border border-border-strong bg-surface-input px-4 text-sm text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none" />
 									</label>
 									<label class="block space-y-1.5">
-										<span class="text-xs font-semibold text-fg">Nível OP (1–4)</span>
-										<input type="number" min="1" max="4" bind:value={currentSettings.opPermissionLevel} class="w-full rounded-[8px] border border-border-strong bg-[rgb(var(--bg-elevated))] px-3.5 py-2 text-xs text-fg" />
+										<span class="text-sm font-semibold text-fg">{uiText('dedicatedHosting.opLevel')}</span>
+										<input type="number" min="1" max="4" bind:value={currentSettings.opPermissionLevel} class="h-[42px] w-full rounded-lg border border-border-strong bg-surface-input px-4 text-sm text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none" />
 									</label>
 									<label class="block space-y-1.5">
-										<span class="text-xs font-semibold text-fg">Kick por AFK (min, 0 = off)</span>
-										<input type="number" min="0" max="1440" bind:value={currentSettings.idleTimeout} class="w-full rounded-[8px] border border-border-strong bg-[rgb(var(--bg-elevated))] px-3.5 py-2 text-xs text-fg" />
+										<span class="text-sm font-semibold text-fg">{uiText('dedicatedHosting.afkKick')}</span>
+										<input type="number" min="0" max="1440" bind:value={currentSettings.idleTimeout} class="h-[42px] w-full rounded-lg border border-border-strong bg-surface-input px-4 text-sm text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none" />
 									</label>
 								</div>
 							{:else if settingsSection === 'performance'}
-								<div class="grid grid-cols-1 gap-4 rounded-[10px] border border-border-strong bg-[rgb(var(--bg)/0.85)] p-5 sm:grid-cols-3">
+								<div class="grid grid-cols-1 gap-4 rounded-lg border border-border bg-bg p-5 sm:grid-cols-3">
 									<label class="block space-y-1.5">
 										<div class="flex items-center justify-between text-xs">
-											<span class="font-semibold text-fg">RAM alocada</span>
+											<span class="font-semibold text-fg">{uiText('dedicatedHosting.ramAllocated')}</span>
 											<span class="font-mono font-semibold text-brand-400">{(editRamMb / 1024).toFixed(1)} GB</span>
 										</div>
 										<input type="range" min="1024" max="16384" step="512" bind:value={editRamMb} class="w-full accent-brand-500" />
 									</label>
 									<label class="block space-y-1.5">
-										<span class="text-xs font-semibold text-fg">Distância de Visão (chunks)</span>
-										<input type="number" min="2" max="32" bind:value={currentSettings.viewDistance} class="w-full rounded-[8px] border border-border-strong bg-[rgb(var(--bg-elevated))] px-3.5 py-2 text-xs text-fg" />
+										<span class="text-sm font-semibold text-fg">{uiText('dedicatedHosting.viewDistance')}</span>
+										<input type="number" min="2" max="32" bind:value={currentSettings.viewDistance} class="h-[42px] w-full rounded-lg border border-border-strong bg-surface-input px-4 text-sm text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none" />
 									</label>
 									<label class="block space-y-1.5">
-										<span class="text-xs font-semibold text-fg">Distância de Simulação</span>
-										<input type="number" min="2" max="32" bind:value={currentSettings.simulationDistance} class="w-full rounded-[8px] border border-border-strong bg-[rgb(var(--bg-elevated))] px-3.5 py-2 text-xs text-fg" />
+										<span class="text-sm font-semibold text-fg">{uiText('dedicatedHosting.simulationDistance')}</span>
+										<input type="number" min="2" max="32" bind:value={currentSettings.simulationDistance} class="h-[42px] w-full rounded-lg border border-border-strong bg-surface-input px-4 text-sm text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none" />
 									</label>
 									<label class="block space-y-1.5">
-										<span class="text-xs font-semibold text-fg">Porta do Servidor</span>
-										<input type="number" min="1024" max="65535" bind:value={currentSettings.port} class="w-full rounded-[8px] border border-border-strong bg-[rgb(var(--bg-elevated))] px-3.5 py-2 font-mono text-xs text-fg" />
+										<span class="text-sm font-semibold text-fg">{uiText('dedicatedHosting.serverPort')}</span>
+										<input type="number" min="1024" max="65535" bind:value={currentSettings.port} class="h-[42px] w-full rounded-lg border border-border-strong bg-surface-input px-4 font-mono text-sm text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none" />
 									</label>
 									<label class="block space-y-1.5">
-										<span class="text-xs font-semibold text-fg">Autosave (minutos)</span>
-										<input type="number" min="0" max="120" bind:value={currentSettings.autosaveMinutes} class="w-full rounded-[8px] border border-border-strong bg-[rgb(var(--bg-elevated))] px-3.5 py-2 text-xs text-fg" />
+										<span class="text-sm font-semibold text-fg">{uiText('dedicatedHosting.autosave')}</span>
+										<input type="number" min="0" max="120" bind:value={currentSettings.autosaveMinutes} class="h-[42px] w-full rounded-lg border border-border-strong bg-surface-input px-4 text-sm text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none" />
 									</label>
 									<label class="block space-y-1.5">
-										<span class="text-xs font-semibold text-fg">Alcance de Entidades (%)</span>
-										<input type="number" min="10" max="1000" bind:value={currentSettings.entityBroadcastRangePercentage} class="w-full rounded-[8px] border border-border-strong bg-[rgb(var(--bg-elevated))] px-3.5 py-2 text-xs text-fg" />
+										<span class="text-sm font-semibold text-fg">{uiText('dedicatedHosting.entityRange')}</span>
+										<input type="number" min="10" max="1000" bind:value={currentSettings.entityBroadcastRangePercentage} class="h-[42px] w-full rounded-lg border border-border-strong bg-surface-input px-4 text-sm text-fg placeholder:text-fg-subtle focus:border-brand-400 focus:outline-none" />
 									</label>
 								</div>
 
 								<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
 									{#each [
-										{ key: 'onlineMode', label: 'Online Mode (Original)', desc: 'Desative para permitir pirata/offline' },
-										{ key: 'whitelist', label: 'Whitelist', desc: 'Apenas jogadores autorizados' },
-										{ key: 'hideOnlinePlayers', label: 'Ocultar lista online', desc: 'Esconde nomes no ping do servidor' },
-										{ key: 'economyMode', label: 'Modo Economia', desc: 'Libera RAM ociosa periodicamente' }
+										{ key: 'onlineMode', label: uiText('dedicatedHosting.onlineMode'), desc: uiText('dedicatedHosting.onlineModeDesc') },
+										{ key: 'whitelist', label: uiText('dedicatedHosting.whitelist'), desc: uiText('dedicatedHosting.whitelistDesc') },
+										{ key: 'hideOnlinePlayers', label: uiText('dedicatedHosting.hideOnline'), desc: uiText('dedicatedHosting.hideOnlineDesc') },
+										{ key: 'economyMode', label: uiText('dedicatedHosting.economyMode'), desc: uiText('dedicatedHosting.economyModeDesc') }
 									] as item (item.key)}
 										{@const checked = Boolean((currentSettings as unknown as Record<string, unknown>)[item.key])}
 										<button
 											type="button"
 											onclick={() => ((currentSettings as unknown as Record<string, unknown>)[item.key] = !checked)}
-											class="flex items-center justify-between gap-2.5 rounded-[10px] border p-3.5 text-left transition-colors {checked
+											role="switch"
+										aria-checked={checked}
+										class="flex min-h-[64px] items-center justify-between gap-3 rounded-lg border p-4 text-left transition-colors duration-fast ease-out {checked
 												? 'border-brand-500/40 bg-brand-500/10'
-												: 'border-border bg-[rgb(var(--bg)/0.85)] hover:border-border-strong'}"
+												: 'border-border bg-bg hover:border-border-strong'}"
 										>
 											<div class="min-w-0">
-												<div class="truncate text-xs font-semibold text-fg">{item.label}</div>
-												<div class="mt-0.5 truncate text-[10px] text-fg-muted">{item.desc}</div>
+												<div class="text-sm font-semibold text-fg">{item.label}</div>
+												<div class="mt-1 text-xs leading-relaxed text-fg-muted">{item.desc}</div>
 											</div>
-											<span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors {checked ? 'bg-brand-500' : 'bg-border-strong'}">
-												<span class="inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform {checked ? 'translate-x-4' : 'translate-x-1'}"></span>
+											<span aria-hidden="true" class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-fast ease-out {checked ? 'bg-brand-500' : 'bg-border-strong'}">
+											<span class="inline-block h-5 w-5 transform rounded-full bg-fg transition-transform duration-fast ease-out {checked ? 'translate-x-[22px]' : 'translate-x-[2px]'}"></span>
 											</span>
 										</button>
 									{/each}
@@ -1705,44 +1710,44 @@
 					<div class="max-w-2xl space-y-5">
 						<div class="flex items-center justify-between">
 							<div>
-								<h3 class="text-sm font-bold text-fg">Backups do Servidor</h3>
-								<p class="text-xs text-fg-muted">Salve pontos de restauração do seu mundo antes de atualizar mods.</p>
+								<h3 class="text-base font-bold text-fg">{uiText('dedicatedHosting.backupsTitle')}</h3>
+								<p class="mt-1 text-sm leading-relaxed text-fg-muted">{uiText('dedicatedHosting.backupsBody')}</p>
 							</div>
-							<button type="button" disabled={creatingBackup} onclick={() => void handleCreateBackup()} class={button({ variant: 'primary', size: 'sm' })}>
+							<button type="button" disabled={creatingBackup} onclick={() => void handleCreateBackup()} class={button({ variant: 'primary', size: 'md' })}>
 								{#if creatingBackup}
-									<Loader2 class="h-3.5 w-3.5 animate-spin" />
+									<Loader2 class="h-4 w-4 animate-spin" />
 								{:else}
-									<RefreshCw class="h-3.5 w-3.5" />
+									<RefreshCw class="h-4 w-4" />
 								{/if}
-								Criar Backup Agora
+								{uiText('dedicatedHosting.createBackup')}
 							</button>
 						</div>
 
 						<div class="space-y-2">
 							{#if backups.length === 0}
-								<div class="rounded-[8px] border border-dashed border-border-strong bg-[rgb(var(--bg)/0.5)] p-6 text-center text-xs text-fg-muted">
-									Nenhum backup criado ainda.
+								<div class="rounded-lg border border-dashed border-border-strong bg-bg p-10 text-center text-sm leading-relaxed text-fg-muted">
+									{uiText('dedicatedHosting.noBackups')}
 								</div>
 							{:else}
 								{#each backups as b (b.id)}
-									<div class="flex items-center justify-between rounded-[8px] border border-border-strong bg-[rgb(var(--bg))] px-4 py-3">
+									<div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-bg px-5 py-4">
 										<div>
-											<div class="text-xs font-semibold text-fg">{b.id}</div>
-											<div class="text-[11px] text-fg-muted">{formatBytes(b.bytes)} · {b.files} arquivos</div>
+											<div class="text-sm font-semibold text-fg">{b.id}</div>
+											<div class="text-xs text-fg-muted">{uiText('dedicatedHosting.backupMeta', { size: formatBytes(b.bytes), files: b.files })}</div>
 										</div>
-										<button type="button" onclick={() => void handleRestoreBackup(b.id)} class={button({ variant: 'secondary', size: 'sm' })}>
-											Restaurar
+										<button type="button" onclick={() => void handleRestoreBackup(b.id)} class={button({ variant: 'secondary', size: 'md' })}>
+											{uiText('dedicatedHosting.restore')}
 										</button>
 									</div>
 								{/each}
 							{/if}
 						</div>
 
-						<div class="rounded-[10px] border border-danger/35 bg-danger/10 p-4">
-							<h4 class="text-xs font-bold text-danger">Zona de Perigo</h4>
-							<p class="mt-1 text-xs text-fg-muted">Remove este servidor dedicado e encerra seu túnel LuxMC.</p>
-							<button type="button" onclick={() => requestDeleteServer(selectedServer)} class="{button({ variant: 'danger', size: 'sm' })} mt-3">
-								<Trash2 class="h-3.5 w-3.5" /> Excluir Servidor
+						<div class="rounded-lg border border-danger/35 bg-danger/10 p-5">
+							<h4 class="text-base font-bold text-danger">{uiText('dedicatedHosting.dangerZone')}</h4>
+							<p class="mt-1 text-sm leading-relaxed text-fg-muted">{uiText('dedicatedHosting.dangerBody')}</p>
+							<button type="button" onclick={() => requestDeleteServer(selectedServer)} class="{button({ variant: 'danger', size: 'md' })} mt-3">
+								<Trash2 class="h-5 w-5" /> {uiText('dedicatedHosting.deleteThisServer')}
 							</button>
 						</div>
 					</div>
@@ -1772,32 +1777,32 @@
 <ConnectTunnelModal open={showConnectModal} onClose={() => (showConnectModal = false)} />
 
 {#if confirmDeleteServer}
-	<div class="fixed inset-0 z-[9100] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
-		<div class="w-full max-w-md overflow-hidden rounded-[12px] border border-danger/40 bg-[rgb(var(--bg-elevated))] p-6 shadow-elevated">
+	<div class="fixed inset-0 z-[9100] flex animate-fade-in items-center justify-center bg-bg-overlay/85 p-4" role="presentation" onclick={(e) => { if (e.target === e.currentTarget && !deletingServer) confirmDeleteServer = null; }} onkeydown={(e) => { if (e.key === 'Escape' && !deletingServer) confirmDeleteServer = null; }}>
+		<div class="max-h-[92vh] w-full max-w-md animate-slide-up overflow-y-auto rounded-2xl border border-danger/40 bg-bg-elevated p-6 shadow-elevated" role="dialog" aria-modal="true">
 			<div class="flex items-center gap-3">
-				<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-[9px] border border-danger/40 bg-danger/15 text-danger">
+				<div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-danger/40 bg-danger/15 text-danger">
 					<Trash2 class="h-5 w-5" />
 				</div>
 				<div>
-					<h3 class="text-sm font-bold text-fg">Excluir servidor "{confirmDeleteServer.name}"?</h3>
-					<p class="mt-0.5 text-xs text-fg-muted">Se estiver online, ele será parado automaticamente antes da exclusão.</p>
+					<h3 class="text-base font-bold text-fg">{uiText('dedicatedHosting.deleteTitle', { name: confirmDeleteServer.name })}</h3>
+					<p class="mt-1 text-sm leading-relaxed text-fg-muted">{uiText('dedicatedHosting.deleteBody')}</p>
 				</div>
 			</div>
 
-			<label class="mt-4 flex cursor-pointer items-center gap-2.5 rounded-[8px] border border-border bg-[rgb(var(--bg))] p-3 text-xs text-fg">
-				<input type="checkbox" bind:checked={deleteWithBackups} class="h-4 w-4 accent-danger" />
-				<span>Excluir também todos os backups deste servidor</span>
+			<label class="mt-5 flex min-h-[52px] cursor-pointer items-center gap-3 rounded-lg border border-border bg-bg p-4 text-sm text-fg">
+				<input type="checkbox" bind:checked={deleteWithBackups} class="h-5 w-5 shrink-0 accent-danger" />
+				<span>{uiText('dedicatedHosting.deleteBackupsToo')}</span>
 			</label>
 
-			<div class="mt-5 flex justify-end gap-2">
-				<button type="button" disabled={deletingServer} onclick={() => (confirmDeleteServer = null)} class={button({ variant: 'secondary', size: 'sm' })}>
-					Cancelar
+			<div class="mt-6 flex flex-wrap justify-end gap-3">
+				<button type="button" disabled={deletingServer} onclick={() => (confirmDeleteServer = null)} class={button({ variant: 'secondary', size: 'md' })}>
+					{uiText('common.cancel')}
 				</button>
-				<button type="button" disabled={deletingServer} onclick={() => void executeDeleteServer()} class={button({ variant: 'danger', size: 'sm' })}>
+				<button type="button" disabled={deletingServer} onclick={() => void executeDeleteServer()} class={button({ variant: 'danger', size: 'md' })}>
 					{#if deletingServer}
-						<Loader2 class="h-3.5 w-3.5 animate-spin" /> Excluindo...
+						<Loader2 class="h-5 w-5 animate-spin" /> {uiText('dedicatedHosting.deleting')}
 					{:else}
-						<Trash2 class="h-3.5 w-3.5" /> Confirmar Exclusão
+						<Trash2 class="h-5 w-5" /> {uiText('dedicatedHosting.confirmDelete')}
 					{/if}
 				</button>
 			</div>

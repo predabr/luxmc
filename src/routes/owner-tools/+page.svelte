@@ -21,17 +21,17 @@
         finally { busy = false; }
     }
 </script>
-<div class="mx-auto w-full max-w-4xl space-y-6 p-6">
-    <header class="product-header flex items-center gap-4"><div class="rounded-2xl border border-brand-400/25 bg-brand-400/10 p-4"><ShieldCheck class="h-7 w-7 text-brand-400" /></div><div><p class="page-eyebrow">{t('ownerTools.badge')}</p><h1 class="page-title">{t('ownerTools.title')}</h1></div></header>
-    {#if !isOwner}<p class="rounded-2xl border border-border bg-bg-elevated p-6 text-sm text-fg-muted">{t('ownerTools.restricted')}</p>
+<div class="lux-page-enter mx-auto w-full max-w-4xl space-y-6 pb-10 text-left">
+    <header data-solid-surface class="product-header flex items-center gap-4 rounded-2xl border border-border bg-surface-card p-5 shadow-soft"><div class="rounded-2xl border border-brand-400/25 bg-brand-400/10 p-4"><ShieldCheck class="h-7 w-7 text-brand-400" /></div><div><p class="page-eyebrow">{t('ownerTools.badge')}</p><h1 class="page-title">{t('ownerTools.title')}</h1></div></header>
+    {#if !isOwner}<p role="status" data-solid-surface class="rounded-2xl border border-dashed border-border bg-surface-card p-6 text-left text-sm leading-relaxed text-fg-muted">{t('ownerTools.restricted')}</p>
     {:else}
-        <section class="space-y-5 rounded-3xl border border-border bg-bg-elevated p-6">
+        <section data-solid-surface class="space-y-5 rounded-2xl border border-border bg-surface-card p-6 shadow-soft">
             <p class="text-sm leading-relaxed text-fg-muted">{t('ownerTools.description')}</p>
-            <label class="block text-xs font-semibold">{t('ownerTools.instance')}<select bind:value={selected} disabled={busy} class="mt-2 w-full rounded-xl border border-border bg-bg-subtle p-3">{#each profiles.list as profile}<option value={profile.id}>{profile.name}</option>{/each}</select></label>
-            <div class="flex flex-wrap gap-3"><button type="button" class={button({variant:'primary'})} disabled={busy || !selected} onclick={() => run('diagnose')}><Activity class="h-4 w-4" />{t('ownerTools.diagnose')}</button><button type="button" class={button({variant:'secondary'})} disabled={busy || !selected || appState.isGameRunning} onclick={() => run('repair')}><Wrench class="h-4 w-4" />{t('ownerTools.repair')}</button><a href="/logs-history" class={button({variant:'secondary'})}>{t('ownerTools.history')}</a></div>
-            {#if busy}<p role="status" class="flex items-center gap-2 text-sm text-fg-muted"><LoaderCircle class="h-4 w-4 animate-spin" />{t('common.loading')}</p>{/if}
-            {#if error}<p role="alert" class="text-sm text-danger">{error}</p>{/if}
-            {#if result}<pre class="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-2xl border border-border bg-bg-subtle p-4 text-xs leading-relaxed text-fg">{JSON.stringify(result,null,2)}</pre>{/if}
+            <label class="block text-left text-sm font-semibold text-fg">{t('ownerTools.instance')}<select bind:value={selected} disabled={busy} data-solid-surface class="mt-2 block h-[42px] w-full rounded-[11px] border border-border bg-surface-input px-3.5 text-left text-sm text-fg outline-none transition-colors hover:border-border-strong focus:border-brand-400 focus-visible:ring-2 focus-visible:ring-brand-400/70 disabled:cursor-not-allowed disabled:opacity-45">{#each profiles.list as profile}<option value={profile.id}>{profile.name}</option>{/each}</select>{#if !profiles.list.length}<span class="mt-2 block text-sm font-normal text-fg-muted">{t('ownerTools.noInstances')}</span>{/if}</label>
+            <div class="flex flex-wrap gap-3"><button type="button" class={button({variant:'primary',size:'lg'})} aria-busy={busy} disabled={busy || !selected} onclick={() => run('diagnose')}><Activity class="h-5 w-5 shrink-0" />{t('ownerTools.diagnose')}</button><button type="button" class={button({variant:'secondary',size:'lg'})} disabled={busy || !selected || appState.isGameRunning} onclick={() => run('repair')}><Wrench class="h-5 w-5 shrink-0" />{t('ownerTools.repair')}</button><a href="/logs-history" class={button({variant:'secondary',size:'lg'})}>{t('ownerTools.history')}</a></div>
+            {#if busy}<p role="status" class="flex items-center gap-2 text-sm text-fg-muted"><LoaderCircle class="h-5 w-5 shrink-0 animate-spin" />{t('common.loading')}</p>{/if}
+            {#if error}<p role="alert" data-solid-surface class="rounded-xl border border-danger/40 bg-surface-raised p-4 text-left text-sm font-medium text-danger">{error}</p>{/if}
+            {#if result}<pre data-solid-surface class="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-border bg-surface-raised p-4 text-left text-xs leading-relaxed text-fg">{JSON.stringify(result,null,2)}</pre>{/if}
         </section>
     {/if}
 </div>

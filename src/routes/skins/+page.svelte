@@ -6,7 +6,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     let showApplyPrompt = $state(false);
     import NameMcPicker from "$lib/components/skins/NameMcPicker.svelte";
     import type { NameMcSkin } from "$lib/api/namemc";
-	import { backOut, quintOut } from "svelte/easing";
+	import { quintOut } from "svelte/easing";
     import { skinAvatar, createSkinAvatar, inferSkinModelType, classifyTexture, textureCanvas } from "$lib/utils/textureImage";
 	import { onDestroy, onMount, untrack, tick } from "svelte";
 	import { deepLinks } from "$lib/stores/deepLinks.svelte";
@@ -50,7 +50,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { loadTextureImage, normalizeCape } from "$lib/utils/textureImage";
 	import { goto } from "$app/navigation";
 	import { authResolveTexture, authReadLocalTexture } from "$lib/api/auth";
-	import { fade, slide, fly } from "svelte/transition";
+	import { slide } from "svelte/transition";
 
 	let syncError = $state("");
 	let skinType = $state<"steve" | "alex">("steve");
@@ -732,28 +732,28 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 </script>
 
-<div class="appearance-studio flex h-full flex-col gap-5 pb-20 select-none">
+<div class="appearance-studio lux-page-enter flex h-full select-none flex-col gap-5 pb-20 text-left">
 	<header class="flex items-center justify-between gap-4 py-1">
 		<div class="flex items-center gap-3.5">
-			<div class="inline-flex items-center overflow-hidden rounded-xl border border-fg/10 bg-bg-elevated/80" role="group" aria-label="Navegação">
+			<div data-solid-surface class="inline-flex items-center overflow-hidden rounded-xl border border-border bg-surface-card shadow-soft" role="group" aria-label={uiText("skinsStudio.navigation")}>
 				<button
 					type="button"
-					class="grid h-9 w-9 cursor-pointer place-items-center text-fg-muted transition-colors hover:bg-fg/10 hover:text-fg"
+					class="lux-press grid h-[42px] w-[42px] cursor-pointer place-items-center text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 					title={uiText("common.back")}
 					aria-label={uiText("common.back")}
 					onclick={() => history.back()}
 				>
-					<ArrowLeft class="h-3.5 w-3.5" />
+					<ArrowLeft class="h-5 w-5 shrink-0" />
 				</button>
-				<span class="h-4 w-px bg-fg/10" aria-hidden="true"></span>
+				<span class="h-5 w-px bg-border" aria-hidden="true"></span>
 				<button
 					type="button"
-					class="grid h-9 w-9 cursor-pointer place-items-center text-fg-muted transition-colors hover:bg-fg/10 hover:text-fg"
+					class="lux-press grid h-[42px] w-[42px] cursor-pointer place-items-center text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 					title={uiText("ui.859e48c3c9333657")}
 					aria-label={uiText("ui.859e48c3c9333657")}
 					onclick={() => history.forward()}
 				>
-					<ChevronRight class="h-3.5 w-3.5" />
+					<ChevronRight class="h-5 w-5 shrink-0" />
 				</button>
 			</div>
 
@@ -793,13 +793,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		</div>
 	</Modal>
 
-	<div class="appearance-apply sticky top-0 z-20 flex shrink-0 flex-wrap items-center justify-between gap-3" class:has-pending={hasPendingChange}>
+	<div data-solid-surface class="appearance-apply sticky top-0 z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 shadow-soft" class:has-pending={hasPendingChange}>
 		<div class="flex min-w-0 flex-1 items-center gap-3">
-			<span class="studio-state flex h-8 w-8 shrink-0 items-center justify-center rounded-full">
+			<span class="studio-state flex h-10 w-10 shrink-0 items-center justify-center rounded-full">
 				{#if hasPendingChange}
-					<Pencil class="h-3.5 w-3.5" />
+					<Pencil class="h-5 w-5 shrink-0" />
 				{:else}
-					<CheckCircle2 class="h-4 w-4" />
+					<CheckCircle2 class="h-5 w-5 shrink-0" />
 				{/if}
 			</span>
 			<p class="text-xs font-medium {hasPendingChange && !saving ? 'text-brand-300' : 'text-fg-muted'}" role="status">
@@ -813,14 +813,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			</p>
 		</div>
 		<div class="flex gap-2">
-			<Button variant="primary" size="md" loading={saving} disabled={!canApplyAppearance} onclick={applyAppearance}>
+			<Button variant="primary" size="lg" loading={saving} disabled={!canApplyAppearance} onclick={applyAppearance}>
 				{saving ? uiText("skinsStudio.applying") : isMicrosoft ? uiText("ui.96d74ee46d837a1f") : uiText("ui.24e056555b501d83")}
 			</Button>
 		</div>
 	</div>
 
 	<div class="appearance-workspace grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-		<div class="studio-preview flex min-w-0 flex-col items-center lg:sticky lg:top-2 lg:col-span-5">
+		<div data-solid-surface class="studio-preview flex min-w-0 flex-col items-center shadow-soft lg:sticky lg:top-2 lg:col-span-5">
 			<div class="flex w-full items-center justify-between gap-3 px-5 pt-5 pb-3">
 				<div class="min-w-0">
 					<p class="studio-eyebrow">{uiText("skinsStudio.preview")}</p>
@@ -833,13 +833,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					<button
 						type="button"
 						onclick={() => (isRotating = !isRotating)}
-						class="pointer-events-auto grid h-9 w-9 cursor-pointer place-items-center rounded-xl border border-fg/12 bg-bg-subtle/80 text-fg-muted transition-colors hover:border-fg/25 hover:text-fg"
+						data-solid-surface class="lux-press pointer-events-auto grid h-[42px] w-[42px] cursor-pointer place-items-center rounded-[11px] border border-border bg-surface-raised text-fg-muted transition-colors hover:border-border-strong hover:bg-surface-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 						title={isRotating ? uiText("ui.6ed3c3a7bd4a365f") : uiText("ui.e7d44cc64970d022")}
 					>
 						{#if isRotating}
-							<Pause class="h-3.5 w-3.5 text-brand-400" />
+							<Pause class="h-5 w-5 shrink-0 text-brand-400" />
 						{:else}
-							<Play class="h-3.5 w-3.5" />
+							<Play class="h-5 w-5 shrink-0" />
 						{/if}
 					</button>
 				</div>
@@ -865,7 +865,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					</span>
 				</div>
 
-				<div class="studio-control-dock grid w-full grid-cols-4 gap-1 p-1" role="group" aria-label="Animação">
+				<div class="studio-control-dock grid w-full grid-cols-4 gap-1 p-1" role="group" aria-label={uiText("skinsStudio.animation")}>
 					{#each [
 						{ id: "idle" as const, label: uiText("ui.31e8729fef873dd7") },
 						{ id: "walk" as const, label: uiText("ui.e3691dd454b50eb6") },
@@ -884,7 +884,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				</div>
 
 				<div class="flex w-full items-center gap-2">
-					<div class="studio-control-dock grid flex-1 grid-cols-3 gap-1 p-1" role="group" aria-label="Ângulo da câmera">
+					<div class="studio-control-dock grid flex-1 grid-cols-3 gap-1 p-1" role="group" aria-label={uiText("skinsStudio.cameraAngle")}>
 						<button
 							type="button"
 							onclick={() => { activeCameraView = "front"; isRotating = false; viewerRef?.setFrontView(); }}
@@ -914,7 +914,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						</button>
 					</div>
 
-					<div class="studio-control-dock flex items-center gap-0.5 p-1" role="group" aria-label="Zoom e reset">
+					<div class="studio-control-dock flex items-center gap-0.5 p-1" role="group" aria-label={uiText("skinsStudio.zoomReset")}>
 						<button
 							type="button"
 							onclick={() => { activeCameraView = "iso"; viewerRef?.resetCamera(); }}
@@ -922,7 +922,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							title={uiText("ui.3fdd339b0d171ddb")}
 							aria-label={uiText("ui.3fdd339b0d171ddb")}
 						>
-							<RotateCcw class="h-3.5 w-3.5" />
+							<RotateCcw class="h-5 w-5 shrink-0" />
 						</button>
 						<button
 							type="button"
@@ -931,7 +931,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							title={uiText("skinsStudio.zoomIn")}
 							aria-label={uiText("skinsStudio.zoomIn")}
 						>
-							<ZoomIn class="h-3.5 w-3.5" />
+							<ZoomIn class="h-5 w-5 shrink-0" />
 						</button>
 						<button
 							type="button"
@@ -940,7 +940,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							title={uiText("skinsStudio.zoomOut")}
 							aria-label={uiText("skinsStudio.zoomOut")}
 						>
-							<ZoomOut class="h-3.5 w-3.5" />
+							<ZoomOut class="h-5 w-5 shrink-0" />
 						</button>
 					</div>
 				</div>
@@ -951,26 +951,26 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					class="studio-model-btn group"
 				>
 					<span class="studio-model-icon">
-						<Pencil class="h-3.5 w-3.5" />
+						<Pencil class="h-5 w-5 shrink-0" />
 					</span>
 					<span class="min-w-0 flex-1 text-left">
 						<span class="block text-xs font-semibold text-fg">{uiText("skinsStudio.model")}</span>
 						<span class="block truncate text-[11px] text-fg-muted">
-							{skinType === "alex" ? "Alex (Slim)" : "Steve (Clássico)"} · {selectedSkinNick || username}
+							{skinType === "alex" ? uiText("skinsStudio.alexSlim") : uiText("skinsStudio.steveClassic")} · {selectedSkinNick || username}
 						</span>
 					</span>
-					<ChevronRight class="h-4 w-4 shrink-0 text-fg-subtle transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-fg" />
+					<ChevronRight class="h-5 w-5 shrink-0 text-fg-subtle" />
 				</button>
 			</div>
 		</div>
 
 		<div class="studio-library flex min-w-0 flex-col gap-5 lg:col-span-7">
-			<section class="studio-panel space-y-4 p-5" aria-label={uiText("ui.cd41a52072c213e4")}>
+			<section data-solid-surface class="studio-panel space-y-4 p-5 shadow-soft" aria-label={uiText("ui.cd41a52072c213e4")}>
 				<div class="flex flex-wrap items-center justify-between gap-3">
 					<div>
 						<div class="flex items-center gap-2">
 							<h2 class="flex items-center gap-2 text-base font-semibold text-fg">
-								<Layers class="h-4 w-4 text-brand-400" />
+								<Layers class="h-5 w-5 shrink-0 text-brand-400" />
 								{uiText("ui.cd41a52072c213e4")}
 							</h2>
 							<span class="studio-pill tabular-nums">{savedCapes.length}</span>
@@ -982,27 +982,27 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							type="button"
 							disabled={openingCapePicker || importingNameMcCape}
 							onclick={openNameMcCapePicker}
-							class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] border border-brand-400/30 bg-brand-500/12 px-3 text-xs font-semibold text-brand-300 transition-colors hover:border-brand-400/55 hover:bg-brand-500/20 disabled:opacity-50"
+							class={launcherButton({ variant: "brandOutline", size: "md" })}
 						>
-							<Globe2 class="h-3.5 w-3.5" />
-							{importingNameMcCape ? "Importando..." : "NameMC"}
+							<Globe2 class="h-5 w-5 shrink-0" />
+							{importingNameMcCape ? uiText("skinsStudio.importing") : "NameMC"}
 						</button>
 						<button
 							type="button"
 							onclick={handleCustomCapeUpload}
-							class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] border border-fg/12 bg-fg/[0.06] px-3 text-xs font-semibold text-fg transition-colors hover:border-fg/25 hover:bg-fg/[0.11]"
+							class={launcherButton({ variant: "secondary", size: "md" })}
 						>
-							<Upload class="h-3.5 w-3.5 text-fg-muted" />
-							Adicionar capa
+							<Upload class="h-5 w-5 shrink-0" />
+							{uiText("skinsStudio.addCapeFile")}
 						</button>
 						{#if selectedCape !== "none"}
 							<button
 								type="button"
 								onclick={removeCurrentCape}
-								class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] border border-danger/25 bg-danger/10 px-3 text-xs font-semibold text-danger transition-colors hover:border-danger/45 hover:bg-danger/18"
+								class={launcherButton({ variant: "danger", size: "md" })}
 							>
-								<X class="h-3.5 w-3.5" />
-								Remover capa
+								<X class="h-5 w-5 shrink-0" />
+								{uiText("skinsStudio.removeCapeFile")}
 							</button>
 						{/if}
 					</div>
@@ -1023,11 +1023,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 									}
 								}}
 								aria-pressed={isActiveCape}
-								class="group relative flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 transition-all {isActiveCape
-									? 'border-brand-500/70 bg-brand-500/12'
-									: 'border-fg/10 bg-bg-subtle/45 hover:border-fg/25 hover:bg-bg-subtle/80'}"
+								data-solid-surface class="lux-card-interactive group relative flex min-h-[42px] cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 {isActiveCape ? 'border-brand-500 bg-brand-500/15' : 'border-border bg-surface-raised hover:border-border-strong hover:bg-surface-hover'}"
 							>
-								<div class="flex h-14 w-9 shrink-0 items-center justify-center overflow-hidden rounded-none border border-fg/15 bg-bg/70">
+								<div data-solid-surface class="flex h-14 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-surface-card p-0.5">
 									{#if item.preview}
 										<img src={item.preview} alt={item.name} class="h-full w-full object-fill [image-rendering:pixelated]" />
 									{:else}
@@ -1054,9 +1052,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 										}}
 										aria-label={`Remover capa ${item.name}`}
 										title="Excluir capa da lista"
-										class="grid h-7 w-7 cursor-pointer place-items-center rounded-lg text-fg-muted opacity-0 transition-all hover:bg-danger/15 hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
+										class={launcherButton({ variant: "ghostDanger", size: "iconSm", class: "opacity-0 focus-visible:opacity-100 group-hover:opacity-100" })}
 									>
-										<Trash2 class="h-3.5 w-3.5" />
+										<Trash2 class="h-5 w-5 shrink-0" />
 									</button>
 								</div>
 							</div>
@@ -1066,26 +1064,26 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							<button
 								type="button"
 								onclick={() => void addSavedCape("Capa da conta", accountCapeUrl)}
-								class="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-fg/15 bg-bg/35 px-3 py-2.5 text-left text-fg-muted transition-colors hover:border-brand-400/50 hover:text-fg"
+								data-solid-surface class="lux-card-interactive flex min-h-[42px] cursor-pointer items-center gap-3 rounded-xl border border-dashed border-border bg-surface-raised px-3.5 py-3 text-left text-fg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 							>
-								<span class="grid h-12 w-9 shrink-0 place-items-center rounded-lg border border-fg/10 bg-bg/60 text-brand-400">
+								<span data-solid-surface class="grid h-12 w-9 shrink-0 place-items-center rounded-lg border border-border bg-surface-card text-brand-400">
 									<Layers class="h-4 w-4" />
 								</span>
 								<div class="min-w-0 flex-1">
 									<p class="truncate text-xs font-semibold text-fg">{uiText("skinsStudio.accountCape")}</p>
-									<p class="mt-0.5 text-[10.5px] text-fg-muted">Adicionar à sua lista</p>
+									<p class="mt-0.5 text-xs text-fg-muted">{uiText("skinsStudio.addToList")}</p>
 								</div>
 							</button>
 						{/if}
 					</div>
 				{:else}
-					<p class="rounded-xl border border-dashed border-fg/12 bg-bg/35 px-4 py-3 text-xs text-fg-muted">
+					<p role="status" data-solid-surface class="rounded-xl border border-dashed border-border bg-surface-raised px-4 py-3.5 text-left text-sm leading-relaxed text-fg-muted">
 						Nenhuma capa salva ainda. Adicione um PNG ou escolha no NameMC para montar sua lista de capas.
 					</p>
 				{/if}
 			</section>
 
-			<section class="studio-panel">
+			<section data-solid-surface class="studio-panel shadow-soft">
 				<div class="studio-collection-heading flex flex-col gap-3.5 p-5">
 					<div class="min-w-0 flex-1">
 						<div class="flex items-center justify-between gap-3">
@@ -1102,18 +1100,18 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								await tick();
 								nameMcPicker?.showLinkImport();
 							}}
-							class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] border border-fg/12 bg-fg/[0.06] px-3 text-xs font-semibold text-fg transition-colors hover:border-fg/25 hover:bg-fg/[0.11]"
+							class={launcherButton({ variant: "secondary", size: "md" })}
 						>
 							{uiText("skinsStudio.nameMcLink")}
 						</button>
 						<button
 							type="button"
 							onclick={openNameMcCatalog}
-							class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] bg-brand-500 px-3 text-xs font-semibold text-brand-foreground transition-colors hover:bg-brand-400"
+							class={launcherButton({ variant: "primary", size: "md" })}
 						>
-							<Globe2 class="h-3.5 w-3.5" />
+							<Globe2 class="h-5 w-5 shrink-0" />
 							{uiText("skinsStudio.nameMcBrowse")}
-							<ArrowUpRight class="h-3.5 w-3.5" />
+							<ArrowUpRight class="h-5 w-5 shrink-0" />
 						</button>
 					</div>
 				</div>
@@ -1123,25 +1121,25 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						type="button"
 						onclick={() => (savedSkinsExpanded = !savedSkinsExpanded)}
 						aria-expanded={savedSkinsExpanded}
-						class="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-fg-muted transition-colors hover:text-fg"
+						class="lux-press inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-[11px] px-2 text-left text-sm font-semibold text-fg-muted transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 					>
 						{#if savedSkinsExpanded}
-							<ChevronUp class="h-3.5 w-3.5" />
+							<ChevronUp class="h-5 w-5 shrink-0" />
 						{:else}
-							<ChevronDown class="h-3.5 w-3.5" />
+							<ChevronDown class="h-5 w-5 shrink-0" />
 						{/if}
 						<span>{uiText("ui.a28ec08e13c3486e")}</span>
 					</button>
 
 					{#if savedSkinsExpanded}
-						<label class="flex items-center gap-2.5 rounded-xl border border-fg/10 bg-bg/60 px-3.5 py-2.5 text-fg-muted focus-within:border-brand-400/50">
+						<label data-solid-surface class="flex min-h-[42px] items-center gap-2.5 rounded-[11px] border border-border bg-surface-input px-3.5 py-2 text-left text-fg-muted transition-colors hover:border-border-strong focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-400/70">
 							<Search class="h-4 w-4 shrink-0 text-fg-subtle" />
 							<input
 								type="search"
 								aria-label={uiText("skinsStudio.searchCollection")}
 								placeholder={uiText("skinsStudio.searchCollection")}
 								bind:value={collectionSearch}
-								class="min-w-0 w-full bg-transparent text-xs text-fg placeholder:text-fg-subtle outline-none"
+								class="w-full min-w-0 bg-transparent text-left text-sm text-fg placeholder:text-fg-subtle outline-none"
 							/>
 						</label>
 
@@ -1149,14 +1147,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							<p role="status" class="p-3 text-xs text-fg-muted">{uiText("skinsStudio.noSearchResults")}</p>
 						{/if}
 
-						<div class="studio-skin-grid" transition:slide={{ easing: quintOut, duration: 200 }}>
+						<div class="studio-skin-grid lux-list-stagger" transition:slide={{ easing: quintOut, duration: 200 }}>
 							<button
 								type="button"
 								onclick={handleAddSkinFile}
-								class="studio-add-skin group flex min-h-[120px] cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-fg/15 px-3 py-4 text-center transition-colors hover:border-brand-400/50"
+								data-solid-surface class="studio-add-skin lux-card-interactive group flex min-h-[120px] cursor-pointer flex-col items-start justify-end gap-2 rounded-2xl border border-dashed border-border px-4 py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 							>
-								<div class="flex h-8 w-8 items-center justify-center rounded-full border border-fg/12 bg-fg/[0.04] text-fg-muted transition-colors group-hover:border-brand-400/50 group-hover:text-brand-400">
-									<Plus class="h-4 w-4" />
+								<div data-solid-surface class="grid h-11 w-11 place-items-center rounded-xl border border-brand-500/30 bg-brand-500/15 text-brand-400">
+									<Plus class="h-5 w-5 shrink-0" />
 								</div>
 								<div class="space-y-0.5">
 									<span class="block text-xs font-semibold text-fg">{uiText("ui.4c9f7bf72839140b")}</span>
@@ -1177,7 +1175,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 										}
 									}}
 									aria-pressed={isSelected}
-									class="studio-skin-card group relative flex cursor-pointer flex-col gap-1.5 rounded-2xl border p-2.5 {isSelected
+									data-solid-surface class="studio-skin-card lux-card-interactive group relative flex cursor-pointer flex-col gap-2 rounded-2xl border p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 {isSelected
 										? 'border-brand-500 ring-1 ring-brand-500/60'
 										: 'border-fg/10 hover:border-brand-400/40'}"
 								>
@@ -1217,10 +1215,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 														e.stopPropagation();
 														startRenameSkin(s);
 													}}
-													class="inline-flex h-5 w-5 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-fg/10 hover:text-fg"
+													class={launcherButton({ variant: "ghost", size: "iconSm" })}
 													title={uiText("ui.a8a60a5f8ce44324")}
 												>
-													<Pencil class="h-3 w-3" />
+													<Pencil class="h-4 w-4 shrink-0" />
 												</button>
 												<button
 													type="button"
@@ -1228,10 +1226,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 														e.stopPropagation();
 														removeSavedSkin(s.id);
 													}}
-													class="inline-flex h-5 w-5 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-danger/20 hover:text-danger"
+													class={launcherButton({ variant: "ghostDanger", size: "iconSm" })}
 													title={uiText("ui.02a395e8e81169aa")}
 												>
-													<Trash2 class="h-3 w-3" />
+													<Trash2 class="h-4 w-4 shrink-0" />
 												</button>
 											</div>
 										{/if}
@@ -1240,14 +1238,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							{/each}
 
 							{#if savedSkins.length === 0}
-								<div class="col-span-full flex min-h-[168px] flex-col items-center justify-center gap-2 rounded-2xl border border-fg/[0.08] bg-bg/45 p-6 text-center">
-									<Shirt class="h-6 w-6 text-brand-400" />
+								<div role="status" data-solid-surface class="col-span-full flex min-h-[168px] flex-col items-start justify-center gap-2 rounded-2xl border border-dashed border-border bg-surface-raised p-6 text-left">
+									<Shirt class="h-7 w-7 text-brand-400" />
 									<p class="text-sm font-semibold text-fg">{uiText("ui.ed03cfca46dfa4bd")}</p>
 									<p class="max-w-sm text-xs text-fg-muted">{uiText("ui.1447b4b57ec95585")}</p>
 									<button
 										type="button"
 										onclick={handleAddSkinFile}
-										class="mt-1 cursor-pointer text-xs font-semibold text-brand-400 underline-offset-4 hover:underline"
+										class={launcherButton({ variant: "brandOutline", size: "md", class: "mt-2" })}
 									>
 										{uiText("ui.c59a739c055d2700")}
 									</button>
@@ -1258,9 +1256,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				</div>
 			</section>
 
-			<details class="studio-visibility rounded-2xl border border-fg/10 p-4">
-				<summary class="flex cursor-pointer items-center gap-2 text-xs font-medium text-fg-muted">
-					<Info class="h-4 w-4 text-brand-400" />
+			<details data-solid-surface class="studio-visibility rounded-2xl border border-border p-4 text-left shadow-soft">
+				<summary class="flex min-h-[42px] cursor-pointer items-center gap-2 rounded-[11px] text-left text-sm font-medium text-fg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70">
+					<Info class="h-5 w-5 shrink-0 text-brand-400" />
 					{uiText("skinsStudio.visibility")}
 				</summary>
 				<p class="mt-3 text-xs leading-6 text-fg-muted">
@@ -1277,19 +1275,19 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	<NameMcPicker bind:this={nameMcPicker} isOpen={showNameMc} onClose={() => (showNameMc = false)} onImport={importNameMcSkin} onImportFile={handleAddSkinFile} />
 
 	{#if showEditModal}
-		<div class="fixed inset-0 z-50 flex items-center justify-center bg-bg-overlay/80 p-4 backdrop-blur-md" in:fade={{ easing: quintOut, duration: 200 }}>
-			<div class="w-full max-w-xl space-y-5 rounded-3xl border border-fg/12 bg-bg-elevated p-6 shadow-elevated" in:fly={{ easing: backOut, y: 16, duration: 220 }}>
+		<div class="lux-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-bg-overlay/85 p-4" role="dialog" aria-modal="true">
+			<div data-solid-surface class="lux-modal-enter max-h-[92vh] w-full max-w-xl space-y-5 overflow-y-auto rounded-2xl border border-border bg-surface-card p-6 text-left shadow-elevated">
 				<div class="flex items-center justify-between border-b border-fg/[0.08] pb-3">
 					<div class="flex items-center gap-2.5">
-						<Pencil class="h-4 w-4 text-brand-400" />
-						<h3 class="text-sm font-bold text-fg">{uiText("ui.71d4b9b16931a1e6")}</h3>
+						<Pencil class="h-5 w-5 shrink-0 text-brand-400" />
+						<h3 class="text-base font-semibold text-fg">{uiText("ui.71d4b9b16931a1e6")}</h3>
 					</div>
 					<button
 						type="button"
 						class={launcherButton({ variant: "ghost", size: "icon", class: "" })}
 						onclick={() => (showEditModal = false)}
 					>
-						<X class="h-4 w-4" />
+						<X class="h-5 w-5 shrink-0" />
 					</button>
 				</div>
 
@@ -1299,22 +1297,18 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						<button
 							type="button"
 							onclick={() => setModelType("steve")}
-							class="cursor-pointer rounded-2xl border p-3.5 text-left transition-colors {skinType === 'steve'
-								? 'border-brand-500 bg-brand-500/15 text-brand-300'
-								: 'border-fg/10 bg-bg-subtle/50 text-fg-muted hover:text-fg'}"
+							aria-pressed={skinType === 'steve'} data-solid-surface class="lux-card-interactive min-h-[42px] cursor-pointer rounded-2xl border p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 {skinType === 'steve' ? 'border-brand-500 bg-brand-500/15 text-brand-300' : 'border-border bg-surface-raised text-fg-muted hover:bg-surface-hover hover:text-fg'}"
 						>
-							<div class="text-xs font-bold">{uiText("ui.96a64cbea1a373fc")}</div>
-							<div class="mt-0.5 text-[10px] opacity-75">{uiText("ui.1ff20d38849b2834")}</div>
+							<div class="text-sm font-semibold">{uiText("ui.96a64cbea1a373fc")}</div>
+							<div class="mt-1 text-xs text-fg-muted">{uiText("ui.1ff20d38849b2834")}</div>
 						</button>
 						<button
 							type="button"
 							onclick={() => setModelType("alex")}
-							class="cursor-pointer rounded-2xl border p-3.5 text-left transition-colors {skinType === 'alex'
-								? 'border-brand-500 bg-brand-500/15 text-brand-300'
-								: 'border-fg/10 bg-bg-subtle/50 text-fg-muted hover:text-fg'}"
+							aria-pressed={skinType === 'alex'} data-solid-surface class="lux-card-interactive min-h-[42px] cursor-pointer rounded-2xl border p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 {skinType === 'alex' ? 'border-brand-500 bg-brand-500/15 text-brand-300' : 'border-border bg-surface-raised text-fg-muted hover:bg-surface-hover hover:text-fg'}"
 						>
-							<div class="text-xs font-bold">{uiText("ui.d3371d4701fa915a")}</div>
-							<div class="mt-0.5 text-[10px] opacity-75">{uiText("ui.9d48e239645d29a3")}</div>
+							<div class="text-sm font-semibold">{uiText("ui.d3371d4701fa915a")}</div>
+							<div class="mt-1 text-xs text-fg-muted">{uiText("ui.9d48e239645d29a3")}</div>
 						</button>
 					</div>
 				</div>
@@ -1328,16 +1322,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							placeholder={uiText("ui.745ee544a80d6267")}
 							bind:value={searchNick}
 							onkeydown={(e) => e.key === "Enter" && handleSearchNick()}
-							class="flex-1 rounded-xl border border-fg/12 bg-bg/60 px-3.5 py-2.5 text-xs text-fg placeholder:text-fg-subtle outline-none focus:border-brand-500"
+							data-solid-surface class="h-[42px] min-w-0 flex-1 rounded-[11px] border border-border bg-surface-input px-3.5 text-left text-sm text-fg placeholder:text-fg-subtle outline-none transition-colors hover:border-border-strong focus:border-brand-400 focus-visible:ring-2 focus-visible:ring-brand-400/70"
 						/>
 						<button
 							type="button"
 							onclick={handleSearchNick}
 							disabled={isSearchingNick}
-							class={launcherButton({ variant: "primary", size: "sm", class: "disabled:opacity-50" })}
+							class={launcherButton({ variant: "primary", size: "md" })}
 						>
 							{#if isSearchingNick}
-								<RefreshCw class="h-3.5 w-3.5 animate-spin" />
+								<RefreshCw class="h-5 w-5 shrink-0 animate-spin" />
 							{:else}
 								<span>{uiText("mods.searchButton")}</span>
 							{/if}
@@ -1345,11 +1339,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					</div>
 				</div>
 
-				<div class="flex items-center justify-end gap-2 border-t border-fg/[0.08] pt-3">
+				<div class="flex flex-wrap items-center justify-start gap-2 border-t border-border pt-4">
 					<button
 						type="button"
 						onclick={() => (showEditModal = false)}
-						class={launcherButton({ variant: "primary", size: "sm", class: "" })}
+						class={launcherButton({ variant: "primary", size: "lg" })}
 					>
 						{uiText("ui.039eb59231cce07c")}
 					</button>
@@ -1372,8 +1366,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		text-transform: uppercase;
 	}
 	.appearance-apply {
-		background: rgb(var(--bg-elevated) / 0.94);
-		border: 1px solid rgb(var(--fg) / 0.1);
+		background: rgb(var(--surface-card));
+		border: 1px solid rgb(var(--border));
 		border-radius: 16px;
 		padding: 12px 16px;
 	}
@@ -1390,9 +1384,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 	.studio-preview,
 	.studio-panel {
-		border: 1px solid rgb(var(--fg) / 0.1);
-		border-radius: 20px;
-		background: rgb(var(--bg-elevated) / 0.94);
+		border: 1px solid rgb(var(--border));
+		border-radius: 16px;
+		background: rgb(var(--surface-card));
 		overflow: hidden;
 	}
 	.studio-pill {
@@ -1407,38 +1401,28 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	.skin-preview-stage {
 		isolation: isolate;
 		contain: layout paint style;
-		background: radial-gradient(ellipse 65% 55% at 50% 45%, rgb(var(--fg) / 0.045), transparent 72%);
-	}
-	.skin-preview-stage::after {
-		content: "";
-		position: absolute;
-		z-index: -1;
-		bottom: 18px;
-		left: 20%;
-		right: 20%;
-		height: 26px;
-		border-radius: 50%;
-		background: radial-gradient(ellipse at center, rgb(var(--shadow-color) / 0.32) 0%, transparent 72%);
+		background: rgb(var(--surface-raised));
+		border-block: 1px solid rgb(var(--border));
 	}
 	.studio-controls {
 		border-top: 1px solid rgb(var(--fg) / 0.08);
-		background: linear-gradient(180deg, rgb(var(--bg-subtle) / 0.42), rgb(var(--bg) / 0.52));
+		background: rgb(var(--surface-card));
 	}
 	.studio-control-dock {
 		border-radius: 14px;
-		background: rgb(var(--bg) / 0.65);
-		border: 1px solid rgb(var(--fg) / 0.09);
-		box-shadow: inset 0 1px 0 rgb(var(--fg) / 0.04);
+		background: rgb(var(--surface-input));
+		border: 1px solid rgb(var(--border));
 	}
 	.studio-seg-btn {
-		height: 34px;
+		height: var(--btn-h-md);
 		border-radius: 10px;
-		font-size: 12px;
+		font-size: var(--btn-font-md);
 		font-weight: 600;
 		color: rgb(var(--fg-muted));
 		cursor: pointer;
-		transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 100ms ease;
+		transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-out);
 	}
+	.studio-seg-btn:focus-visible, .studio-cam-btn:focus-visible, .studio-icon-btn:focus-visible, .studio-model-btn:focus-visible { outline: 2px solid rgb(var(--brand-action)); outline-offset: 2px; }
 	.studio-seg-btn:hover {
 		color: rgb(var(--fg));
 		background: rgb(var(--fg) / 0.06);
@@ -1447,16 +1431,15 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		transform: scale(0.97);
 	}
 	.studio-seg-btn-active {
-		background: linear-gradient(180deg, rgb(var(--brand-400)), rgb(var(--brand-500)));
+		background: rgb(var(--brand-500));
 		color: rgb(var(--brand-foreground));
-		box-shadow: 0 2px 10px rgb(var(--brand-500) / 0.34), inset 0 1px 0 rgb(255 255 255 / 0.22);
 	}
 	.studio-seg-btn-active:hover {
-		background: linear-gradient(180deg, rgb(var(--brand-400)), rgb(var(--brand-500)));
+		background: rgb(var(--brand-400));
 		color: rgb(var(--brand-foreground));
 	}
 	.studio-cam-btn {
-		height: 32px;
+		height: var(--btn-h-md);
 		border-radius: 9px;
 		font-size: 12px;
 		font-weight: 600;
@@ -1477,8 +1460,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	.studio-icon-btn {
 		display: grid;
 		place-items: center;
-		width: 32px;
-		height: 32px;
+		width: var(--btn-h-md);
+		height: var(--btn-h-md);
 		border-radius: 9px;
 		color: rgb(var(--fg-muted));
 		cursor: pointer;
@@ -1499,13 +1482,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		padding: 10px 12px;
 		border-radius: 14px;
 		border: 1px solid rgb(var(--fg) / 0.11);
-		background: rgb(var(--bg-subtle) / 0.6);
+		background: rgb(var(--surface-raised));
 		cursor: pointer;
 		transition: border-color 150ms ease, background-color 150ms ease, transform 120ms ease;
 	}
 	.studio-model-btn:hover {
 		border-color: rgb(var(--brand-400) / 0.42);
-		background: rgb(var(--bg-subtle) / 0.92);
+		background: rgb(var(--surface-hover));
 	}
 	.studio-model-btn:active {
 		transform: scale(0.99);
@@ -1513,8 +1496,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	.studio-model-icon {
 		display: grid;
 		place-items: center;
-		width: 32px;
-		height: 32px;
+		width: 42px;
+		height: 42px;
 		flex-shrink: 0;
 		border-radius: 10px;
 		border: 1px solid rgb(var(--brand-400) / 0.25);
@@ -1530,7 +1513,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		gap: 10px;
 	}
 	.studio-skin-card {
-		background: rgb(var(--bg-subtle) / 0.45);
+		background: rgb(var(--surface-raised));
 		transition: border-color 160ms ease, translate 160ms ease;
 	}
 	.studio-skin-card[aria-pressed="true"] {
@@ -1540,23 +1523,17 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		translate: 0 -2px;
 	}
 	.studio-skin-preview {
-		background: radial-gradient(ellipse at center, rgb(var(--brand-500) / 0.06), transparent 68%);
+		background: rgb(var(--surface-card));
+		border: 1px solid rgb(var(--border));
 	}
 	.studio-add-skin {
-		background: rgb(var(--bg) / 0.35);
+		background: rgb(var(--surface-raised));
 	}
 	.studio-add-skin:hover {
-		background: rgb(var(--brand-500) / 0.06);
+		background: rgb(var(--surface-hover));
 	}
 	.studio-visibility {
-		background: rgb(var(--bg-elevated) / 0.85);
-	}
-	:global(html.has-custom-wallpaper) :is(.appearance-apply, .studio-preview, .studio-panel, .studio-visibility) {
-		background: rgb(var(--bg-elevated) / max(0.75, var(--interface-opacity, 0.75)));
-		box-shadow: none;
-	}
-	:global(html.has-custom-wallpaper main) .skin-preview-stage {
-		background-color: transparent !important;
+		background: rgb(var(--surface-card));
 	}
 	:global(.no-ui-motion) .studio-skin-card,
 	:global(.no-anim) .studio-skin-card {

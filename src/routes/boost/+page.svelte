@@ -326,9 +326,8 @@
 	}
 </script>
 
-<div class="space-y-5 pb-12">
-	<!-- Clean Modrinth-inspired Header -->
-	<div class="product-header flex flex-col gap-4 rounded-2xl border border-fg/[0.08] bg-bg-elevated p-5 md:flex-row md:items-center md:justify-between">
+<div class="lux-page-enter space-y-5 pb-12 text-left">
+	<div data-solid-surface class="product-header flex flex-col gap-4 rounded-2xl border border-border bg-surface-card p-5 shadow-soft md:flex-row md:items-center md:justify-between">
 		<div class="flex items-center gap-3.5 min-w-0">
 			<div class="grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-brand-500/30 bg-brand-500/15 text-brand-400">
 				<Zap class="h-6 w-6" />
@@ -352,7 +351,7 @@
 						if (selectedInstanceId) profiles.activeId = selectedInstanceId;
 					}}
 					aria-label={uiText("boostUi.selectTargetInstance")}
-					class="h-9 max-w-[210px] cursor-pointer rounded-xl border border-fg/[0.1] bg-bg-subtle px-3 text-xs font-semibold text-fg outline-none transition-colors focus:border-brand-400/60"
+					data-solid-surface class="h-[42px] max-w-[240px] cursor-pointer rounded-[11px] border border-border bg-surface-input px-3.5 text-left text-sm font-semibold text-fg outline-none transition-colors hover:border-border-strong focus:border-brand-400 focus-visible:ring-2 focus-visible:ring-brand-400/70"
 				>
 					{#each profiles.list as p (p.id)}
 						<option value={p.id} class="bg-bg-elevated text-fg">{p.name} ({p.loader})</option>
@@ -361,27 +360,26 @@
 			{/if}
 			<button
 				type="button"
-				class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-1.5" })}
+				class={launcherButton({ variant: "secondary", size: "md" })}
 				onclick={loadSpecs}
 				disabled={loadingSpecs}
 			>
-				<RefreshCw class="h-3.5 w-3.5 {loadingSpecs ? 'animate-spin' : ''}" />
+				<RefreshCw class="h-5 w-5 shrink-0 {loadingSpecs ? 'animate-spin' : ''}" />
 				<span>{uiText("ui.b7ac1eb6ee6512e5")}</span>
 			</button>
 			<button
 				type="button"
-				class={launcherButton({ variant: "primary", size: "sm", class: "flex items-center gap-1.5 disabled:opacity-50" })}
+				class={launcherButton({ variant: "primary", size: "lg" })}
 				onclick={handleTrimMemory}
 				disabled={trimming}
 			>
-				<Flame class="h-3.5 w-3.5" />
+				<Flame class="h-5 w-5 shrink-0" />
 				<span>{trimming ? uiText("boostUi.trimming") : uiText("boostUi.trimRam")}</span>
 			</button>
 		</div>
 	</div>
 
-	<!-- Hardware Auto-Performance Profile Card -->
-	<section class="rounded-2xl border border-brand-500/25 bg-bg-elevated p-5 space-y-4">
+	<section data-solid-surface class="space-y-4 rounded-2xl border border-brand-500/25 bg-surface-card p-5 shadow-soft">
 		<div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
 			<div class="flex items-start gap-3.5 min-w-0">
 				<div class="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-brand-500/30 bg-brand-500/15 text-brand-400">
@@ -408,8 +406,8 @@
 				disabled={applyingAutoProfile || loadingSpecs || !activeProfile}
 				class={launcherButton({
 					variant: "primary",
-					size: "md",
-					class: "shrink-0 inline-flex items-center gap-2 disabled:opacity-50"
+					size: "lg",
+					class: "shrink-0"
 				})}
 			>
 				{#if applyingAutoProfile}
@@ -425,10 +423,9 @@
 			</button>
 		</div>
 
-		<!-- Detected Hardware Summary Pills -->
 		<div class="flex flex-wrap items-center gap-2">
 			<span
-				class="inline-flex items-center gap-1.5 rounded-lg border border-fg/[0.08] bg-bg-subtle px-2.5 py-1.5 text-xs font-semibold text-fg"
+				class="inline-flex items-center gap-1.5 rounded-lg border border-fg/[0.08] bg-surface-raised px-3 py-2 text-xs font-semibold text-fg"
 				title={detectedGpuName}
 			>
 				<Monitor class="h-3.5 w-3.5 text-brand-400 shrink-0" />
@@ -444,7 +441,7 @@
 				{/if}
 			</span>
 
-			<span class="inline-flex items-center gap-1.5 rounded-lg border border-fg/[0.08] bg-bg-subtle px-2.5 py-1.5 text-xs font-semibold text-fg">
+			<span class="inline-flex items-center gap-1.5 rounded-lg border border-fg/[0.08] bg-surface-raised px-3 py-2 text-xs font-semibold text-fg">
 				<Cpu class="h-3.5 w-3.5 text-brand-400 shrink-0" />
 				<span>{uiText("boostUi.cpuCores", { count: detectedCpuCores })}</span>
 				{#if cpuProfile?.avx2}
@@ -458,8 +455,7 @@
 			</span>
 		</div>
 
-		<!-- Recommended Mod Stack & Allocation Breakdown -->
-		<div class="grid grid-cols-1 gap-3 rounded-xl border border-fg/[0.07] bg-bg-subtle p-3.5 md:grid-cols-2">
+		<div data-solid-surface class="grid grid-cols-1 gap-3 rounded-xl border border-border bg-surface-raised p-4 md:grid-cols-2">
 			<div class="space-y-2">
 				<div class="flex items-center gap-2">
 					<Layers class="h-3.5 w-3.5 text-brand-400" />
@@ -469,7 +465,7 @@
 				</div>
 				<div class="flex flex-wrap items-center gap-1.5">
 					{#each recommendedModStack.mods as modName (modName)}
-						<span class="rounded-md border border-fg/[0.08] bg-bg-elevated px-2 py-0.5 text-[11px] font-semibold text-fg">
+						<span class="rounded-md border border-border bg-surface-card px-2 py-0.5 text-[11px] font-semibold text-fg">
 							{modName}
 						</span>
 					{/each}
@@ -501,9 +497,8 @@
 		</div>
 	</section>
 
-	<!-- Hardware & Diagnostic Cards -->
-	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-		<div class="flex items-center gap-3 rounded-xl border border-fg/[0.08] bg-bg-elevated p-4">
+	<div class="lux-list-stagger grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+		<div data-solid-surface class="flex items-center gap-3 rounded-xl border border-border bg-surface-card p-4 shadow-soft">
 			<div class="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-brand-500/20 bg-brand-500/10 text-brand-400">
 				<Cpu class="h-4 w-4" />
 			</div>
@@ -515,7 +510,7 @@
 			</div>
 		</div>
 
-		<div class="flex items-center gap-3 rounded-xl border border-fg/[0.08] bg-bg-elevated p-4">
+		<div data-solid-surface class="flex items-center gap-3 rounded-xl border border-border bg-surface-card p-4 shadow-soft">
 			<div class="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-success/20 bg-success/10 text-success">
 				<Gauge class="h-4 w-4" />
 			</div>
@@ -527,7 +522,7 @@
 			</div>
 		</div>
 
-		<div class="flex items-center gap-3 rounded-xl border border-fg/[0.08] bg-bg-elevated p-4">
+		<div data-solid-surface class="flex items-center gap-3 rounded-xl border border-border bg-surface-card p-4 shadow-soft">
 			<div class="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-brand-500/20 bg-brand-500/10 text-brand-400">
 				<Activity class="h-4 w-4" />
 			</div>
@@ -539,7 +534,7 @@
 			</div>
 		</div>
 
-		<div class="flex items-center gap-3 rounded-xl border border-fg/[0.08] bg-bg-elevated p-4">
+		<div data-solid-surface class="flex items-center gap-3 rounded-xl border border-border bg-surface-card p-4 shadow-soft">
 			<div class="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-warning/20 bg-warning/10 text-warning">
 				<HardDrive class="h-4 w-4" />
 			</div>
@@ -552,8 +547,7 @@
 		</div>
 	</div>
 
-	<!-- 1-Click Performance Pack Injection -->
-	<div class="rounded-2xl border border-fg/[0.08] bg-bg-elevated p-5">
+	<div data-solid-surface class="rounded-2xl border border-border bg-surface-card p-5 shadow-soft">
 		<div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
 			<div class="flex items-start gap-3.5">
 				<div class="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-success/25 bg-success/15 text-success">
@@ -576,6 +570,7 @@
 
 			<Button
 				variant="primary"
+				size="lg"
 				onclick={handleInstallPerfPack}
 				loading={installingPack}
 				disabled={!activeProfile}
@@ -587,8 +582,7 @@
 		</div>
 	</div>
 
-	<!-- Aikar's Flag Generator & RAM Tuner -->
-	<div class="rounded-2xl border border-fg/[0.08] bg-bg-elevated p-5 space-y-5">
+	<div data-solid-surface class="space-y-5 rounded-2xl border border-border bg-surface-card p-5 shadow-soft">
 		<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 			<div>
 				<h3 class="flex items-center gap-2 text-sm font-bold text-fg">
@@ -601,25 +595,24 @@
 			<div class="flex items-center gap-2">
 				<button
 					type="button"
-					class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-1.5" })}
+					class={launcherButton({ variant: "secondary", size: "md" })}
 					onclick={copyFlags}
 				>
 					{#if copiedFlags}
-						<Check class="h-3.5 w-3.5 text-success" />
+						<Check class="h-5 w-5 shrink-0 text-success" />
 						<span class="text-success">{uiText("ui.a8fe0fc805d5fd50")}</span>
 					{:else}
-						<Copy class="h-3.5 w-3.5" />
+						<Copy class="h-5 w-5 shrink-0" />
 						<span>{uiText("ui.33d4b5ed611992a1")}</span>
 					{/if}
 				</button>
-				<Button variant="primary" onclick={applyFlagsToProfile} disabled={!activeProfile}>
+				<Button variant="primary" size="lg" onclick={applyFlagsToProfile} disabled={!activeProfile}>
 					<Check class="mr-1.5 h-4 w-4" />
 					{uiText("ui.86522217c086587f")}
 				</Button>
 			</div>
 		</div>
 
-		<!-- RAM Presets -->
 		<div class="space-y-2">
 			<span class="block text-xs font-bold text-fg-muted">{uiText("ui.4c5586a758b8178e")}</span>
 			<div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-5">
@@ -627,7 +620,7 @@
 					{@const isRecommended = preset.mb === recommendedRamMb}
 					<button
 						type="button"
-						class="relative cursor-pointer rounded-xl border p-3 text-left transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.99] {selectedRamPreset === preset.mb ? 'border-brand-500 bg-brand-500/15' : 'border-fg/[0.08] bg-bg-subtle hover:border-fg/[0.16]'}"
+						aria-pressed={selectedRamPreset === preset.mb} data-solid-surface class="lux-card-interactive relative min-h-[42px] cursor-pointer rounded-xl border p-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 {selectedRamPreset === preset.mb ? 'border-brand-500 bg-brand-500/15' : 'border-border bg-surface-raised hover:border-border-strong'}"
 						onclick={() => updateFlags(preset.mb)}
 					>
 						<div class="flex items-center justify-between gap-1">
@@ -642,10 +635,9 @@
 			</div>
 		</div>
 
-		<!-- Generated Flags Output -->
 		<div class="space-y-2">
 			<span class="block text-xs font-bold text-fg-muted">{uiText("ui.039b25151841684b")}</span>
-			<div class="select-all break-all rounded-xl border border-fg/[0.08] bg-bg-subtle p-3.5 font-mono text-[11px] leading-relaxed text-success">
+			<div data-solid-surface class="select-all break-all rounded-xl border border-border bg-surface-raised p-4 text-left font-mono text-xs leading-relaxed text-success">
 				{#if generatedFlags.length > 0}
 					{generatedFlags.join(" ")}
 				{:else}
