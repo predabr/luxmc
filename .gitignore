@@ -44,3 +44,22 @@ __pycache__/
 *.p12
 !packaging/security/release-public-key.pem
 .claude/
+
+# Backend e estrategia: repositorio privado (fase 1 de protecao, 2026-12-19)
+/site-server/*
+!/site-server/lib/
+/site-server/lib/*
+!/site-server/lib/profile-style.ts
+/site-host/
+/functions/
+/docs/plans/
+/docs/roadmap/
+/docs/luxmc-planos-perfil.md
+/docs/plano-servidores-luxmc-proprios-2026-10-27.md
+/docs/luxmc-worlds-servidores.md
+/docs/infraestrutura-publica-gratuita.md
+/docs/luxmc-download-experience.md
+/IMPLEMENTATION_PLAN.md
+/TASK_LEDGER.md
+/CONTINUAR-LUXMC.md
+/PROGRESSO-2026-11-11.md

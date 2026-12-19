@@ -44,9 +44,7 @@ jobs:
       - run: pnpm test:run
       - run: pnpm exec playwright-core install --with-deps chromium
       - run: pnpm test:browser:content
-      - run: pnpm build:website
-      - run: pnpm test:website
-      - run: pnpm test:browser:website
+      # Website/backend validation runs in the private backend repo.
       - run: python3 tests/installers.test.py
       - run: node --test tests/release-manifest.test.mjs tests/release-signature.test.mjs tests/braces-depth.test.mjs
 
