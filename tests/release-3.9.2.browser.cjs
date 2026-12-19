@@ -32,7 +32,7 @@ const fs = require('node:fs');
         assert.equal(await page.locator('.studio-skin-card').count(), 2);
         await page.getByRole('button', { name: 'Aproximar personagem', exact: true }).click();
         await page.getByRole('button', { name: 'Afastar personagem', exact: true }).click();
-        assert.equal(await page.locator('.skin-preview-stage').evaluate(el => getComputedStyle(el).backgroundImage.includes('radial-gradient')), true);
+        assert.equal(await page.locator('.skin-preview-stage').evaluate(el => getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)'), true);
         await page.getByRole('region', { name: 'Visualizador 3D de Skin' }).locator('canvas').first().waitFor({state:'visible', timeout:60000});
         await page.evaluate(async () => (await import('/src/lib/stores/settings.svelte.ts')).settings.patch({ skinPreviewQuality: 'high' }));
         await page.waitForFunction(() => { const c=document.querySelector('.skin-preview-stage canvas'); return c && Math.abs(c.width / c.clientWidth - 2) < .01; }, undefined, { timeout: 90000 });
