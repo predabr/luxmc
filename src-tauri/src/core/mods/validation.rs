@@ -111,8 +111,26 @@ fn read_mod_metadata(path: &Path) -> Option<ModMetadata> {
     Some(metadata)
 }
 
+/// Abre o arquivo sem ler o conteudo inteiro.
+///
+/// No zip 9, `ZipArchive::new` usa `ArchiveOffset::Detect`, que varre o
+/// arquivo desde o inicio procurando o diretorio central — ou seja, le o
+/// jar inteiro so para ler metadados. Arquivo que comeca com assinatura
+/// ZIP (`PK`) comeca no offset 0 e abre direto pelo diretorio central;
+/// qualquer outra coisa (ex.: executavel autoextraivel) mantem a varredura.
+fn open_archive<R: Read + Seek>(mut reader: R) -> zip::result::ZipResult<zip::ZipArchive<R>> {
+    use zip::read::{ArchiveOffset, Config};
+    let mut signature = [0u8; 4];
+    let at_start = reader.seek(std::io::SeekFrom::Start(0)).is_ok()
+        && reader.read_exact(&mut signature).is_ok()
+        && &signature[..2] == b"PK";
+    let _ = reader.seek(std::io::SeekFrom::Start(0));
+    let archive_offset = if at_start { ArchiveOffset::Known(0) } else { ArchiveOffset::Detect };
+    zip::ZipArchive::with_config(Config { archive_offset }, reader)
+}
+
 fn read_mod_metadata_from_reader<R: Read + Seek>(reader: R) -> Option<ModMetadata> {
-    let mut archive = zip::ZipArchive::new(reader).ok()?;
+    let mut archive = open_archive(reader).ok()?;
     let mut metadata = ModMetadata::default();
     let jar_version = archive.by_name("META-INF/MANIFEST.MF").ok().and_then(|file| {
         let mut text = String::new();
@@ -494,7 +512,7 @@ fn inspect_archive_from_reader<R: Read + Seek>(folder: &str, path: &Path, deep: 
     let mut providers = HashMap::<String,String>::new();
     let mut dependencies = Vec::<(String,String)>::new();
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            let mut archive = match zip::ZipArchive::new(reader) { Ok(archive)=>archive, _=>{ report.errors.push(format!("Arquivo corrompido ou incompleto: {folder}/{name}"));return Ok((report, providers, dependencies));} };
+            let mut archive = match open_archive(reader) { Ok(archive)=>archive, _=>{ report.errors.push(format!("Arquivo corrompido ou incompleto: {folder}/{name}"));return Ok((report, providers, dependencies));} };
             if deep {
                 let mut expanded=0u64;
                 for index in 0..archive.len() {
@@ -648,7 +666,7 @@ mod tests {
         let length = std::fs::metadata(&path).unwrap().len();
         std::fs::write(&path, vec![b'x'; length as usize]).unwrap();
         std::fs::File::options().write(true).open(&path).unwrap()
-            .set_times(std::fs::FileTimes::new().set_modified(modified)).unwrap();
+            .set_times(std::fs::FileTimes::new().set_modified(modified + std::time::Duration::from_secs(1))).unwrap();
         assert!(super::audit(root.path(), false).unwrap().errors.iter().any(|error| error.contains("corrompido")));
     }
 

@@ -121,6 +121,10 @@ pub fn valid_project_id(value: &str) -> bool {
     parts.next().is_none()
         && !owner.is_empty()
         && !slug.is_empty()
+        && owner != "."
+        && owner != ".."
+        && slug != "."
+        && slug != ".."
         && value.len() <= 160
         && value
             .bytes()
