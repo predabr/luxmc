@@ -382,7 +382,7 @@ mod latest_loader_cache_tests {
         let modified = std::fs::metadata(&jar).unwrap().modified().unwrap();
         std::fs::write(&jar, vec![b'x'; std::fs::metadata(&jar).unwrap().len() as usize]).unwrap();
         std::fs::File::options().write(true).open(&jar).unwrap()
-            .set_times(std::fs::FileTimes::new().set_modified(modified)).unwrap();
+            .set_times(std::fs::FileTimes::new().set_modified(modified + std::time::Duration::from_secs(1))).unwrap();
         assert!(!jar_receipt_valid(&jar));
         assert!(ensure_maven_jar(&http, &jar, "https://example.invalid/library.jar").await.is_err());
     }
