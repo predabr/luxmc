@@ -7,6 +7,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@unittest.skipUnless((ROOT / 'website/install.sh').exists(), 'website scripts live in the private site repo')
 class Installers(unittest.TestCase):
     def test_website_only_advertises_published_installers(self):
         page = (ROOT / 'website/index.html').read_text()
