@@ -82,6 +82,7 @@ fn content_hash_invalidates_cache_even_with_same_size_and_timestamp() {
     let modified = path.metadata().unwrap().modified().unwrap();
     let size = path.metadata().unwrap().len();
     assert!(scan_mods_directory(root.path()).is_clean);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
     jar(&path, "Example.class", marker);
     std::fs::File::options().write(true).open(&path).unwrap().set_times(std::fs::FileTimes::new().set_modified(modified)).unwrap();
     assert_eq!(path.metadata().unwrap().len(), size);
