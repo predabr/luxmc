@@ -3,13 +3,12 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import ModpackVersions from "./ModpackVersions.svelte";
 import { setActiveLocale } from "$lib/i18n/useTranslation.svelte";
 
-const mock = vi.hoisted(() => ({ plan:vi.fn(), versions: vi.fn(), apply: vi.fn(), refresh: vi.fn(), toast: vi.fn(), game: { isGameRunning: false, isLaunching: false } }));
+const mock = vi.hoisted(() => ({ plan:vi.fn(), versions: vi.fn(), apply: vi.fn(), refresh: vi.fn(), game: { isGameRunning: false, isLaunching: false } }));
 vi.mock("$lib/api/mods", () => ({ modsVersions: mock.versions }));
 vi.mock("$lib/api/java", () => ({ modpackUpdateAtomic: mock.apply, modpackVersionDiff:mock.plan }));
 vi.mock('$lib/stores/modpackUpdates.svelte', () => ({ modpackUpdates: { task: null, apply: mock.apply, forProfile: () => undefined, check: vi.fn() } }));
 vi.mock("$lib/stores/app.svelte", () => ({ appState: mock.game }));
 vi.mock("$lib/stores/profiles.svelte", () => ({ profiles: { refresh: mock.refresh } }));
-vi.mock("$lib/stores/toasts.svelte", () => ({ toast: mock.toast }));
 
 beforeEach(() => {
     setActiveLocale("pt-BR");

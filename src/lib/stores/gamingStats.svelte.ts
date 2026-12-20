@@ -1,6 +1,7 @@
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 import { appState } from "./app.svelte";
 import { gamingStatsGet, gamingStatsSave } from "$lib/api/skins";
+import { startVisibleInterval } from "$lib/utils/visiblePolling";
 
 const STORAGE_TOTAL_PLAYTIME_MINS = "luxmc_total_playtime_minutes";
 const STORAGE_LAST_SESSION_MINS = "luxmc_last_session_minutes";
@@ -35,7 +36,7 @@ let dailyMinutesMap = $state<Record<string, number>>({});
 let activeGameStartTime = $state<number | null>(null);
 let activeSessionMinutes = $state(0);
 
-let activeInterval: ReturnType<typeof setInterval> | null = null;
+let activeInterval: (() => void) | null = null;
 
 async function init() {
 	if (typeof window === "undefined") return;
@@ -66,8 +67,8 @@ async function init() {
 		if (!isNaN(parsedStart) && parsedStart > 0 && Date.now() - parsedStart < 24 * 3600 * 1000) {
 			activeGameStartTime = parsedStart;
 			activeSessionMinutes = Math.max(1, Math.floor((Date.now() - parsedStart) / 60000));
-			if (activeInterval) clearInterval(activeInterval);
-			activeInterval = setInterval(() => {
+			if (activeInterval) activeInterval();
+			activeInterval = startVisibleInterval(() => {
 				if (activeGameStartTime) {
 					activeSessionMinutes = Math.max(1, Math.floor((Date.now() - activeGameStartTime) / 60000));
 				}
@@ -259,8 +260,8 @@ export const gamingStats = {
 		}
 		persistToDb();
 
-		if (activeInterval) clearInterval(activeInterval);
-		activeInterval = setInterval(() => {
+		if (activeInterval) activeInterval();
+		activeInterval = startVisibleInterval(() => {
 			if (activeGameStartTime) {
 				const elapsed = Math.floor((Date.now() - activeGameStartTime) / 60000);
 				activeSessionMinutes = elapsed;
@@ -270,7 +271,7 @@ export const gamingStats = {
 
 	onGameExit() {
 		if (activeInterval) {
-			clearInterval(activeInterval);
+			activeInterval();
 			activeInterval = null;
 		}
 
@@ -303,7 +304,7 @@ export const gamingStats = {
 
 	destroy() {
 		if (activeInterval) {
-			clearInterval(activeInterval);
+			activeInterval();
 			activeInterval = null;
 		}
 	}

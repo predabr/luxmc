@@ -81,17 +81,26 @@ html.launcher-hidden * { animation-play-state: paused !important; }
   --radius: 8px;
   --shadow-soft: 0 1px 2px rgb(var(--shadow-color) / 0.2);
   --shadow-elevated: 0 10px 28px -8px rgb(var(--shadow-color) / 0.55), 0 2px 6px -2px rgb(var(--shadow-color) / 0.4);
+  --motion-micro: 90ms;
   --motion-fast: 120ms;
   --motion-base: 180ms;
   --motion-slow: 280ms;
+  --motion-page: 200ms;
+  --motion-panel: 180ms;
+  --motion-modal: 220ms;
+  --motion-popover: 160ms;
+  --motion-worm: 320ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-spring: cubic-bezier(0.34, 1.3, 0.64, 1);
+  --ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.18, 0.64, 1);
+  --ease-worm: cubic-bezier(0.3, 1.18, 0.42, 1);
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --motion-press-scale: 0.98;
   --motion-hover-lift: -2px;
-  --motion-enter-y: 8px;
-  --motion-stagger: 24ms;
+  --motion-enter-y: 7px;
+  --motion-stagger: 22ms;
   --btn-h-sm: 34px;
   --btn-h-md: 38px;
   --btn-h-lg: 44px;
@@ -530,7 +539,10 @@ html.scroll-active :is(aside, [class*="backdrop-blur"]) {
   isolation: isolate;
 }
 .skin-preview-stage {
-  background-image: radial-gradient(ellipse at 50% 65%, rgb(var(--brand-500) / 0.08), transparent 65%);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 @media (prefers-reduced-motion: reduce) {
   button:active { translate: none !important; }
@@ -793,7 +805,7 @@ html.has-custom-wallpaper main [role="dialog"][class*="bg-bg-elevated"],
 html.has-custom-wallpaper main [role="dialog"] > div[class],
 html.has-custom-wallpaper [role="dialog"] > div { background-color: rgb(var(--bg-elevated) / .94) !important; }
 html.has-custom-wallpaper main button:hover:not(:disabled):not(.launcher-button--primary):not(.launcher-button--play) { box-shadow: none; }
-html.has-custom-wallpaper .skin-preview-stage { background-color: rgb(var(--bg-elevated) / .8) !important; }
+html.has-custom-wallpaper .skin-preview-stage { background: transparent !important; border: 0; box-shadow: none; }
 @media (prefers-reduced-motion: no-preference) {
   html:not(.no-anim) .launcher-button { transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease; }
   html:not(.no-anim) .launcher-button:active:not(:disabled) { transform: translateY(1px); }
@@ -986,6 +998,8 @@ html:not(.no-anim):not(.no-ui-motion) :is(.home-instance-card,.instance-library-
 html:not(.no-anim):not(.no-ui-motion) :is(.home-instance-icon,.instance-card-artwork) { transition: transform 260ms cubic-bezier(.16,1,.3,1); }
 .home-instance-icon img:not(.instance-icon-pixel), .instance-card-artwork:not(.instance-icon-pixel) { image-rendering: auto; }
 .instance-icon-pixel { image-rendering: pixelated; }
+.instance-icon-frame { border: 1px solid rgb(var(--border-strong)) !important; border-radius: 22% !important; overflow: hidden; box-shadow: inset 0 0 0 1px rgb(var(--fg) / .16), 0 0 0 1px rgb(0 0 0 / .4), 0 6px 16px -10px rgb(var(--shadow-color) / .8); }
+.instance-icon-frame > img { border-radius: 19% !important; }
 @media (hover:hover) {
     html:not(.no-anim):not(.no-ui-motion) :is(.home-instance-card,.instance-library-card,.library-folder-card):hover { translate:0 -4px; border-color:rgb(var(--brand-400)/.5); box-shadow:0 10px 28px rgb(var(--shadow-color)/.13),0 0 0 1px rgb(var(--brand-400)/.12); }
     html:not(.no-anim):not(.no-ui-motion) .home-instance-card:hover .home-instance-icon { transform:translateY(-3px) scale(1.04); }
@@ -2043,7 +2057,6 @@ html.light .launcher-button--secondary:hover:not(:disabled), html.light .launche
 @keyframes lux-enter-scale { from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.97); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
 @keyframes lux-popover-in { from { opacity: 0; transform: translate3d(0, -4px, 0) scale(0.98); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
 @keyframes lux-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes lux-toast-in { from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.98); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
 @keyframes lux-exit { from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } to { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.98); } }
 @keyframes lux-tab-activate { from { opacity: 0.55; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
 @keyframes lux-skeleton-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
@@ -2055,7 +2068,6 @@ html:not(.no-anim):not(.no-ui-motion) .lux-backdrop-enter { animation: lux-backd
 html:not(.no-anim):not(.no-ui-motion) .lux-popover-enter,
 html:not(.no-anim):not(.no-ui-motion) .lux-dropdown-enter,
 html:not(.no-anim):not(.no-ui-motion) [role="listbox"] { animation: lux-popover-in var(--motion-base) var(--ease-out) both; transform-origin: top center; }
-html:not(.no-anim):not(.no-ui-motion) .lux-toast-enter { animation: lux-toast-in var(--motion-slow) var(--ease-spring) both; }
 html:not(.no-anim):not(.no-ui-motion) .lux-exit { animation: lux-exit var(--motion-base) var(--ease-standard) both; pointer-events: none; }
 
 html:not(.no-anim):not(.no-ui-motion) :is([role="tab"][aria-selected="true"], .launcher-tab[aria-pressed="true"], .segmented-button[aria-pressed="true"], .lux-chip[aria-pressed="true"]) { animation: lux-tab-activate var(--motion-base) var(--ease-out); }
@@ -2093,11 +2105,11 @@ button[role="switch"] > span { transition: transform var(--motion-base) var(--ea
 button[role="switch"]:focus-visible { outline: 2px solid rgb(var(--brand-action)); outline-offset: 2px; }
 button[role="switch"]:disabled { opacity: 0.45; cursor: not-allowed; }
 
-html.no-ui-motion :is(.lux-page-enter, .lux-tab-panel-enter, .lux-modal-enter, .lux-backdrop-enter, .lux-popover-enter, .lux-dropdown-enter, .lux-toast-enter, .lux-exit, .lux-list-stagger > *, .lux-skeleton-surface::after) { animation: none !important; }
+html.no-ui-motion :is(.lux-page-enter, .lux-tab-panel-enter, .lux-modal-enter, .lux-backdrop-enter, .lux-popover-enter, .lux-dropdown-enter, .lux-exit, .lux-list-stagger > *, .lux-skeleton-surface::after) { animation: none !important; }
 html.no-ui-motion :is(.launcher-button, .lux-chip, .lux-card-interactive, .lux-hover-lift, .lux-press, [role="tab"], .launcher-tab, .segmented-button, .launcher-nav-link) { transition: none !important; }
 html.no-ui-motion :is(.launcher-button, .lux-chip, .lux-press, [role="tab"], .launcher-tab, .segmented-button):active { transform: none !important; }
 @media (prefers-reduced-motion: reduce) {
-  html:not(.force-ui-motion) :is(.lux-page-enter, .lux-tab-panel-enter, .lux-modal-enter, .lux-backdrop-enter, .lux-popover-enter, .lux-dropdown-enter, .lux-toast-enter, .lux-exit, .lux-list-stagger > *, .lux-skeleton-surface::after) { animation: none !important; }
+  html:not(.force-ui-motion) :is(.lux-page-enter, .lux-tab-panel-enter, .lux-modal-enter, .lux-backdrop-enter, .lux-popover-enter, .lux-dropdown-enter, .lux-exit, .lux-list-stagger > *, .lux-skeleton-surface::after) { animation: none !important; }
   html:not(.force-ui-motion) :is(.launcher-button, .lux-chip, .lux-card-interactive, .lux-hover-lift, .lux-press):active { transform: none !important; }
 }
 
@@ -2171,4 +2183,57 @@ html.platform-linux aside.launcher-sidebar {
 }
 html.platform-linux:not(.no-anim):not(.no-ui-motion) :is(.instance-settings-content > section:not([hidden]), main[data-refined-ui="true"] .server-content > div) {
   animation-duration: 160ms;
+}
+
+/* ---- Motion: consolidação (tokens acima; só transform/opacity, sem blur animado) ---- */
+@keyframes lux-page-in { from { opacity: 0.55; transform: translate3d(0, 6px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes lux-panel-in { from { opacity: 0.55; transform: translate3d(0, 5px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes lux-enter-scale { from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.975); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
+@keyframes lux-popover-in { from { opacity: 0; transform: translate3d(0, -3px, 0) scale(0.985); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
+@keyframes slideIn { from { opacity: 0; transform: translate3d(16px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+
+html:not(.no-anim):not(.no-ui-motion) .lux-page-enter { animation: lux-page-in var(--motion-page) var(--ease-emphasized) both; }
+html:not(.no-anim):not(.no-ui-motion) .lux-tab-panel-enter { animation: lux-panel-in var(--motion-panel) var(--ease-emphasized) both; }
+html.platform-linux:not(.no-anim):not(.no-ui-motion) .lux-page-enter { animation: lux-page-in var(--motion-panel) var(--ease-emphasized) both; }
+html.platform-linux:not(.no-anim):not(.no-ui-motion) .lux-tab-panel-enter { animation: lux-panel-in 160ms var(--ease-emphasized) both; }
+html:not(.no-anim):not(.no-ui-motion) .animate-fade-in { animation: lux-panel-in var(--motion-popover) var(--ease-emphasized) both; }
+html:not(.no-anim):not(.no-ui-motion) .animate-slide-up { animation: lux-enter-scale var(--motion-modal) var(--ease-emphasized) both; }
+html:not(.no-anim):not(.no-ui-motion) .animate-slide-in { animation: slideIn var(--motion-modal) var(--ease-emphasized) both; }
+
+html:not(.no-anim):not(.no-ui-motion) .lux-modal-enter { animation: lux-enter-scale var(--motion-modal) var(--ease-emphasized) both; transform-origin: center; }
+html:not(.no-anim):not(.no-ui-motion) .lux-backdrop-enter { animation: lux-backdrop-in var(--motion-popover) var(--ease-standard) both; }
+html:not(.no-anim):not(.no-ui-motion) :is(.lux-popover-enter, .lux-dropdown-enter, .lux-floating-menu, [role="menu"]) { animation: lux-popover-in var(--motion-popover) var(--ease-emphasized) both; transform-origin: top center; }
+html:not(.no-anim):not(.no-ui-motion) .lux-exit { animation: lux-exit var(--motion-popover) var(--ease-exit) both; }
+
+html:not(.no-anim):not(.no-ui-motion) .launcher-button { transition: background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard), transform var(--motion-fast) var(--ease-out); }
+html.platform-linux:not(.no-anim):not(.no-ui-motion) .launcher-button { transition-property: background-color, border-color, color, opacity, transform; }
+html:not(.no-anim):not(.no-ui-motion) :is(.btn-interactive, .lux-chip, .lux-press) { transition: background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard), transform var(--motion-micro) var(--ease-out); }
+html:not(.no-anim):not(.no-ui-motion) :is(.btn-interactive, .lux-chip, .lux-press):active:not(:disabled):not([aria-disabled="true"]) { transform: scale(var(--motion-press-scale)); }
+html:not(.no-anim):not(.no-ui-motion) :is(.segmented-button, .tabs-button):active:not(:disabled) { transform: none; }
+html:not(.no-anim):not(.no-ui-motion) :is(.segmented-button[aria-pressed="true"], .tabs-button[aria-selected="true"]) { animation: none; }
+html:not(.no-anim):not(.no-ui-motion) main details[open] > :not(summary) { animation: luxmc-detail-open var(--motion-page) var(--ease-emphasized); }
+
+html:not(.no-anim):not(.no-ui-motion) .lux-list-stagger > * { animation: lux-enter 220ms var(--ease-emphasized) both; }
+html:not(.no-anim):not(.no-ui-motion) .lux-list-stagger > :nth-child(2) { animation-delay: calc(var(--motion-stagger) * 1); }
+html:not(.no-anim):not(.no-ui-motion) .lux-list-stagger > :nth-child(3) { animation-delay: calc(var(--motion-stagger) * 2); }
+html:not(.no-anim):not(.no-ui-motion) .lux-list-stagger > :nth-child(4) { animation-delay: calc(var(--motion-stagger) * 3); }
+html:not(.no-anim):not(.no-ui-motion) .lux-list-stagger > :nth-child(n+5) { animation-delay: calc(var(--motion-stagger) * 4); }
+html:not(.no-anim):not(.no-ui-motion) .lux-list-stagger > :nth-child(n+9) { animation: none; }
+html.platform-linux:not(.no-anim):not(.no-ui-motion) .lux-list-stagger > * { animation-duration: 200ms; }
+
+@media (hover: hover) and (pointer: fine) {
+  html:not(.no-anim):not(.no-ui-motion) .hover-lift { transition: transform var(--motion-base) var(--ease-emphasized), border-color var(--motion-fast) var(--ease-standard); }
+  html:not(.no-anim):not(.no-ui-motion) .hover-lift:hover { transform: translateY(var(--motion-hover-lift)); }
+  html.platform-linux:not(.no-anim):not(.no-ui-motion) :is(.lux-card-interactive, .lux-hover-lift, .home-instance-card, .instance-library-card, .library-folder-card):hover { box-shadow: var(--shadow-soft); }
+}
+
+html.no-anim *, html.no-anim *::before, html.no-anim *::after,
+html.perf-mode *, html.perf-mode *::before, html.perf-mode *::after { animation-delay: 0ms !important; transition-delay: 0ms !important; }
+html.no-ui-motion *:not(.animate-spin), html.no-ui-motion *::before, html.no-ui-motion *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+html:is(.no-anim, .no-ui-motion, .perf-mode) button:active { translate: none !important; }
+html:is(.no-anim, .no-ui-motion) :is(.hover-lift, .lux-card-interactive, .lux-hover-lift, .btn-interactive, .lux-chip, .lux-press, .login-choice, .login-icon-btn):hover,
+html:is(.no-anim, .no-ui-motion) :is(.btn-interactive, .lux-chip, .lux-press, .login-choice):active { transform: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  html:not(.force-ui-motion) :is(.hover-lift, .lux-card-interactive, .lux-hover-lift, .home-instance-card, .instance-library-card, .library-folder-card, .workshop-card, .friend-row, .login-choice, .login-icon-btn):hover { transform: none !important; translate: none !important; }
+  html:not(.force-ui-motion) :is(.btn-interactive, .lux-chip, .lux-press, .segmented-button, .tabs-button):active { transform: none !important; }
 }

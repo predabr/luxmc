@@ -4,7 +4,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 import { modsVersions, modsDownloadToTemp, instanceImportMrpack, instanceImportModpack, instanceImportFtb, instanceImportAtlauncher, instanceImportTechnic, instanceCancelImport, type ModSearchResultItem } from "$lib/api";
 import { listen } from "$lib/api/client";
 import { profiles } from "$lib/stores/profiles.svelte";
-import { toast } from "$lib/stores/toasts.svelte";
 import { fireModpackSuccessConfetti } from "$lib/utils/confetti";
 import { installationQueueGet, installationQueueSave, verifyPackDownload, discardPackDownload, type InstallationJob as Job } from '$lib/api/experience';
 import { z } from 'zod';
@@ -26,7 +25,7 @@ let completionTimer: ReturnType<typeof setTimeout> | null = null;
 function persist() {
     const snapshot = $state.snapshot(jobs);
     persistence = persistence.catch(() => {}).then(() => installationQueueSave(snapshot));
-    void persistence.catch(error => toast(String(error), 'error'));
+    void persistence.catch(error => console.error(String(error)));
     return persistence;
 }
 
@@ -61,7 +60,7 @@ async function loadJobs() {
         if (hadStale) {
             void persist();
         }
-    } catch (error) { toast(String(error), 'error'); throw error; }
+    } catch (error) { console.error(String(error)); throw error; }
 }
 
 async function pump() {
@@ -84,10 +83,9 @@ async function pump() {
 async function start(item: ModSearchResultItem, name: string, ramMb: number, selectedVersion: string, modpackVersionId?: string, selectedLoader?: string) {
     try { await initialize(); } catch { return; }
     if (jobs.some(job => job.item.source === item.source && job.item.sourceId === item.sourceId && (job.status === 'queued' || job.status === 'running'))) {
-        toast(`${name} já está na fila de download.`, 'info');
         return;
     }
-    if (jobs.length >= 50) { toast(uiText('workshop.queueFull'), 'error'); return; }
+    if (jobs.length >= 50) { console.error(uiText('workshop.queueFull')); return; }
     const id = crypto.randomUUID();
     jobs.push({ id, item, name, ramMb, selectedVersion, modpackVersionId, selectedLoader, status: 'queued' });
     try { await persist(); void pump(); }
@@ -247,7 +245,6 @@ async function run(item: ModSearchResultItem, name: string, ramMb: number, selec
         void import('$lib/utils/contentPrefetch').then(({ prefetchInstanceContent }) => prefetchInstanceContent(cp.id, true));
         void profiles.refresh().catch(() => {});
         fireModpackSuccessConfetti();
-        toast(uiText("ui.1b6566167e91c704", { arg0: name }), "success");
         scheduleAutoDismiss();
     } catch (e) {
         if (paused) { operation.paused = true; operation.text = uiText('workshop.paused'); return; }
@@ -266,10 +263,7 @@ async function run(item: ModSearchResultItem, name: string, ramMb: number, selec
             operation.error = String(e);
             downloadActivity.finishLocal();
         }
-        toast(
-            cancelled ? uiText("ui.e6c50b7bfe042bcf") : uiText("ui.66f69086d7d99519", { arg0: e instanceof Error ? e.message : String(e) }),
-            cancelled ? "info" : "error",
-        );
+        console.info(cancelled ? uiText("ui.e6c50b7bfe042bcf") : uiText("ui.66f69086d7d99519", { arg0: e instanceof Error ? e.message : String(e) }));
     } finally {
         if (begun) {
             try { await instanceEndImport(importId); }
@@ -291,7 +285,7 @@ async function cancel() {
     operation.text = uiText("downloadsDesign.cancelling");
     if (!importId) return;
     try { await instanceCancelImport(importId); }
-    catch (error) { operation.cancelling = false; toast(String(error), 'error'); }
+    catch (error) { operation.cancelling = false; console.error(String(error)); }
 }
 
 export const modpackInstallation = {

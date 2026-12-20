@@ -324,7 +324,7 @@ pub async fn pack_project(http: &reqwest::Client, project_id: &str) -> AppResult
 }
 
 pub fn mod_file(path: &str, url: &str, sha1: &str, size: u64) -> ModFile {
-    ModFile { url: url.to_owned(), filename: path.rsplit('/').next().unwrap_or(path).to_owned(), size, sha1: sha1.to_owned() }
+    ModFile { url: url.to_owned(), filename: path.rsplit('/').next().unwrap_or(path).to_owned(), size, sha1: sha1.to_owned(), sha256: String::new() }
 }
 
 #[cfg(test)]

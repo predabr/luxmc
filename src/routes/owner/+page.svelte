@@ -10,6 +10,7 @@
     import ProfileBadge from '$lib/components/ui/ProfileBadge.svelte';
     import { button } from '$lib/components/ui/button';
     import { pageMotion } from '$lib/actions/pageMotion';
+    import { startVisiblePolling } from '$lib/utils/visiblePolling';
     import { translateUi as t, currentUiLocale } from '$lib/i18n/useTranslation.svelte';
     let overview = $state<OwnerOverview | null>(null);
     let query = $state('');
@@ -43,7 +44,6 @@
     let deleting = $state(false);
     let deletionError = $state('');
     let disposed = false;
-    let timer: ReturnType<typeof setTimeout>;
     let copiedSocialId = $state(false);
     const activeSocialId = $derived(friendsState.me?.id ?? friendsState.ownProfile?.id ?? '');
     async function copyActiveSocialId() {
@@ -63,9 +63,8 @@
         finally { if (!disposed) busy = false; }
     }
     onMount(() => {
-        async function poll() { await refresh(); if (!disposed) timer = setTimeout(poll,15000); }
-        void poll();
-        return () => { disposed = true; clearTimeout(timer); };
+        const stopPolling = startVisiblePolling(() => refresh(), 15000);
+        return () => { disposed = true; stopPolling(); };
     });
     $effect(() => { if (allowed && !overview && !busy && !error) void refresh(); });
     async function save(user: OwnerUser, tags: string[]) {

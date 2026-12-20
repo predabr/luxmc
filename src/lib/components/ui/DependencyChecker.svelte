@@ -4,7 +4,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { PackageCheck, AlertTriangle, Download, ChevronDown, ChevronUp, Loader2 } from "lucide-svelte";
 	import { modsCheckMissingDeps, modsInstallMissingDeps } from "$lib/api/java";
 	import type { MissingDep } from "$lib/api/types";
-	import { toast } from "$lib/stores/toasts.svelte";
 
 	type Props = {
 		profileId: string;
@@ -29,7 +28,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			checked = true;
 			expanded = result.missing.length > 0;
 		} catch {
-			toast(uiText("ui.78493f8c2d0378e4"), "error");
+			console.error(uiText("ui.78493f8c2d0378e4"));
 		} finally {
 			checking = false;
 		}
@@ -41,11 +40,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		try {
 			const ids = missing.map((d) => d.projectId);
 			const count = await modsInstallMissingDeps(profileId, mcVersion, loader, ids);
-			toast(uiText("ui.0ff2c7badb0c731d", {arg0: (count)}), "success");
 			missing = [];
 			onInstalled?.();
 		} catch (e) {
-			toast(uiText("ui.8d1ee235e8a8c05f", {arg0: (e)}), "error");
+			console.error(uiText("ui.8d1ee235e8a8c05f", {arg0: (e)}));
 		} finally {
 			installing = false;
 		}

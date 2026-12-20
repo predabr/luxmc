@@ -10,7 +10,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { activeSkinStore } from "$lib/stores/skin.svelte";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
 	import { appRestart, authAccounts, authRemove, authSwitchAccount } from "$lib/api";
-	import { toast } from "$lib/stores/toasts.svelte";
 
 	const { t } = useTranslation();
 
@@ -73,16 +72,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	function handleLogout() {
 		account.clear();
 		showMenu = false;
-		toast(uiText("ui.9d8b8ef2c83318b4"), "info");
 	}
 
 	async function handleRemoveAccount(uuid: string) {
 		try {
 			await authRemove(uuid);
 			await loadAccounts();
-			toast("Conta removida do launcher.", "success");
 		} catch (error) {
-			toast(`Não foi possível remover a conta: ${String(error)}`, "error");
+			console.error(`Não foi possível remover a conta: ${String(error)}`);
 		}
 	}
 
@@ -130,10 +127,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			};
 			await saveCurrentAccount(newAcc);
 			showMenu = false;
-			toast(`Conta alterada para ${newAcc.username}. Reiniciando o Luxmc…`, "success");
 			await appRestart();
 		} catch (error) {
-			toast(`Não foi possível trocar de conta: ${String(error)}`, "error");
+			console.error(`Não foi possível trocar de conta: ${String(error)}`);
 		}
 	}
 </script>

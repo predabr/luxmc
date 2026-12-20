@@ -23,7 +23,6 @@
 	import { schedulePersist } from "$lib/stores/persistence.svelte";
 	import { planPrompt } from "$lib/stores/planPrompt.svelte";
 	import { gamingStats } from "$lib/stores/gamingStats.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { profiles } from "$lib/stores/profiles.svelte";
 	import { isOwnerRole, resolveRole } from "$lib/utils/owner";
 	import { focusTrap } from "$lib/utils/focusTrap";
@@ -204,6 +203,8 @@
 		labelOr("profileHub.statusAvailable", "Disponível")
 	]);
 
+	let selectedCoverPreset = $state<CoverPreset | null>(null);
+
 	const coverPresets: ReadonlyArray<{ id: CoverPreset; labelKey: string; fallback: string; swatchClass: string }> = [
 		{ id: "prism", labelKey: "profileStudio.prism", fallback: "Prisma", swatchClass: "cover-swatch-prism" },
 		{ id: "aurora", labelKey: "profileStudio.aurora", fallback: "Aurora", swatchClass: "cover-swatch-aurora" },
@@ -251,6 +252,7 @@
 		draftStyle = normalizeStyle(prof?.profileStyle ?? friendsState.me?.profileStyle);
 		imageError = "";
 		cropState = null;
+		selectedCoverPreset = null;
 		showBannerUrl = false;
 		showPortraitUrl = false;
 		bannerUrlInput = "";
@@ -541,6 +543,7 @@
 		try {
 			cropState = null;
 			draftBanner = profileCover(preset);
+			selectedCoverPreset = preset;
 		} catch {
 			imageError = uiText("publicProfile.imageLimit");
 		}
@@ -548,11 +551,10 @@
 
 	async function handleSaveProfile() {
 		if (!friendsState.accountId) {
-			toast(labelOr("profileHub.socialOffline", "Conecte-se à rede social para salvar seu perfil."), "error");
+			console.error(labelOr("profileHub.socialOffline", "Conecte-se à rede social para salvar seu perfil."));
 			return;
 		}
 		if (cropState) {
-			toast(labelOr("profileStudio.pendingCrop", "Aplique ou cancele o recorte de imagem antes de salvar."), "info");
 			return;
 		}
 		if (savingProfile) return;
@@ -574,9 +576,8 @@
 			void friendsState.refresh().catch(() => {});
 			await friendsState.refresh();
 			syncDraftFromProfile();
-			toast(labelOr("profileStudio.saved", "Perfil atualizado."), "success");
 		} catch (error) {
-			toast(String(error), "error");
+			console.error(String(error));
 		} finally {
 			savingProfile = false;
 		}
@@ -584,23 +585,22 @@
 
 	async function handleSaveNick() {
 		if (account.value?.id.startsWith("luxmc:")) {
-			toast(uiText("ui.a33b204315ed7848"), "info");
 			return;
 		}
 		const trimmed = editedNick.trim();
 		if (!trimmed) {
-			toast(uiText("ui.30ebf8e2f3c1346e"), "error");
+			console.error(uiText("ui.30ebf8e2f3c1346e"));
 			return;
 		}
 		if (!/^[A-Za-z0-9_]{3,16}$/.test(trimmed)) {
-			toast(uiText("profileCard.nicknameRule"), "error");
+			console.error(uiText("profileCard.nicknameRule"));
 			return;
 		}
 		if (account.value) {
 			try {
 				await authRenameOffline(account.value.id, trimmed);
 			} catch (error) {
-				toast(String(error), "error");
+				console.error(String(error));
 				return;
 			}
 			const updated = {
@@ -609,7 +609,6 @@
 			};
 			account.value = updated;
 			await saveCurrentAccount(updated);
-			toast(labelOr("profileCard.nicknameSaved", "Apelido atualizado."), "success");
 		}
 		isEditingNick = false;
 	}
@@ -619,12 +618,11 @@
 		try {
 			await navigator.clipboard.writeText(socialDisplayId);
 			copiedId = true;
-			toast(uiText("profileCard.idCopied"), "success");
 			setTimeout(() => {
 				copiedId = false;
 			}, 2000);
 		} catch (error) {
-			toast(String(error), "error");
+			console.error(String(error));
 		}
 	}
 
@@ -641,9 +639,8 @@
 			if (isLuxmc) tasks.push(cloudAccount.reload());
 			await Promise.allSettled(tasks);
 			if (!hasUnsavedChanges) syncDraftFromProfile();
-			toast(labelOr("profileHub.syncSuccess", "Perfil e cache atualizados."), "success");
 		} catch (error) {
-			toast(String(error), "error");
+			console.error(String(error));
 		} finally {
 			syncingAccount = false;
 		}
@@ -689,7 +686,7 @@
 		try {
 			await openMembershipPortal(account.value.id, true);
 		} catch (error) {
-			toast(String(error), "error");
+			console.error(String(error));
 		} finally {
 			openingOwnerPortal = false;
 		}
@@ -857,7 +854,7 @@
 										<p class="mt-0.5 truncate font-mono text-xs text-fg-muted">@{currentUsername}</p>
 
 										{#if resolvedRole === "owner" || (friendsState.ownProfile?.membership?.plan && friendsState.ownProfile.membership.plan !== "free") || friendsState.ownProfile?.tags?.length}
-											<div class="mt-2">
+											<div data-profile-tags class="mt-2">
 												<AccountBadges
 													role={resolvedRole}
 													plan={friendsState.ownProfile?.membership?.plan}
@@ -1443,9 +1440,10 @@
 									<button
 										type="button"
 										onclick={() => applyCoverPreset(presetItem.id)}
-										class="group cursor-pointer overflow-hidden rounded-[10px] border border-fg/10 bg-bg/60 p-1.5 text-left transition-colors hover:border-brand-400/50"
+										aria-pressed={selectedCoverPreset === presetItem.id}
+									class="group cursor-pointer overflow-hidden rounded-[10px] border bg-bg/60 p-1.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-400/60 hover:shadow-[0_16px_36px_rgb(var(--bg-overlay)/0.55)] {selectedCoverPreset === presetItem.id ? 'border-brand-400/70 ring-1 ring-brand-400/35' : 'border-fg/10'}"
 									>
-										<span class="block h-10 w-full rounded-[6px] {presetItem.swatchClass}" aria-hidden="true"></span>
+										<span class="cover-swatch relative block h-14 w-full overflow-hidden rounded-[6px] border border-fg/10 {presetItem.swatchClass}" aria-hidden="true">{#if selectedCoverPreset === presetItem.id}<span class="absolute right-1.5 top-1.5 grid h-4 w-4 place-items-center rounded-[5px] bg-bg-overlay/80 text-brand-300"><Check class="h-2.5 w-2.5" /></span>{/if}</span>
 										<span class="mt-1.5 block truncate px-0.5 text-[11px] font-medium text-fg">
 											{labelOr(presetItem.labelKey, presetItem.fallback)}
 										</span>
@@ -1497,7 +1495,7 @@
 									>
 										<span
 											class="relative block h-5 w-full rounded-[6px] border border-fg/10"
-											style="background: {accentSwatches[accent]};"
+											style="background: linear-gradient(112deg, color-mix(in oklab, {accentSwatches[accent]}, rgb(var(--bg-overlay)) 42%), {accentSwatches[accent]} 42%, color-mix(in oklab, {accentSwatches[accent]}, white 46%) 56%, {accentSwatches[accent]});"
 											aria-hidden="true"
 										>
 											{#if selected}
@@ -2104,24 +2102,31 @@
 	}
 	.cover-swatch-prism {
 		background:
-			linear-gradient(125deg, rgb(var(--brand-400) / 0.45) 0 38%, rgb(var(--info, var(--brand-300)) / 0.35) 38% 72%, rgb(var(--bg-overlay)) 72%);
+			radial-gradient(circle at 69% 38%, rgb(var(--brand-100) / 0.95) 0 5%, rgb(var(--brand-400) / 0.55) 12%, transparent 34%),
+			conic-gradient(from 210deg at 69% 105%, transparent 0deg, rgb(var(--amethyst-400) / 0.75) 18deg, transparent 34deg, rgb(var(--brand-300) / 0.9) 52deg, transparent 70deg, rgb(var(--brand-600) / 0.85) 88deg, transparent 112deg),
+			linear-gradient(180deg, rgb(var(--brand-950)), rgb(var(--bg-overlay)));
 	}
 	.cover-swatch-aurora {
 		background:
-			radial-gradient(circle at 20% 25%, rgb(var(--brand-400) / 0.65), transparent 60%),
-			radial-gradient(circle at 75% 75%, rgb(var(--success) / 0.55), transparent 60%),
-			rgb(var(--bg-overlay));
+			repeating-radial-gradient(ellipse 130% 62% at 50% -18%, rgb(var(--brand-300) / 0.5) 0 7%, rgb(var(--amethyst-400) / 0.42) 12%, rgb(var(--success) / 0.3) 18%, transparent 27%),
+			radial-gradient(ellipse at 78% 12%, rgb(var(--brand-400) / 0.55), transparent 58%),
+			linear-gradient(180deg, rgb(var(--brand-950)) 0 62%, rgb(var(--bg-overlay)) 63%);
 	}
 	.cover-swatch-horizon {
 		background:
-			linear-gradient(180deg, rgb(var(--brand-500) / 0.55) 0%, rgb(var(--warning) / 0.35) 58%, rgb(var(--bg-overlay)) 58%);
+			radial-gradient(circle at 70% 56%, rgb(var(--brand-100)) 0 13%, rgb(var(--warning) / 0.75) 20%, transparent 42%),
+			linear-gradient(168deg, transparent 58%, rgb(var(--amethyst-500) / 0.55) 59% 72%, rgb(var(--bg-overlay)) 73%),
+			linear-gradient(180deg, rgb(var(--brand-950)), rgb(var(--brand-600) / 0.8) 68%, rgb(var(--bg-overlay)));
 	}
 	.cover-swatch-constellation {
 		background:
-			radial-gradient(circle at 22% 35%, rgb(var(--brand-300) / 0.85) 1.5px, transparent 2px),
-			radial-gradient(circle at 52% 65%, rgb(var(--warning) / 0.8) 1.5px, transparent 2px),
-			radial-gradient(circle at 78% 28%, rgb(var(--brand-300) / 0.85) 1.5px, transparent 2px),
-			linear-gradient(135deg, rgb(var(--bg-subtle)), rgb(var(--bg-overlay)));
+			radial-gradient(circle at 18% 72%, rgb(var(--brand-100)) 0 2px, transparent 3px),
+			radial-gradient(circle at 38% 38%, rgb(var(--brand-200)) 0 2px, transparent 3px),
+			radial-gradient(circle at 58% 58%, rgb(var(--brand-100)) 0 2px, transparent 3px),
+			radial-gradient(circle at 78% 26%, rgb(var(--brand-200)) 0 2px, transparent 3px),
+			radial-gradient(ellipse at 30% 30%, rgb(var(--amethyst-500) / 0.5), transparent 62%),
+			radial-gradient(ellipse at 82% 78%, rgb(var(--brand-500) / 0.45), transparent 60%),
+			linear-gradient(135deg, rgb(var(--brand-950)), rgb(var(--bg-overlay)));
 	}
 
 	/* Miniature Avatar Frame Specimens */
@@ -2159,11 +2164,11 @@
 	.frame-specimen--orbit::after {
 		content: "";
 		position: absolute;
-		inset: -5px;
-		border-radius: 9999px;
+		inset: -3px;
+		border-radius: 10px;
 		padding: 2px;
 		background: conic-gradient(
-			from 20deg,
+			from var(--lux-frame-angle, 20deg),
 			var(--preview-accent),
 			rgb(var(--info)) 34%,
 			transparent 42%,
@@ -2264,5 +2269,67 @@
 			opacity: 1;
 			transform: none;
 		}
+	}
+
+	.cover-swatch { box-shadow: inset 0 1px 0 rgb(var(--fg) / 0.14), inset 0 -18px 28px rgb(var(--bg-overlay) / 0.42), 0 10px 24px rgb(var(--bg-overlay) / 0.42); transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+	.group:hover .cover-swatch { transform: scale(1.035); }
+	.cover-swatch-prism {
+		background:
+			linear-gradient(118deg, transparent 30%, rgb(var(--brand-200) / 0.5) 47%, transparent 60%),
+			linear-gradient(125deg, rgb(var(--brand-500) / 0.72) 0 30%, rgb(var(--brand-300) / 0.34) 30% 46%, rgb(var(--info) / 0.42) 46% 68%, rgb(var(--amethyst-500) / 0.5) 68% 84%, rgb(var(--bg-overlay)) 84%),
+			rgb(var(--bg-overlay));
+	}
+	.cover-swatch-aurora {
+		background:
+			radial-gradient(ellipse 80% 90% at 18% 12%, rgb(var(--brand-400) / 0.78), transparent 62%),
+			radial-gradient(ellipse 75% 90% at 58% 88%, rgb(var(--info) / 0.58), transparent 64%),
+			radial-gradient(ellipse 65% 80% at 88% 18%, rgb(var(--success) / 0.52), transparent 60%),
+			linear-gradient(180deg, transparent 62%, rgb(var(--bg-overlay) / 0.9)),
+			rgb(var(--bg-overlay));
+	}
+	.cover-swatch-horizon {
+		background:
+			radial-gradient(circle at 74% 52%, rgb(var(--brand-100)) 0 9%, rgb(var(--warning) / 0.92) 10% 16%, rgb(var(--warning) / 0.34) 24%, transparent 42%),
+			linear-gradient(180deg, rgb(var(--info) / 0.34), rgb(var(--brand-500) / 0.62) 54%, rgb(var(--warning) / 0.42) 72%, rgb(var(--bg-overlay)) 73%),
+			rgb(var(--bg-overlay));
+	}
+	.cover-swatch-constellation {
+		background:
+			radial-gradient(circle at 18% 66%, rgb(var(--brand-100)) 0 2px, transparent 3px),
+			radial-gradient(circle at 38% 34%, rgb(var(--brand-200)) 0 2px, transparent 3px),
+			radial-gradient(circle at 58% 56%, rgb(var(--brand-100)) 0 2.5px, transparent 3.5px),
+			radial-gradient(circle at 78% 26%, rgb(var(--warning)) 0 2px, transparent 3px),
+			radial-gradient(circle at 90% 62%, rgb(var(--brand-200)) 0 1.6px, transparent 2.6px),
+			radial-gradient(ellipse 70% 90% at 24% 12%, rgb(var(--amethyst-500) / 0.5), transparent 64%),
+			radial-gradient(ellipse 75% 95% at 82% 92%, rgb(var(--brand-500) / 0.52), transparent 66%),
+			rgb(var(--bg-overlay));
+	}
+	.frame-specimen-core {
+		background: linear-gradient(145deg, rgb(var(--fg) / 0.34), rgb(var(--fg) / 0.14));
+		box-shadow: inset 0 1px 0 rgb(var(--fg) / 0.24);
+	}
+	.frame-specimen--halo { box-shadow: 0 0 0 1px color-mix(in srgb, var(--preview-accent), transparent 52%), 0 0 18px color-mix(in srgb, var(--preview-accent), transparent 24%), 0 0 18px color-mix(in srgb, var(--preview-accent), transparent 72%); animation: lux-specimen-breathe 4.5s ease-in-out infinite; }
+	.frame-specimen--orbit::after { animation: lux-frame-angle 9s linear infinite; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--preview-accent), transparent 55%)); }
+	.frame-specimen--prism::after { background: conic-gradient(from var(--lux-frame-angle, 210deg), var(--preview-accent), color-mix(in srgb, var(--preview-accent), white 42%) 30%, rgb(var(--brand-300)) 62%, var(--preview-accent)); animation: lux-frame-angle 11s linear infinite; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--preview-accent), transparent 55%)); }
+	.effect-specimen {
+		height: 34px;
+		background:
+			radial-gradient(ellipse 90% 120% at 16% 0%, color-mix(in srgb, var(--preview-accent), transparent 66%), transparent 68%),
+			linear-gradient(150deg, rgb(var(--bg-elevated)), rgb(var(--bg-overlay)));
+		box-shadow: inset 0 1px 0 rgb(var(--fg) / 0.08), 0 8px 20px rgb(var(--bg-overlay) / 0.38);
+	}
+	.effect-specimen--shimmer { background-size: 220% 100%, auto; animation: lux-specimen-shimmer 3.8s ease-in-out infinite; }
+	.effect-pulse-dot { animation: lux-specimen-pulse 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+	.effect-specimen--aurora { animation: lux-specimen-aurora 5s ease-in-out infinite; }
+	.effect-beacon-core { animation: lux-specimen-beacon 3s ease-in-out infinite; }
+	@keyframes lux-specimen-orbit { to { --lux-frame-angle: 360deg; } }
+	@keyframes lux-specimen-breathe { 0%, 100% { filter: brightness(0.97); } 50% { filter: brightness(1.2); } }
+	@keyframes lux-specimen-shimmer { 0%, 30% { background-position: 130% 0, 0 0; } 75%, 100% { background-position: -70% 0, 0 0; } }
+	@keyframes lux-specimen-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 0.95; } }
+	@keyframes lux-specimen-aurora { 0%, 100% { opacity: .75; } 50% { opacity: 1; } }
+	@keyframes lux-specimen-beacon { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+	@media (prefers-reduced-motion: reduce) {
+		.cover-swatch, .frame-specimen--halo, .frame-specimen--orbit::after, .frame-specimen--prism::after,
+		.effect-specimen--shimmer, .effect-pulse-dot, .effect-specimen--aurora, .effect-beacon-core { animation: none !important; transition: none; }
 	}
 </style>

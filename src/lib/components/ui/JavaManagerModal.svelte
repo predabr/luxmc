@@ -5,7 +5,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { X, Coffee, Download, Trash2, CheckCircle, AlertCircle, RefreshCw, ExternalLink } from "lucide-svelte";
 	import { javaScan, javaInstall, javaUninstall } from "$lib/api/java";
 	import type { JavaInstallStatus } from "$lib/api/types";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { listen } from "$lib/api/client";
 
 	type Props = { open?: boolean; onClose?: () => void };
@@ -34,7 +33,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			const result = await javaScan();
 			runtimes = result.runtimes;
 		} catch {
-			toast(uiText("ui.3cfa105c3ddb5e04"), "error");
+			console.error(uiText("ui.3cfa105c3ddb5e04"));
 		} finally {
 			loading = false;
 		}
@@ -56,9 +55,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		try {
 			const result = await javaInstall(major);
 			runtimes = runtimes.map((r) => (r.major === major ? result : r));
-			toast(uiText("ui.c8145ea096806f8b", {arg0: (major)}), "success");
 		} catch (e) {
-			toast(uiText("ui.7b801b420236a069", {arg0: (major), arg1: (e)}), "error");
+			console.error(uiText("ui.7b801b420236a069", {arg0: (major), arg1: (e)}));
 		} finally {
 			installing = null;
 			installProgress = 0;
@@ -71,7 +69,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			await javaUninstall(major);
 			runtimes = runtimes.map((r) => r.major === major ? { ...r, installed: false, path: null, versionString: null, isSystem: false } : r);
 		} catch (e) {
-			toast(uiText("ui.f84bd43980dfffa1", {arg0: (major), arg1: (e)}), "error");
+			console.error(uiText("ui.f84bd43980dfffa1", {arg0: (major), arg1: (e)}));
 		}
 	}
 </script>

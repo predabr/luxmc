@@ -1,5 +1,6 @@
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 import { fetchMinecraftNews } from "$lib/api/news";
+import { startVisibleInterval } from "$lib/utils/visiblePolling";
 import { parseMinecraftNews, type MinecraftArticle } from "$lib/utils/minecraftNews";
 import fallback from "$lib/data/minecraft-news.json";
 
@@ -26,14 +27,10 @@ export const newsState = {
         };
         const reconnect = () => { if (navigator.onLine) void this.load(offline); };
         refresh();
-        const timer = window.setInterval(refresh, 60 * 1000);
-        document.addEventListener("visibilitychange", refresh);
-        window.addEventListener("focus", refresh);
+        const stopRefresh = startVisibleInterval(refresh, 60 * 1000);
         window.addEventListener("online", reconnect);
         return () => {
-            window.clearInterval(timer);
-            document.removeEventListener("visibilitychange", refresh);
-            window.removeEventListener("focus", refresh);
+            stopRefresh();
             window.removeEventListener("online", reconnect);
         };
     },

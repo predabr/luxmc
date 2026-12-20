@@ -19,8 +19,8 @@ export interface ProfileStyle {
 }
 export const defaultProfileStyle: Readonly<ProfileStyle> = { accent: 'brand', frame: 'none', effect: 'none', layout: 'classic' };
 export const profileBenefits = {
-    free: { favourites: 8, accents: ['brand'], frames: ['none'], effects: ['none'], ambientEffects: ['none'], layouts: ['classic'], frameDetails: ['none'], showcaseLayouts: ['grid'], cardBackgrounds: ['none'] },
-    plus: { favourites: 16, accents: [...profileAccents], frames: ['none', 'halo', 'double'], effects: ['none'], ambientEffects: ['none'], layouts: ['classic'], frameDetails: ['none'], showcaseLayouts: ['grid'], cardBackgrounds: ['none'] },
+    free: { favourites: 12, accents: ['brand'], frames: ['none'], effects: ['none'], ambientEffects: ['none'], layouts: ['classic'], frameDetails: ['none'], showcaseLayouts: ['grid'], cardBackgrounds: ['none'] },
+    plus: { favourites: 20, accents: [...profileAccents], frames: ['none', 'halo', 'double', 'orbit'], effects: ['none', 'shimmer'], ambientEffects: ['none', 'aurora'], layouts: [...profileLayouts], frameDetails: ['none'], showcaseLayouts: ['grid', 'spotlight'], cardBackgrounds: ['none'] },
     pro: { favourites: 24, accents: [...profileAccents], frames: [...profileFrames], effects: [...profileEffects], ambientEffects: [...profileAmbientEffects], layouts: [...profileLayouts], frameDetails: [...profileFrameDetails], showcaseLayouts: [...profileShowcaseLayouts], cardBackgrounds: [...profileCardBackgrounds] }
 } satisfies Record<ProfilePlan, { favourites: number; accents: readonly string[]; frames: readonly string[]; effects: readonly string[]; ambientEffects: readonly string[]; layouts: readonly string[]; frameDetails: readonly string[]; showcaseLayouts: readonly string[]; cardBackgrounds: readonly string[] }>;
 export function parseProfileStyle(value: unknown): ProfileStyle | null {
@@ -61,10 +61,10 @@ export function retainedProfileStyle(value: ProfileStyle, stored: unknown, plan:
     return {
         accent: !(allowed.accents as readonly string[]).includes(saved.accent) && value.accent === active.accent ? saved.accent : value.accent,
         frame: !(allowed.frames as readonly string[]).includes(saved.frame) && value.frame === active.frame ? saved.frame : value.frame,
-        ...(value.ambientEffect !== undefined || saved.ambientEffect !== undefined ? { ambientEffect: value.ambientEffect === undefined || saved.ambientEffect !== 'none' && plan !== 'pro' && value.ambientEffect === 'none' ? saved.ambientEffect : value.ambientEffect } : {}),
+        ...(value.ambientEffect !== undefined || saved.ambientEffect !== undefined ? { ambientEffect: value.ambientEffect === undefined || saved.ambientEffect === 'beacon' && plan !== 'pro' && value.ambientEffect === 'none' ? saved.ambientEffect : value.ambientEffect } : {}),
         effect: !(allowed.effects as readonly string[]).includes(saved.effect) && value.effect === active.effect ? saved.effect : value.effect,
         layout: !(allowed.layouts as readonly string[]).includes(saved.layout) && value.layout === active.layout ? saved.layout : value.layout,
-        ...(value.showcaseLayout !== undefined || saved.showcaseLayout !== undefined ? { showcaseLayout: value.showcaseLayout === undefined || saved.showcaseLayout !== 'grid' && plan !== 'pro' && value.showcaseLayout === 'grid' ? saved.showcaseLayout : value.showcaseLayout } : {}),
+        ...(value.showcaseLayout !== undefined || saved.showcaseLayout !== undefined ? { showcaseLayout: value.showcaseLayout === undefined || saved.showcaseLayout === 'poster' && plan !== 'pro' && value.showcaseLayout === 'grid' ? saved.showcaseLayout : value.showcaseLayout } : {}),
         ...(value.frameDetail !== undefined || saved.frameDetail !== undefined ? { frameDetail: value.frameDetail === undefined || saved.frameDetail === 'prism' && plan !== 'pro' && value.frameDetail === 'none' ? saved.frameDetail : value.frameDetail } : {}),
         ...(value.cardBackground !== undefined || saved.cardBackground !== undefined ? { cardBackground: value.cardBackground === undefined || saved.cardBackground === 'cover' && plan !== 'pro' && value.cardBackground === 'none' ? saved.cardBackground : value.cardBackground } : {})
     };

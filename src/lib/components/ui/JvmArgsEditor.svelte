@@ -4,7 +4,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { Cog, ShieldAlert, Sparkles, X } from "lucide-svelte";
 	import { jvmArgsValidate, type JvmValidationResult } from "$lib/api";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 
 	const { t } = useTranslation();
 
@@ -40,7 +39,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			}
 		} catch (e) {
 			validation = null;
-			toast(t("jvmEditor.validationFailed", { error: String(e) }), "error");
+			console.error(t("jvmEditor.validationFailed", { error: String(e) }));
 		} finally {
 			validating = false;
 		}

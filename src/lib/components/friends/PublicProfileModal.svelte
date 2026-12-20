@@ -13,7 +13,6 @@
 	import { voiceChat } from "$lib/stores/voiceChat.svelte";
 	import { joinWorld } from "$lib/utils/directJoin";
 	import { lastSeenLabel } from "$lib/utils/lastSeen";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { goto } from "$app/navigation";
 	import PackCollections from "./PackCollections.svelte";
 	import ProfileFavourites from "./ProfileFavourites.svelte";
@@ -88,7 +87,7 @@
 	);
 	const ownSlim = $derived(
 		publicProfile.own
-			? activeSkinStore.current.type === "alex" || account.value?.skinVariant?.toLowerCase() === "slim"
+			? account.value?.skinVariant ? account.value.skinVariant.toLowerCase() === "slim" : activeSkinStore.current.type === "alex"
 			: undefined
 	);
 	const ownCapeType = $derived(publicProfile.own ? (activeSkinStore.current.capeType ?? "none") : "none");
@@ -100,6 +99,9 @@
 	});
 	const friendReachable = $derived(friendEntry?.status === "online" || friendEntry?.status === "in_game");
 	const friendFavourite = $derived(Boolean(profile && friendsState.favourites.includes(profile.id)));
+	const hasProfileTags = $derived(
+		Boolean(profile && (resolveRole(profile.role, profile) === "owner" || (profile.membership?.plan && profile.membership.plan !== "free") || profile.tags?.some((tag) => tag.trim())))
+	);
 
 	$effect(() => {
 		const open = publicProfile.open;
@@ -302,11 +304,11 @@
 							/>
 						{/if}
 					{:else}
-						<div class="relative isolate">
+						<div class="profile-banner-scope relative isolate">
 							<div
 								data-profile-banner
 								aria-hidden="true"
-								class="profile-banner-frame border-b border-fg/[0.07]"
+								class="profile-banner-frame border-b border-fg/[0.07] {profile && hasProfileTags ? 'profile-banner-frame--to-tags' : ''}"
 							>
 								<ProfileBanner src={draft.banner} variant="header" />
 								{#if draft.banner}
@@ -384,7 +386,11 @@
 										{/if}
 									</div>
 
-									<AccountBadges role={resolveRole(profile.role, profile)} plan={profile.membership?.plan} tags={profile.tags} size="md" />
+									{#if hasProfileTags}
+										<div data-profile-tags class={draft.banner ? "profile-tags-on-banner" : ""}>
+											<AccountBadges role={resolveRole(profile.role, profile)} plan={profile.membership?.plan} tags={profile.tags} size="md" />
+										</div>
+									{/if}
 
 									{#if saved}
 										<p role="status" class="flex items-center gap-2 rounded-[10px] border border-success/25 bg-success/10 px-3.5 py-2.5 text-xs font-medium text-success">
@@ -437,7 +443,7 @@
 												onclick={() => {
 													const target = friendEntry.serverIp?.includes(":") ? friendEntry.serverIp : `${friendEntry.serverIp}:${friendEntry.serverPort || 25565}`;
 													publicProfile.close();
-													void joinWorld(target, friendEntry).catch((error) => toast(String(error), "error"));
+													void joinWorld(target, friendEntry).catch((error) => console.error(String(error)));
 												}}
 												class="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl bg-brand-500 px-4 text-[13px] font-bold text-brand-foreground transition-colors hover:bg-brand-400"
 											>
@@ -584,6 +590,21 @@
 	.profile-accent-line {
 		background: linear-gradient(90deg, transparent, var(--profile-accent, rgb(var(--brand-400))), transparent);
 		opacity: 0.55;
+	}
+	.profile-banner-scope {
+		container-type: inline-size;
+	}
+	.profile-banner-frame--to-tags {
+		aspect-ratio: auto;
+		height: 306px;
+		height: calc(30cqw + 104px);
+		margin-bottom: -104px;
+	}
+	.profile-tags-on-banner :global(.profile-badge) {
+		border-color: rgb(var(--badge-accent) / 0.42);
+		background: linear-gradient(120deg, rgb(var(--badge-accent) / 0.22), rgb(var(--bg-elevated) / 0.58) 82%);
+		box-shadow: inset 0 1px 0 rgb(var(--surface-shine) / 0.12), 0 2px 8px rgb(0 0 0 / 0.28);
+		text-shadow: 0 1px 2px rgb(0 0 0 / 0.45);
 	}
 	.profile-status-dot {
 		background: var(--profile-accent, rgb(var(--brand-400)));

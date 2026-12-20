@@ -8,7 +8,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { themeStore, THEMES, ACCENTS, BACKGROUNDS } from "$lib/stores/theme.svelte";
 	import { settings } from "$lib/stores/settings.svelte";
 	import { appState } from "$lib/stores/app.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { schedulePersist, persistNow } from "$lib/stores/persistence.svelte";
 	import { startSoundscape, stopSoundscape, setSoundscapeVolume } from "$lib/utils/sound";
 	import { open } from "@tauri-apps/plugin-dialog";
@@ -97,7 +96,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             await persistNow({ throwOnError: true });
 			onSave?.();
 		} catch (e) {
-			toast(String(e), "error");
+			console.error(String(e));
 		}
 	}
 

@@ -20,6 +20,10 @@
 	<div class="source-badge h-6 w-6 rounded-full bg-bg-elevated border border-fg/10 flex items-center justify-center shadow-md {klass}" title="ATLauncher">
 		<ProviderLogo source={source} class="h-3.5 w-3.5 text-info" />
 	</div>
+{:else if source === "hangar"}
+	<div class="source-badge h-6 w-6 rounded-full bg-bg-elevated border border-fg/10 flex items-center justify-center shadow-md {klass}" title="Hangar">
+		<ProviderLogo source={source} class="h-3.5 w-3.5 text-brand-400" />
+	</div>
 {:else if source === "technic"}
 	<div class="source-badge h-6 w-6 rounded-full bg-bg-elevated border border-fg/10 flex items-center justify-center shadow-md {klass}" title="Technic">
 		<ProviderLogo source={source} class="h-3.5 w-3.5 text-brand-400" />

@@ -33,7 +33,6 @@
 	} from "$lib/api";
 	import { detectPlatform } from "$lib/utils/platform";
 	import { profiles } from "$lib/stores/profiles.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { playSound } from "$lib/utils/sound";
 	import Button from "$lib/components/ui/Button.svelte";
 
@@ -199,7 +198,7 @@
 	async function handleApplyRecommendedProfile() {
 		const target = activeProfile;
 		if (!target) {
-			toast(uiText("ui.94ed7f3735d7c0af"), "error");
+			console.error(uiText("ui.94ed7f3735d7c0af"));
 			return;
 		}
 		applyingAutoProfile = true;
@@ -240,16 +239,8 @@
 			const extras: string[] = [];
 			if (enableGamemode) extras.push("GameMode");
 			if (enableVulkan) extras.push("RADV/Vulkan");
-			toast(
-				uiText("boostUi.profileAppliedToast", {
-					name: target.name,
-					ram: recommendedRamGb,
-					extras: extras.length ? ` + ${extras.join(" + ")}` : ""
-				}),
-				"success"
-			);
 		} catch (e) {
-			toast(uiText("ui.7a916bb8e0104909", { arg0: String(e) }), "error");
+			console.error(uiText("ui.7a916bb8e0104909", { arg0: String(e) }));
 		} finally {
 			applyingAutoProfile = false;
 		}
@@ -262,12 +253,10 @@
 			const freed = await optimizerTrimMemory();
 			if (freed) {
 				playSound("chime");
-				toast(uiText("boostUi.memoryFreedToast"), "success");
 			} else {
-				toast(uiText("ui.8306b22090417500"), "info");
 			}
 		} catch (e) {
-			toast(uiText("ui.d3956d124f4a851d", { arg0: String(e) }), "error");
+			console.error(uiText("ui.d3956d124f4a851d", { arg0: String(e) }));
 		} finally {
 			trimming = false;
 		}
@@ -275,7 +264,7 @@
 
 	async function handleInstallPerfPack() {
 		if (!activeProfile) {
-			toast(uiText("ui.94ed7f3735d7c0af"), "error");
+			console.error(uiText("ui.94ed7f3735d7c0af"));
 			return;
 		}
 		installingPack = true;
@@ -283,9 +272,8 @@
 		try {
 			const installed = await optimizerInstallPerfPack(activeProfile.id);
 			playSound("achievement");
-			toast(uiText("boostUi.perfPackInstalledToast", { mods: installed.join(", ") }), "success");
 		} catch (e) {
-			toast(uiText("ui.13955fe0e626bc38", { arg0: String(e) }), "error");
+			console.error(uiText("ui.13955fe0e626bc38", { arg0: String(e) }));
 		} finally {
 			installingPack = false;
 		}
@@ -308,9 +296,8 @@
 				autoOptimize: true
 			});
 			playSound("chime");
-			toast(uiText("boostUi.flagsAppliedToast", { ram: Math.round((selectedRamPreset / 1024) * 10) / 10, name: activeProfile.name }), "success");
 		} catch (e) {
-			toast(uiText("ui.7a916bb8e0104909", { arg0: String(e) }), "error");
+			console.error(uiText("ui.7a916bb8e0104909", { arg0: String(e) }));
 		}
 	}
 
@@ -322,7 +309,7 @@
 				copiedFlags = true;
 				setTimeout(() => (copiedFlags = false), 2500);
 			})
-			.catch((e) => toast(uiText("ui.25be28c16b3339a8") + String(e), "error"));
+			.catch((e) => console.error(uiText("ui.25be28c16b3339a8") + String(e)));
 	}
 </script>
 

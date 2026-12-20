@@ -46,7 +46,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import Skin2DPreview from "$lib/components/ui/Skin2DPreview.svelte";
 	import { activeSkinStore, saveAppearance, type CapeType } from "$lib/stores/skin.svelte";
 	import { account } from "$lib/stores/account.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { getCapePreviewDataUrl, getFullCapeDataUrl, migrateGeneratedCape } from "$lib/utils/capeTextures";
 	import { loadTextureImage, normalizeCape } from "$lib/utils/textureImage";
 	import { goto } from "$app/navigation";
@@ -177,7 +176,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		if (selectedCapeId === id || (target && customCapeDataUrl === target.url)) {
 			removeCurrentCape();
 		}
-		toast("Capa removida da lista.", "info");
 	}
     let collectionSearch = $state("");
     const normalizeSkinName = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
@@ -224,7 +222,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             const { nameMcOpenCapePicker } = await import("$lib/api/namemc");
             await nameMcOpenCapePicker();
         } catch (err) {
-            toast("Não foi possível abrir o seletor de capas NameMC: " + String(err), "error");
+            console.error("Não foi possível abrir o seletor de capas NameMC: " + String(err));
         } finally {
             openingCapePicker = false;
         }
@@ -245,9 +243,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
                     const normalized = normalizeCape(image).toDataURL("image/png");
                     await addSavedCape(`NameMC #${savedCapes.length + 1}`, normalized);
                     await nameMcClosePicker().catch(() => {});
-                    toast("Capa do NameMC salva na sua lista! Clique em Aplicar para equipar.", "success");
                 } catch (err) {
-                    if (!disposed) toast("Falha ao importar capa do NameMC: " + String(err), "error");
+                    if (!disposed) console.error("Falha ao importar capa do NameMC: " + String(err));
                 } finally {
                     importingNameMcCape = false;
                 }
@@ -303,7 +300,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         const storedCape = activeSkinStore.current.customCapeUrl || "";
         if (account.value) {
             previewSkinUrl = account.value.skinUrl || storedSkin || "/steve.png";
-            skinType = account.value.skinVariant?.toLowerCase() === "slim" ? "alex" : (activeSkinStore.current.type || "steve");
+            skinType = account.value.skinVariant ? (account.value.skinVariant.toLowerCase() === "slim" ? "alex" : "steve") : (activeSkinStore.current.type || "steve");
             if (isCapeExplicitlyRemoved()) {
                 selectedCape = "none";
                 customCapeDataUrl = "";
@@ -314,7 +311,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             }
         }
 		const appliedAccountSkin = account.value?.skinUrl || storedSkin || "/steve.png";
-		const appliedAccountModel = account.value ? (account.value.skinVariant?.toLowerCase() === "slim" ? "alex" : (activeSkinStore.current.type || "steve")) : skinType;
+		const appliedAccountModel = account.value?.skinVariant ? (account.value.skinVariant.toLowerCase() === "slim" ? "alex" : "steve") : account.value ? (activeSkinStore.current.type || "steve") : skinType;
 		const appliedAccountCape = account.value ? (customCapeDataUrl ? "custom" : selectedCape) : selectedCape;
 		const appliedAccountCapeUrl = customCapeDataUrl;
 		const accountAppearance = JSON.stringify([account.value?.skinUrl || "", account.value?.skinVariant || "", account.value?.capeUrl || ""]);
@@ -448,7 +445,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             try { localStorage.setItem("luxmc_saved_skins", JSON.stringify(savedSkins)); } catch {}
             selectValidatedSkin(saved, saved.model);
             deepLinks.skin = null;
-            toast("Skin recebida do portal web!", "info");
         });
     });
 
@@ -480,12 +476,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
                 customCapeDataUrl = normalizeCape(image).toDataURL("image/png");
                 selectedCape = "custom";
                 removeSavedSkin(skin.id);
-                toast(uiText("ui.14a0c4f82ef22bf5"), "success");
                 return;
             }
             selectValidatedSkin(skin, (skin.model as string === "alex" || skin.model as string === "slim") ? "alex" : (skin.model as string === "steve" || skin.model as string === "classic") ? "steve" : inferSkinModelType(canvas));
         } catch (error) {
-            if (!controller.signal.aborted) toast(uiText("ui.787f24e28eef8258") + String(error), "error");
+            if (!controller.signal.aborted) console.error(uiText("ui.787f24e28eef8258") + String(error));
         }
     }
 
@@ -591,7 +586,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             savedSkins = next;
         }
         selectValidatedSkin(saved, model);
-        toast(uiText("skinsStudio.pendingApply"), "info");
     }
 
     let importController: AbortController | null = null;
@@ -612,7 +606,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             if (classifyTexture(canvas, filename) === "cape") {
                 customCapeDataUrl = normalizeCape(image).toDataURL("image/png");
                 selectedCape = "custom";
-                toast(uiText("ui.14a0c4f82ef22bf5"), "success");
                 return;
             }
             const name = filename.replace(/\.(png|webp|jpe?g)$/i, "").replace(/[-_]+/g, " ").trim() || `Skin ${savedSkins.length + 1}`;
@@ -625,7 +618,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             savedSkins = nextSkins;
             selectValidatedSkin(skin, model);
         } catch (error) {
-            if (!(error instanceof DOMException && error.name === "AbortError")) toast(uiText("ui.97bfa663aaafe580") + String(error), "error");
+            if (!(error instanceof DOMException && error.name === "AbortError")) console.error(uiText("ui.97bfa663aaafe580") + String(error));
         }
     }
 
@@ -633,7 +626,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     onMount(() => () => searchController?.abort());
     async function handleSearchNick() {
         const nick = searchNick.trim();
-        if (!/^[A-Za-z0-9_]{3,16}$/.test(nick)) { toast(uiText("ui.c5679f576d780243"), "info"); return; }
+        if (!/^[A-Za-z0-9_]{3,16}$/.test(nick)) { return; }
         searchController?.abort();
         const controller = new AbortController();
         searchController = controller;
@@ -650,7 +643,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             localStorage.setItem("luxmc_saved_skins", JSON.stringify(savedSkins));
             selectValidatedSkin(saved, model);
 
-        } catch (error) { if (!controller.signal.aborted) toast(String(error), "error"); }
+        } catch (error) { if (!controller.signal.aborted) console.error(String(error)); }
         finally { if (!controller.signal.aborted) isSearchingNick = false; }
     }
 
@@ -669,9 +662,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             const normalized = normalizeCape(image).toDataURL("image/png");
             const fileName = selected.split(/[/\\]/).pop()?.replace(/\.[^.]+$/, "") || `Capa ${savedCapes.length + 1}`;
             await addSavedCape(fileName, normalized);
-            toast(`Capa "${fileName}" adicionada à sua lista!`, "success");
 		} catch (e) {
-			toast(uiText("ui.b57990d4f3de61f4") + String(e), "error");
+			console.error(uiText("ui.b57990d4f3de61f4") + String(e));
 		}
 	}
 
@@ -755,16 +747,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             if (isMicrosoft && account.value) {
                 try {
                     await authChangeSkin(account.value.id, model === "alex" ? "slim" : "classic", skin);
-                    toast(uiText("ui.5ee886e3e6e1e5b9"), "success");
                 } catch (error) {
                     syncError = uiText("ui.ae2e64d560aac426", {arg0: (String(error))});
-                    toast(syncError, "error");
+                    console.error(syncError);
                 }
             } else {
-                toast(uiText("ui.74dcc7a5ad4bea2f"), "success");
             }
         }).catch(error => {
-            if (!controller.signal.aborted) { saveError = String(error); toast(saveError, "error"); }
+            if (!controller.signal.aborted) { saveError = String(error); console.error(saveError); }
         }).finally(() => { if (!controller.signal.aborted) saving = false; });
     }
 
@@ -1502,11 +1492,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 	.skin-preview-stage {
 		isolation: isolate;
+		background: transparent;
+		border: 0;
+		border-radius: 0;
+		box-shadow: none;
+		overflow: visible;
 	}
 	.skin-preview-stage::before {
 		content: "";
 		position: absolute;
-		inset: 8% 4% 0;
+		inset: 0;
 		background: radial-gradient(ellipse 62% 52% at 50% 46%, rgb(var(--brand-500) / 0.13), transparent 70%);
 		pointer-events: none;
 	}

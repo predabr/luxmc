@@ -805,7 +805,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let installer = root.path().join("installer.jar");
         let mut writer = zip::ZipWriter::new(std::fs::File::create(&installer).unwrap());
-        let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        let stored = zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Stored);
         writer.start_file("payload.bin", stored).unwrap();
         writer.write_all(&vec![7u8; 8 * 1024 * 1024]).unwrap();
         writer.start_file("version.json", stored).unwrap();

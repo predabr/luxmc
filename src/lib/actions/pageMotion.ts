@@ -21,6 +21,7 @@ export function pageMotion(node: HTMLElement, route: string) {
         const root = document.documentElement;
         return root.classList.contains('settings-ready') && !document.hidden &&
             !root.classList.contains('no-ui-motion') && !root.classList.contains('no-anim') &&
+            !root.classList.contains('perf-mode') && !root.classList.contains('resource-busy') &&
             !(reduced.matches && settings.value.respectReducedMotion !== false);
     }
 
@@ -32,15 +33,16 @@ export function pageMotion(node: HTMLElement, route: string) {
         frame = requestAnimationFrame(() => {
             if (current !== generation || !node.isConnected || !enabled()) return;
             const expressive = settings.value.motionStyle !== 'subtle';
-            const duration = settings.value.motionSpeed === 'fast' ? 105 : 140;
-            const offset = expressive ? 5 : 3;
+            const duration = settings.value.motionSpeed === 'fast' ? 115 : 180;
+            const offset = expressive ? 6 : 3;
+            const fromOpacity = expressive ? 0.7 : 0.88;
             // Pure GPU-composited transform + opacity on the single route container (zero layout thrash on Linux/Windows).
             const anim = node.animate(
                 [
-                    { opacity: 0.92, transform: `translate3d(0, ${offset}px, 0)` },
+                    { opacity: fromOpacity, transform: `translate3d(0, ${offset}px, 0)` },
                     { opacity: 1, transform: 'translate3d(0, 0, 0)' }
                 ],
-                { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+                { duration, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
             );
             anim.id = 'luxmc-page-entry';
             activeAnimation = anim;

@@ -1,6 +1,7 @@
 import { membershipStatus, membershipSync, type AppearancePreferences, type AppearancePreset, type Membership } from '$lib/api/membership';
 import { settings } from './settings.svelte';
 import { interfaceOpacityRatio } from '$lib/utils/interfaceOpacity';
+import { startVisiblePolling } from '$lib/utils/visiblePolling';
 
 let current = $state<Membership | null>(null);
 let presets = $state<AppearancePreset[]>([]);
@@ -15,7 +16,7 @@ let revision = 0;
 let baseline = '';
 let pending: AppearancePreferences | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
-let pollTimer: ReturnType<typeof setTimeout> | undefined;
+let stopPolling: (() => void) | undefined;
 export function appearanceSnapshot(): AppearancePreferences {
     const value = settings.value;
     return { density: value.density, motionStyle: value.motionStyle || 'expressive', motionSpeed: value.motionSpeed || 'balanced', wallpaperFps: value.wallpaperFps || 30, pauseSkinWhileGaming: value.pauseSkinWhileGaming !== false, preloadContentIcons: value.preloadContentIcons !== false, respectReducedMotion: value.respectReducedMotion !== false, gifQuality: value.gifQuality || 'high', interfaceOpacity: interfaceOpacityRatio(value.interfaceOpacity) };
@@ -34,9 +35,9 @@ async function pull(run: number) {
     } catch (cause) { if (run === generation) error = String(cause); }
     finally { if (run === generation) busy = false; }
 }
-async function poll(run: number) {
-    await pull(run);
-    if (run === generation) pollTimer = setTimeout(() => void poll(run), 30000);
+function poll(run: number) {
+    stopPolling?.();
+    stopPolling = startVisiblePolling(() => pull(run), 30000);
 }
 async function save(run: number) {
     if (run !== generation || !pending || busy || !paid()) return;
@@ -55,7 +56,7 @@ export const membershipState = {
     get socialId() { return socialId; },
     ownerFor(accountId: string) { return ready && !error && owner && identity === accountId; },
     get current() { return current; }, get presets() { return presets; }, get owner() { return owner; }, get ready() { return ready; }, get error() { return error; }, get busy() { return busy; }, get paid() { return paid(); },
-    connect(id: string) { this.disconnect(); identity = id; void poll(generation); },
+    connect(id: string) { this.disconnect(); identity = id; poll(generation); },
     schedule(preferences: AppearancePreferences) { if (!ready || !identity || !paid() || JSON.stringify(preferences) === baseline) return; pending = preferences; clearTimeout(saveTimer); saveTimer = setTimeout(() => void save(generation), 900); },
     async refresh() { clearTimeout(saveTimer); pending = null; await pull(generation); },
     async savePreset(name: string) {
@@ -71,5 +72,5 @@ export const membershipState = {
         try { const result = await membershipSync(identity, appearanceSnapshot(), next, revision); if (run === generation) { revision = result.revision; presets = next; baseline = JSON.stringify(appearanceSnapshot()); } }
         finally { if (run === generation) busy = false; }
     },
-    disconnect() { generation++; identity = ''; socialId = ''; current = null; owner = false; ready = false; error = ''; busy = false; pending = null; presets = []; clearTimeout(saveTimer); clearTimeout(pollTimer); }
+    disconnect() { generation++; identity = ''; socialId = ''; current = null; owner = false; ready = false; error = ''; busy = false; pending = null; presets = []; clearTimeout(saveTimer); stopPolling?.(); stopPolling = undefined; }
 };

@@ -1,6 +1,5 @@
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 import { goto } from "$app/navigation";
-import { toast } from "./toasts.svelte";
 import { joinWorld } from "$lib/utils/directJoin";
 import { socialPublicProfile, type PublicProfile, socialStreamTicket, friendsSnapshotSchema, socialCreateRoom, socialJoinRoom, socialCloseRoom, socialRegister, socialSync, socialSearch, socialFriendAction, socialPresenceStart, socialPresenceStop, listenSocialPresence, type Friend, type SocialIdentity } from "$lib/api/social";
 import { settings } from "./settings.svelte";
@@ -107,14 +106,8 @@ function applyFriends(next: Friend[]) {
         for (const friend of next) {
             const previous = list.find(item => item.id === friend.id);
             if (friend.status === "pending" && friend.incoming && (!previous || !previous.incoming)) {
-                toast(uiText("ui.d12511055139d26b", {arg0: (friend.username)}), "info", {
-                    label: uiText("ui.768ddf45541f26d2"), run: () => { void goto("/friends?tab=pending"); }
-                });
             }
             if (previous && friend.serverIp && friend.serverPort && (friend.serverIp !== previous.serverIp || friend.serverPort !== previous.serverPort)) {
-                toast(`${friend.username} abriu ${friend.activity || uiText("ui.e7195a83674adfd2")}.`, "info", {
-                    label: uiText("ui.42f2d3f3d3821670"), run: () => { void joinWorld(`${friend.serverIp}:${friend.serverPort}`, friend).catch(cause => toast(String(cause), "error")); }
-                });
             }
         }
 		list = next.map(withProfile);

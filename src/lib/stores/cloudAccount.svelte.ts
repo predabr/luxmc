@@ -1,6 +1,7 @@
 import { luxAccountSync, type CloudPreferences } from "$lib/api/luxAccount";
 import { settings } from "./settings.svelte";
 import { themeStore } from "./theme.svelte";
+import { startVisiblePolling } from "$lib/utils/visiblePolling";
 
 let ready = $state(false);
 let error = $state("");
@@ -11,7 +12,7 @@ let revision = 0;
 let baseline = "";
 let pending: CloudPreferences | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
-let pollTimer: ReturnType<typeof setTimeout> | undefined;
+let stopPolling: (() => void) | undefined;
 const selected = (): CloudPreferences => ({ theme: settings.value.theme, accentTheme: settings.value.accentTheme, language: settings.value.language, animations: settings.value.animations });
 
 async function pull(run: number) {
@@ -34,9 +35,9 @@ async function pull(run: number) {
         error = "";
     } catch (cause) { if (run === generation) error = String(cause); }
 }
-async function poll(run: number) {
-    await pull(run);
-    if (run === generation) pollTimer = setTimeout(() => void poll(run), ready ? 30000 : 5000);
+function poll(run: number) {
+    stopPolling?.();
+    stopPolling = startVisiblePolling(() => pull(run), () => ready ? 30000 : 5000);
 }
 async function save(run: number) {
     if (run !== generation || !pending || busy) return;
@@ -63,7 +64,7 @@ export const cloudAccount = {
     connect(id: string) {
         this.disconnect();
         identity = id;
-        void poll(generation);
+        poll(generation);
     },
     schedule(preferences: CloudPreferences) {
         if (!ready || !identity || JSON.stringify(preferences) === baseline) return;
@@ -75,6 +76,6 @@ export const cloudAccount = {
     disconnect() {
         generation++;
         identity = ""; ready = false; error = ""; busy = false; pending = null;
-        clearTimeout(saveTimer); clearTimeout(pollTimer);
+        clearTimeout(saveTimer); stopPolling?.(); stopPolling = undefined;
     }
 };

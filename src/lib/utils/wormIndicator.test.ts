@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { wormKeyframes } from "./wormIndicator";
+import { wormDuration, wormKeyframes } from "./wormIndicator";
 
 describe("wormKeyframes", () => {
     it("starts at the previous rect scaled to the new size and ends at identity", () => {
@@ -17,5 +17,12 @@ describe("wormKeyframes", () => {
             { x: 40, y: 0, width: 0, height: 0 }
         );
         expect(frames[0].transform).toBe("translate3d(0px, 0px, 0) scale(1, 1)");
+    });
+    it("scales duration with travel distance within a snappy range", () => {
+        const rect = (x: number, width = 80) => ({ x, y: 4, width, height: 36 });
+        expect(wormDuration(rect(4), rect(4))).toBe(240);
+        expect(wormDuration(rect(4), rect(104))).toBe(275);
+        expect(wormDuration(rect(4), rect(604))).toBe(360);
+        expect(wormDuration(rect(4), rect(104, 180))).toBe(295);
     });
 });

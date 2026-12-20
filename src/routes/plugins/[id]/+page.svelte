@@ -7,7 +7,6 @@
 	import { pluginsApi, type PluginManifest } from "$lib/api/plugins";
 	import { plugins } from "$lib/stores/plugins.svelte";
 	import { buildSandboxDocument } from "$lib/utils/pluginSandbox";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
 
 	const { t } = useTranslation();
@@ -72,11 +71,8 @@
 			if (!data || data.source !== "luxmc-plugin") return;
 			if (event.source !== frame?.contentWindow) return;
 			switch (data.type) {
-				case "toast":
-					toast(`${manifest?.name ?? "Plugin"}: ${data.payload}`, "info");
-					break;
 				case "error":
-					toast(`${manifest?.name ?? "Plugin"}: ${data.payload}`, "error");
+					console.error(`${manifest?.name ?? "Plugin"}: ${data.payload}`);
 					break;
 				case "storage:get":
 					frame?.contentWindow?.postMessage({ source: "luxmc-host", type: "storage:value", payload: { key: data.payload, value: readStorage(pluginId, data.payload) } }, "*");

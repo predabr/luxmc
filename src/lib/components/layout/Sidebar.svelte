@@ -3,7 +3,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import LaunchCancelButton from "$lib/components/instances/LaunchCancelButton.svelte";
 	import { onMount } from "svelte";
 	import { ChevronRight, ExternalLink, PanelLeftClose, PanelLeftOpen, Users } from "lucide-svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { openPortal } from "$lib/api/deepLinks";
 	import { page } from "$app/state";
 	import { goto } from "$app/navigation";
@@ -154,7 +153,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			}
 			void handlePostLaunchActions(res.pid);
 		} catch (err) {
-			toast(String(err), "error");
+			console.error(String(err));
 		} finally {
 			appState.isLaunching = false;
 			appState.launchingProfileId = null;
@@ -170,7 +169,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		try {
 			await stopGame();
 		} catch (err) {
-			toast(String(err), "error");
+			console.error(String(err));
 		} finally {
 			appState.isStopping = false;
 		}
@@ -313,7 +312,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						title={`${prof.name} · ${prof.mcVersion} · ${prof.loader}`}
 					>
 						<div
-							class="relative grid shrink-0 place-items-center overflow-hidden bg-surface-card p-[3px] {expanded ? 'h-9 w-9 rounded-[9px] border border-border' : 'h-[38px] w-[38px] rounded-[9px] border border-border'}"
+							class="relative grid shrink-0 place-items-center overflow-hidden bg-surface-card p-[3px] {expanded ? 'instance-icon-frame h-9 w-9 rounded-[9px] border' : 'instance-icon-frame h-[38px] w-[38px] rounded-[9px] border'}"
 						>
 							{#if iconSrc !== "/grass_block.png"}
 								<img
@@ -433,7 +432,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		<div class="flex w-full flex-col gap-0.5 {expanded ? '' : 'items-center'}">
 			<button
 				type="button"
-				onclick={() => { void openPortal().catch(error => toast(String(error), "error")); }}
+				onclick={() => { void openPortal().catch(error => console.error(String(error))); }}
 				class={navItemClass(false)}
 				aria-label={uiText("ui.bccbcc41cb5cb8a9")}
 				title={expanded ? uiText("ui.bccbcc41cb5cb8a9") : `${uiText("ui.bccbcc41cb5cb8a9")} · ${uiText("ui.2c47c5da0bb95417")}`}

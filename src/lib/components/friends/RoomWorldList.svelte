@@ -3,7 +3,6 @@
     import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import type { TunnelStatus } from "$lib/api/tunnel";
     import { button } from "$lib/components/ui/button";
-    import { toast } from "$lib/stores/toasts.svelte";
     import { profiles } from '$lib/stores/profiles.svelte';
     import { account } from '$lib/stores/account.svelte';
     import { instanceCompatibility, type Compatibility } from '$lib/api/experience';
@@ -31,7 +30,7 @@
     }
     async function copy(address: string) {
         try { await navigator.clipboard.writeText(address);  }
-        catch (error) { toast(String(error), "error"); }
+        catch (error) { console.error(String(error)); }
     }
 </script>
 

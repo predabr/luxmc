@@ -74,9 +74,9 @@ mod tests {
         std::fs::write(base.join(&name), b"minecraft").unwrap();
         let archive = root.path().join("loader-native.jar");
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
-        zip.start_file(&name, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.start_file(&name, zip::write::FileOptions::default()).unwrap();
         zip.write_all(b"loader-native").unwrap();
-        zip.start_file(format!("../escape.{extension}"), zip::write::SimpleFileOptions::default()).unwrap();
+        zip.start_file(format!("../escape.{extension}"), zip::write::FileOptions::default()).unwrap();
         zip.write_all(b"invalid").unwrap();
         zip.finish().unwrap();
         let archives = vec![archive];

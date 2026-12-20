@@ -7,7 +7,7 @@ use tauri::State;
 
 use crate::core::mods::public_servers::{search_public_servers, PublicServerPage};
 use crate::core::mods::{
-    atlauncher, curseforge, ftb, technic, ModProjectDetails, ModSearchResult, ModUpdate,
+    atlauncher, curseforge, ftb, hangar, technic, ModProjectDetails, ModSearchResult, ModUpdate,
     ModVersion, ModrinthClient,
 };
 use crate::db::schema::mods::ModRow;
@@ -152,6 +152,24 @@ pub async fn mods_search_core(
     let modrinth_client = ModrinthClient::new(state.http.clone());
     let modpack_only = matches!(content_type.to_lowercase().as_str(), "modpack" | "modpacks" | "mod pack");
 
+    let plugin_only = matches!(content_type.to_lowercase().as_str(), "plugin" | "plugins");
+    if plugin_only {
+        if !matches!(src.as_str(), "all" | "hangar") {
+            return Ok(Vec::new());
+        }
+        let results = tokio::time::timeout(Duration::from_millis(8000), hangar::search(
+            &state.http, &query, &mc_version, loader.as_deref(), category.as_deref(), limit, offset, Some(sort),
+        ))
+        .await
+        .map_err(|_| AppError::InvalidState("O Hangar demorou demais para responder. Tente novamente.".into()))??;
+        if !results.is_empty() {
+            cache.insert(cache_key, (Instant::now(), results.clone()));
+        }
+        return Ok(results);
+    }
+    if src == "hangar" {
+        return Ok(Vec::new());
+    }
     if !modpack_only && matches!(src.as_str(), "ftb" | "atlauncher" | "technic") {
         return Ok(Vec::new());
     }
@@ -413,6 +431,7 @@ pub async fn mods_versions_core(
         "ftb" => ftb::versions(&state.http, &project_id, &mc_version).await,
         "atlauncher" => atlauncher::versions(&state.http, &project_id, &mc_version).await,
         "technic" => technic::versions(&state.http, &project_id, &mc_version).await,
+        "hangar" => hangar::versions(&state.http, &project_id, &mc_version).await,
         _ => {
             let modrinth_client = ModrinthClient::new(state.http.clone());
             modrinth_client.get_mod_versions(&project_id, &mc_version).await
@@ -479,7 +498,12 @@ pub struct ModVersionHistoryPage {
 }
 
 pub async fn mods_version_history_core(state: &AppState, project_id: String, source: String, offset: u32) -> AppResult<ModVersionHistoryPage> {
-    if project_id.is_empty() || project_id.contains("..") || !project_id.chars().all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_' || character == '.') {
+    let valid_project = if source == "hangar" {
+        hangar::valid_project_id(&project_id)
+    } else {
+        !project_id.is_empty() && !project_id.contains("..") && project_id.chars().all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_' || character == '.')
+    };
+    if !valid_project {
         return Err(AppError::InvalidInput("Projeto inválido".into()));
     }
     let (versions, next_offset) = match source.as_str() {
@@ -512,6 +536,10 @@ pub async fn mods_version_history_core(state: &AppState, project_id: String, sou
             let more = next < versions.len();
             (versions.into_iter().skip(offset as usize).take(50).collect(), more.then_some(next as u32))
         },
+        "hangar" => {
+            if offset > 10000 { return Err(AppError::InvalidInput("Página inválida".into())); }
+            hangar::versions_page(&state.http, &project_id, offset).await?
+        },
         _ => return Err(AppError::InvalidInput("Provedor inválido".into())),
     };
     Ok(ModVersionHistoryPage { versions, next_offset })
@@ -534,6 +562,7 @@ pub async fn mods_project_details_core(
         "ftb" => ftb::details(&state.http, &project_id).await,
         "atlauncher" => atlauncher::details(&state.http, &project_id).await,
         "technic" => technic::details(&state.http, &project_id).await,
+        "hangar" => hangar::details(&state.http, &project_id).await,
         _ => {
             let client = ModrinthClient::new(state.http.clone());
             client.get_project_details(&project_id).await
@@ -554,6 +583,9 @@ pub async fn mods_project_details(
 pub async fn mods_changelog_core(state: &AppState, project_id: String, version_id: String, source: String) -> AppResult<String> {
     if source == "atlauncher" || source == "technic" {
         return Ok(String::new());
+    }
+    if source == "hangar" {
+        return hangar::changelog(&state.http, &project_id, &version_id).await;
     }
     if [&project_id, &version_id].iter().any(|value| value.is_empty() || value.len() > 80 || !value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')) {
         return Err(crate::error::AppError::InvalidInput("Identificador de versão inválido".into()));
@@ -594,6 +626,10 @@ pub(crate) async fn datapack_directory(game_dir: &str, name: Option<&str>) -> Ap
 }
 
 pub async fn mods_install_core(state: &AppState, request: ModInstallRequest) -> AppResult<()> {
+    if request.content_type.as_deref().is_some_and(|kind| kind == "plugin") {
+        let _guard = state.launch_lock.try_lock().map_err(|_| crate::error::AppError::InvalidState("Aguarde a preparação ou instalação em andamento.".into()))?;
+        return mods_install_plugin_core(state, request).await;
+    }
     if request.content_type.as_deref().is_none_or(|kind| kind == "mod") {
         mods_install_with_deps_core(state, request).await.map(|_| ())
     } else {
@@ -791,6 +827,302 @@ async fn mods_install_single_core(state: &AppState, request: ModInstallRequest) 
     Ok(())
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InstalledPlugin {
+    project_id: String,
+    version_id: String,
+    file_name: String,
+    sha256: String,
+    source: String,
+    installed_at: String,
+}
+
+async fn plan_hangar_plugin(
+    state: &AppState,
+    mc_version: &str,
+    project_id: &str,
+    version_id: &str,
+    planned: &mut std::collections::BTreeMap<String, (String, hangar::InstallFile)>,
+    depth: usize,
+) -> AppResult<()> {
+    if depth > 8 || planned.len() > 32 {
+        return Err(AppError::InvalidInput(
+            "A árvore de dependências do plugin é grande demais. O servidor foi preservado.".into(),
+        ));
+    }
+    if planned.contains_key(project_id) {
+        return Ok(());
+    }
+    let (platform, _) = hangar::parse_version_id(version_id)?;
+    if platform != "PAPER" {
+        return Err(AppError::InvalidInput(
+            "Este arquivo é para Velocity/Waterfall e não pode ser instalado em um servidor Paper.".into(),
+        ));
+    }
+    let file = hangar::install_file(&state.http, project_id, version_id).await?;
+    if !file.game_versions.is_empty()
+        && !file.game_versions.iter().any(|version| version == mc_version)
+    {
+        return Err(AppError::InvalidInput(format!(
+            "Esta versão do plugin não é compatível com Minecraft {mc_version}. O servidor foi preservado."
+        )));
+    }
+    let dependencies = file.dependencies.clone();
+    planned.insert(project_id.to_string(), (version_id.to_string(), file));
+    for dependency in dependencies {
+        let dependency_project = hangar::resolve_dependency(&state.http, &dependency).await?;
+        if planned.contains_key(&dependency_project) {
+            continue;
+        }
+        let versions = hangar::versions(&state.http, &dependency_project, mc_version).await?;
+        let selected = versions
+            .iter()
+            .find(|version| version.loaders.iter().any(|loader| loader == "paper"))
+            .ok_or_else(|| {
+                AppError::InvalidInput(format!(
+                    "A dependência obrigatória {} não tem versão Paper compatível com Minecraft {mc_version}. O servidor foi preservado.",
+                    dependency.name
+                ))
+            })?;
+        Box::pin(plan_hangar_plugin(
+            state,
+            mc_version,
+            &dependency_project,
+            &selected.id.clone(),
+            planned,
+            depth + 1,
+        ))
+        .await?;
+    }
+    Ok(())
+}
+
+async fn download_plugin_file(
+    state: &AppState,
+    plugins_dir: &std::path::Path,
+    file: &hangar::InstallFile,
+) -> AppResult<(std::path::PathBuf, String)> {
+    let url = url::Url::parse(&file.url)
+        .map_err(|_| AppError::InvalidInput("URL de download do plugin inválida.".into()))?;
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
+        return Err(AppError::InvalidInput(
+            "O Hangar retornou um download inseguro. O servidor foi preservado.".into(),
+        ));
+    }
+    let filename = safe_file_name(&file.filename);
+    if !filename.to_ascii_lowercase().ends_with(".jar") {
+        return Err(AppError::InvalidInput(
+            "O arquivo do plugin não é um JAR válido.".into(),
+        ));
+    }
+    let response = state
+        .http
+        .get(url)
+        .timeout(std::time::Duration::from_secs(120))
+        .send()
+        .await?
+        .error_for_status()?;
+    if response
+        .content_length()
+        .is_some_and(|size| size > 256 * 1024 * 1024)
+    {
+        return Err(AppError::InvalidInput("Plugin grande demais para instalar.".into()));
+    }
+    let tmp_path = plugins_dir.join(format!(".{filename}.{}.part", uuid::Uuid::new_v4()));
+    let result: AppResult<String> = async {
+        let mut stream = response.bytes_stream();
+        let mut output = tokio::fs::File::create(&tmp_path).await?;
+        let mut total = 0u64;
+        let mut digest = sha2::Sha256::default();
+        while let Some(chunk) = stream.next().await {
+            let bytes = chunk?;
+            total += bytes.len() as u64;
+            if total > 256 * 1024 * 1024 {
+                return Err(AppError::InvalidInput("Plugin grande demais para instalar.".into()));
+            }
+            sha2::Digest::update(&mut digest, &bytes);
+            output.write_all(&bytes).await?;
+        }
+        output.flush().await?;
+        drop(output);
+        let hash = format!("{:x}", sha2::Digest::finalize(digest));
+        if total == 0
+            || (file.size > 0 && total != file.size)
+            || (!file.sha256.is_empty() && !hash.eq_ignore_ascii_case(&file.sha256))
+        {
+            return Err(AppError::InvalidInput(
+                "O download do plugin está incompleto ou falhou na verificação SHA-256. O arquivo anterior foi preservado.".into(),
+            ));
+        }
+        Ok(hash)
+    }
+    .await;
+    match result {
+        Ok(hash) => Ok((tmp_path, hash)),
+        Err(error) => {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            Err(error)
+        }
+    }
+}
+
+async fn mods_install_plugin_core(state: &AppState, request: ModInstallRequest) -> AppResult<()> {
+    if request.source != "hangar" {
+        return Err(AppError::InvalidInput(
+            "Plugins do catálogo são instalados pelo Hangar.".into(),
+        ));
+    }
+    let manager = crate::commands::local_servers::manager(&state.http)?;
+    let config = manager.config(&request.profile_id).await.map_err(|_| {
+        AppError::InvalidInput(
+            "Selecione um servidor local Paper para instalar o plugin.".into(),
+        )
+    })?;
+    let loader = manager.loader(&config.id).await?;
+    if loader.kind != "paper" {
+        return Err(AppError::InvalidInput(
+            "Plugins Hangar precisam de um servidor Paper. Crie ou configure um servidor Paper antes de instalar.".into(),
+        ));
+    }
+    let overview = manager.list(0).await?;
+    if overview
+        .states
+        .iter()
+        .any(|server| server.id == config.id && server.phase != "stopped" && server.phase != "failed")
+    {
+        return Err(AppError::InvalidState(
+            "Pare e salve o servidor antes de instalar ou atualizar plugins.".into(),
+        ));
+    }
+    let mut planned = std::collections::BTreeMap::new();
+    plan_hangar_plugin(
+        state,
+        &config.mc_version,
+        &request.project_id,
+        &request.version_id,
+        &mut planned,
+        0,
+    )
+    .await?;
+    let directory = manager.directory(&config.id).await?;
+    let plugins_dir = directory.join("plugins");
+    tokio::fs::create_dir_all(&plugins_dir).await?;
+    if tokio::fs::canonicalize(&plugins_dir).await?.parent() != Some(directory.as_path()) {
+        return Err(AppError::InvalidInput("Pasta de plugins inválida.".into()));
+    }
+    let registry_path = directory.join("luxmc-plugins.json");
+    let mut registry: Vec<InstalledPlugin> = tokio::fs::read(&registry_path)
+        .await
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    let mut staged = Vec::new();
+    for (project_id, (version_id, file)) in &planned {
+        match download_plugin_file(state, &plugins_dir, file).await {
+            Ok((tmp_path, hash)) => staged.push((
+                project_id.clone(),
+                version_id.clone(),
+                safe_file_name(&file.filename),
+                tmp_path,
+                hash,
+            )),
+            Err(error) => {
+                for (_, _, _, tmp_path, _) in staged {
+                    let _ = tokio::fs::remove_file(tmp_path).await;
+                }
+                return Err(error);
+            }
+        }
+    }
+    for (project_id, version_id, filename, tmp_path, hash) in staged {
+        let target = plugins_dir.join(&filename);
+        let publish = tokio::task::spawn_blocking({
+            let tmp_path = tmp_path.clone();
+            let target = target.clone();
+            move || publish_content_file(&tmp_path, &target, false)
+        })
+        .await
+        .map_err(|error| AppError::Internal(error.to_string()))?;
+        if let Err(error) = publish {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            return Err(error);
+        }
+        if let Some(old) = registry
+            .iter()
+            .find(|item| item.project_id == project_id && item.file_name != filename)
+            .cloned()
+        {
+            let old_path = plugins_dir.join(safe_file_name(&old.file_name));
+            if old_path.is_file() {
+                let _ = tokio::fs::remove_file(old_path).await;
+            }
+        }
+        registry.retain(|item| item.project_id != project_id);
+        registry.push(InstalledPlugin {
+            project_id,
+            version_id,
+            file_name: filename,
+            sha256: hash,
+            source: "hangar".into(),
+            installed_at: chrono::Utc::now().to_rfc3339(),
+        });
+    }
+    crate::core::mods::pack_download::atomic_write(
+        &registry_path,
+        &serde_json::to_vec_pretty(&registry)?,
+    )
+    .await?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginServerTarget {
+    pub id: String,
+    pub name: String,
+    pub mc_version: String,
+    pub loader: String,
+    pub running: bool,
+    pub installed: Vec<InstalledPlugin>,
+}
+
+pub async fn mods_plugin_servers_core(state: &AppState) -> AppResult<Vec<PluginServerTarget>> {
+    let manager = crate::commands::local_servers::manager(&state.http)?;
+    let overview = manager.list(0).await?;
+    let mut targets = Vec::new();
+    for config in overview.servers {
+        let loader = manager.loader(&config.id).await.unwrap_or_default();
+        if loader.kind != "paper" {
+            continue;
+        }
+        let directory = manager.directory(&config.id).await?;
+        let installed = tokio::fs::read(directory.join("luxmc-plugins.json"))
+            .await
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        targets.push(PluginServerTarget {
+            running: overview.states.iter().any(|server| {
+                server.id == config.id && server.phase != "stopped" && server.phase != "failed"
+            }),
+            id: config.id,
+            name: config.name,
+            mc_version: config.mc_version,
+            loader: loader.kind,
+            installed,
+        });
+    }
+    Ok(targets)
+}
+
+#[tauri::command]
+pub async fn mods_plugin_servers(
+    state: State<'_, AppState>,
+) -> AppResult<Vec<PluginServerTarget>> {
+    mods_plugin_servers_core(&state).await
+}
+
 #[tauri::command]
 pub async fn mods_install(state: State<'_, AppState>, request: ModInstallRequest) -> AppResult<()> {
     mods_install_core(&state, request).await
@@ -917,6 +1249,7 @@ fn content_subfolder(kind: Option<&str>) -> &'static str {
         "shader" | "shaders" => "shaderpacks",
         "resourcepack" | "resourcepacks" | "resource pack" | "resource_pack" => "resourcepacks",
         "datapack" | "data pack" | "data_pack" | "datapacks" => "datapacks",
+        "plugin" | "plugins" => "plugins",
         _ => "mods",
     }
 }
@@ -927,6 +1260,7 @@ pub(crate) fn canonical_content_type(kind: Option<&str>) -> &'static str {
         "shaderpacks" => "shader",
         "resourcepacks" => "resourcepack",
         "datapacks" => "datapack",
+        "plugins" => "plugin",
         _ => "mod",
     }
 }
@@ -2434,7 +2768,7 @@ mod download_cancellation_tests {
         assert!(extract_mod_icon_from_jar(&path).is_none());
         let file = std::fs::File::create(&path).unwrap();
         let mut archive = zip::ZipWriter::new(file);
-        archive.start_file("icon.png", zip::write::SimpleFileOptions::default()).unwrap();
+        archive.start_file("icon.png", zip::write::FileOptions::default()).unwrap();
         let mut png = std::io::Cursor::new(Vec::new());
         image::DynamicImage::new_rgba8(64, 64).write_to(&mut png, image::ImageFormat::Png).unwrap();
         std::io::Write::write_all(&mut archive, &png.into_inner()).unwrap();
@@ -2454,9 +2788,9 @@ mod download_cancellation_tests {
         image::DynamicImage::new_rgba8(16,16).write_to(&mut bytes,image::ImageFormat::Png).unwrap();
         let png = bytes.into_inner();
         let mut archive = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-        archive.start_file("assets/dependency/logo.png",zip::write::SimpleFileOptions::default()).unwrap();
+        archive.start_file("assets/dependency/logo.png",zip::write::FileOptions::default()).unwrap();
         std::io::Write::write_all(&mut archive,&png).unwrap();
-        archive.start_file("pack.png",zip::write::SimpleFileOptions::default()).unwrap();
+        archive.start_file("pack.png",zip::write::FileOptions::default()).unwrap();
         std::io::Write::write_all(&mut archive,&png).unwrap();
         archive.finish().unwrap();
         assert!(extract_mod_icon_from_jar(&path).is_none());
@@ -2477,7 +2811,7 @@ mod download_cancellation_tests {
         assert!(extract_mod_icon_from_jar(&root).unwrap().starts_with("data:image/png;base64,"));
         let archive_path = root.join("resources.zip");
         let mut archive = zip::ZipWriter::new(std::fs::File::create(&archive_path).unwrap());
-        archive.start_file("pack.png", zip::write::SimpleFileOptions::default()).unwrap();
+        archive.start_file("pack.png", zip::write::FileOptions::default()).unwrap();
         std::io::Write::write_all(&mut archive, &bytes).unwrap();
         archive.finish().unwrap();
         let original = std::fs::read(&archive_path).unwrap();

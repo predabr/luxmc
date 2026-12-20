@@ -24,7 +24,6 @@
 		type InstancesUpdateProgress,
 		type InstancesUpdateScanReport
 	} from "$lib/api/updateAll";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { profiles } from "$lib/stores/profiles.svelte";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
 
@@ -94,7 +93,7 @@
 		} catch (error) {
 			loadError = String(error);
 			phase = "error";
-			toast(t("updateAll.checkFailed", { error: loadError }), "error");
+			console.error(t("updateAll.checkFailed", { error: loadError }));
 		}
 	}
 
@@ -183,9 +182,8 @@
 			items = next;
 			const okCount = result.updatedInstances;
 			const failCount = result.failedInstances + result.partialInstances;
-			if (failCount === 0) toast(t("updateAll.doneToast", { count: okCount }), "success");
-			else if (okCount === 0) toast(t("updateAll.failedToast", { count: failCount }), "error");
-			else toast(t("updateAll.partialToast", { ok: okCount, failed: failCount }), "warning");
+			if (failCount > 0 && okCount === 0) console.error(t("updateAll.failedToast", { count: failCount }));
+			else if (failCount > 0) console.warn(t("updateAll.partialToast", { ok: okCount, failed: failCount }));
 			if (okCount > 0) await profiles.refresh().catch(() => {});
 		} catch (error) {
 			const message = String(error);
@@ -196,7 +194,7 @@
 				}
 			}
 			items = next;
-			toast(t("updateAll.failedToast", { count: ids.length }), "error");
+			console.error(t("updateAll.failedToast", { count: ids.length }));
 		} finally {
 			unlisten?.();
 			phase = "done";

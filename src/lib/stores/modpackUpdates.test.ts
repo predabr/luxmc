@@ -1,13 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ModpackUpdateInfo } from '$lib/api/types';
-const mocks = vi.hoisted(() => ({ check: vi.fn(), diff: vi.fn(), apply: vi.fn(), refresh: vi.fn(), listen: vi.fn(), stop: vi.fn(), queue: vi.fn(), toast: vi.fn(), game: { isGameRunning: false, isLaunching: false }, installation: { busy: false }, progress: null as null | ((event: { payload: { profileId?: string; percent: number; status: string } }) => void) }));
+const mocks = vi.hoisted(() => ({ check: vi.fn(), diff: vi.fn(), apply: vi.fn(), refresh: vi.fn(), listen: vi.fn(), stop: vi.fn(), queue: vi.fn(), game: { isGameRunning: false, isLaunching: false }, installation: { busy: false }, progress: null as null | ((event: { payload: { profileId?: string; percent: number; status: string } }) => void) }));
 vi.mock('$lib/api/java', () => ({ modpackCheckUpdate: mocks.check, modpackVersionDiff: mocks.diff, modpackUpdateAtomic: mocks.apply }));
 vi.mock('$lib/api/client', () => ({ listen: mocks.listen }));
 vi.mock('$lib/i18n/useTranslation.svelte', () => ({ translateUi: (key: string) => key }));
 vi.mock('./profiles.svelte', () => ({ profiles: { list: [{ id: 'pack-a', name: 'Pack A' }], refresh: mocks.refresh } }));
 vi.mock('./app.svelte', () => ({ appState: mocks.game }));
 vi.mock('./modpackInstallation.svelte', () => ({ modpackInstallation: { state: mocks.installation, continueQueue: mocks.queue } }));
-vi.mock('./toasts.svelte', () => ({ toast: mocks.toast }));
 const available: ModpackUpdateInfo = { hasUpdate: true, currentVersion: '1', latestVersion: '2', changelog: null, source: 'modrinth', projectId: 'project', versionId: 'v2' };
 
 beforeEach(() => {
@@ -63,7 +62,6 @@ describe('persistent modpack updates', () => {
         expect(updates.task).toMatchObject({ busy: false, complete: true, percent: 100 });
         expect(updates.forProfile('pack-a')?.info).toMatchObject({ hasUpdate: false, currentVersion: '2', projectId: 'project' });
         expect(mocks.stop).toHaveBeenCalledOnce(); expect(mocks.queue).toHaveBeenCalledOnce();
-        expect(mocks.toast).not.toHaveBeenCalledWith('ui.d438a4bceadd94fb', 'success');
     });
     it('ignores a check started before the update completed', async () => {
         const { modpackUpdates: updates } = await import('./modpackUpdates.svelte');
@@ -81,7 +79,6 @@ describe('persistent modpack updates', () => {
         expect(updates.forProfile('pack-a')?.info?.currentVersion).toBe('1');
         expect(updates.task).toMatchObject({ busy: false, complete: false, error: 'Error: Download failed' });
         expect(mocks.stop).toHaveBeenCalledOnce(); expect(mocks.refresh).not.toHaveBeenCalled();
-        expect(mocks.toast).not.toHaveBeenCalled();
     });
     it('blocks changes while Minecraft is launching', async () => {
         const { modpackUpdates: updates } = await import('./modpackUpdates.svelte'); mocks.game.isLaunching = true;

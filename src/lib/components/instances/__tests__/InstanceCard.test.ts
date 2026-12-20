@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
 	instanceSetFavorite: vi.fn(),
 	stopGame: vi.fn(),
 	toggleFavorite: vi.fn(),
-	toast: vi.fn(),
 	appState: {
 		isGameRunning: false,
 		isLaunching: false,
@@ -52,9 +51,6 @@ vi.mock("$lib/stores/modpackUpdates.svelte", () => ({
 	}
 }));
 
-vi.mock("$lib/stores/toasts.svelte", () => ({
-	toast: mocks.toast
-}));
 
 vi.mock("$lib/stores/ticker.svelte", () => ({
 	startTicker: vi.fn(),

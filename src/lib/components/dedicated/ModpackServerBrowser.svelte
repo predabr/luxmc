@@ -8,7 +8,6 @@
 		type LocalServerConfig,
 		type ServerCatalogVersion
 	} from '$lib/api/localServers';
-	import { toast } from '$lib/stores/toasts.svelte';
 	import { button } from '$lib/components/ui/button';
 	import { translateUi as uiText } from '$lib/i18n/useTranslation.svelte';
 	import LoaderLogo from '$lib/components/mods/LoaderLogo.svelte';
@@ -98,7 +97,7 @@
 			versions = list.slice(0, 30);
 			if (versions.length > 0) selectedVersionId = versions[0].id;
 		} catch (err) {
-			toast(err instanceof Error ? err.message : uiText('dedicatedHosting.errPackVersions'), 'error');
+			console.error(err instanceof Error ? err.message : uiText('dedicatedHosting.errPackVersions'));
 		} finally {
 			loadingVersions = false;
 		}
@@ -131,7 +130,6 @@
 				source: packSource
 			});
 
-			toast(uiText('dedicatedHosting.toastCreatedWithPack', { name: created.name, title: selectedPack.title }), 'success');
 			onCreated(created, {
 				modpackName: selectedPack.title,
 				source: packSource,
@@ -141,7 +139,7 @@
 			selectedPack = null;
 			onClose();
 		} catch (err) {
-			toast(err instanceof Error ? err.message : uiText('dedicatedHosting.errCreateWithPack'), 'error');
+			console.error(err instanceof Error ? err.message : uiText('dedicatedHosting.errCreateWithPack'));
 		} finally {
 			installing = false;
 			installStatus = '';

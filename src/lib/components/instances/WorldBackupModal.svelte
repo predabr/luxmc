@@ -27,7 +27,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 	import { settings } from "$lib/stores/settings.svelte";
 	import { schedulePersist } from "$lib/stores/persistence.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { playSound } from "$lib/utils/sound";
 
 	let {
@@ -56,9 +55,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			settings.value.autoBackup = saved.enabled;
 			settings.value.backupRetentionCount = saved.retentionCount;
 			schedulePersist();
-			toast(uiText(saved.enabled ? "worldBackup.enabledToast" : "worldBackup.disabledToast"), "info");
 		} catch (e) {
-			toast(uiText("worldBackup.saveFailed", { error: String(e) }), "error");
+			console.error(uiText("worldBackup.saveFailed", { error: String(e) }));
 		}
 	}
 
@@ -72,10 +70,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		restoringFile = b.fileName;
 		try {
 			await instanceRestoreWorldBackup(profileId, b.fileName);
-			toast(`Mundo "${b.worldName}" restaurado com sucesso!`, "success");
 			playSound("achievement");
 		} catch (e) {
-			toast("Falha ao restaurar backup: " + String(e), "error");
+			console.error("Falha ao restaurar backup: " + String(e));
 		} finally {
 			restoringFile = null;
 		}
@@ -92,9 +89,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		try {
 			await instanceDeleteWorldBackup(profileId, b.fileName);
 			backups = backups.filter((item) => item.fileName !== b.fileName);
-			toast("Backup excluído.", "info");
 		} catch (e) {
-			toast("Falha ao excluir backup: " + String(e), "error");
+			console.error("Falha ao excluir backup: " + String(e));
 		} finally {
 			deletingFile = null;
 		}
@@ -120,7 +116,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		try {
 			backups = await instanceListWorldBackups(profileId);
 		} catch (e) {
-			toast(uiText("ui.083266c511d0f671") + String(e), "error");
+			console.error(uiText("ui.083266c511d0f671") + String(e));
 		} finally {
 			isLoading = false;
 		}
@@ -128,17 +124,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	async function handleCreateBackup() {
 		if (!selectedWorldToBackup) {
-			toast(uiText("ui.fc1ad215380be4fe"), "warning");
+			console.warn(uiText("ui.fc1ad215380be4fe"));
 			return;
 		}
 		isBackingUp = true;
 		try {
 			const entry = await instanceBackupWorld(profileId, selectedWorldToBackup);
-			toast(uiText("ui.746bb3ad8b64756e", {arg0: (entry.worldName)}), "success");
 			playSound("click");
 			loadBackups();
 		} catch (e) {
-			toast(uiText("ui.b75153e767c784f6") + String(e), "error");
+			console.error(uiText("ui.b75153e767c784f6") + String(e));
 		} finally {
 			isBackingUp = false;
 		}
@@ -164,6 +159,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					type="button"
 					class={launcherButton({ variant: "secondary", size: "icon", class: "" })}
 					onclick={onClose}
+					aria-label={uiText("common.close")}
 				>
 					<X class="w-5 h-5" />
 				</button>
@@ -264,7 +260,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 									class={launcherButton({ variant: "secondary", size: "icon", class: "" })}
 									onclick={() => {
 										void navigator.clipboard.writeText(b.filePath);
-										toast("Caminho copiado.", "info");
 									}}
 									title={uiText("ui.6012ca7178f15af1")}
 								>

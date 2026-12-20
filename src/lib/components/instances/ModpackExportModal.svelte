@@ -13,7 +13,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		FileArchive
 	} from "lucide-svelte";
 	import { instanceExportModpack, instanceExportShareCode, type ExportResult } from "$lib/api";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { playSound } from "$lib/utils/sound";
 
 	let {
@@ -49,9 +48,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			const res = await instanceExportModpack(profileId, exportFormat, customName.trim());
 			exportResult = res;
 			playSound("click");
-			toast(uiText("ui.eedbfeea413bd317", {arg0: ((res.fileSize / (1024 * 1024)).toFixed(1))}), "success");
 		} catch (e) {
-			toast(uiText("ui.b3e16980c03ee756") + String(e), "error");
+			console.error(uiText("ui.b3e16980c03ee756") + String(e));
 		} finally {
 			isExporting = false;
 		}
@@ -64,7 +62,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			await navigator.clipboard.writeText(shareCode);
 			playSound("chime");
 		} catch (error) {
-			toast(uiText("ui.9f46d6ffe73ac2ca") + String(error), "error");
+			console.error(uiText("ui.9f46d6ffe73ac2ca") + String(error));
 		} finally {
 			isGeneratingCode = false;
 		}
@@ -90,6 +88,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					type="button"
 					class={launcherButton({ variant: "secondary", size: "icon", class: "" })}
 					onclick={onClose}
+					aria-label={uiText("common.close")}
 				>
 					<X class="w-5 h-5" />
 				</button>

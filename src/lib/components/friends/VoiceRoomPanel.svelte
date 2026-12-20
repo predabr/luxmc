@@ -36,7 +36,6 @@
 	import ScreenShareModal from "./ScreenShareModal.svelte";
 	import VoiceAudioSettings from "./VoiceAudioSettings.svelte";
 	import { publicProfile } from "$lib/stores/publicProfile.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	let {
@@ -92,7 +91,7 @@
 			account.value?.avatarUrl ||
 			null
 	);
-	const selfSlim = $derived(activeSkinStore.current.type === "alex" || account.value?.skinVariant?.toLowerCase() === "slim");
+	const selfSlim = $derived(account.value?.skinVariant ? account.value.skinVariant.toLowerCase() === "slim" : activeSkinStore.current.type === "alex");
 	const selfBanner = $derived(friendsState.ownProfile?.banner || "");
 
 	function peerBanner(peerId: string): string {
@@ -200,7 +199,6 @@
 		try {
 			await navigator.clipboard.writeText(voiceChat.roomId);
 			copiedRoom = true;
-			toast(uiText("socialUi.roomCodeCopied"), "success");
 			setTimeout(() => {
 				copiedRoom = false;
 			}, 2000);

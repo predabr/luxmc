@@ -1,7 +1,7 @@
 <script lang="ts">
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { focusTrap } from "$lib/utils/focusTrap";
-    import { localizedDiagnosis } from "$lib/api/doctor";
+    import { crashReportBuild, localizedDiagnosis } from "$lib/api/doctor";
     import { button as launcherButton } from "$lib/components/ui/button";
 	import { backOut, quintOut } from "svelte/easing";
 	import { fade, scale } from "svelte/transition";
@@ -15,16 +15,50 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		ChevronDown, 
 		ChevronUp,
 		Zap,
-		ShieldAlert
+		ShieldAlert,
+		ClipboardCopy,
+		Download
 	} from "lucide-svelte";
 	import { crashDoctor } from "$lib/stores/crashDoctor.svelte";
 
 	let showSnippet = $state(false);
+	let reportBusy = $state<"copy" | "save" | null>(null);
 
 	const diagnosis = $derived(crashDoctor.diagnosis ? localizedDiagnosis(crashDoctor.diagnosis) : null);
 
 	async function handleFix() {
 		await crashDoctor.applyFix();
+	}
+
+	async function copyReport() {
+		if (reportBusy || !diagnosis) return;
+		reportBusy = "copy";
+		try {
+			const report = await crashReportBuild(crashDoctor.profileId, diagnosis);
+			await navigator.clipboard.writeText(report.content);
+		} catch {
+			console.error(uiText("crash.reportError"));
+		} finally {
+			reportBusy = null;
+		}
+	}
+
+	async function saveReport() {
+		if (reportBusy || !diagnosis) return;
+		reportBusy = "save";
+		try {
+			const report = await crashReportBuild(crashDoctor.profileId, diagnosis);
+			const url = URL.createObjectURL(new Blob([report.content], { type: "text/plain" }));
+			const anchor = document.createElement("a");
+			anchor.href = url;
+			anchor.download = report.fileName;
+			anchor.click();
+			setTimeout(() => URL.revokeObjectURL(url), 1000);
+		} catch {
+			console.error(uiText("crash.reportError"));
+		} finally {
+			reportBusy = null;
+		}
 	}
 
 	function goToLogs() {
@@ -114,6 +148,28 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			</div>
 
 			<div class="flex flex-wrap items-center justify-end gap-3 mt-6 pt-5 border-t border-fg/5">
+				<div class="flex flex-wrap items-center gap-2 mr-auto">
+					<button
+						type="button"
+						title={uiText("crash.reportPrivacy")}
+						class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-2 disabled:opacity-50" })}
+						disabled={reportBusy !== null}
+						onclick={copyReport}
+					>
+						<ClipboardCopy class="w-4 h-4" />
+						{reportBusy === "copy" ? uiText("crash.reportBuilding") : uiText("crash.reportCopy")}
+					</button>
+					<button
+						type="button"
+						title={uiText("crash.reportPrivacy")}
+						class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-2 disabled:opacity-50" })}
+						disabled={reportBusy !== null}
+						onclick={saveReport}
+					>
+						<Download class="w-4 h-4" />
+						{reportBusy === "save" ? uiText("crash.reportBuilding") : uiText("crash.reportSave")}
+					</button>
+				</div>
 				<button 
 					type="button"
 					class={launcherButton({ variant: "secondary", size: "sm", class: "" })}
@@ -124,7 +180,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 				{#if diagnosis.recommendedAction === 'increase_ram' || diagnosis.recommendedAction === 'reduce_ram' || diagnosis.recommendedAction === 'install_java'}
                     <button class={launcherButton({ variant: "primary", size: "sm", class: "disabled:opacity-50" })} disabled={crashDoctor.isFixing} onclick={handleFix}>
-                        {crashDoctor.isFixing ? uiText("crash.applying") : diagnosis.recommendedAction === 'reduce_ram' ? "Ajustar RAM segura" : diagnosis.recommendedAction === 'increase_ram' ? uiText("ui.903dc5af4673a6a8") : uiText("ui.154995d8266e1321")}
+                        {crashDoctor.isFixing ? uiText("crash.applying") : diagnosis.recommendedAction === 'reduce_ram' ? uiText("crash.adjustRam") : diagnosis.recommendedAction === 'increase_ram' ? uiText("ui.903dc5af4673a6a8") : uiText("ui.154995d8266e1321")}
                     </button>
                 {:else if diagnosis.recommendedAction === 'repair_modpack'}
 					<button 

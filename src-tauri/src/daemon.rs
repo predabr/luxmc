@@ -1287,6 +1287,12 @@ async fn dispatch_command(
             let diag = crate::commands::doctor::crash_doctor_diagnose_core(profile_id, crash_log).await.map_err(|e| e.to_string())?;
             Ok(serde_json::to_value(diag).map_err(|e| e.to_string())?)
         },
+        "crash_report_build" => {
+            let profile_id = args.get("profileId").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let diagnosis = args.get("diagnosis").filter(|v| !v.is_null()).and_then(|v| serde_json::from_value(v.clone()).ok());
+            let report = crate::commands::doctor::crash_report_build_core(profile_id, diagnosis).await.map_err(|e| e.to_string())?;
+            Ok(serde_json::to_value(report).map_err(|e| e.to_string())?)
+        },
         "doctor_check_instance_conflicts" => {
             let profile_id = args.get("profileId").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let check = crate::commands::doctor::doctor_check_instance_conflicts(profile_id).await.map_err(|e| e.to_string())?;

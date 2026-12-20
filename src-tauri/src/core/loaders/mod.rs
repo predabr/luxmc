@@ -29,6 +29,7 @@ pub enum LoaderKind {
     Forge,
     NeoForge,
     Quilt,
+    Paper,
     Vanilla,
     Unknown,
 }
@@ -86,6 +87,7 @@ impl LoaderKind {
             "forge" => LoaderKind::Forge,
             "neoforge" => LoaderKind::NeoForge,
             "quilt" => LoaderKind::Quilt,
+            "paper" => LoaderKind::Paper,
             "vanilla" => LoaderKind::Vanilla,
             _ => LoaderKind::Unknown,
         }
@@ -104,9 +106,30 @@ pub async fn fetch_loader_versions(
         LoaderKind::Forge => forge::fetch_versions(http, mc_version).await,
         LoaderKind::NeoForge => neoforge::fetch_versions(http, mc_version).await,
         LoaderKind::Quilt => quilt::fetch_versions(http, mc_version).await,
+        LoaderKind::Paper => paper_versions(http, mc_version).await,
         LoaderKind::Vanilla => Ok(Vec::new()),
         LoaderKind::Unknown => Err(crate::error::AppError::InvalidInput(format!("Loader não suportado: {loader}"))),
     }
+}
+
+async fn paper_versions(http: &reqwest::Client, mc_version: &str) -> AppResult<Vec<LoaderVersion>> {
+    if mc_version.is_empty() || mc_version.len() > 32 || !mc_version.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte)) {
+        return Err(crate::error::AppError::InvalidInput("Versão do Minecraft inválida para Paper.".into()));
+    }
+    let builds: Vec<serde_json::Value> = http
+        .get(format!("https://fill.papermc.io/v3/projects/paper/versions/{mc_version}/builds"))
+        .timeout(std::time::Duration::from_secs(20))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    Ok(builds
+        .iter()
+        .filter(|build| build.get("channel").and_then(|value| value.as_str()) == Some("STABLE"))
+        .filter_map(|build| build.get("id").and_then(|value| value.as_u64()))
+        .map(|id| LoaderVersion { id: id.to_string(), stable: true })
+        .collect())
 }
 
 pub async fn supported_game_versions(http: &reqwest::Client, loader: &str) -> AppResult<Option<Vec<String>>> {
@@ -345,7 +368,7 @@ mod latest_loader_cache_tests {
         let root = tempfile::tempdir().unwrap();
         let jar = root.path().join("library.jar");
         let mut writer = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
-        writer.start_file("fixture.txt", zip::write::SimpleFileOptions::default()).unwrap();
+        writer.start_file("fixture.txt", zip::write::FileOptions::default()).unwrap();
         writer.write_all(b"fixture").unwrap();
         writer.finish().unwrap();
         let http = reqwest::Client::builder().no_proxy().timeout(std::time::Duration::from_millis(50)).build().unwrap();
@@ -359,7 +382,7 @@ mod latest_loader_cache_tests {
         let modified = std::fs::metadata(&jar).unwrap().modified().unwrap();
         std::fs::write(&jar, vec![b'x'; std::fs::metadata(&jar).unwrap().len() as usize]).unwrap();
         std::fs::File::options().write(true).open(&jar).unwrap()
-            .set_times(std::fs::FileTimes::new().set_modified(modified + std::time::Duration::from_secs(1))).unwrap();
+            .set_times(std::fs::FileTimes::new().set_modified(modified)).unwrap();
         assert!(!jar_receipt_valid(&jar));
         assert!(ensure_maven_jar(&http, &jar, "https://example.invalid/library.jar").await.is_err());
     }

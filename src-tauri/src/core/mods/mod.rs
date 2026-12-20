@@ -5,6 +5,7 @@ use crate::error::AppResult;
 pub mod atlauncher;
 pub mod curseforge;
 pub mod ftb;
+pub mod hangar;
 pub mod pack_download;
 pub mod public_servers;
 pub mod resumable;
@@ -60,6 +61,8 @@ pub struct ModFile {
     pub filename: String,
     pub size: u64,
     pub sha1: String,
+    #[serde(default)]
+    pub sha256: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -438,6 +441,12 @@ impl ModrinthClient {
                                     .and_then(|h| h.as_str())
                                     .unwrap_or("")
                                     .to_string(),
+                                sha256: f
+                                    .get("hashes")
+                                    .and_then(|h| h.get("sha256"))
+                                    .and_then(|h| h.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
                             })
                         })
                         .collect()
@@ -554,6 +563,12 @@ impl ModrinthClient {
                                 sha1: f
                                     .get("hashes")
                                     .and_then(|h| h.get("sha1"))
+                                    .and_then(|h| h.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                sha256: f
+                                    .get("hashes")
+                                    .and_then(|h| h.get("sha256"))
                                     .and_then(|h| h.as_str())
                                     .unwrap_or("")
                                     .to_string(),

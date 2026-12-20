@@ -217,3 +217,99 @@ pub async fn doctor_check_instance_conflicts(
     .await
     .map_err(|error| AppError::Internal(error.to_string()))
 }
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CrashReport {
+    pub file_name: String,
+    pub content: String,
+}
+
+#[tauri::command]
+#[allow(non_snake_case)]
+pub async fn crash_report_build(
+    profileId: Option<String>,
+    diagnosis: Option<CrashDiagnosis>,
+) -> AppResult<CrashReport> {
+    crash_report_build_core(profileId, diagnosis).await
+}
+
+pub async fn crash_report_build_core(
+    profile_id: Option<String>,
+    diagnosis: Option<CrashDiagnosis>,
+) -> AppResult<CrashReport> {
+    let generated_at = chrono::Utc::now();
+    let mut context = crate::core::doctor::CrashReportContext {
+        launcher_version: env!("CARGO_PKG_VERSION").to_string(),
+        generated_at: generated_at.to_rfc3339(),
+        os: std::env::consts::OS.to_string(),
+        arch: std::env::consts::ARCH.to_string(),
+        ..Default::default()
+    };
+    let mut private_paths: Vec<String> = ["HOME", "USERPROFILE"]
+        .iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .filter(|value| !value.trim().is_empty())
+        .collect();
+    let mut game_dir: Option<std::path::PathBuf> = None;
+
+    if let Some(profile_id) = profile_id.filter(|id| !id.trim().is_empty()) {
+        if let Ok(db) = crate::db::shared_db().await {
+            let row = sqlx::query_as::<_, crate::db::models::ProfileRow>(
+                "SELECT * FROM profiles WHERE id = ?",
+            )
+            .bind(&profile_id)
+            .fetch_optional(db.pool())
+            .await
+            .ok()
+            .flatten();
+            if let Some(row) = row {
+                context.mc_version = Some(row.mc_version.clone());
+                context.loader = Some(row.loader.clone());
+                context.loader_version = row.loader_version.clone();
+                context.ram_mb = row.ram_mb;
+                private_paths.push(row.game_dir.clone());
+                game_dir = Some(std::path::PathBuf::from(&row.game_dir));
+            }
+        }
+    }
+
+    let content = tokio::task::spawn_blocking(move || {
+        let mut diagnosis = diagnosis;
+        let mut log: Option<(String, String)> = None;
+        if let Some(dir) = &game_dir {
+            if diagnosis.is_none() {
+                diagnosis = Some(crate::core::doctor::diagnose_instance(dir));
+            }
+            log = crate::core::doctor::latest_crash_log(dir);
+            if let Ok(entries) = std::fs::read_dir(dir.join("mods")) {
+                context.mod_names = entries
+                    .flatten()
+                    .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                    .filter(|name| {
+                        let lower = name.to_ascii_lowercase();
+                        lower.ends_with(".jar") || lower.ends_with(".jar.disabled")
+                    })
+                    .collect();
+            }
+        }
+        let diagnosis = diagnosis.unwrap_or_default();
+        let paths: Vec<&str> = private_paths.iter().map(String::as_str).collect();
+        crate::core::doctor::build_crash_report(
+            &diagnosis,
+            &context,
+            log.as_ref().map(|(name, text)| (name.as_str(), text.as_str())),
+            &paths,
+        )
+    })
+    .await
+    .map_err(|error| AppError::Internal(error.to_string()))?;
+
+    Ok(CrashReport {
+        file_name: format!(
+            "luxmc-crash-report-{}.txt",
+            generated_at.format("%Y%m%d-%H%M%S")
+        ),
+        content,
+    })
+}

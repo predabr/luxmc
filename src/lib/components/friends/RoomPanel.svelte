@@ -40,7 +40,7 @@
 	import { friendsState } from "$lib/stores/friends.svelte";
 	import { friendsNavigation } from "$lib/stores/friendsNavigation.svelte";
 	import { deepLinks } from "$lib/stores/deepLinks.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
+	import { startVisiblePolling } from "$lib/utils/visiblePolling";
 	import { button } from "$lib/components/ui/button";
 	import AccountBadges from "$lib/components/ui/AccountBadges.svelte";
 	import RoomAvatar from "./RoomAvatar.svelte";
@@ -62,7 +62,6 @@
 	let hadSession = false;
 	let operation = 0;
 	let disposed = false;
-	let timer: ReturnType<typeof setTimeout>;
 
 	const duration = $derived(
 		settings.value.animations === false ||
@@ -76,10 +75,10 @@
 
 	const roomCapacity = $derived(
 		membershipState.current?.plan === "pro" && (membershipState.current.expiresAt ?? 0) > Date.now() / 1000
-			? 10
+			? 12
 			: membershipState.current?.plan === "plus" && (membershipState.current.expiresAt ?? 0) > Date.now() / 1000
-				? 5
-				: 3
+				? 8
+				: 4
 	);
 
 	const worlds = $derived(status?.worlds ?? []);
@@ -113,18 +112,12 @@
 	onMount(() => {
 		if (!serverContext) friendsNavigation.tab = "p2p";
 		async function refresh() {
-			if (busy || connectionPending) {
-				if (!disposed) timer = setTimeout(refresh, 1000);
-				return;
-			}
+			if (busy || connectionPending) return;
 			const revision = operation;
 			try {
 				const next = await tunnelStatus();
 				if (disposed) return;
-				if (revision !== operation || busy) {
-					timer = setTimeout(refresh, 1000);
-					return;
-				}
+				if (revision !== operation || busy) return;
 				lost = hadSession && !next && !(serverContext && status?.mode === "host" && status.hostedServer);
 				status = next;
 				if (next) error = "";
@@ -136,12 +129,11 @@
 					ready = true;
 				}
 			}
-			if (!disposed) timer = setTimeout(refresh, document.hidden ? 10000 : status ? 2500 : 5000);
 		}
-		void refresh();
+		const stopPolling = startVisiblePolling(refresh, () => busy || connectionPending ? 1000 : status ? 2500 : 5000);
 		return () => {
 			disposed = true;
-			clearTimeout(timer);
+			stopPolling();
 		};
 	});
 
@@ -176,9 +168,8 @@
 		if (!address || !/^127\.0\.0\.1:\d{1,5}$/.test(address)) return;
 		try {
 			await navigator.clipboard.writeText(address);
-			toast(uiText("lanRoom.addressCopied"), "success");
 		} catch (cause) {
-			toast(String(cause), "error");
+			console.error(String(cause));
 		}
 	}
 
@@ -188,7 +179,6 @@
 		try {
 			await navigator.clipboard.writeText(value);
 			copiedInvite = true;
-			toast(uiText("lanRoom.inviteCopied"), "success");
 			setTimeout(() => {
 				copiedInvite = false;
 			}, 2200);

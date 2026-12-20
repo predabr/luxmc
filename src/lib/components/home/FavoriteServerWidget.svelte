@@ -18,8 +18,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		Zap
 	} from "lucide-svelte";
 	import { serverPing, type ServerStatus } from "$lib/api";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { playSound } from "$lib/utils/sound";
+	import { startVisibleInterval } from "$lib/utils/visiblePolling";
 
 	let { onQuickJoin }: { onQuickJoin?: (host: string, port: number) => void } = $props();
 
@@ -39,7 +39,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let status = $state<ServerStatus | null>(null);
 	let isPinging = $state(false);
 	let lastPingTime = $state<number>(0);
-	let pingInterval: ReturnType<typeof setInterval> | null = null;
 
 	onMount(() => {
 		const saved = localStorage.getItem("luxmc_favorite_server");
@@ -58,10 +57,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			} catch {}
 		}
 		pingServer();
-		pingInterval = setInterval(pingServer, 15000);
-		return () => {
-			if (pingInterval) clearInterval(pingInterval);
-		};
+		return startVisibleInterval(pingServer, 15000);
 	});
 
 	function normalizeServer(value: unknown): { name: string; host: string; port: number; banner: string } | null {
@@ -107,11 +103,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			const rawPort = customPort.trim() || "25565";
 			const p = Number(rawPort);
 			if (!h || /\s/.test(h) || h.includes("://")) {
-				toast(uiText("ui.56b4cdadd243761c"), "error");
+				console.error(uiText("ui.56b4cdadd243761c"));
 				return;
 			}
 			if (!Number.isInteger(p) || p < 1 || p > 65535) {
-				toast(uiText("ui.c97bc476f9660df0"), "error");
+				console.error(uiText("ui.c97bc476f9660df0"));
 				return;
 			}
 			selectedServer = {
@@ -123,7 +119,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		}
 		const normalized = normalizeServer(selectedServer);
 		if (!normalized) {
-			toast(uiText("ui.5fa88f255abbb5c3"), "error");
+			console.error(uiText("ui.5fa88f255abbb5c3"));
 			return;
 		}
 		selectedServer = normalized;
@@ -142,7 +138,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		if (onQuickJoin) {
 			onQuickJoin(selectedServer.host, selectedServer.port);
 		} else {
-			toast(uiText("ui.a41c2bc9d451a5ab", {arg0: (selectedServer.host), arg1: (selectedServer.port)}), "info");
 		}
 	}
 </script>

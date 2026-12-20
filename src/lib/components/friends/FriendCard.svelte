@@ -19,7 +19,6 @@
 	import MinecraftAvatar from "$lib/components/ui/MinecraftAvatar.svelte";
 	import ProfileBanner from "$lib/components/friends/ProfileBanner.svelte";
 	import { button } from "$lib/components/ui/button";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { publicProfile } from "$lib/stores/publicProfile.svelte";
 	import type { Friend } from "$lib/api/social";
 	import { friendDisplayName } from "$lib/api/social";
@@ -117,7 +116,7 @@
 				copiedIp = false;
 			}, 2000);
 		} catch (error) {
-			toast(String(error), "error");
+			console.error(String(error));
 		}
 	}
 

@@ -17,7 +17,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { account } from "$lib/stores/account.svelte";
 	import { gamingStats } from "$lib/stores/gamingStats.svelte";
 	import { appState } from "$lib/stores/app.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { launchGame } from "$lib/api";
 	import { playSound } from "$lib/utils/sound";
 
@@ -27,7 +26,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	async function handlePlay() {
 		if (isLaunching || appState.isLaunching) return;
 		if (!activeInstance || !account.value) {
-			toast(uiText("ui.4cf884f78e1be613"), "warning");
+			console.warn(uiText("ui.4cf884f78e1be613"));
 			return;
 		}
 
@@ -52,7 +51,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				loader: activeInstance.loader
 			};
 		} catch (e) {
-			toast(uiText("ui.61910b3c799dce6f") + String(e), "error");
+			console.error(uiText("ui.61910b3c799dce6f") + String(e));
 		} finally {
 			isLaunching = false;
 			appState.isLaunching = false;
@@ -62,7 +61,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	async function handleQuickJoin() {
 		if (isLaunching || appState.isLaunching) return;
 		if (!activeInstance || !account.value) {
-			toast(uiText("ui.f79c6bf8346b292f"), "warning");
+			console.warn(uiText("ui.f79c6bf8346b292f"));
 			return;
 		}
 
@@ -82,9 +81,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				serverIp: "jogar.mush.com.br",
 				serverPort: 25565
 			});
-			toast(`Conectando diretamente ao MushMC...`, "success");
 		} catch (e) {
-			toast(uiText("ui.9ef3feaaface462b") + String(e), "error");
+			console.error(uiText("ui.9ef3feaaface462b") + String(e));
 		} finally {
 			isLaunching = false;
 			appState.isLaunching = false;

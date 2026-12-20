@@ -345,8 +345,7 @@ fn read_log_tail(path: &Path, max_bytes: u64) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
-pub fn diagnose_instance(game_dir: &Path) -> CrashDiagnosis {
-    const MAX_TAIL_BYTES: u64 = 512 * 1024;
+fn crash_log_candidates(game_dir: &Path) -> Vec<(SystemTime, PathBuf)> {
     let mut candidates: Vec<(SystemTime, PathBuf)> = Vec::new();
 
     let crash_dir = game_dir.join("crash-reports");
@@ -378,7 +377,12 @@ pub fn diagnose_instance(game_dir: &Path) -> CrashDiagnosis {
     }
 
     candidates.sort_by(|a, b| b.0.cmp(&a.0));
-    for (_, path) in candidates {
+    candidates
+}
+
+pub fn diagnose_instance(game_dir: &Path) -> CrashDiagnosis {
+    const MAX_TAIL_BYTES: u64 = 512 * 1024;
+    for (_, path) in crash_log_candidates(game_dir) {
         if let Some(content) = read_log_tail(&path, MAX_TAIL_BYTES) {
             let d = analyze_crash_text(&content);
             if d.has_error {
@@ -388,6 +392,200 @@ pub fn diagnose_instance(game_dir: &Path) -> CrashDiagnosis {
     }
 
     CrashDiagnosis::default()
+}
+
+pub fn latest_crash_log(game_dir: &Path) -> Option<(String, String)> {
+    const MAX_TAIL_BYTES: u64 = 512 * 1024;
+    for (_, path) in crash_log_candidates(game_dir) {
+        if let Some(content) = read_log_tail(&path, MAX_TAIL_BYTES) {
+            if !content.trim().is_empty() {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "log".to_string());
+                return Some((name, content));
+            }
+        }
+    }
+    None
+}
+
+static RE_JWT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}").unwrap()
+});
+static RE_BEARER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+").unwrap()
+});
+static RE_WEBHOOK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)https://(?:discord(?:app)?\.com|discord\.com)/api/webhooks/\S+").unwrap()
+});
+static RE_CLI_SECRET: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)(--(?:accessToken|access_token|refreshToken|refresh_token|clientToken|client_token|sessionToken|idToken|token|uuid|username|xuid|clientId|password|apiKey)(?:\s+|=))("[^"]*"|'[^']*'|\S+)"#).unwrap()
+});
+static RE_JSON_SECRET: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)("(?:access_token|accessToken|refresh_token|refreshToken|client_token|clientToken|session_token|sessionToken|id_token|password|passwd|api[_-]?key|secret|authorization)"\s*:\s*")[^"]*(")"#).unwrap()
+});
+static RE_KV_SECRET: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)\b(access_token|accessToken|refresh_token|refreshToken|client_token|clientToken|session_token|sessionToken|id_token|password|passwd|api[_-]?key|secret)(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;\]]+)"#).unwrap()
+});
+static RE_URL_SECRET: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)([?&](?:access_token|refresh_token|token|api[_-]?key|password|secret|auth)=)[^&\s]+").unwrap()
+});
+static RE_EMAIL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}").unwrap()
+});
+static RE_UUID: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b").unwrap()
+});
+static RE_PLAYER_UUID: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(UUID of player\s+)\S+(\s+is\s+)\S+").unwrap()
+});
+static RE_SETTING_USER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)((?:Setting user|Logged in as|Player name|Username|Account)\s*[:=]\s*)\S+").unwrap()
+});
+static RE_HOME_PATH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)([A-Za-z]:\\Users\\|\\Users\\|/home/|/Users/|/run/media/)[^\\/\s"']+"#).unwrap()
+});
+static RE_IPV4: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b").unwrap()
+});
+
+pub fn sanitize_crash_text(input: &str, private_paths: &[&str]) -> String {
+    let mut out = input.to_string();
+    let mut paths: Vec<&str> = private_paths
+        .iter()
+        .copied()
+        .filter(|path| path.trim().len() > 3)
+        .collect();
+    paths.sort_by_key(|path| std::cmp::Reverse(path.len()));
+    paths.dedup();
+    for path in paths {
+        out = out.replace(path, "<path>");
+        let backslash = path.replace('/', "\\");
+        if backslash != path {
+            out = out.replace(&backslash, "<path>");
+        }
+        let slash = path.replace('\\', "/");
+        if slash != path {
+            out = out.replace(&slash, "<path>");
+        }
+    }
+    out = RE_WEBHOOK.replace_all(&out, "<redacted>").into_owned();
+    out = RE_JWT.replace_all(&out, "<redacted>").into_owned();
+    out = RE_BEARER.replace_all(&out, "$1<redacted>").into_owned();
+    out = RE_CLI_SECRET.replace_all(&out, "$1<redacted>").into_owned();
+    out = RE_JSON_SECRET.replace_all(&out, "$1<redacted>$2").into_owned();
+    out = RE_KV_SECRET.replace_all(&out, "$1$2<redacted>").into_owned();
+    out = RE_URL_SECRET.replace_all(&out, "$1<redacted>").into_owned();
+    out = RE_EMAIL.replace_all(&out, "<email>").into_owned();
+    out = RE_PLAYER_UUID.replace_all(&out, "$1<player>$2<uuid>").into_owned();
+    out = RE_SETTING_USER.replace_all(&out, "$1<player>").into_owned();
+    out = RE_UUID.replace_all(&out, "<uuid>").into_owned();
+    out = RE_HOME_PATH.replace_all(&out, "$1<user>").into_owned();
+    out = RE_IPV4
+        .replace_all(&out, |caps: &regex::Captures<'_>| {
+            let octets: Vec<u32> = (1..=4)
+                .filter_map(|i| caps.get(i).and_then(|m| m.as_str().parse().ok()))
+                .collect();
+            if octets.len() != 4 || octets.iter().any(|o| *o > 255) {
+                return caps[0].to_string();
+            }
+            if octets[0] == 127 || octets == vec![0, 0, 0, 0] {
+                return caps[0].to_string();
+            }
+            "<ip>".to_string()
+        })
+        .into_owned();
+    out
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CrashReportContext {
+    pub launcher_version: String,
+    pub generated_at: String,
+    pub os: String,
+    pub arch: String,
+    pub mc_version: Option<String>,
+    pub loader: Option<String>,
+    pub loader_version: Option<String>,
+    pub ram_mb: Option<i64>,
+    pub mod_names: Vec<String>,
+}
+
+pub fn build_crash_report(
+    diagnosis: &CrashDiagnosis,
+    context: &CrashReportContext,
+    log: Option<(&str, &str)>,
+    private_paths: &[&str],
+) -> String {
+    const MAX_LOG_LINES: usize = 300;
+    const MAX_LOG_CHARS: usize = 48_000;
+    const MAX_MODS: usize = 200;
+    let clean = |text: &str| sanitize_crash_text(text, private_paths);
+    let mut report = String::new();
+    report.push_str("LuxMC crash report\n");
+    report.push_str(&format!("launcher: {}\n", clean(&context.launcher_version)));
+    if !context.generated_at.is_empty() {
+        report.push_str(&format!("generated: {}\n", clean(&context.generated_at)));
+    }
+    report.push_str(&format!("os: {} ({})\n", clean(&context.os), clean(&context.arch)));
+    if let Some(mc) = &context.mc_version {
+        report.push_str(&format!("minecraft: {}\n", clean(mc)));
+    }
+    if let Some(loader) = &context.loader {
+        match &context.loader_version {
+            Some(version) => report.push_str(&format!("loader: {} {}\n", clean(loader), clean(version))),
+            None => report.push_str(&format!("loader: {}\n", clean(loader))),
+        }
+    }
+    if let Some(ram) = context.ram_mb {
+        report.push_str(&format!("ram_mb: {ram}\n"));
+    }
+    report.push_str(&format!("category: {}\n", clean(&diagnosis.category)));
+    report.push_str(&format!("title: {}\n", clean(&diagnosis.title)));
+    report.push_str(&format!("message: {}\n", clean(&diagnosis.message)));
+    report.push_str(&format!("solution: {}\n", clean(&diagnosis.solution)));
+    if let Some(mod_name) = &diagnosis.offending_mod {
+        report.push_str(&format!("suspected_mod: {}\n", clean(mod_name)));
+    }
+    if let Some(action) = &diagnosis.recommended_action {
+        report.push_str(&format!("recommended_action: {}\n", clean(action)));
+    }
+    if !context.mod_names.is_empty() {
+        let mut mods: Vec<String> = context.mod_names.iter().map(|name| clean(name)).collect();
+        mods.sort();
+        mods.dedup();
+        report.push_str(&format!("\nmods ({}):\n", mods.len()));
+        for name in mods.iter().take(MAX_MODS) {
+            report.push_str(&format!("- {name}\n"));
+        }
+        if mods.len() > MAX_MODS {
+            report.push_str(&format!("[truncated: {} more mods]\n", mods.len() - MAX_MODS));
+        }
+    }
+    let excerpt = log
+        .map(|(_, content)| content)
+        .filter(|content| !content.trim().is_empty())
+        .or_else(|| diagnosis.log_snippet.as_deref().filter(|snippet| !snippet.trim().is_empty()));
+    if let Some(content) = excerpt {
+        let source = log.map(|(name, _)| clean(name)).unwrap_or_else(|| "diagnosis snippet".to_string());
+        let sanitized = clean(content);
+        let lines: Vec<&str> = sanitized.lines().collect();
+        let start = lines.len().saturating_sub(MAX_LOG_LINES);
+        let mut tail = lines[start..].join("\n");
+        let mut truncated = start > 0;
+        if tail.chars().count() > MAX_LOG_CHARS {
+            tail = tail.chars().skip(tail.chars().count() - MAX_LOG_CHARS).collect();
+            truncated = true;
+        }
+        report.push_str(&format!("\nlog ({source}):\n"));
+        if truncated {
+            report.push_str("[truncated: showing the end of the log]\n");
+        }
+        report.push_str(&tail);
+        report.push('\n');
+    }
+    report
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -644,7 +842,7 @@ mod tests {
             let path = dir.join(&name);
             let file = std::fs::File::create(&path).unwrap();
             let mut zip = zip::ZipWriter::new(file);
-            zip.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
+            zip.start_file("fabric.mod.json", zip::write::FileOptions::default()).unwrap();
             write!(zip, "{{\"id\":\"{id}\",\"version\":\"1.0\"}}").unwrap();
             zip.finish().unwrap();
             names.push(name);
@@ -684,5 +882,53 @@ mod tests {
         assert_eq!(diag.category, "network_mod_mismatch");
         assert_eq!(diag.offending_mod, None);
         assert_eq!(diag.recommended_action.as_deref(), Some("open_folder"));
+    }
+
+    #[test]
+    fn sanitize_crash_text_redacts_tokens_account_and_personal_paths() {
+        let log = concat!(
+            "Setting user: StevePlayer\n",
+            "UUID of player StevePlayer is 123e4567e89b12d3a456426614174000\n",
+            "--username StevePlayer --uuid 123e4567-e89b-12d3-a456-426614174000 --accessToken secret-token-value\n",
+            "Authorization: Bearer abc.def.ghi\n",
+            "{\"accessToken\":\"json-secret\",\"refresh_token\":\"refresh-secret\"}\n",
+            "contact steve@example.com from 203.0.113.7:25565 and 127.0.0.1:25565\n",
+            "game dir /run/media/predabr/Jogos/instance/logs/latest.log\n",
+            "home /home/predabr/.minecraft and C:\\Users\\Pedro\\AppData\\Roaming\\.minecraft\n",
+            "jwt eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signaturepart123\n",
+            "java.lang.OutOfMemoryError: Java heap space"
+        );
+        let clean = sanitize_crash_text(log, &["/run/media/predabr/Jogos/instance"]);
+        for leaked in ["StevePlayer", "secret-token-value", "abc.def.ghi", "json-secret", "refresh-secret", "steve@example.com", "203.0.113.7", "predabr", "Pedro", "123e4567", "signaturepart123"] {
+            assert!(!clean.contains(leaked), "leaked {leaked} in:\n{clean}");
+        }
+        assert!(clean.contains("127.0.0.1:25565"));
+        assert!(clean.contains("java.lang.OutOfMemoryError"));
+        assert!(clean.contains("<path>/logs/latest.log"));
+    }
+
+    #[test]
+    fn build_crash_report_is_sanitized_and_bounded() {
+        let diagnosis = analyze_crash_text("java.lang.OutOfMemoryError: Java heap space");
+        let context = CrashReportContext {
+            launcher_version: "4.3.1".into(),
+            generated_at: "2026-12-19T22:38:17Z".into(),
+            os: "linux".into(),
+            arch: "x86_64".into(),
+            mc_version: Some("1.21.1".into()),
+            loader: Some("fabric".into()),
+            loader_version: Some("0.16.0".into()),
+            ram_mb: Some(4096),
+            mod_names: vec!["sodium.jar".into(), "jei.jar".into()],
+        };
+        let long_log = (0..400).map(|i| format!("line {i} /home/someone/game")).collect::<Vec<_>>().join("\n");
+        let report = build_crash_report(&diagnosis, &context, Some(("latest.log", &long_log)), &[]);
+        assert!(report.contains("category: out_of_memory"));
+        assert!(report.contains("minecraft: 1.21.1"));
+        assert!(report.contains("- jei.jar"));
+        assert!(report.contains("[truncated: showing the end of the log]"));
+        assert!(!report.contains("someone"));
+        assert!(!report.contains("line 0 "));
+        assert!(report.contains("line 399"));
     }
 }

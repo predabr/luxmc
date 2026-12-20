@@ -3,11 +3,11 @@
     import { Server, Play, Square, Terminal, FolderOpen, Share2, Plus, ArrowLeft, Pencil, Send, Copy, LoaderCircle, Save, Users, Settings2, Package, Archive, LayoutDashboard, X, Wifi, Trash2 } from 'lucide-svelte';
     import { translateUi as t } from '$lib/i18n/useTranslation.svelte';
     import { button } from './serverButton';
+    import { startVisiblePolling } from '$lib/utils/visiblePolling';
     import { localServerList, createLocalServer, startLocalServer, stopLocalServer, sendServerCommand, openLocalServerFolder, updateLocalServer, shareLocalServer, shareExistingServer, serverManage, type LocalServerConfig, type LocalServerOverview, type ServerConsoleLine } from '$lib/api/localServers';
     import { type TunnelStatus } from '$lib/api/tunnel';
     import { versionsList } from '$lib/api/launch';
     import { membershipState } from '$lib/stores/membership.svelte';
-    import { toast } from '$lib/stores/toasts.svelte';
     import ServerCreator from './ServerCreator.svelte';
     import ServerConsolePanel from './ServerConsolePanel.svelte';
     import { serverConnectionDiagnostic, serverDeletionPreview } from '$lib/api/localServers';
@@ -55,12 +55,11 @@
         ready = true; await tick();
     }
     onMount(() => {
-        let timer: ReturnType<typeof setTimeout>; let roomTimer: ReturnType<typeof setTimeout>;
-        async function poll() { if (!busy || overview.active?.phase === 'stopping') { try { await refresh(); } catch (cause) { if (!disposed) { error = message(cause); ready = true; } } } if (!disposed) timer = setTimeout(poll, document.hidden ? 6000 : 1500); }
-        async function room() { if (!sharing && !busy) { try { const next = await serverManage<TunnelStatus | null>({ action: 'sharing_status' }); if (!disposed) tunnel = next; } catch {} } if (!disposed) roomTimer = setTimeout(room, document.hidden ? 6000 : 2500); }
-        void poll(); void room(); void loadVersions();
+        const stopPoll = startVisiblePolling(async () => { if (!busy || overview.active?.phase === 'stopping') { try { await refresh(); } catch (cause) { if (!disposed) { error = message(cause); ready = true; } } } }, 1500);
+        const stopRoom = startVisiblePolling(async () => { if (!sharing && !busy) { try { const next = await serverManage<TunnelStatus | null>({ action: 'sharing_status' }); if (!disposed) tunnel = next; } catch {} } }, 2500);
+        void loadVersions();
 
-        return () => { disposed = true; clearTimeout(timer); clearTimeout(roomTimer); };
+        return () => { disposed = true; stopPoll(); stopRoom(); };
     });
     async function loadVersions() { versionError = ''; try { const result = await versionsList(); if (!disposed) { versions = result.versions; if (!version) version = result.latestRelease; } } catch (cause) { if (!disposed) versionError = message(cause); } }
     async function act(action: () => Promise<unknown>) { if (busy) return; busy = true; error = ''; operation++; try { await action(); if (!disposed) await refresh(); } catch (cause) { if (!disposed) error = message(cause); } finally { if (!disposed) { busy = false; contentRevision++; } } }
@@ -142,7 +141,7 @@
 
 <dialog bind:this={deleteDialog} onclose={() => deleteOpen = false} oncancel={() => deleteOpen = false} aria-labelledby="delete-server-title" class="server-editor w-[calc(100%_-_2rem)] max-w-md rounded-2xl border border-border bg-bg-elevated p-6 text-fg shadow-elevated"><h2 id="delete-server-title" class="text-xl font-semibold">{t('hosting.delete')}</h2><p class="mt-3 text-sm leading-7 text-fg-muted">{t('consoleTools.deleteAll')}</p><p class="mt-3 font-semibold">{config?.name}</p>{#if deletion}<p class="mt-2 text-xs text-fg-muted">{deletion.files} {t('serverPanel.files')} · {(deletion.bytes / (1024 * 1024)).toFixed(1)} MiB</p>{/if}<form class="mt-4 space-y-4" onsubmit={event => { event.preventDefault(); void removeServer(); }}><label class="block space-y-2"><span class="text-xs text-fg-muted">{t('hosting.confirmName')}</span><input class="server-field" required bind:value={deleteName} autocomplete="off" /></label><div class="flex justify-end gap-2"><button type="button" class={button({variant:'secondary'})} onclick={() => deleteOpen = false}>{t('localServer.cancel')}</button><button type="submit" class={button({variant:'danger'})} disabled={busy || !config || deleteName !== config.name}>{t('hosting.delete')}</button></div></form></dialog>
 
-{#if creatorOpen}<ServerCreator onclose={() => creatorOpen = false} oncreated={server => { selected = server.id; tab = 'overview'; creatorOpen = false; void refresh(); toast(t('creator.prepared'),'success'); }} />{/if}
+{#if creatorOpen}<ServerCreator onclose={() => creatorOpen = false} oncreated={server => { selected = server.id; tab = 'overview'; creatorOpen = false; void refresh(); }} />{/if}
 
 <style>
     .server-editor { margin:auto; } .server-editor::backdrop { background:rgb(var(--bg-overlay)/.8); }

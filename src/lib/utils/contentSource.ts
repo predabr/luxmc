@@ -1,10 +1,11 @@
-export type ContentSourceId = "modrinth" | "curseforge" | "ftb" | "atlauncher" | "technic";
+export type ContentSourceId = "modrinth" | "curseforge" | "ftb" | "atlauncher" | "technic" | "hangar";
 
 export interface CatalogProvider {
 	id: ContentSourceId;
 	label: string;
 	fullName: string;
 	modpackOnly: boolean;
+	pluginOnly?: boolean;
 }
 
 export const catalogProviders: readonly CatalogProvider[] = [
@@ -12,11 +13,12 @@ export const catalogProviders: readonly CatalogProvider[] = [
 	{ id: "curseforge", label: "CurseForge", fullName: "CurseForge", modpackOnly: false },
 	{ id: "ftb", label: "FTB", fullName: "Feed The Beast", modpackOnly: true },
 	{ id: "atlauncher", label: "ATLauncher", fullName: "ATLauncher", modpackOnly: true },
-	{ id: "technic", label: "Technic", fullName: "Technic", modpackOnly: true }
+	{ id: "technic", label: "Technic", fullName: "Technic", modpackOnly: true },
+	{ id: "hangar", label: "Hangar", fullName: "Hangar by PaperMC", modpackOnly: false, pluginOnly: true }
 ];
 
 export function providersForCatalogType(catalogType: string): CatalogProvider[] {
-	return catalogProviders.filter((provider) => !provider.modpackOnly || catalogType === "Modpack");
+	return catalogProviders.filter((provider) => catalogType === "Plugin" ? provider.pluginOnly : !provider.pluginOnly && (!provider.modpackOnly || catalogType === "Modpack"));
 }
 
 export function contentSourceLabel(source: string | null | undefined): string {

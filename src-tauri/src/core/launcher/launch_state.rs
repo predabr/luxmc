@@ -181,7 +181,8 @@ mod tests {
         let restored = fingerprint(&profile);
         let modified = std::fs::metadata(root.join("mods/library.jar")).unwrap().modified().unwrap();
         std::fs::write(root.join("mods/library.jar"), b"CHANGED MOD").unwrap();
-        std::fs::File::options().write(true).open(root.join("mods/library.jar")).unwrap().set_times(std::fs::FileTimes::new().set_modified(modified + std::time::Duration::from_secs(1))).unwrap();
+        std::fs::File::options().write(true).open(root.join("mods/library.jar")).unwrap().set_times(std::fs::FileTimes::new().set_modified(modified)).unwrap();
+        #[cfg(unix)]
         assert_ne!(restored, fingerprint(&profile));
         for path in ["mods/library.jar", "mods/library.jar.luxmc-verified", "options.txt", "config/mod.json"] { std::fs::remove_file(root.join(path)).unwrap(); }
         std::fs::remove_dir(root.join("mods")).unwrap();

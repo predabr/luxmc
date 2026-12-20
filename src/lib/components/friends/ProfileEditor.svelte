@@ -100,7 +100,7 @@
 	);
 	const selfSkinUrl = $derived(activeSkinStore.current.skinUrl || account.value?.skinUrl || null);
 	const selfSlim = $derived(
-		activeSkinStore.current.type === "alex" || account.value?.skinVariant?.toLowerCase() === "slim"
+		account.value?.skinVariant ? account.value.skinVariant.toLowerCase() === "slim" : activeSkinStore.current.type === "alex"
 	);
 
 	const tabs = $derived([
@@ -1000,7 +1000,7 @@
 					</div>
 
 					<div data-profile-preview class="relative z-10 -mt-8 space-y-3 px-4 pb-4">
-						<div class="flex items-end justify-between gap-2">
+						<div data-profile-heading class="flex items-end justify-between gap-2">
 							<div data-profile-avatar class="h-16 w-16 shrink-0 rounded-[12px] border-[3px] border-bg-elevated bg-transparent shadow-soft">
 								{#if draft.portrait}
 									<img src={draft.portrait} alt="" class="h-full w-full rounded-[inherit] object-cover" />
@@ -1031,7 +1031,7 @@
 							<p class="mt-0.5 truncate font-mono text-[11px] text-fg-muted">@{profile.username}</p>
 						</div>
 
-						<AccountBadges role={resolvedRole} tags={profile.tags} plan={profile.membership?.plan} />
+						<div data-profile-tags><AccountBadges role={resolvedRole} tags={profile.tags} plan={profile.membership?.plan} /></div>
 
 						{#if draft.status.trim()}
 							<p data-profile-status class="rounded-[10px] border border-brand-400/25 bg-brand-500/10 px-3 py-2 text-xs leading-snug text-fg">
@@ -1146,19 +1146,30 @@
 		background-color: rgb(var(--bg-overlay));
 	}
 	.cover-art--prism {
-		background-image: repeating-linear-gradient(40deg, rgb(var(--brand-400) / 0.35) 0 14px, rgb(var(--info) / 0.14) 14px 32px);
+		background-image:
+			radial-gradient(circle at 69% 38%, rgb(var(--brand-100) / 0.95) 0 6%, rgb(var(--brand-400) / 0.55) 14%, transparent 36%),
+			conic-gradient(from 210deg at 69% 105%, transparent 0deg, rgb(var(--amethyst-400) / 0.75) 18deg, transparent 34deg, rgb(var(--brand-300) / 0.9) 52deg, transparent 70deg, rgb(var(--brand-600) / 0.85) 88deg, transparent 112deg),
+			linear-gradient(180deg, rgb(var(--brand-950)), rgb(var(--bg-overlay)));
 	}
 	.cover-art--aurora {
-		background-image: radial-gradient(ellipse at 20% 15%, rgb(var(--brand-400) / 0.65), transparent 70%),
-			radial-gradient(ellipse at 85% 85%, rgb(var(--success) / 0.55), transparent 70%);
+		background-image:
+			repeating-radial-gradient(ellipse 130% 62% at 50% -18%, rgb(var(--brand-300) / 0.5) 0 7%, rgb(var(--amethyst-400) / 0.42) 12%, rgb(var(--success) / 0.3) 18%, transparent 27%),
+			linear-gradient(180deg, rgb(var(--brand-950)) 0 62%, rgb(var(--bg-overlay)) 63%);
 	}
 	.cover-art--horizon {
-		background-image: linear-gradient(180deg, rgb(var(--info) / 0.65), transparent 70%),
-			linear-gradient(150deg, transparent 50%, rgb(var(--bg-subtle)) 50%);
+		background-image:
+			radial-gradient(circle at 70% 56%, rgb(var(--brand-100)) 0 14%, rgb(var(--warning) / 0.75) 21%, transparent 44%),
+			linear-gradient(168deg, transparent 58%, rgb(var(--amethyst-500) / 0.55) 59% 72%, rgb(var(--bg-overlay)) 73%),
+			linear-gradient(180deg, rgb(var(--brand-950)), rgb(var(--brand-600) / 0.8) 68%, rgb(var(--bg-overlay)));
 	}
 	.cover-art--constellation {
-		background-image: radial-gradient(circle, rgb(var(--brand-300) / 0.85) 1px, transparent 2px);
-		background-size: 18px 14px;
+		background-image:
+			radial-gradient(circle at 18% 72%, rgb(var(--brand-100)) 0 2px, transparent 3px),
+			radial-gradient(circle at 38% 38%, rgb(var(--brand-200)) 0 2px, transparent 3px),
+			radial-gradient(circle at 58% 58%, rgb(var(--brand-100)) 0 2px, transparent 3px),
+			radial-gradient(circle at 78% 26%, rgb(var(--brand-200)) 0 2px, transparent 3px),
+			radial-gradient(ellipse at 30% 30%, rgb(var(--amethyst-500) / 0.5), transparent 62%),
+			linear-gradient(135deg, rgb(var(--brand-950)), rgb(var(--bg-overlay)));
 	}
 	@media (max-width: 900px) {
 		.profile-editor-grid {

@@ -12,7 +12,6 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		Check, ChevronLeft, ChevronRight, ChevronDown, Server,
 		Sparkles, Package, ArrowUpRight, X, Heart, Info, SlidersHorizontal, MoreHorizontal, Star, History
 	} from "lucide-svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { catalogCompatibility, matchesContentLoader } from "$lib/utils/catalogCompatibility";
 	import { itemHasExcludedTag, itemMatchesEnvironment, type CatalogEnvironment } from "$lib/utils/catalogFilters";
 	import { contentSourceLabel } from "$lib/utils/contentSource";
@@ -21,12 +20,13 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
     import { settings } from '$lib/stores/settings.svelte';
 	import { modpackInstallation } from "$lib/stores/modpackInstallation.svelte";
 	import { modpackUpdates } from "$lib/stores/modpackUpdates.svelte";
+	import { startVisibleInterval } from "$lib/utils/visiblePolling";
 	import { downloadActivity, type DownloadKind } from "$lib/stores/downloadActivity.svelte";
 	import {
-		modsSearch, modsVersions, modsVersionHistory, modsInstall, modsList, modsProjectDetails, modsChangelog, modsCheckUpdates, modsUpdate,
+		modsSearch, modsVersions, modsVersionHistory, modsInstall, modsList, modsPluginServers, modsProjectDetails, modsChangelog, modsCheckUpdates, modsUpdate,
 		modsDownloadToTemp, instanceImportMrpack, instanceImportModpack, instanceCancelImport,
 		curseforgeStatus,
-		type ModProjectDetails, type ModVersion, type ModSearchResultItem, type ModUpdateItem
+		type ModProjectDetails, type ModVersion, type ModSearchResultItem, type ModUpdateItem, type PluginServerTarget
 	} from "$lib/api";
 	import { listen } from "$lib/api/client";
 	import { catalogCacheKey, onCatalogCacheUpdate } from "$lib/api/catalogCache";
@@ -50,6 +50,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	import { joinWorld } from "$lib/utils/directJoin";
 	import ModpackInstaller from "$lib/components/mods/ModpackInstaller.svelte";
 	import InstancePickerModal from "$lib/components/mods/InstancePickerModal.svelte";
+	import PluginServerPickerModal from "$lib/components/mods/PluginServerPickerModal.svelte";
 	import InstallGuideModal from "$lib/components/mods/InstallGuideModal.svelte";
 	import LightboxModal from "$lib/components/mods/LightboxModal.svelte";
     import { goto } from '$app/navigation';
@@ -72,19 +73,14 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			catalogSearchInput.focus();
 		}
 		window.addEventListener("keydown", handleCatalogShortcut);
-		const refreshUpdates = () => {
-			if (!document.hidden && targetInstanceId && targetInstanceId !== "default") void refreshInstalledUpdates(targetInstanceId);
-			if (!document.hidden) void modpackUpdates.checkLibrary();
-		};
-		const updateTimer = window.setInterval(refreshUpdates, 300_000);
-		window.addEventListener("focus", refreshUpdates);
-		document.addEventListener("visibilitychange", refreshUpdates);
+		const stopUpdates = startVisibleInterval(() => {
+			if (targetInstanceId && targetInstanceId !== "default") void refreshInstalledUpdates(targetInstanceId);
+			void modpackUpdates.checkLibrary();
+		}, 300_000);
 		void modpackUpdates.checkLibrary();
 		return () => {
 			window.removeEventListener("keydown", handleCatalogShortcut);
-			window.removeEventListener("focus", refreshUpdates);
-			document.removeEventListener("visibilitychange", refreshUpdates);
-			window.clearInterval(updateTimer);
+			stopUpdates();
 		};
 	});
 
@@ -113,12 +109,17 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 
 	let showInstancePickerModal = $state(false);
 	let itemToInstall = $state<{ item: ModSearchResultItem; versionId?: string } | null>(null);
+	let showPluginServerPickerModal = $state(false);
+	let pluginServers = $state<PluginServerTarget[]>([]);
+	let pluginServersLoading = $state(false);
+	let pluginServersError = $state("");
+	let chosenPluginServerId = $state("");
 	let chosenWorldName = $state("");
 	let chosenInstanceId = $state<string>(profiles.activeId ?? profiles.list[0]?.id ?? "");
 
 	let curseforgeActive = $state(true);
 	let searchQuery = $state("");
-	let selectedSource = $state<"all" | "modrinth" | "curseforge" | "ftb" | "atlauncher" | "technic">("all");
+	let selectedSource = $state<"all" | "modrinth" | "curseforge" | "ftb" | "atlauncher" | "technic" | "hangar">("all");
 	let selectedType = $state("Modpack");
 	$effect(() => {
 		const next = catalogTypeState.value;
@@ -128,7 +129,11 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		const current = selectedType;
 		if (current !== untrack(() => catalogTypeState.value)) untrack(() => { setCatalogType(current); });
 	});
-    $effect(() => { if (selectedType !== "Modpack" && (selectedSource === "ftb" || selectedSource === "atlauncher" || selectedSource === "technic")) untrack(() => { selectedSource = "all"; }); });
+    $effect(() => {
+		if (selectedType === "Plugin" && selectedSource !== "hangar") untrack(() => { selectedSource = "hangar"; });
+		if (selectedType !== "Plugin" && selectedSource === "hangar") untrack(() => { selectedSource = "all"; });
+		if (selectedType !== "Modpack" && (selectedSource === "ftb" || selectedSource === "atlauncher" || selectedSource === "technic")) untrack(() => { selectedSource = "all"; });
+	});
 	let selectedLoader = $state<string | null>(null);
 	let selectedCategory = $state<string | null>(null);
 	let selectedVersion = $state("Qualquer Versão");
@@ -190,7 +195,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		const query = page.url.search;
 		untrack(() => {
 			const params = new URLSearchParams(query);
-			const contentTypes: Record<string, string> = { mod: "Mod", modpack: "Modpack", resourcepack: "Resource Pack", shader: "Shader", datapack: "Data Pack", world: "World", servers: "Servers" };
+			const contentTypes: Record<string, string> = { mod: "Mod", modpack: "Modpack", resourcepack: "Resource Pack", shader: "Shader", datapack: "Data Pack", world: "World", plugin: "Plugin", servers: "Servers" };
 			selectedType = contentTypes[params.get("type") ?? ""] ?? "Modpack";
 			searchQuery = params.get("search") ?? "";
 			const profile = profiles.list.find(profile => profile.id === params.get("instance"));
@@ -361,7 +366,28 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		return info?.projectId === item.sourceId && info.source === item.source ? info : undefined;
 	}
 
+	async function refreshPluginServers() {
+		pluginServersLoading = true;
+		pluginServersError = "";
+		try {
+			pluginServers = await modsPluginServers();
+			if (!pluginServers.some((server) => server.id === chosenPluginServerId && !server.running)) {
+				chosenPluginServerId = pluginServers.find((server) => !server.running)?.id ?? "";
+			}
+		} catch (error) {
+			pluginServers = [];
+			pluginServersError = error instanceof Error ? error.message : String(error);
+		} finally {
+			pluginServersLoading = false;
+		}
+	}
+
+	$effect(() => {
+		if (selectedType === "Plugin") void refreshPluginServers();
+	});
+
 	function itemIsInstalled(item: ModSearchResultItem): boolean {
+		if (selectedType === "Plugin") return pluginServers.some((server) => server.installed.some((plugin) => plugin.projectId === item.sourceId));
 		return installedIds.has(installedKey(targetInstanceId, item)) || Boolean(modpackUpdateFor(item));
 	}
 
@@ -394,11 +420,10 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			await modsUpdate(contentUpdate.projectId, contentUpdate.latestVersionId, profileId, contentUpdate.contentType, contentUpdate.worldName);
 			downloadActivity.completeInstall(item.title, `${contentUpdate.contentType}:${item.source}:${item.sourceId}`, item.iconUrl || "", kind);
 			installedUpdates = installedUpdates.filter((entry) => entry.projectId !== contentUpdate.projectId || entry.source !== contentUpdate.source || entry.contentType !== contentUpdate.contentType);
-			toast(uiText("contentInstall.updated", { instance: profiles.list.find((profile) => profile.id === profileId)?.name || profileId }), "success");
 			void profiles.refresh();
 		} catch (error) {
 			downloadActivity.finishLocal();
-			toast(String(error), "error");
+			console.error(String(error));
 		} finally {
 			const next = new Set(updatingIds);
 			next.delete(key);
@@ -664,7 +689,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
             itemToInstall = { item };
             chosenInstanceId = targetInstanceId;
             showInstancePickerModal = true;
-        } catch (error) { toast(uiText("ui.67ea146a2d807fae", {arg0: (String(error))}), "error"); }
+        } catch (error) { console.error(uiText("ui.67ea146a2d807fae", {arg0: (String(error))})); }
     }
 
 	let serverSearchToken = 0;
@@ -696,7 +721,12 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 	}
 	function selectCatalogType(typeId: string) {
 		favoritesOnly = false; excludedCategories = []; currentPage = 1;
-		if (typeId !== "Mod" && typeId !== "Modpack") { selectedLoader = null; excludedLoaders = []; selectedCategory = null; }
+		if (typeId === "Plugin") {
+			selectedSource = "hangar";
+			if (selectedLoader && !["paper", "velocity", "waterfall"].includes(selectedLoader)) selectedLoader = null;
+			if (selectedCategory && !["admin_tools", "chat", "dev_tools", "economy", "gameplay", "games", "protection", "role_playing", "world_management", "misc"].includes(selectedCategory)) selectedCategory = null;
+			excludedLoaders = []; excludedCategories = []; selectedEnvironment = "all"; selectedCompatibility = "all";
+		} else if (typeId !== "Mod" && typeId !== "Modpack") { selectedLoader = null; excludedLoaders = []; selectedCategory = null; }
 		else if (selectedCategory) {
 			const valid = typeId === "Mod" ? ["adventure","technology","magic","utility","optimization","worldgen","equipment","food","storage","transportation"] : ["Adventure","Challenging","Combat","Kitchen-Sink","Lightweight","Magic","Multiplayer","Optimization","Quests","Technology"];
 			selectedCategory = valid.find(entry => entry.toLowerCase() === selectedCategory!.toLowerCase()) ?? null;
@@ -857,7 +887,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			serverLibrary = upsertLibraryEntry(serverLibrary, await setServerFavorite(server, favorite));
 		} catch (error) {
 			serverLibrary = previous;
-			toast(uiText("catalogServers.library.updateError", { error: String(error) }), "error");
+			console.error(uiText("catalogServers.library.updateError", { error: String(error) }));
 		}
 	}
 	async function joinServer(server: PublicServer, profileId: string) {
@@ -865,7 +895,6 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		const profile = profiles.list.find(entry => entry.id === profileId);
 		try {
 			await joinWorld(server.address, undefined, profileId);
-			toast(uiText("catalogServers.library.joiningWith", { name: server.name, instance: profile?.name ?? "" }), "success");
 			try {
 				serverLibrary = upsertLibraryEntry(serverLibrary, await recordServerPlay(server, profileId));
 			} catch {
@@ -875,7 +904,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 					: entryFromServer(server, { lastPlayedAt: new Date().toISOString(), playCount: 1, lastInstanceId: profileId }));
 			}
 		} catch (error) {
-			toast(String(error), "error");
+			console.error(String(error));
 		}
 	}
 	function installServerModpackAndPlay(server: PublicServer) {
@@ -928,7 +957,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 				if (token === detailsToken) { modDetails = detail; loadingDetails = false; }
 				return detail;
 			});
-			const versionRequest = (item.source === 'curseforge'
+			const versionRequest = (item.source === 'curseforge' || item.source === 'hangar'
 				? modsVersionHistory(item.sourceId, item.source, 0)
 				: modsVersions(item.sourceId, '', item.source).then(versions => ({ versions, nextOffset: null })))
 				.catch(error => { if (token === detailsToken) versionsError = String(error); return { versions: [], nextOffset: null }; });
@@ -939,7 +968,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			modDetails = d; modVersionsList = page.versions; nextVersionOffset = page.nextOffset;
 		} catch (e) {
 			if (token !== detailsToken) return;
-			toast(uiText("ui.64e3285c73f9cf91") + String(e), "error");
+			console.error(uiText("ui.64e3285c73f9cf91") + String(e));
 		} finally { if (token === detailsToken) { loadingDetails = false; loadingVersions = false; } }
 	}
 
@@ -966,8 +995,14 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 	}
 
 	function promptInstall(item: ModSearchResultItem, versionId?: string) {
+		if (selectedType === "Plugin") {
+			itemToInstall = { item, versionId };
+			showPluginServerPickerModal = true;
+			void refreshPluginServers();
+			return;
+		}
 		if (isItemModpack(item)) { openModpackInstall(item, versionId); return; }
-		if (profiles.list.length === 0) { toast(uiText("ui.f00ac39128b9de9d"), "error"); return; }
+		if (profiles.list.length === 0) { console.error(uiText("ui.f00ac39128b9de9d")); return; }
 		const compatible = profiles.list.filter(profile => !catalogCompatibility(item, profile, selectedType, false));
 		const currentIsInstalled = installedIds.has(installedKey(targetInstanceId, item));
 		const alternate = compatible.find(profile => profile.id !== targetInstanceId);
@@ -990,6 +1025,40 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
         showModpackInstallModal = false;
     }
     function cancelModpackInstall() { return modpackInstallation.cancel(); }
+
+	async function confirmPluginInstall() {
+		if (!itemToInstall || !chosenPluginServerId) return;
+		const { item, versionId } = itemToInstall;
+		const server = pluginServers.find((entry) => entry.id === chosenPluginServerId);
+		showPluginServerPickerModal = false;
+		if (!server) return;
+		const key = installedKey(server.id, item, "Plugin");
+		if (installingIds.has(key)) return;
+		installingIds = new Set([...installingIds, key]);
+		try {
+			let chosenVersion = versionId ? modVersionsList.find((version) => version.id === versionId) : undefined;
+			if (!chosenVersion) {
+				const versions = await modsVersions(item.sourceId, server.mcVersion, item.source);
+				chosenVersion = versionId
+					? versions.find((version) => version.id === versionId)
+					: versions.find((version) => version.loaders?.includes("paper"));
+			}
+			if (!chosenVersion || !chosenVersion.loaders?.includes("paper")) {
+				throw new Error(uiText("catalogFilters.pluginNoCompatibleVersion", { version: server.mcVersion }));
+			}
+			downloadActivity.beginLocal(item.title, { kind: "content", iconUrl: item.iconUrl || "" });
+			await modsInstall({ profileId: server.id, projectId: item.sourceId, versionId: chosenVersion.id, source: item.source, contentType: "plugin", iconUrl: item.iconUrl });
+			downloadActivity.completeInstall(item.title, `plugin:${item.sourceId}`, item.iconUrl || "", "content");
+			await refreshPluginServers();
+		} catch (error) {
+			downloadActivity.finishLocal();
+			pluginServersError = error instanceof Error ? error.message : String(error);
+			showPluginServerPickerModal = true;
+		} finally {
+			const next = new Set(installingIds); next.delete(key); installingIds = next;
+			if (!showPluginServerPickerModal) itemToInstall = null;
+		}
+	}
 
 	async function confirmInstanceInstall() {
 		if (!itemToInstall) return;
@@ -1037,10 +1106,9 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 			const pn = profiles.list.find(p => p.id === pid)?.name;
 			const installedMessage = pn ? uiText("contentInstall.inInstance", {name: item.title, instance: pn}) : uiText("ui.8cb332040d3078ab", {arg0: item.title});
 			const activationKey = ({resourcepack: "contentInstall.resourcepack", shader: "contentInstall.shader", datapack: "contentInstall.datapack", world: "contentInstall.world"} as Record<string, string>)[ct];
-			toast(activationKey ? `${installedMessage} ${uiText(activationKey)}` : installedMessage, "success");
 		} catch (e) {
 			downloadActivity.finishLocal();
-			toast(uiText("ui.523804d745b0d9e4", {arg0: (item.title), arg1: (e instanceof Error ? e.message : String(e))}), "error");
+			console.error(uiText("ui.523804d745b0d9e4", {arg0: (item.title), arg1: (e instanceof Error ? e.message : String(e))}));
 		} finally { const n = new Set(installingIds); n.delete(key); installingIds = n; }
 	}
 </script>
@@ -1508,6 +1576,10 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 
 {#if serverToPlay}
 	<ServerPlayModal server={serverToPlay} favorite={serverLibraryById.get(serverToPlay.projectId)?.favorite ?? false} lastInstanceId={serverLibraryById.get(serverToPlay.projectId)?.lastInstanceId ?? null} onClose={() => serverToPlay = null} onJoin={(profileId) => serverToPlay && void joinServer(serverToPlay, profileId)} onInstallAndPlay={() => serverToPlay && installServerModpackAndPlay(serverToPlay)} onToggleFavorite={(server) => void toggleServerFavorite(server)} />
+{/if}
+
+{#if showPluginServerPickerModal && itemToInstall}
+	<PluginServerPickerModal item={itemToInstall.item} servers={pluginServers} loading={pluginServersLoading} error={pluginServersError} bind:chosenServerId={chosenPluginServerId} onConfirm={confirmPluginInstall} onClose={() => { showPluginServerPickerModal = false; itemToInstall = null; }} />
 {/if}
 
 {#if showInstancePickerModal && itemToInstall}

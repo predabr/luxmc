@@ -79,3 +79,18 @@ export async function doctorCheckInstanceConflicts(
 		profileId
 	});
 }
+
+export interface CrashReport {
+	fileName: string;
+	content: string;
+}
+
+export async function crashReportBuild(
+	profileId?: string | null,
+	diagnosis?: CrashDiagnosis | null
+): Promise<CrashReport> {
+	return api.invoke<CrashReport>("crash_report_build", {
+		profileId: profileId ?? null,
+		diagnosis: diagnosis ?? null
+	});
+}

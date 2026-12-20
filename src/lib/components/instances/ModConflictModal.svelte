@@ -13,7 +13,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	} from "lucide-svelte";
 	import type { PreLaunchCheckResult, ModConflict } from "$lib/api";
 	import { instanceModToggle } from "$lib/api";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { playSound } from "$lib/utils/sound";
 
 	let {
@@ -41,7 +40,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			playSound("click");
 			onResolved();
 		} catch (e) {
-			toast(uiText("ui.1f8172ccbfdea83c") + String(e), "error");
+			console.error(uiText("ui.1f8172ccbfdea83c") + String(e));
 		} finally {
 			resolving = false;
 		}
@@ -57,7 +56,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			playSound("click");
 			onResolved();
 		} catch (e) {
-			toast(uiText("ui.507ea47b65b10764") + String(e), "error");
+			console.error(uiText("ui.507ea47b65b10764") + String(e));
 		} finally {
 			resolving = false;
 		}
@@ -83,6 +82,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					type="button"
 					class={launcherButton({ variant: "secondary", size: "icon", class: "" })}
 					onclick={onClose}
+					aria-label={uiText("common.close")}
 				>
 					<X class="w-5 h-5" />
 				</button>

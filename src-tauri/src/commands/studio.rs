@@ -274,7 +274,7 @@ pub async fn pack_file(state:&crate::state::AppState,reference:&PackReference) -
         let url=file.download_url.clone().ok_or_else(|| AppError::InvalidInput("O autor restringiu o download automático deste arquivo".into()))?;
         (url,format!("room-{id}.zip"),file.size,file.sha1)
     };
-    Ok(crate::core::mods::ModFile {url,filename:name,size:size.unwrap_or(0),sha1:sha1.unwrap_or_default()})
+    Ok(crate::core::mods::ModFile {url,filename:name,size:size.unwrap_or(0),sha1:sha1.unwrap_or_default(),sha256:String::new()})
 }
 
 #[tauri::command]
@@ -386,7 +386,7 @@ mod tests {
         std::fs::create_dir_all(root.join("mods")).unwrap();
         for (name,value) in [("api",json!({"id":"api","version":"1"})),("client",json!({"id":"client","version":"1","depends":{"api":"*","minecraft":"*","missing":"*"}}))] {
             let mut zip = zip::ZipWriter::new(std::fs::File::create(root.join("mods").join(format!("{name}.jar"))).unwrap());
-            zip.start_file("fabric.mod.json",zip::write::SimpleFileOptions::default()).unwrap(); zip.write_all(value.to_string().as_bytes()).unwrap(); zip.finish().unwrap();
+            zip.start_file("fabric.mod.json",zip::write::FileOptions::default()).unwrap(); zip.write_all(value.to_string().as_bytes()).unwrap(); zip.finish().unwrap();
         }
         let nodes = graph(&root).unwrap();
         assert_eq!(nodes.iter().find(|node| node.id=="api").unwrap().required_by,vec!["client"]);

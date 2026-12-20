@@ -27,7 +27,6 @@
 		Maximize,
 		ArrowLeft
 	} from "lucide-svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { settings } from "$lib/stores/settings.svelte";
 	import { open } from "@tauri-apps/plugin-dialog";
 	import { convertFileSrc } from "@tauri-apps/api/core";
@@ -182,7 +181,7 @@
 				showIconEditor = false;
 			}
 		} catch (e) {
-			toast(uiText("ui.30db10065a2fd909") + String(e), "error");
+			console.error(uiText("ui.30db10065a2fd909") + String(e));
 		}
 	}
 	async function handleRandomizeIcon() {
@@ -191,7 +190,7 @@
 			pushIconRecent(newIcon);
 			iconCustomized = true;
 		} catch (e) {
-			toast(uiText("createInstance.iconFailed") + String(e), "error");
+			console.error(uiText("createInstance.iconFailed") + String(e));
 		}
 	}
 	function handleIconEditorSave(dataUrl: string) {
@@ -203,7 +202,7 @@
 			const path = await open({ title: uiText("createInstance.selectJava"), multiple: false });
 			if (typeof path === "string") customJavaPath = path;
 		} catch (error) {
-			toast(uiText("createInstance.selectJavaFailed", { error: String(error) }), "error");
+			console.error(uiText("createInstance.selectJavaFailed", { error: String(error) }));
 		}
 	}
 	async function chooseGameDirectory() {
@@ -211,7 +210,7 @@
 			const path = await open({ title: uiText("createInstance.selectGameFolder"), directory: true, multiple: false });
 			if (typeof path === "string") customGameDir = path;
 		} catch (error) {
-			toast(uiText("createInstance.selectGameFolderFailed", { error: String(error) }), "error");
+			console.error(uiText("createInstance.selectGameFolderFailed", { error: String(error) }));
 		}
 	}
 	const primaryLoaders = [
@@ -427,7 +426,7 @@
 			setTimeout(() => handleClose(), 1800);
 		} catch (e) {
 			lastError = uiText("ui.ba3d218390288dc6") + String(e);
-			toast(lastError, "error");
+			console.error(lastError);
 		} finally {
 			creating = false;
 		}

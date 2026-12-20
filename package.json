@@ -1,6 +1,6 @@
 {
   "name": "luxmc",
-  "version": "4.3.0",
+  "version": "4.3.1",
   "description": "Linux-first Minecraft launcher.",
   "type": "module",
   "private": true,
@@ -93,7 +93,7 @@
   "pnpm": {
     "overrides": {
       "cookie@<0.7.0": "0.7.2",
-      "http-cache-semantics@<=4.2.0": "4.3.0",
+      "http-cache-semantics@<=4.2.0": "4.3.1",
       "devalue@<5.9.3": "5.9.3",
       "source-map-js@<1.2.2": "1.2.2",
       "postcss-selector-parser@<7.1.6": "7.1.6",

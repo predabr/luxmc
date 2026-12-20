@@ -5,12 +5,13 @@
     import { serverManage } from '$lib/api/localServers';
     import { translateUi as t } from '$lib/i18n/useTranslation.svelte';
     import { button } from './serverButton';
+    import { startVisiblePolling } from '$lib/utils/visiblePolling';
     let { id, running, pro, port }: { id: string; running: boolean; pro: boolean; port?: number | null } = $props();
     type Status = { linked: boolean; claimUrl?: string | null; address: string; agentRunning: boolean };
     let status = $state<Status>({ linked: false, address: '', agentRunning: false });
     let busy = $state(false); let error = $state(''); let copied = $state(false); let disposed = false;
     async function load(operation = 'status') { const next = await serverManage<Status>({ action: 'public_tunnel', id, operation }); if (!disposed) status = next; }
-    onMount(() => { let timer: ReturnType<typeof setTimeout>; async function poll() { if (!busy) { try { await load(); } catch (cause) { if (!disposed) error = String(cause); } } if (!disposed) timer = setTimeout(poll, 5000); } void poll(); return () => { disposed = true; clearTimeout(timer); }; });
+    onMount(() => { const stopPolling = startVisiblePolling(async () => { if (!busy) { try { await load(); } catch (cause) { if (!disposed) error = String(cause); } } }, 5000); return () => { disposed = true; stopPolling(); }; });
     async function act(operation: string) { if (busy) return; busy = true; error = ''; try { await load(operation); if (operation === 'claim' && status.claimUrl) await external(status.claimUrl); } catch (cause) { if (!disposed) error = String(cause); } finally { if (!disposed) busy = false; } }
     async function external(url: string) { if (window.electronAPI) await api.invoke('open_url', { url }); else { const { openUrl } = await import('@tauri-apps/plugin-opener'); await openUrl(url); } }
     async function copy() { try { await navigator.clipboard.writeText(status.address); copied = true; } catch (cause) { error = String(cause); } }

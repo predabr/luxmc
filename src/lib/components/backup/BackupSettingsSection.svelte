@@ -25,7 +25,6 @@
 		type WorldBackupEntry
 	} from "$lib/api/worldBackup";
 	import { profiles } from "$lib/stores/profiles.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { playSound } from "$lib/utils/sound";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
 
@@ -108,7 +107,7 @@
 			enabled = previousEnabled;
 			retentionCount = previousRetention;
 			retentionDraft = String(previousRetention);
-			toast(t("worldBackup.saveFailed", { error: String(error) }), "error");
+			console.error(t("worldBackup.saveFailed", { error: String(error) }));
 			return false;
 		} finally {
 			saving = false;
@@ -119,10 +118,6 @@
 		if (controlsDisabled) return;
 		const next = !enabled;
 		if (await persist(next, retentionCount)) {
-			toast(
-				next ? t("worldBackup.enabledToast") : t("worldBackup.disabledToast"),
-				"success"
-			);
 			playSound("click");
 		}
 	}
@@ -133,7 +128,6 @@
 		retentionDraft = String(next);
 		if (next === retentionCount) return;
 		if (await persist(enabled, next)) {
-			toast(t("worldBackup.retentionSaved", { count: next }), "success");
 		}
 	}
 
@@ -169,14 +163,13 @@
 		try {
 			const created = await instanceBackupAllWorlds(selectedProfileId);
 			if (created.length === 0) {
-				toast(t("worldBackup.backupNowEmpty"), "warning");
+				console.warn(t("worldBackup.backupNowEmpty"));
 			} else {
-				toast(t("worldBackup.backupNowDone", { count: created.length }), "success");
 				playSound("achievement");
 			}
 			await loadBackups(selectedProfileId);
 		} catch (error) {
-			toast(t("worldBackup.backupNowFailed", { error: String(error) }), "error");
+			console.error(t("worldBackup.backupNowFailed", { error: String(error) }));
 		} finally {
 			backingUp = false;
 		}
@@ -195,16 +188,10 @@
 		restoringFile = entry.fileName;
 		try {
 			const result = await instanceRestoreWorldBackup(selectedProfileId, entry.fileName);
-			toast(
-				result.safetyBackup
-					? t("worldBackup.restoreDoneSafety", { world: result.worldName })
-					: t("worldBackup.restoreDone", { world: result.worldName }),
-				"success"
-			);
 			playSound("achievement");
 			await loadBackups(selectedProfileId);
 		} catch (error) {
-			toast(t("worldBackup.restoreFailed", { error: String(error) }), "error");
+			console.error(t("worldBackup.restoreFailed", { error: String(error) }));
 		} finally {
 			restoringFile = null;
 		}
@@ -221,9 +208,8 @@
 		try {
 			await instanceDeleteWorldBackup(selectedProfileId, entry.fileName);
 			backups = backups.filter((item) => item.fileName !== entry.fileName);
-			toast(t("worldBackup.deleteDone"), "info");
 		} catch (error) {
-			toast(t("worldBackup.deleteFailed", { error: String(error) }), "error");
+			console.error(t("worldBackup.deleteFailed", { error: String(error) }));
 		} finally {
 			deletingFile = null;
 		}

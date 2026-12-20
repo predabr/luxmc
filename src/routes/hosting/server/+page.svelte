@@ -58,10 +58,10 @@
 	} from '$lib/api/luxTunnels';
 	import { stopSession, type TunnelStatus } from '$lib/api/tunnel';
 	import { modsSearch, modsVersions } from '$lib/api/mods';
+	import { startVisibleInterval } from '$lib/utils/visiblePolling';
 	import type { ModSearchResultItem } from '$lib/api/types';
 	import { account } from '$lib/stores/account.svelte';
 	import { dedicatedTunnels } from '$lib/stores/dedicatedTunnels.svelte';
-	import { toast } from '$lib/stores/toasts.svelte';
 	import { button } from '$lib/components/ui/button';
 	import { translateUi as uiText } from '$lib/i18n/useTranslation.svelte';
 	import LoaderLogo from '$lib/components/mods/LoaderLogo.svelte';
@@ -288,11 +288,10 @@
 	$effect(() => {
 		if (!DEDICATED_SERVERS_ENABLED) return;
 		void refreshServers(false);
-		const timer = setInterval(() => {
+		return startVisibleInterval(() => {
 			void refreshServers(true);
 			void pollTelemetry();
 		}, 2500);
-		return () => clearInterval(timer);
 	});
 
 	async function getOrCreateLuxSharing(serverId: string): Promise<TunnelStatus> {
@@ -401,15 +400,13 @@
 				const nextAttempted = { ...dedicatedTunnels.autoNetworkAttempted };
 				delete nextAttempted[selectedServer.id];
 				dedicatedTunnels.autoNetworkAttempted = nextAttempted;
-				toast(uiText('dedicatedHosting.toastStopped', { name: selectedServer.name }), 'success');
 			} else {
 				const st = await startLocalServer(selectedServer.id);
 				statesById = { ...statesById, [selectedServer.id]: st };
-				toast(uiText('dedicatedHosting.toastStarting', { name: selectedServer.name }), 'success');
 			}
 			await refreshServers(true);
 		} catch (err) {
-			toast(errMsg(err, uiText('dedicatedHosting.errStartStop')), 'error');
+			console.error(errMsg(err, uiText('dedicatedHosting.errStartStop')));
 		} finally {
 			busyAction = false;
 		}
@@ -418,7 +415,7 @@
 	async function handleToggleLuxTunnel() {
 		if (!selectedServer || activatingTunnel) return;
 		if (selectedState?.phase !== 'running') {
-			toast(uiText('dedicatedHosting.toastStartFirst'), 'error');
+			console.error(uiText('dedicatedHosting.toastStartFirst'));
 			return;
 		}
 		activatingTunnel = true;
@@ -432,7 +429,6 @@
 					...dedicatedTunnels.tunnelByServer,
 					[selectedServer.id]: { ...selectedTunnel, status: 'offline', playersOnline: 0 }
 				};
-				toast(uiText('dedicatedHosting.toastTunnelClosed'), 'success');
 			} else {
 				const status = await getOrCreateLuxSharing(selectedServer.id);
 				dedicatedTunnels.activeTunnelStatus = status;
@@ -453,12 +449,11 @@
 					playersOnline: selectedState?.playersOnline ?? 0
 				});
 				dedicatedTunnels.tunnelByServer = { ...dedicatedTunnels.tunnelByServer, [selectedServer.id]: registered };
-				toast(uiText('dedicatedHosting.toastTunnelActive', { address: registered.address }), 'success');
 			}
 		} catch (err) {
 			const msg = errMsg(err, uiText('dedicatedHosting.errTunnel'));
 			tunnelError = msg;
-			toast(msg, 'error');
+			console.error(msg);
 		} finally {
 			activatingTunnel = false;
 		}
@@ -471,7 +466,7 @@
 		try {
 			await sendServerCommand(selectedServer.id, cmd);
 		} catch (err) {
-			toast(errMsg(err, uiText('dedicatedHosting.errCommand')), 'error');
+			console.error(errMsg(err, uiText('dedicatedHosting.errCommand')));
 		}
 	}
 
@@ -510,9 +505,8 @@
 			editMaxPlayers = safePlayers;
 			editRamMb = safeRam;
 			await refreshServers(true);
-			toast(uiText('dedicatedHosting.toastSettingsSaved'), 'success');
 		} catch (err) {
-			toast(errMsg(err, uiText('dedicatedHosting.errSaveSettings')), 'error');
+			console.error(errMsg(err, uiText('dedicatedHosting.errSaveSettings')));
 		} finally {
 			savingSettings = false;
 		}
@@ -540,7 +534,7 @@
 			rpOffset = nextOffset + items.length;
 			rpHasMore = items.length >= pageSize;
 		} catch (err) {
-			toast(errMsg(err, uiText('dedicatedHosting.errSearchPacks')), 'error');
+			console.error(errMsg(err, uiText('dedicatedHosting.errSearchPacks')));
 		} finally {
 			searchingRp = false;
 		}
@@ -564,9 +558,8 @@
 			};
 			appliedRpTitle = pack.title;
 			await handleSaveSettings();
-			toast(uiText('dedicatedHosting.toastPackApplied', { title: pack.title }), 'success');
 		} catch (err) {
-			toast(errMsg(err, uiText('dedicatedHosting.errApplyPack')), 'error');
+			console.error(errMsg(err, uiText('dedicatedHosting.errApplyPack')));
 		} finally {
 			applyingRpId = null;
 		}
@@ -603,7 +596,7 @@
 			contentOffset = nextOffset + items.length;
 			contentHasMore = items.length >= pageSize;
 		} catch (err) {
-			toast(errMsg(err, uiText('dedicatedHosting.errSearchContent')), 'error');
+			console.error(errMsg(err, uiText('dedicatedHosting.errSearchContent')));
 		} finally {
 			searchingContent = false;
 		}
@@ -616,7 +609,6 @@
 			return;
 		}
 		if (contentSubTab === 'shader') {
-			toast(uiText('dedicatedHosting.toastShader'), 'info');
 			return;
 		}
 		installingContentId = item.sourceId;
@@ -630,9 +622,8 @@
 			});
 			await serverManage({ action: 'apply_content', id: selectedServer.id }).catch(() => {});
 			await loadServerDetails(selectedServer.id);
-			toast(uiText('dedicatedHosting.toastInstalled', { kind: contentSubTab === 'datapack' ? 'Datapack' : 'Mod', title: item.title }), 'success');
 		} catch (err) {
-			toast(errMsg(err, uiText('dedicatedHosting.errInstall')), 'error');
+			console.error(errMsg(err, uiText('dedicatedHosting.errInstall')));
 		} finally {
 			installingContentId = null;
 		}
@@ -644,9 +635,8 @@
 			await serverManage({ action: 'remove_content', id: selectedServer.id, kind: item.kind, name: item.name });
 			await serverManage({ action: 'apply_content', id: selectedServer.id }).catch(() => {});
 			await loadServerDetails(selectedServer.id);
-			toast(uiText('dedicatedHosting.toastRemoved', { name: item.name }), 'success');
 		} catch (err) {
-			toast(errMsg(err, uiText('dedicatedHosting.errRemove')), 'error');
+			console.error(errMsg(err, uiText('dedicatedHosting.errRemove')));
 		}
 	}
 
@@ -656,9 +646,8 @@
 		try {
 			await serverManage({ action: 'backup', id: selectedServer.id });
 			await loadServerDetails(selectedServer.id);
-			toast(uiText('dedicatedHosting.toastBackupCreated'), 'success');
 		} catch (err) {
-			toast(errMsg(err, uiText('dedicatedHosting.errBackup')), 'error');
+			console.error(errMsg(err, uiText('dedicatedHosting.errBackup')));
 		} finally {
 			creatingBackup = false;
 		}
@@ -668,9 +657,8 @@
 		if (!selectedServer) return;
 		try {
 			await serverManage({ action: 'restore_backup', id: selectedServer.id, backup: backupId });
-			toast(uiText('dedicatedHosting.toastBackupRestored'), 'success');
 		} catch (err) {
-			toast(errMsg(err, uiText('dedicatedHosting.errRestore')), 'error');
+			console.error(errMsg(err, uiText('dedicatedHosting.errRestore')));
 		}
 	}
 
@@ -699,12 +687,11 @@
 			const nextTunnels = { ...dedicatedTunnels.tunnelByServer };
 			delete nextTunnels[target.id];
 			dedicatedTunnels.tunnelByServer = nextTunnels;
-			toast(uiText('dedicatedHosting.toastDeleted', { name: target.name }), 'success');
 			confirmDeleteServer = null;
 			if (selectedId === target.id) selectedId = null;
 			await refreshServers(false);
 		} catch (err) {
-			toast(errMsg(err, uiText('dedicatedHosting.errDelete')), 'error');
+			console.error(errMsg(err, uiText('dedicatedHosting.errDelete')));
 		} finally {
 			deletingServer = false;
 		}
@@ -712,7 +699,6 @@
 
 	function copyText(value: string, label: string) {
 		void navigator.clipboard.writeText(value);
-		toast(uiText('dedicatedHosting.toastCopied', { label }), 'success');
 	}
 
 	function formatBytes(bytes: number): string {
@@ -1304,21 +1290,21 @@
 									<div class="flex items-center gap-1.5">
 										<button
 											type="button"
-											onclick={() => void moderateServer(selectedServer.id, 'op', player.name, '', player.uuid).then(() => toast(uiText('dedicatedHosting.toastOp', { name: player.name }), 'success'))}
+											onclick={() => void moderateServer(selectedServer.id, 'op', player.name, '', player.uuid).then(() => {})}
 											class={button({ variant: 'secondary', size: 'md' })}
 										>
 											OP
 										</button>
 										<button
 											type="button"
-											onclick={() => void moderateServer(selectedServer.id, 'kick', player.name, uiText('dedicatedHosting.kickReason'), player.uuid).then(() => toast(uiText('dedicatedHosting.toastKicked', { name: player.name }), 'success'))}
+											onclick={() => void moderateServer(selectedServer.id, 'kick', player.name, uiText('dedicatedHosting.kickReason'), player.uuid).then(() => {})}
 											class={button({ variant: 'secondary', size: 'md' })}
 										>
 											Kick
 										</button>
 										<button
 											type="button"
-											onclick={() => void moderateServer(selectedServer.id, 'ban', player.name, uiText('dedicatedHosting.banReason'), player.uuid).then(() => toast(uiText('dedicatedHosting.toastBanned', { name: player.name }), 'success'))}
+											onclick={() => void moderateServer(selectedServer.id, 'ban', player.name, uiText('dedicatedHosting.banReason'), player.uuid).then(() => {})}
 											class={button({ variant: 'danger', size: 'md' })}
 										>
 											Ban

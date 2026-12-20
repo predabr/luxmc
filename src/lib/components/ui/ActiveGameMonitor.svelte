@@ -6,7 +6,6 @@
 	import { gamingStats } from "$lib/stores/gamingStats.svelte";
 	import { voiceChat } from "$lib/stores/voiceChat.svelte";
 	import { activeGameMetrics, stopGame, type ActiveGameMetrics } from "$lib/api";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { goto } from "$app/navigation";
 
 	let metrics = $state<ActiveGameMetrics | null>(null);
@@ -85,7 +84,7 @@
 			appState.activeGameDetails = null;
 			gamingStats.onGameExit();
 		} catch (e) {
-			toast(String(e), "error");
+			console.error(String(e));
 		} finally {
 			appState.isStopping = false;
 		}

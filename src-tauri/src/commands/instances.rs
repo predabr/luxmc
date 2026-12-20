@@ -1232,7 +1232,7 @@ pub fn instance_import_modpack_core<'a>(
 
             for i in 0..archive.len() {
                 if let Ok(file) = archive.by_index(i) {
-                    let name = file.name().unwrap_or_default().replace('\\', "/");
+                    let name = file.name().replace('\\', "/");
                     let clean = name.trim_start_matches('/');
                     if clean == "manifest.json" {
                         manifest_idx = Some(i);
@@ -1317,7 +1317,7 @@ pub fn instance_import_modpack_core<'a>(
         for i in 0..archive.len() {
             crate::core::mods::pack_download::cancelled(Some(&state.import_cancel))?;
             if let Ok(mut file) = archive.by_index(i) {
-                let raw_name = file.name().unwrap_or_default().replace('\\', "/");
+                let raw_name = file.name().replace('\\', "/");
                 let clean_name = raw_name.trim_start_matches('/');
                 let lower_name = clean_name.to_ascii_lowercase();
 
@@ -4159,7 +4159,7 @@ pub fn instance_import_mrpack_core<'a>(
 
             for i in 0..archive.len() {
                 if let Ok(f) = archive.by_index(i) {
-                    let name = f.name().unwrap_or_default().replace('\\', "/");
+                    let name = f.name().replace('\\', "/");
                     let clean = name.trim_start_matches('/');
                     if clean == "modrinth.index.json" {
                         manifest_idx = Some(i);
@@ -4273,7 +4273,7 @@ pub fn instance_import_mrpack_core<'a>(
             for i in 0..archive.len() {
                 pack::cancelled(Some(&state.import_cancel))?;
                 let mut file = archive.by_index(i)?;
-                let raw_name = file.name().unwrap_or_default().replace('\\', "/");
+                let raw_name = file.name().replace('\\', "/");
                 let name = raw_name.trim_start_matches('/');
                 let name_lower = name.to_ascii_lowercase();
                 let relative = if name_lower.starts_with(&prefix_lower) && name.len() > prefix.len() {
@@ -5199,7 +5199,7 @@ fn import_world_source(game_dir: &str, source_path: &str) -> AppResult<std::path
 
         for i in 0..archive.len() {
             if let Ok(entry) = archive.by_index(i) {
-                let name = entry.name().unwrap_or_default().replace('\\', "/");
+                let name = entry.name().replace('\\', "/");
                 if name.ends_with("level.dat") {
                     let prefix = if name == "level.dat" {
                         "".to_string()
@@ -5225,7 +5225,7 @@ fn import_world_source(game_dir: &str, source_path: &str) -> AppResult<std::path
         for i in 0..archive.len() {
             let mut file = archive.by_index(i)
                 .map_err(|e| crate::error::AppError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))?;
-            let entry_name = file.name().unwrap_or_default().replace('\\', "/");
+            let entry_name = file.name().replace('\\', "/");
 
             if !prefix.is_empty() && !entry_name.starts_with(&prefix) {
                 continue;
@@ -5332,9 +5332,9 @@ mod live_world_import_tests {
         assert_ne!(first, second);
         let archive_path = root.path().join("download.zip");
         let mut archive = zip::ZipWriter::new(std::fs::File::create(&archive_path).unwrap());
-        archive.start_file("World/level.dat", zip::write::SimpleFileOptions::default()).unwrap();
+        archive.start_file("World/level.dat", zip::write::FileOptions::default()).unwrap();
         archive.write_all(&level).unwrap();
-        archive.start_file("World/region/r.0.0.mca", zip::write::SimpleFileOptions::default()).unwrap();
+        archive.start_file("World/region/r.0.0.mca", zip::write::FileOptions::default()).unwrap();
         archive.write_all(b"region fixture").unwrap();
         archive.finish().unwrap();
         let third = import_world_source(game.to_str().unwrap(), archive_path.to_str().unwrap()).unwrap();

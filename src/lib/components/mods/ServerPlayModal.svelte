@@ -6,7 +6,6 @@
 	import { portal } from "$lib/actions/portal";
 	import { profiles } from "$lib/stores/profiles.svelte";
 	import { modpackUpdates } from "$lib/stores/modpackUpdates.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { serverAdd } from "$lib/api/servers";
 	import { parseJoinAddress } from "$lib/utils/joinAddress";
 	import type { PublicServer } from "$lib/api/catalogServers";
@@ -51,10 +50,9 @@
 		try {
 			await navigator.clipboard.writeText(server.address);
 			copied = true;
-			toast(uiText("catalogServers.copied"), "success");
 			setTimeout(() => copied = false, 2000);
 		} catch (error) {
-			toast(String(error), "error");
+			console.error(String(error));
 		}
 	}
 	async function saveServer() {
@@ -64,9 +62,8 @@
 			const target = parseJoinAddress(server.address);
 			await serverAdd(target.host, target.port, server.name);
 			saved = true;
-			toast(uiText("catalogServers.saved"), "success");
 		} catch (error) {
-			toast(String(error), "error");
+			console.error(String(error));
 		} finally {
 			saving = false;
 		}

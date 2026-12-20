@@ -8,7 +8,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { javaScan } from "$lib/api/java";
     import { appOpenDataDirectory, storageFullReport } from "$lib/api/system";
     import { button } from "$lib/components/ui/button";
-    import { toast } from "$lib/stores/toasts.svelte";
     import { playSound, startSoundscape, stopSoundscape } from "$lib/utils/sound";
     import { Volume2, BellRing, MonitorCog, ShieldCheck, ChevronDown } from "lucide-svelte";
 
@@ -19,7 +18,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     async function perform(action: () => Promise<void>) {
         if (busy) return;
         busy = true; result = "";
-        try { await action(); } catch (error) { toast(String(error), "error"); }
+        try { await action(); } catch (error) { console.error(String(error)); }
         finally { busy = false; }
     }
     async function detectLanguage() {
@@ -52,7 +51,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         </div>
 
     {:else if section === "network"}
-        <details class="border-t border-border/60 py-4"><summary class="flex cursor-pointer list-none items-center gap-3 text-sm font-semibold text-fg"><ShieldCheck class="h-4 w-4 text-brand-400" />{uiText("settings.refinement.advancedDiscord")}<ChevronDown class="ml-auto h-4 w-4 text-fg-muted" /></summary><label class="mt-4 block space-y-2 text-sm text-fg">{uiText("ui.35757b14de5716e5")}<input class="h-[42px] w-full rounded-md border border-border bg-bg-subtle px-2.5 text-left text-[13px] text-fg outline-none transition-colors focus:border-brand-500" value={settings.value.discordClientId || ""} placeholder={uiText("ui.aead1b74ef7345e3")} inputmode="numeric" pattern={"[0-9]{17,20}"} onchange={event => { const value = event.currentTarget.value.trim(); if (!value || /^[0-9]{17,20}$/.test(value)) patch({ discordClientId: value || undefined }); else toast(uiText("ui.8f40fa1eb5748ca5"), "error"); }} /></label></details>
+        <details class="border-t border-border/60 py-4"><summary class="flex cursor-pointer list-none items-center gap-3 text-sm font-semibold text-fg"><ShieldCheck class="h-4 w-4 text-brand-400" />{uiText("settings.refinement.advancedDiscord")}<ChevronDown class="ml-auto h-4 w-4 text-fg-muted" /></summary><label class="mt-4 block space-y-2 text-sm text-fg">{uiText("ui.35757b14de5716e5")}<input class="h-[42px] w-full rounded-md border border-border bg-bg-subtle px-2.5 text-left text-[13px] text-fg outline-none transition-colors focus:border-brand-500" value={settings.value.discordClientId || ""} placeholder={uiText("ui.aead1b74ef7345e3")} inputmode="numeric" pattern={"[0-9]{17,20}"} onchange={event => { const value = event.currentTarget.value.trim(); if (!value || /^[0-9]{17,20}$/.test(value)) patch({ discordClientId: value || undefined }); else console.error(uiText("ui.8f40fa1eb5748ca5")); }} /></label></details>
     {:else if section === "accounts"}
         <p class="text-sm text-fg-muted">{uiText("ui.7a77f2326f2276ee")} {friendsState.me?.username || uiText("ui.78ec4bc1530baf6a")}{uiText("ui.0ac9218c093d0db1")}</p>
         <div class="flex flex-wrap gap-2"><button class={button({ variant: "secondary" })} onclick={() => goto("/skins")}>{uiText("ui.aec5b769995e7e6b")}</button></div>

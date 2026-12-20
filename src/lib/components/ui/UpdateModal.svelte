@@ -13,6 +13,7 @@
 		Terminal
 	} from "lucide-svelte";
 	import { focusTrap } from "$lib/utils/focusTrap";
+	import { startVisibleInterval } from "$lib/utils/visiblePolling";
 	import { portal } from "$lib/actions/portal";
 	import { updaterStore } from "$lib/stores/updater.svelte";
 	import { settings } from "$lib/stores/settings.svelte";
@@ -83,12 +84,12 @@
 		const timer = setTimeout(() => {
 			if (settings.value.autoCheckUpdates !== false) void updaterStore.check(false);
 		}, 3500);
-		const interval = setInterval(() => {
+		const stopInterval = startVisibleInterval(() => {
 			if (settings.value.autoCheckUpdates !== false) void updaterStore.check(false);
-		}, 1_800_000);
+		}, 1_800_000, { catchUp: "when-due" });
 		return () => {
 			clearTimeout(timer);
-			clearInterval(interval);
+			stopInterval();
 		};
 	});
 </script>
