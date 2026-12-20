@@ -63,6 +63,7 @@ class FavoritesStore {
 			versions: item.versions,
 			source: item.source,
 			sourceId: item.sourceId,
+			followers: item.followers ?? null,
 			contentType,
 			savedAt: Date.now()
 		};

@@ -5,7 +5,7 @@ beforeEach(() => { vi.resetModules(); mock.invoke.mockReset(); });
 afterEach(() => vi.restoreAllMocks());
 describe("catalog search cache", () => {
     it("reuses recent results while keeping filters and pages separate", async () => {
-        mock.invoke.mockResolvedValue([]);
+        mock.invoke.mockResolvedValue([{ id: "pack" }]);
         const { modsSearch } = await import("../mods");
         await modsSearch("", "1.21.1", 36, 0, "modpack");
         await modsSearch("", "1.21.1", 36, 0, "modpack");

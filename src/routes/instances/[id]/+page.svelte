@@ -1,7 +1,7 @@
 <script lang="ts">
     import { contentImage } from '$lib/actions/contentImage';
     import { startVisibleInterval } from '$lib/utils/visiblePolling';
-    import { instanceContentEntries } from '$lib/utils/instanceContent';
+    import { getModBadge, instanceContentEntries, parseModMeta } from '$lib/utils/instanceContent';
     import { hydrateContentIcons, rememberContentIcons, subscribeContentIcons, warmContentImages } from '$lib/utils/contentPrefetch';
     import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { settings } from '$lib/stores/settings.svelte';
@@ -355,7 +355,6 @@ import { shieldThreatText } from "$lib/utils/shieldText";
         void saveInstanceIcon(choices[Math.floor(Math.random() * choices.length)]);
     }
 
-
 	let showModConflictModal = $state(false);
 	let pendingLaunchConflicts = $state<PreLaunchCheckResult | null>(null);
 	let showModpackExportModal = $state(false);
@@ -364,33 +363,6 @@ import { shieldThreatText } from "$lib/utils/shieldText";
     let toolsExpanded = $state(false);
 	let showDeathDetectorModal = $state(false);
 	let showJukeboxModal = $state(false);
-
-	function getModBadge(name: string) {
-		const clean = name.replace(/[^a-zA-Z0-9]/g, " ").trim();
-		const parts = clean.split(/\s+/).filter(Boolean);
-		let initials = "";
-		if (parts.length >= 2) {
-			initials = (parts[0][0] + parts[1][0]).toUpperCase();
-		} else if (parts.length === 1) {
-			initials = parts[0].slice(0, 2).toUpperCase();
-		} else {
-			initials = "MD";
-		}
-		let hash = 0;
-		for (let i = 0; i < name.length; i++) {
-			hash = name.charCodeAt(i) + ((hash << 5) - hash);
-		}
-		const gradients = [
-			"from-violet-600 via-indigo-600 to-purple-800 text-violet-100 border-violet-400/30",
-			"from-emerald-600 via-teal-600 to-cyan-800 text-emerald-100 border-emerald-400/30",
-			"from-zinc-600 via-neutral-600 to-stone-800 text-zinc-100 border-zinc-400/30",
-			"from-rose-600 via-pink-600 to-purple-800 text-rose-100 border-rose-400/30",
-			"from-blue-600 via-cyan-600 to-sky-800 text-blue-100 border-blue-400/30",
-			"from-fuchsia-600 via-pink-600 to-rose-800 text-fuchsia-100 border-fuchsia-400/30"
-		];
-		const theme = gradients[Math.abs(hash) % gradients.length];
-		return { initials, theme };
-	}
 
 	const settingsVisible = $derived(!!activeProfile && settingsOpen);
     let savingInstanceSettings = $state(false);
@@ -615,7 +587,6 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		}
 		settingsModalSyncedFor = null;
 	}
-
 
 	let jvmValidation = $state<JvmValidationResult | null>(null);
 	let isRepairing = $state(false);
@@ -1238,24 +1209,6 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		import("$app/navigation").then(({ goto }) => {
 			goto(`${contentCatalogUrl}&search=${encodeURIComponent(raw)}`);
 		});
-	}
-
-	function parseModMeta(fileName: string) {
-		const clean = fileName.replace(/\.disabled$/, '').replace(/\.(jar|zip|mrpack)$/, '');
-		const match = clean.match(/^(.*?)[-_+vV]?((\d+\.[\d.]+[a-zA-Z0-9_-]*))$/);
-		if (match && match[1] && match[2]) {
-			const title = match[1].replace(/[-_]/g, ' ').trim() || clean;
-			return {
-				title,
-				version: match[2],
-				author: "Mod Developer"
-			};
-		}
-		return {
-			title: clean.replace(/[-_]/g, ' '),
-			version: "1.0.0",
-			author: "Mod Developer"
-		};
 	}
 
 	const selectedModSet = $derived(new Set(selectedModNames));
@@ -2035,8 +1988,6 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 
 			const verId = launchProfile?.mcVersion || "1.20.4";
 
-
-
 			const globalVulkan = typeof window !== "undefined" && localStorage.getItem("luxmc_enable_vulkan") === "true";
 			const isVulkan = globalVulkan || launchProfile?.useVulkan === true;
 			const skinToPass = activeSkinStore.current.skinUrl || account.value?.skinUrl || null;
@@ -2189,7 +2140,6 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 	async function checkModpackUpdate() {
         await modpackUpdates.check(instanceId, true).catch(() => {});
 	}
-
 
 	async function openInstanceFolder() {
 		if (!instanceId) return;
@@ -2373,7 +2323,6 @@ import { shieldThreatText } from "$lib/utils/shieldText";
                         <button type="button" class={button({ variant: 'ghost', size: 'sm' })} onclick={() => selectedModNames = []}>{uiText("ui.33a042c0fd071ccc")}</button>
                     </div>
                     {/if}
-
 
 					{#if modAlertsVisible}
 					<div class="flex flex-col gap-3 border-b border-border px-4 py-3">
@@ -4037,9 +3986,6 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		</div>
 	</div>
 {/if}
-
-
-
 
 <IconEditorModal isOpen={showIconEditor} onClose={() => showIconEditor = false} onSave={(icon) => { showIconEditor = false; void saveInstanceIcon(icon); }} />
 

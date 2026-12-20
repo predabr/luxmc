@@ -426,6 +426,7 @@ pub fn detail_to_project_details(detail: &TechnicPackDetail) -> ModProjectDetail
     {
         gallery.push(ModGalleryImage {
             url: bg.to_owned(),
+            thumbnail_url: None,
             title: Some("Background".into()),
             description: None,
         });
@@ -438,6 +439,7 @@ pub fn detail_to_project_details(detail: &TechnicPackDetail) -> ModProjectDetail
     {
         gallery.push(ModGalleryImage {
             url: logo.to_owned(),
+            thumbnail_url: None,
             title: Some("Logo".into()),
             description: None,
         });
@@ -472,6 +474,7 @@ pub fn detail_to_project_details(detail: &TechnicPackDetail) -> ModProjectDetail
         body_type: "text".into(),
         icon_url,
         downloads: detail.installs.or(detail.runs).unwrap_or(0),
+        followers: None,
         categories,
         loaders: Vec::new(),
         game_versions,

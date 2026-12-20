@@ -9,6 +9,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	import { catalogReveal } from '$lib/actions/catalogReveal';
 	import { favorites } from '$lib/stores/favorites.svelte';
 	import { latestMinecraftVersion } from '$lib/utils/catalogGallery';
+	import { popularityLabelKey } from '$lib/utils/contentSource';
 
 	let {
 		item,
@@ -128,24 +129,24 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	ondragend={onCatalogDragEnd}
     aria-label={item.title}
     data-solid-surface
-	class="catalog-card catalog-list-card group relative flex h-full items-start gap-5 overflow-hidden rounded-xl border border-border-strong bg-bg-elevated px-5 {cardSize === 'compact' ? 'py-3' : 'py-4'} cursor-pointer transition-[border-color,transform] duration-150 hover:-translate-y-px hover:border-border-strong {interactive ? 'cursor-grab active:cursor-grabbing' : ''}"
+	class="catalog-card catalog-list-card group relative flex h-full items-start gap-6 overflow-hidden rounded-xl border border-border-strong bg-bg-elevated {cardSize === 'compact' ? 'px-5 py-4' : 'px-6 py-5'} cursor-pointer transition-[border-color,transform] duration-150 hover:-translate-y-px hover:border-border-strong {interactive ? 'cursor-grab active:cursor-grabbing' : ''}"
 	class:catalog-item-dragging={isDragging}
 	class:catalog-list-featured={featured}
 >
-	<div class="catalog-list-icon relative z-10 flex {cardSize === 'compact' ? 'h-[76px] w-[76px]' : 'h-[104px] w-[104px]'} shrink-0 self-center items-center justify-center overflow-hidden rounded-xl border border-border-strong bg-bg-subtle p-1">
+	<div class="catalog-list-icon relative z-10 flex {cardSize === 'compact' ? 'h-[84px] w-[84px]' : 'h-[112px] w-[112px]'} shrink-0 self-center items-center justify-center overflow-hidden rounded-xl border border-border-strong bg-bg-subtle p-1">
 		{#if item.iconUrl}
 			<LazyImage src={item.iconUrl} alt={item.title} loading="eager" class="h-full w-full rounded-lg object-cover" fallback="/grass_block.png" />
 		{:else}
-			<PackagePlus class="h-7 w-7 text-brand-400" />
+			<PackagePlus class="h-9 w-9 text-brand-400" />
 		{/if}
 	</div>
 
 	<div class="relative z-10 min-w-0 flex-1">
 		<div class="flex min-w-0 items-center gap-2">
-			<h3 title={item.title} class="min-w-0 truncate text-lg font-semibold tracking-tight text-fg">
+			<h3 title={item.title} class="min-w-0 truncate text-[20px] font-semibold leading-7 tracking-tight text-fg">
 				<span>{item.title}</span>
 			</h3>
-			{#if item.author}<span class="shrink-0 truncate text-xs text-fg-muted">{uiText("catalogDesign.byAuthor", { author: item.author })}</span>{/if}
+			{#if item.author}<span class="shrink-0 truncate text-[13px] text-fg-muted">{uiText("catalogDesign.byAuthor", { author: item.author })}</span>{/if}
 			<SourceBadge source={item.source} />
 			{#if sourceUrl}
 				<button
@@ -159,9 +160,9 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				</button>
 			{/if}
 		</div>
-		<p class="mt-1 line-clamp-2 min-h-10 text-[13px] leading-relaxed text-fg-muted">{item.description}</p>
+		<p class="mt-1.5 line-clamp-2 min-h-[44px] text-sm leading-[1.55] text-fg-muted">{item.description}</p>
 		{#if envLabel || loaders.length || tagCategories.length || latest}
-			<div class="mt-2.5 flex h-[22px] flex-wrap gap-[5px] overflow-hidden">
+			<div class="mt-3 flex h-[26px] flex-wrap gap-1.5 overflow-hidden">
 				{#if envLabel}
 					<CatalogTag label={envLabel} category={envKey} tone="environment" />
 				{/if}
@@ -181,7 +182,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		{/if}
 	</div>
 
-	<div class="relative z-10 flex min-w-[168px] shrink-0 flex-col items-end justify-between gap-2 self-stretch">
+	<div class="relative z-10 flex min-w-[176px] shrink-0 flex-col items-end justify-between gap-2 self-stretch">
 		<div class="flex items-center gap-1.5">
 			<button
 				type="button"
@@ -207,7 +208,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 			{/if}
 			<button
 				type="button"
-				class={button({ variant: updateAvailable ? "primary" : isInstalled ? "secondary" : "brandOutline", size: "lg", class: "catalog-install relative z-10 min-w-[128px] shrink-0 justify-center px-6 text-sm" })}
+				class={button({ variant: updateAvailable ? "primary" : isInstalled ? "secondary" : "brandOutline", size: "lg", class: "catalog-install relative z-10 min-w-[136px] shrink-0 justify-center px-6 text-[15px]" })}
 				onclick={(e) => { e.stopPropagation(); updateAvailable ? onUpdate?.(item) : onInstall(item); }}
 				disabled={isInstalling || isUpdating}
 				aria-busy={isInstalling}
@@ -217,12 +218,12 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 			</button>
 		</div>
 		<div class="flex flex-col items-end gap-1.5">
-			<div class="flex items-center justify-end gap-4 text-[15px] font-semibold text-fg">
+			<div class="flex items-center justify-end gap-4 text-base font-semibold text-fg">
 				{#if item.downloads > 0}
 					<span class="inline-flex items-center gap-1.5 tabular-nums" title={uiText("mods.downloads")}><Download class="h-[18px] w-[18px] text-fg-muted" />{formatCount(item.downloads)}</span>
 				{/if}
 				{#if item.followers != null}
-					<span class="inline-flex items-center gap-1.5 tabular-nums"><Heart class="h-[18px] w-[18px] text-fg-muted" />{formatFollowers(item.followers)}</span>
+					<span class="inline-flex items-center gap-1.5 tabular-nums" title={uiText(popularityLabelKey(item.source))}><Heart class="h-[18px] w-[18px] text-fg-muted" aria-hidden="true" />{formatFollowers(item.followers)}</span>
 				{/if}
 			</div>
 			{#if updatedAgo}

@@ -1,5 +1,31 @@
 import { modsProjectDetails } from "$lib/api/mods";
+import type { ModGalleryImage } from "$lib/api/types";
 import { isRenderableBanner, isProjectArtwork } from "./curatedBanners";
+
+export function galleryThumbnailUrl(image: Pick<ModGalleryImage, "url" | "thumbnailUrl">): string {
+	return image.thumbnailUrl?.trim() || image.url;
+}
+
+export function galleryLoading(index: number): { loading: "eager" | "lazy"; fetchPriority: "high" | "low" } {
+	return index < 4 ? { loading: "eager", fetchPriority: "high" } : { loading: "lazy", fetchPriority: "low" };
+}
+
+const preloadedThumbnails = new Set<string>();
+
+export function preloadGalleryImages(images: ModGalleryImage[], limit = 6): void {
+	if (typeof Image === "undefined") return;
+	for (const image of images.slice(0, limit)) {
+		const url = galleryThumbnailUrl(image);
+		if (!url || preloadedThumbnails.has(url)) continue;
+		if (preloadedThumbnails.size >= 256) preloadedThumbnails.delete(preloadedThumbnails.keys().next().value!);
+		preloadedThumbnails.add(url);
+		const preload = new Image();
+		preload.decoding = "async";
+		preload.fetchPriority = "low";
+		preload.referrerPolicy = "no-referrer";
+		preload.src = url;
+	}
+}
 
 const cache = new Map<string, { expires: number; urls: string[] }>();
 const pending = new Map<string, Promise<string[]>>();
@@ -40,7 +66,7 @@ export function catalogGallery(source: string, projectId: string): Promise<strin
 			active += 1;
 			void modsProjectDetails(projectId, source).then(details => {
                 const matches = details?.id === projectId && (!details.source || details.source === source);
-                const gallery = matches ? (details.gallery || []).filter(isProjectArtwork).map(image => image.url) : [];
+                const gallery = matches ? (details.gallery || []).filter(isProjectArtwork).map(galleryThumbnailUrl) : [];
                 const authorArtwork = matches ? descriptionArtwork(details.body || '') : [];
 				const urls = matches
 					? [...new Set([...gallery, ...authorArtwork, ...(details.iconUrl && isRenderableBanner(details.iconUrl) ? [details.iconUrl] : [])])].slice(0, 8)
@@ -85,7 +111,7 @@ function checkLandscape(url: string): Promise<boolean> {
             };
 			const timeout = setTimeout(() => { finish(false); image.src = ''; }, 3000);
 			image.referrerPolicy = "no-referrer";
-			image.onload = () => { const aspect = image.naturalWidth / Math.max(1, image.naturalHeight); finish(image.naturalWidth >= 480 && image.naturalHeight >= 140 && aspect > 1.2 && aspect < 4); };
+			image.onload = () => { const aspect = image.naturalWidth / Math.max(1, image.naturalHeight); finish(image.naturalWidth >= 320 && image.naturalHeight >= 100 && aspect > 1.2 && aspect < 4); };
 			image.onerror = () => finish(false);
 			image.src = url;
     }).finally(() => landscapePending.delete(url));

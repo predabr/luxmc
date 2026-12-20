@@ -290,7 +290,7 @@ describe("catalog api wrappers", () => {
 	});
 
 	it("keeps modsSearch and modsSearchTyped in separate keys", async () => {
-		mock.invoke.mockResolvedValue([]);
+		mock.invoke.mockResolvedValue([{ sourceId: "x" }]);
 		const { modsSearch, modsSearchTyped } = await import("../mods");
 		await modsSearch("a", "", 10, 0, "mod");
 		await modsSearchTyped("a", "", "mod", 10, 0);
@@ -367,5 +367,17 @@ describe("catalog cache invalidation race", () => {
 		const fetcher = vi.fn(async () => "fresh");
 		await expect(cache.get("k", fetcher)).resolves.toBe("fresh");
 		expect(fetcher).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("catalog search empty results", () => {
+	it("never caches an empty search result, so a transient provider failure recovers", async () => {
+		mock.invoke
+			.mockResolvedValueOnce([])
+			.mockResolvedValueOnce([{ sourceId: "shader-1" }]);
+		const { modsSearch } = await import("../mods");
+		await expect(modsSearch("", "", 24, 0, "shader", "downloads", undefined, undefined, "all")).resolves.toEqual([]);
+		await expect(modsSearch("", "", 24, 0, "shader", "downloads", undefined, undefined, "all")).resolves.toEqual([{ sourceId: "shader-1" }]);
+		expect(mock.invoke).toHaveBeenCalledTimes(2);
 	});
 });

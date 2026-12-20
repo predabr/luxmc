@@ -1,4 +1,27 @@
 {
+  "app": {
+    "windows": [
+      {
+        "title": "Luxmc",
+        "backgroundColor": [
+          10,
+          11,
+          15,
+          255
+        ],
+        "url": "/",
+        "width": 1180,
+        "height": 760,
+        "minWidth": 960,
+        "minHeight": 600,
+        "decorations": false,
+        "resizable": true,
+        "fullscreen": false,
+        "maximized": false,
+        "dragDropEnabled": false
+      }
+    ]
+  },
   "bundle": {
     "externalBin": []
   }

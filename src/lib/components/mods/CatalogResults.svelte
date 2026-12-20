@@ -1,7 +1,7 @@
 <script lang="ts" generics="Item">
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { onMount, type Snippet } from "svelte";
-    let { items, columns = 1, rowHeight = 440, listRowHeight = 144, layout = "grid", children }: { items: Item[]; columns?: number; rowHeight?: number; listRowHeight?: number; layout?: "grid" | "rows"; children: Snippet<[Item]> } = $props();
+    let { items, columns = 1, rowHeight = 556, listRowHeight = 172, layout = "grid", children }: { items: Item[]; columns?: number; rowHeight?: number; listRowHeight?: number; layout?: "grid" | "rows"; children: Snippet<[Item]> } = $props();
     let container = $state<HTMLDivElement | null>(null);
     let first = $state(0);
     let visible = $state(4);

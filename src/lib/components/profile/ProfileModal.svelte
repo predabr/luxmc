@@ -152,7 +152,9 @@
 	);
 
 	const effectivePlan = $derived<ProfilePlan>(
-		friendsState.ownProfile?.membership &&
+		isOwner
+			? "pro"
+			: friendsState.ownProfile?.membership &&
 			(friendsState.ownProfile.membership.expiresAt ?? 0) > Date.now() / 1000
 			? friendsState.ownProfile.membership.plan
 			: membershipState.current && (membershipState.current.expiresAt ?? 0) > Date.now() / 1000
@@ -258,6 +260,14 @@
 		bannerUrlInput = "";
 		portraitUrlInput = "";
 	}
+
+	let ownProfileRefreshRequested = false;
+	$effect(() => {
+		if (!ownProfileRefreshRequested && friendsState.accountId) {
+			ownProfileRefreshRequested = true;
+			void friendsState.refreshProfile().catch(() => {});
+		}
+	});
 
 	$effect(() => {
 		const prof = friendsState.ownProfile;

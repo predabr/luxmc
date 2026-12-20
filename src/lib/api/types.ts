@@ -104,6 +104,7 @@ export interface ModVersion {
 
 export interface ModGalleryImage {
 	url: string;
+	thumbnailUrl?: string | null;
 	title?: string | null;
 	description?: string | null;
 }
@@ -123,6 +124,7 @@ export interface ModProjectDetails {
 	bodyType: "markdown" | "html";
 	iconUrl: string | null;
 	downloads: number;
+	followers?: number | null;
 	categories: string[];
 	loaders: string[];
 	gameVersions: string[];

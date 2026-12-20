@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { instanceContentEntries } from './instanceContent';
+import { getModBadge, instanceContentEntries, parseModMeta } from './instanceContent';
 import type { FileTreeEntry } from '$lib/api/types';
 
 const file = (name: string, isDir = false): FileTreeEntry => ({ name, isDir, path: name, size: 4096 });
@@ -13,5 +13,20 @@ describe('instance content listings', () => {
         const entries = [file('Better MC - High', true), file('Better MC - High.txt'), file('Complementary.zip'), file('.cache', true)];
         expect(instanceContentEntries(entries, 'shaderpacks').map(entry => entry.name)).toEqual(['Better MC - High', 'Complementary.zip']);
         expect(instanceContentEntries(entries, 'saves/World/datapacks').map(entry => entry.name)).toEqual(['Better MC - High', 'Complementary.zip']);
+    });
+});
+
+
+describe("mod row metadata", () => {
+    it("splits title and version from a mod file name", () => {
+        expect(parseModMeta("sodium-fabric-0.5.8.jar")).toEqual({ title: "sodium fabric", version: "0.5.8", author: "Mod Developer" });
+        expect(parseModMeta("jei.jar.disabled")).toEqual({ title: "jei", version: "1.0.0", author: "Mod Developer" });
+    });
+    it("derives stable badge initials and theme from the mod name", () => {
+        expect(getModBadge("Just Enough Items").initials).toBe("JE");
+        expect(getModBadge("Sodium").initials).toBe("SO");
+        expect(getModBadge("").initials).toBe("MD");
+        expect(getModBadge("Sodium").theme).toBe(getModBadge("Sodium").theme);
+        expect(getModBadge("Sodium").theme).toContain("from-");
     });
 });

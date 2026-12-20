@@ -399,6 +399,7 @@ pub async fn details(http: &reqwest::Client, project_id: &str) -> AppResult<ModP
         body_type: "text".into(),
         icon_url: Some(icon_url(&pack.name)),
         downloads: 0,
+        followers: None,
         categories: vec!["modpack".into()],
         loaders: Vec::new(),
         game_versions: game_versions(&pack),

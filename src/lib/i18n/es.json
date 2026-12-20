@@ -214,7 +214,7 @@
   "app": {
     "name": "Luxmc",
     "tagline": "Launcher de Minecraft para Windows y Linux",
-    "version": "v4.3.1",
+    "version": "v4.3.2",
     "pressForShortcuts": "Presiona {{key}} para atajos de teclado",
     "systemOnline": "Sistema en línea",
     "navigation": "Navegación",
@@ -850,7 +850,10 @@
     "clearSearch": "Limpiar búsqueda",
     "noFavoritesInType": "Aún no hay favoritos en {{type}}.",
     "favoritesHint": "Toca el corazón en las tarjetas para guardar aquí.",
-    "exploreType": "Explorar {{type}}"
+    "exploreType": "Explorar {{type}}",
+    "likes": "Me gusta",
+    "followers": "Seguidores",
+    "stars": "Estrellas"
   },
   "instances": {
     "openInstance": "Abrir instancia",
@@ -3774,7 +3777,16 @@
     "choose": "Elegir carpeta",
     "name": "Nombre",
     "version": "Versión de Minecraft",
-    "import": "Importar esta carpeta"
+    "import": "Importar esta carpeta",
+    "dropTitle": "Suelta para importar la instancia",
+    "dropHint": "Arrastra la carpeta de la instancia (Prism, Modrinth, MultiMC, CurseForge o una carpeta .minecraft) a la ventana de LuxMC. Nada se importa hasta que confirmes nombre, versión y loader.",
+    "dropInspecting": "Leyendo la carpeta arrastrada…",
+    "dropMultiple": "Suelta una carpeta a la vez: soltaste {{count}} elementos.",
+    "dropFailed": "No se pudo importar esa carpeta.",
+    "dropDismiss": "Cerrar aviso",
+    "renamed": "Ya existe una instancia llamada «{{name}}», así que sugerimos un nombre nuevo. La instancia actual no se sobrescribirá.",
+    "nameTaken": "Ya existe una instancia con ese nombre. Elige otro nombre para no confundirlas: nada se sobrescribirá.",
+    "nameRequired": "Ponle un nombre a la instancia importada."
   },
   "recovery": {
     "reloadInterface": "Recargar interfaz"

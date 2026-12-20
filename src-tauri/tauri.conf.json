@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Luxmc",
-  "version": "4.3.1",
+  "version": "4.3.2",
   "identifier": "io.github.luxmc.Luxmc",
   "build": {
     "beforeDevCommand": "npx pnpm dev",
@@ -28,11 +28,11 @@
         "resizable": true,
         "fullscreen": false,
         "maximized": false,
-        "dragDropEnabled": false
+        "dragDropEnabled": true
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' asset: http://asset.localhost https: data: blob:; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' wss: http://127.0.0.1:* ipc: http://ipc.localhost https: asset: http://asset.localhost; media-src 'self' http://127.0.0.1:* asset: http://asset.localhost https: blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://luxmc-official-3.sldz.shop",
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' asset: http://asset.localhost http://127.0.0.1:* https: data: blob:; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' wss: http://127.0.0.1:* ipc: http://ipc.localhost https: asset: http://asset.localhost; media-src 'self' http://127.0.0.1:* asset: http://asset.localhost https: blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://luxmc-official-3.sldz.shop",
       "assetProtocol": {
         "enable": true,
         "scope": {

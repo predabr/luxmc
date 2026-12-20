@@ -165,7 +165,7 @@ describe("InstanceCard", () => {
 		await fireEvent.click(playBtn);
 		expect(onQuickPlay).toHaveBeenCalledWith(sampleProfile);
 	});
-	it("uses a wide inset banner and keeps only useful meta in grid view", () => {
+	it("uses a square inset banner and keeps only useful meta in grid view", () => {
 		const { container } = render(InstanceCard, {
 			profile: { ...sampleProfile, diskUsage: 268435456 },
 			viewMode: "grid",
@@ -178,7 +178,7 @@ describe("InstanceCard", () => {
 		});
 
 		const banner = container.querySelector(".instance-card-artwork") as HTMLImageElement;
-		expect(banner.parentElement?.className).toContain("aspect-[16/10]");
+		expect(banner.parentElement?.className).toContain("aspect-square");
 		expect(banner.parentElement?.className).toContain("border");
 		expect(container.textContent).toContain("Fabric · 1.21.1");
 		expect(container.textContent).toContain("12 mods");

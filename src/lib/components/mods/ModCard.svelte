@@ -110,6 +110,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	});
 
 	import { catalogBannerCandidates, projectLandscape } from "$lib/utils/curatedBanners";
+	import { popularityLabelKey } from "$lib/utils/contentSource";
 
 	let bannerAttempt = $state(0);
     let bannerLoaded = $state(false);
@@ -268,28 +269,28 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
         {#if latest}<span class="catalog-version absolute bottom-3 right-3">MC {latest}</span>{/if}
 
 		{#if showCatalogLogo}
-			<div data-catalog-logo class="catalog-logo absolute bottom-3 left-3 z-10 flex h-[68px] w-[68px] items-center justify-center overflow-hidden rounded-xl border border-border-strong bg-bg-elevated p-1">
+			<div data-catalog-logo class="catalog-logo absolute bottom-3 left-3 z-10 flex h-[76px] w-[76px] items-center justify-center overflow-hidden rounded-xl border border-border-strong bg-bg-elevated p-1">
 				<LazyImage src={item.iconUrl ?? ""} alt={item.title} loading="eager" class="h-full w-full rounded-lg object-cover" fallback="/grass_block.png" />
 			</div>
 		{/if}
 	</div></div>
-	<div class="flex flex-1 flex-col min-h-0 catalog-card-body gap-2 px-5 pb-5 pt-4">
-		<h3 title={item.title} class="catalog-card-title line-clamp-2 min-h-11 shrink-0 text-lg leading-tight font-semibold text-fg group-hover:text-brand-400">
+	<div class="flex flex-1 flex-col min-h-0 catalog-card-body gap-2.5 px-6 pb-6 pt-5">
+		<h3 title={item.title} class="catalog-card-title line-clamp-2 min-h-[48px] shrink-0 text-[19px] leading-tight font-semibold text-fg group-hover:text-brand-400">
 			<span>{item.title}</span>
 		</h3>
-		<p class="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted"><Users class="h-3.5 w-3.5 shrink-0" /><span class="truncate">{item.author ? uiText("catalogDesign.byAuthor", { author: item.author }) : item.slug}</span></p>
-		<p class="line-clamp-2 min-h-9 shrink-0 text-xs leading-relaxed text-fg-muted">{item.description}</p>
-		<div class="flex h-[22px] shrink-0 flex-wrap gap-[5px] overflow-hidden">
+		<p class="flex min-w-0 items-center gap-1.5 text-[13px] text-fg-muted"><Users class="h-4 w-4 shrink-0" /><span class="truncate">{item.author ? uiText("catalogDesign.byAuthor", { author: item.author }) : item.slug}</span></p>
+		<p class="line-clamp-2 min-h-10 shrink-0 text-[13px] leading-relaxed text-fg-muted">{item.description}</p>
+		<div class="flex h-[26px] shrink-0 flex-wrap gap-1.5 overflow-hidden">
 			{#each tagCategories as category (category)}
 				<CatalogTag label={tagLabel(category)} {category} />
 			{/each}
 		</div>
-		<div class="flex shrink-0 items-center justify-end gap-4 text-[15px] font-semibold text-fg">
+		<div class="flex shrink-0 items-center justify-end gap-4 text-base font-semibold text-fg">
 			{#if item.downloads > 0}
 				<span class="inline-flex items-center gap-1.5 tabular-nums" title={uiText("mods.downloads")}><Download class="h-[18px] w-[18px] text-fg-muted" />{downloads}</span>
 			{/if}
 			{#if followers}
-				<span class="inline-flex items-center gap-1.5 tabular-nums"><Heart class="h-[18px] w-[18px] text-fg-muted" />{followers}</span>
+				<span class="inline-flex items-center gap-1.5 tabular-nums" title={uiText(popularityLabelKey(item.source))}><Heart class="h-[18px] w-[18px] text-fg-muted" aria-hidden="true" />{followers}</span>
 			{/if}
 			{#if updatedAgo}
 				<span class="inline-flex items-center gap-1.5 text-sm font-medium text-fg-muted" title={item.updatedAt ? new Date(item.updatedAt).toLocaleDateString(currentUiLocale()) : undefined}><Clock class="h-[18px] w-[18px]" />{updatedAgo}</span>
@@ -299,7 +300,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		<div class="mt-auto flex shrink-0 items-center justify-between gap-2 pt-2">
 			<button
 				type="button"
-				class={button({ variant: updateAvailable ? "primary" : isInstalled ? "secondary" : "primary", size: "lg", class: "catalog-install relative z-10 min-w-[128px] justify-center px-6 text-sm" })}
+				class={button({ variant: updateAvailable ? "primary" : isInstalled ? "secondary" : "primary", size: "lg", class: "catalog-install relative z-10 min-w-[136px] justify-center px-6 text-[15px]" })}
 				onclick={(e) => { e.stopPropagation(); updateAvailable ? onUpdate?.(item) : installItem(); }}
 				disabled={isInstalling || isUpdating}
 				aria-label={`${updateAvailable ? uiText("contentInstall.update") : isInstalled ? uiText("contentInstall.chooseAnotherTarget") : uiText("mods.install")}: ${item.title}`}
@@ -340,11 +341,11 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	.catalog-card--square { border-radius:12px; }
 	.catalog-cover-image.catalog-cover-portrait { object-fit:contain; }
 	.catalog-size--compact .catalog-cover { height:156px; }
-	.catalog-size--compact .catalog-card-body { gap:6px; padding:16px; }
-	.catalog-size--compact .catalog-card-body h3 { font-size:15px; }
+	.catalog-size--compact .catalog-card-body { gap:8px; padding:18px; }
+	.catalog-size--compact .catalog-card-body h3 { font-size:16px; min-height:40px; }
 	.catalog-size--grid .catalog-cover { height:224px; }
 	.catalog-size--large .catalog-cover { height:260px; }
-	.catalog-size--large .catalog-card-body { gap:12px; padding:24px; }
+	.catalog-size--large .catalog-card-body { gap:12px; padding:26px; }
 	.catalog-size--large .catalog-card-body h3 { font-size:21px; }
 	.catalog-size--interactive .catalog-cover { height:232px; }
 	.catalog-size--interactive .catalog-card-body { padding:20px; }

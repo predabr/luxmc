@@ -21,6 +21,13 @@ export function providersForCatalogType(catalogType: string): CatalogProvider[] 
 	return catalogProviders.filter((provider) => catalogType === "Plugin" ? provider.pluginOnly : !provider.pluginOnly && (!provider.modpackOnly || catalogType === "Modpack"));
 }
 
+export function popularityLabelKey(source: string | null | undefined): string {
+	const normalized = (source ?? "").trim().toLowerCase();
+	if (normalized === "curseforge") return "mods.likes";
+	if (normalized === "hangar") return "mods.stars";
+	return "mods.followers";
+}
+
 export function contentSourceLabel(source: string | null | undefined): string {
 	const normalized = (source ?? "").trim().toLowerCase();
 	const provider = catalogProviders.find((entry) => entry.id === normalized);

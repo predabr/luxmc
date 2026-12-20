@@ -214,7 +214,7 @@
   "app": {
     "name": "Luxmc",
     "tagline": "Launcher de Minecraft para Windows e Linux",
-    "version": "v4.3.1",
+    "version": "v4.3.2",
     "pressForShortcuts": "Pressione {{key}} para ver atalhos do teclado",
     "systemOnline": "Sistema Online",
     "navigation": "Navegação",
@@ -850,7 +850,10 @@
     "clearSearch": "Limpar pesquisa",
     "noFavoritesInType": "Nenhum favorito em {{type}} ainda.",
     "favoritesHint": "Toque no coração dos cartões para guardar aqui.",
-    "exploreType": "Explorar {{type}}"
+    "exploreType": "Explorar {{type}}",
+    "likes": "Curtidas",
+    "followers": "Seguidores",
+    "stars": "Estrelas"
   },
   "instances": {
     "openInstance": "Abrir instância",
@@ -3774,7 +3777,16 @@
     "choose": "Escolher pasta",
     "name": "Nome",
     "version": "Versão do Minecraft",
-    "import": "Importar esta pasta"
+    "import": "Importar esta pasta",
+    "dropTitle": "Solte para importar a instância",
+    "dropHint": "Arraste a pasta da instância (Prism, Modrinth, MultiMC, CurseForge ou uma pasta .minecraft) para a janela do LuxMC. Nada é importado sem você confirmar nome, versão e loader.",
+    "dropInspecting": "Lendo a pasta arrastada…",
+    "dropMultiple": "Solte uma pasta de cada vez — você soltou {{count}} itens.",
+    "dropFailed": "Não foi possível importar essa pasta.",
+    "dropDismiss": "Fechar aviso",
+    "renamed": "Já existe uma instância chamada “{{name}}”, então sugerimos um nome novo. A instância atual não será sobrescrita.",
+    "nameTaken": "Já existe uma instância com esse nome. Escolha outro nome para não confundir as duas — nada será sobrescrito.",
+    "nameRequired": "Dê um nome para a instância importada."
   },
   "recovery": {
     "reloadInterface": "Reabrir interface"

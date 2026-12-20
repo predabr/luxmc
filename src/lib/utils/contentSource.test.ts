@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { catalogProviders, contentSourceLabel, providersForCatalogType } from "./contentSource";
+import { catalogProviders, contentSourceLabel, popularityLabelKey, providersForCatalogType } from "./contentSource";
 
 describe("contentSourceLabel", () => {
 	it("names every catalog provider in full", () => {
@@ -32,5 +32,13 @@ describe("contentSourceLabel", () => {
 		expect(contentSourceLabel("custom-hub")).toBe("custom-hub");
 		expect(contentSourceLabel(null)).toBe("");
 		expect(contentSourceLabel(undefined)).toBe("");
+	});
+});
+
+describe("popularityLabelKey", () => {
+	it("labels each provider metric honestly", () => {
+		expect(popularityLabelKey("curseforge")).toBe("mods.likes");
+		expect(popularityLabelKey("modrinth")).toBe("mods.followers");
+		expect(popularityLabelKey("hangar")).toBe("mods.stars");
 	});
 });

@@ -93,6 +93,8 @@ pub struct ModUpdate {
 #[serde(rename_all = "camelCase")]
 pub struct ModGalleryImage {
     pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail_url: Option<String>,
     pub title: Option<String>,
     pub description: Option<String>,
 }
@@ -116,6 +118,8 @@ pub struct ModProjectDetails {
     pub body_type: String,
     pub icon_url: Option<String>,
     pub downloads: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub followers: Option<u64>,
     pub categories: Vec<String>,
     pub loaders: Vec<String>,
     pub game_versions: Vec<String>,
@@ -677,8 +681,10 @@ impl ModrinthClient {
             .map(|arr| {
                 arr.iter()
                     .filter_map(|img| {
+                        let thumbnail = img.get("url").and_then(|value| value.as_str()).filter(|value| !value.is_empty());
                         let url = img.get("raw_url").and_then(|value| value.as_str()).filter(|value| !value.is_empty())
-                            .or_else(|| img.get("url").and_then(|value| value.as_str()))?.to_string();
+                            .or(thumbnail)?.to_string();
+                        let thumbnail_url = thumbnail.filter(|value| *value != url).map(str::to_string);
                         let title = img.get("title").and_then(|t| t.as_str()).map(|s| s.to_string());
                         let description = img
                             .get("description")
@@ -686,6 +692,7 @@ impl ModrinthClient {
                             .map(|s| s.to_string());
                         Some(ModGalleryImage {
                             url,
+                            thumbnail_url,
                             title,
                             description,
                         })
@@ -734,6 +741,7 @@ impl ModrinthClient {
             body_type: "markdown".to_string(),
             icon_url,
             downloads,
+            followers: resp.get("follows").and_then(|v| v.as_u64()),
             categories,
             loaders,
             game_versions,
@@ -765,6 +773,19 @@ pub fn calculate_xxh3_file_hash<P: AsRef<std::path::Path>>(path: P) -> Option<u6
 
 #[cfg(test)]
 mod catalog_type_tests {
+    #[test]
+    fn gallery_image_keeps_thumbnail_separate_from_full_url() {
+        let image = super::ModGalleryImage {
+            url: "https://cdn.modrinth.com/data/pack/images/scene.png".into(),
+            thumbnail_url: Some("https://cdn.modrinth.com/data/pack/images/scene_350.webp".into()),
+            title: None,
+            description: None,
+        };
+        let json = serde_json::to_value(&image).unwrap();
+        assert_eq!(json["url"], "https://cdn.modrinth.com/data/pack/images/scene.png");
+        assert_eq!(json["thumbnailUrl"], "https://cdn.modrinth.com/data/pack/images/scene_350.webp");
+    }
+
     #[tokio::test]
     async fn worlds_never_fall_back_to_modrinth_mods() {
         let client = super::ModrinthClient::new(reqwest::Client::new());
