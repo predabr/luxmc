@@ -4,7 +4,6 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
     import { friendDisplayName } from '$lib/api/social';
     import { button as launcherButton } from "$lib/components/ui/button";
 	import { 
-		Users, 
 		UserPlus, 
 		Play, 
 		Loader2, 
@@ -31,7 +30,6 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	import { profiles } from "$lib/stores/profiles.svelte";
 	import { account } from "$lib/stores/account.svelte";
 	import { activeSkinStore } from "$lib/stores/skin.svelte";
-	import MicrosoftLogo from "$lib/components/ui/MicrosoftLogo.svelte";
 	import Modal from "$lib/components/ui/Modal.svelte";
 	import { launchGame } from "$lib/api";
 	import { openUrl } from "@tauri-apps/plugin-opener";
@@ -44,7 +42,6 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	let pendingExpanded = $state(false);
 
 	import MinecraftAvatar from "$lib/components/ui/MinecraftAvatar.svelte";
-	import ProfileBanner from "$lib/components/friends/ProfileBanner.svelte";
 	import { resolveRole } from "$lib/utils/owner";
 	import { friendsState } from "$lib/stores/friends.svelte";
 	import { voiceChat } from "$lib/stores/voiceChat.svelte";
@@ -139,13 +136,6 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		account.clear();
 	}
 
-	const isMicrosoft = $derived(
-		Boolean(
-			account.value?.minecraftToken &&
-			!account.value?.id.startsWith("offline_") &&
-			!account.value?.id.startsWith("offline-")
-		)
-	);
 </script>
 
 <aside
@@ -153,84 +143,6 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	style="background-color: rgb(var(--bg-elevated));"
 	class="launcher-right-sidebar sticky top-0 flex min-h-0 shrink-0 select-none flex-col self-start overflow-hidden border-l border-border transition-[width] duration-200 ease-out"
 >
-	<div class="flex min-h-[52px] shrink-0 items-center gap-2 border-b border-border px-3 py-2 {collapsed ? 'justify-center px-2' : 'justify-between'}">
-		<button
-			type="button"
-			onclick={() => collapsed = !collapsed}
-			aria-label={collapsed ? uiText("rightSidebar.expandFriends") : uiText("rightSidebar.collapseFriends")}
-			aria-expanded={!collapsed}
-			title={collapsed ? uiText("rightSidebar.expandFriends") : uiText("rightSidebar.collapseFriends")}
-			class="-ml-1 flex min-h-9 min-w-0 cursor-pointer items-center gap-2 rounded-[10px] px-2 text-left text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 {collapsed ? 'ml-0 justify-center' : ''}"
-		>
-			<Users class="h-[18px] w-[18px] shrink-0" />
-			{#if !collapsed}
-				<span class="truncate text-[13px] font-semibold text-fg">{uiText("rightSidebar.friends")}</span>
-				<span class="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-fg-muted">
-					<span class="h-1.5 w-1.5 rounded-full bg-success"></span>
-					{onlineFriends.length}
-				</span>
-			{/if}
-		</button>
-		{#if !collapsed}
-			<div class="flex shrink-0 items-center gap-1">
-				<button
-					type="button"
-					onclick={addFriend}
-					class={launcherButton({ variant: "ghost", size: "iconSm" })}
-					title={uiText("rightSidebar.addFriend")}
-					aria-label={uiText("rightSidebar.addFriend")}
-				>
-					<UserPlus class="h-[18px] w-[18px]" />
-				</button>
-				<div class="relative">
-					<button
-						type="button"
-						onclick={() => showPendingDropdown = !showPendingDropdown}
-						class={launcherButton({ variant: showPendingDropdown ? "primary" : "ghost", size: "iconSm" })}
-						title={uiText("rightSidebar.friendRequests")}
-						aria-label={uiText("rightSidebar.friendRequests")}
-						aria-expanded={showPendingDropdown}
-					>
-						<Mail class="h-[18px] w-[18px]" />
-					</button>
-					{#if pendingFriends.length > 0}
-						<span class="pointer-events-none absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-brand-500 px-1 text-[9px] font-bold text-brand-foreground">
-							{pendingFriends.length}
-						</span>
-					{/if}
-					{#if showPendingDropdown}
-						<div data-solid-popover class="rail-pop absolute right-0 top-full z-50 mt-2 w-72 space-y-2 rounded-xl border border-border p-3 shadow-elevated" style="background-color: rgb(var(--bg-elevated));">
-							<div class="flex items-center justify-between border-b border-border pb-2">
-								<span class="text-[13px] font-semibold text-fg">{uiText("rightSidebar.requestsCount", { count: pendingFriends.length })}</span>
-								<button type="button" onclick={() => showPendingDropdown = false} class={launcherButton({ variant: "ghost", size: "icon" })}>
-									<X class="h-3.5 w-3.5" />
-								</button>
-							</div>
-							{#if pendingFriends.length === 0}
-								<p class="py-3 text-center text-xs text-fg-muted">{uiText("rightSidebar.noPendingRequests")}</p>
-							{:else}
-								<div class="max-h-48 space-y-1 overflow-y-auto custom-scrollbar pr-0.5">
-									{#each pendingFriends as friend (friend.id)}
-										<div class="flex items-center justify-between gap-2 rounded-lg border border-transparent bg-surface-card p-2.5 hover:border-border">
-											<div class="flex min-w-0 items-center gap-2.5">
-												<button type="button" class="shrink-0 rounded-md" aria-label={`${uiText('publicProfile.view')}: ${friend.username}`} onclick={() => publicProfile.show(friend)}><MinecraftAvatar onVisibility={visible => friendsState.profileVisibility(friend.id,visible)} username={friend.username} avatarUrl={friend.avatarUrl} profileStyle={friend.profileStyle} status={friend.status} activity={friend.activity} lastSeen={friend.lastSeen} class="h-9 w-9" /></button>
-												<span class="min-w-0"><span class="block truncate text-[13px] font-semibold text-fg">{friendDisplayName(friend)}</span><span class="block truncate text-[11px] text-fg-muted">{uiText("rightSidebar.pendingRequest")}</span></span>
-											</div>
-											<div class="flex shrink-0 items-center gap-1">
-												<button type="button" onclick={() => acceptFriend(friend)} class={launcherButton({ variant: "primary", size: "icon" })} title={uiText("rightSidebar.acceptInvite")} aria-label={uiText("rightSidebar.acceptInvite")}><Check class="h-3.5 w-3.5" /></button>
-												<button type="button" onclick={() => declineFriend(friend)} class={launcherButton({ variant: "danger", size: "icon" })} title={uiText("rightSidebar.declineInvite")} aria-label={uiText("rightSidebar.declineInvite")}><X class="h-3.5 w-3.5" /></button>
-											</div>
-										</div>
-									{/each}
-								</div>
-							{/if}
-						</div>
-					{/if}
-				</div>
-			</div>
-		{/if}
-	</div>
-
 	{#if collapsed && account.value}
 		<button
 			type="button"
@@ -240,24 +152,22 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 			class="relative mx-auto mt-3 h-10 w-10 shrink-0 cursor-pointer overflow-visible rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 		>
 			<img loading="lazy" decoding="async" src={friendsState.ownProfile?.portrait || activeSkinStore.current.avatarUrl || account.value.avatarUrl || `https://mc-heads.net/avatar/${account.value.username}/64`} alt={uiText("rightSidebar.avatarAlt")} class="h-full w-full rounded-[10px] border border-border bg-surface-card object-cover" />
-			<span aria-hidden="true" class="profile-presence absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full {friendsState.connected ? 'bg-success' : 'bg-bg-elevated ring-2 ring-inset ring-fg-subtle'}"></span>
+			<span aria-hidden="true" class="profile-presence absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full {friendsState.connected ? 'bg-brand-400 ring-2 ring-bg-elevated' : 'bg-bg-elevated ring-2 ring-inset ring-fg-subtle'}"></span>
 		</button>
 	{/if}
 
 	{#if !collapsed}
 		{#if account.value}
-			<div class="profile-hero relative w-full shrink-0 overflow-hidden border-b border-border">
-				<ProfileBanner src={friendsState.ownProfile?.banner ?? ""} variant="panel" />
-
-				<div class="profile-body relative z-10 px-4 pb-3.5 pt-[4.5rem]">
+			<div class="w-full shrink-0 px-3.5 pb-4 pt-4">
+					<p class="pb-2.5 text-base font-semibold leading-tight text-fg">{uiText("home.playingAs")}</p>
 					<button
 						type="button"
 						onclick={() => showAccountMenu = !showAccountMenu}
 						aria-expanded={showAccountMenu}
-						class="group -mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center gap-3 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
+						class="group flex min-h-[72px] w-full cursor-pointer items-center gap-3.5 rounded-[14px] border border-border bg-surface-card px-3.5 py-3 text-left transition-colors hover:border-brand-500/30 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 					>
 						<span class="relative h-12 w-12 shrink-0">
-							<span class="block h-full w-full overflow-hidden rounded-[14px] border border-border bg-surface-card">
+							<span class="block h-full w-full overflow-hidden rounded-[10px] bg-bg-subtle">
 								<img loading="lazy" decoding="async"
 									src={friendsState.ownProfile?.portrait || activeSkinStore.current.avatarUrl || account.value.avatarUrl || `https://mc-heads.net/avatar/${account.value.username}/64`}
 									alt={uiText("rightSidebar.avatarAlt")}
@@ -270,21 +180,13 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 									}}
 								/>
 							</span>
-							<span aria-hidden="true" class="profile-presence absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full {friendsState.connected ? 'bg-success' : 'bg-bg-elevated ring-2 ring-inset ring-fg-subtle'}"></span>
 						</span>
 						<span class="min-w-0 flex-1">
-							<span class="flex min-w-0 items-center gap-1.5">
-								<span title={friendsState.ownProfile?.displayName || account.value.username} class="truncate text-[15px] font-semibold leading-tight text-white [text-shadow:0_1px_8px_rgb(0_0_0/0.65)]">
-									{friendsState.ownProfile?.displayName || account.value.username}
-								</span>
-								{#if isMicrosoft}
-									<span class="shrink-0"><MicrosoftLogo size={10} /></span>
-								{/if}
-							</span>
-							<span class="mt-1 flex min-w-0 items-center gap-1.5 text-xs leading-tight text-white/85 [text-shadow:0_1px_6px_rgb(0_0_0/0.6)]">
+							<span title={friendsState.ownProfile?.displayName || account.value.username} class="block truncate text-[17px] font-semibold leading-5 text-fg">{friendsState.ownProfile?.displayName || account.value.username}</span>
+							<span class="mt-1 flex min-w-0 items-center gap-1.5 text-[13px] leading-tight text-fg-muted">
 								{#if friendsState.connected}
-									<span aria-hidden="true" class="h-1.5 w-1.5 shrink-0 rounded-full bg-success"></span>
-									<span class="shrink-0 font-medium text-success">{uiText("rightSidebar.online")}</span>
+									<span aria-hidden="true" class="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-400"></span>
+									<span class="shrink-0 font-medium text-brand-400">{uiText("rightSidebar.online")}</span>
 								{:else}
 									<Circle aria-hidden="true" class="h-2 w-2 shrink-0 text-fg-subtle" />
 									<span class="shrink-0 font-medium">{uiText("rightSidebar.offline")}</span>
@@ -292,49 +194,77 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 								<span title={friendsState.ownProfile?.status || `@${account.value.username}`} class="truncate">· {friendsState.ownProfile?.status || `@${account.value.username}`}</span>
 							</span>
 						</span>
-						<span aria-hidden="true" class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-white/70 transition-colors group-hover:bg-white/[0.12] group-hover:text-white">
-							<ChevronDown class="h-[18px] w-[18px] transition-transform {showAccountMenu ? 'rotate-180' : ''}" />
-						</span>
+						<ChevronDown aria-hidden="true" class="mr-0.5 h-5 w-5 shrink-0 text-fg-muted transition-transform {showAccountMenu ? 'rotate-180' : ''}" />
 					</button>
 
-					<div class="profile-badges mt-2.5 flex flex-wrap items-center gap-1.5">
-						<AccountBadges size="md" role={resolveRole(friendsState.ownProfile?.role ?? friendsState.me?.role, friendsState.ownProfile ?? friendsState.me ?? account.value)} plan={friendsState.ownProfile?.membership?.plan} tags={friendsState.ownProfile?.tags} />
-					</div>
-
-					<div class="profile-actions mt-2.5">
-						<button
-							type="button"
-							onclick={() => publicProfile.edit()}
-							disabled={!friendsState.me}
-							title={uiText("rightSidebar.publicProfile")}
-							class="profile-action"
-						>
-							<Sliders class="h-4 w-4 shrink-0" />
-							<span class="truncate">{uiText("rightSidebar.publicProfile")}</span>
-						</button>
-						<button
-							type="button"
-							onclick={() => goto('/hosting')}
-							title={uiText("rightSidebar.openLan")}
-							class="profile-action profile-action--gold"
-						>
-							<Play class="h-4 w-4 shrink-0 fill-current" />
-							<span class="truncate">{uiText("rightSidebar.openLanShort")}</span>
-						</button>
-					</div>
-
 					{#if showAccountMenu}
-						<div class="rail-pop mt-2 space-y-0.5 rounded-xl border border-white/15 bg-black/45 p-1.5 backdrop-blur-md">
-							<button type="button" disabled={!friendsState.me} onclick={() => { showAccountMenu = false; publicProfile.edit(); }} class={launcherButton({variant:'ghost',size:'md',class:'w-full justify-start px-3'})}><Sliders class="h-4 w-4" />{uiText('publicProfile.edit')}</button>
+						<div class="rail-pop mt-2 space-y-0.5 rounded-xl border border-border bg-surface-card p-1.5">
+							<div class="flex flex-wrap items-center gap-1.5 px-2 pb-1.5 pt-1 empty:hidden">
+								<AccountBadges size="sm" role={resolveRole(friendsState.ownProfile?.role ?? friendsState.me?.role, friendsState.ownProfile ?? friendsState.me ?? account.value)} plan={friendsState.ownProfile?.membership?.plan} tags={friendsState.ownProfile?.tags} />
+							</div>
+							<button type="button" disabled={!friendsState.me} onclick={() => { showAccountMenu = false; publicProfile.edit(); }} class={launcherButton({variant:'ghost',size:'md',class:'w-full justify-start px-3'})}><Sliders class="h-4 w-4" />{uiText("rightSidebar.publicProfile")}</button>
+							<button type="button" onclick={() => { showAccountMenu = false; goto('/hosting'); }} class={launcherButton({variant:'ghost',size:'md',class:'w-full justify-start px-3 text-brand-400'})}><Play class="h-4 w-4 fill-current" />{uiText("rightSidebar.openLan")}</button>
 							<button type="button" onclick={handleLogout} class={launcherButton({ variant: "ghostDanger", size: "md", class: "w-full justify-start px-3" })}><LogOut class="h-4 w-4" />{uiText("rightSidebar.switchAccountSignOut")}</button>
 						</div>
 					{/if}
-				</div>
 			</div>
 		{/if}
 
+		<div class="mx-4 flex items-center justify-between border-t border-border pb-1 pt-3">
+			<span class="inline-flex items-center gap-2 text-[15px] font-semibold text-fg">{uiText("rightSidebar.friends")}<span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-fg-muted"><span class="h-1.5 w-1.5 rounded-full bg-success"></span>{onlineFriends.length}</span></span>
+			<div class="flex shrink-0 items-center gap-1">
+				<button type="button" onclick={addFriend} class={launcherButton({ variant: "ghost", size: "iconSm" })} title={uiText("rightSidebar.addFriend")} aria-label={uiText("rightSidebar.addFriend")}><UserPlus class="h-[18px] w-[18px]" /></button>
+			<div class="relative">
+				<button
+					type="button"
+					onclick={() => showPendingDropdown = !showPendingDropdown}
+					class={launcherButton({ variant: showPendingDropdown ? "primary" : "ghost", size: "iconSm" })}
+					title={uiText("rightSidebar.friendRequests")}
+					aria-label={uiText("rightSidebar.friendRequests")}
+					aria-expanded={showPendingDropdown}
+				>
+					<Mail class="h-[18px] w-[18px]" />
+				</button>
+				{#if pendingFriends.length > 0}
+					<span class="pointer-events-none absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-brand-500 px-1 text-[9px] font-bold text-brand-foreground">
+						{pendingFriends.length}
+					</span>
+				{/if}
+				{#if showPendingDropdown}
+					<div data-solid-popover class="rail-pop absolute right-0 top-full z-50 mt-2 w-72 space-y-2 rounded-xl border border-border p-3 shadow-elevated" style="background-color: rgb(var(--bg-elevated));">
+						<div class="flex items-center justify-between border-b border-border pb-2">
+							<span class="text-[13px] font-semibold text-fg">{uiText("rightSidebar.requestsCount", { count: pendingFriends.length })}</span>
+							<button type="button" onclick={() => showPendingDropdown = false} class={launcherButton({ variant: "ghost", size: "icon" })}>
+								<X class="h-3.5 w-3.5" />
+							</button>
+						</div>
+						{#if pendingFriends.length === 0}
+							<p class="py-3 text-center text-xs text-fg-muted">{uiText("rightSidebar.noPendingRequests")}</p>
+						{:else}
+							<div class="max-h-48 space-y-1 overflow-y-auto custom-scrollbar pr-0.5">
+								{#each pendingFriends as friend (friend.id)}
+									<div class="flex items-center justify-between gap-2 rounded-lg border border-transparent bg-surface-card p-2.5 hover:border-border">
+										<div class="flex min-w-0 items-center gap-2.5">
+											<button type="button" class="shrink-0 rounded-md" aria-label={`${uiText('publicProfile.view')}: ${friend.username}`} onclick={() => publicProfile.show(friend)}><MinecraftAvatar onVisibility={visible => friendsState.profileVisibility(friend.id,visible)} username={friend.username} avatarUrl={friend.avatarUrl} profileStyle={friend.profileStyle} status={friend.status} activity={friend.activity} lastSeen={friend.lastSeen} class="h-9 w-9" /></button>
+											<span class="min-w-0"><span class="block truncate text-[13px] font-semibold text-fg">{friendDisplayName(friend)}</span><span class="block truncate text-[11px] text-fg-muted">{uiText("rightSidebar.pendingRequest")}</span></span>
+										</div>
+										<div class="flex shrink-0 items-center gap-1">
+											<button type="button" onclick={() => acceptFriend(friend)} class={launcherButton({ variant: "primary", size: "icon" })} title={uiText("rightSidebar.acceptInvite")} aria-label={uiText("rightSidebar.acceptInvite")}><Check class="h-3.5 w-3.5" /></button>
+											<button type="button" onclick={() => declineFriend(friend)} class={launcherButton({ variant: "danger", size: "icon" })} title={uiText("rightSidebar.declineInvite")} aria-label={uiText("rightSidebar.declineInvite")}><X class="h-3.5 w-3.5" /></button>
+										</div>
+									</div>
+								{/each}
+							</div>
+						{/if}
+					</div>
+				{/if}
+			</div>
+
+				<button type="button" onclick={() => collapsed = true} class={launcherButton({ variant: "ghost", size: "iconSm" })} title={uiText("rightSidebar.collapseFriends")} aria-label={uiText("rightSidebar.collapseFriends")}><ChevronUp class="h-[18px] w-[18px] rotate-90" /></button>
+			</div>
+		</div>
 	<div class="custom-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto">
-		<div class="space-y-2 border-b border-border px-3 py-3">
+		<div class="space-y-1.5 px-4 py-2">
 			<div class="relative">
 				<Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-subtle" />
 				<input
@@ -350,7 +280,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 					<button
 						type="button"
 						onclick={() => onlineExpanded = !onlineExpanded}
-						class="flex min-h-9 w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-subtle transition-colors hover:bg-fg/[0.04] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
+						class="flex min-h-8 w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-subtle transition-colors hover:bg-fg/[0.04] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 					>
 						<span class="inline-flex items-center gap-1.5">
 							<span class="h-1.5 w-1.5 rounded-full bg-success"></span>
@@ -362,7 +292,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 					{#if onlineExpanded}
 						<div class="space-y-0.5">
 							{#if onlineFriends.length === 0}
-								<p class="px-2 py-3 text-xs text-fg-muted">{uiText("rightSidebar.noFriendsOnline")}</p>
+								<p class="px-2 py-1.5 text-xs text-fg-muted">{uiText("rightSidebar.noFriendsOnline")}</p>
 							{:else}
 								{#each onlineFriends as friend, idx (friend.id)}
 									{@const playing = isFriendPlaying(friend)}
@@ -416,7 +346,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 					<button
 						type="button"
 						onclick={() => offlineExpanded = !offlineExpanded}
-						class="flex min-h-9 w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-subtle transition-colors hover:bg-fg/[0.04] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
+						class="flex min-h-8 w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-subtle transition-colors hover:bg-fg/[0.04] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 					>
 						<span class="inline-flex items-center gap-1.5"><Circle aria-hidden="true" class="h-2.5 w-2.5" /><span>{uiText("rightSidebar.offlineCount", { count: offlineFriends.length })}</span></span>
 						<ChevronDown class="h-3.5 w-3.5 transition-transform {offlineExpanded ? 'rotate-180' : ''}" />
@@ -450,7 +380,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 						<button
 							type="button"
 							onclick={() => pendingExpanded = !pendingExpanded}
-							class="flex min-h-9 w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-subtle transition-colors hover:bg-fg/[0.04] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
+							class="flex min-h-8 w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-subtle transition-colors hover:bg-fg/[0.04] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 						>
 							<span class="inline-flex items-center gap-1.5"><MailOpen aria-hidden="true" class="h-3.5 w-3.5 text-brand-400" /><span>{uiText("rightSidebar.requestsHeader", { count: pendingFriends.length })}</span></span>
 							<ChevronDown class="h-3.5 w-3.5 transition-transform {pendingExpanded ? 'rotate-180' : ''}" />
@@ -478,9 +408,9 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 			</div>
 		</div>
 
-		<div class="flex min-h-0 flex-1 flex-col gap-2.5 border-t border-border px-3 py-3.5">
+		<div class="flex min-h-0 flex-1 flex-col gap-2 px-4 py-3">
 			<div class="flex shrink-0 items-center justify-between px-0.5">
-				<span class="text-[13px] font-semibold text-fg">{uiText("rightSidebar.newsTitle")}</span>
+				<span class="text-[15px] font-semibold text-fg">{uiText("rightSidebar.newsTitle")}</span>
 				<a href="/news" class="-mr-2 inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-fg-muted transition-colors hover:bg-fg/[0.05] hover:text-brand-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70">
 					<span>{uiText("rightSidebar.viewAll")}</span>
 					<ExternalLink class="h-3 w-3" />
@@ -497,8 +427,8 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 							<div class="aspect-[16/9] w-full overflow-hidden border-b border-border bg-surface-card">
 								<img loading="lazy" decoding="async" src={item.image} alt={item.title} class="rail-news-img h-full w-full object-cover" />
 							</div>
-							<div class="space-y-1 px-3.5 pb-3 pt-2.5">
-								<p class="line-clamp-2 text-sm font-semibold leading-snug text-fg transition-colors group-hover:text-brand-400">{item.title}</p>
+							<div class="space-y-1 px-3 pb-2.5 pt-2">
+								<p class="line-clamp-2 text-[13px] font-semibold leading-snug text-fg transition-colors group-hover:text-brand-400">{item.title}</p>
 								<p class="line-clamp-2 text-xs leading-relaxed text-fg-muted">{item.summary}</p>
 								<span class="block pt-0.5 font-mono text-[10px] text-fg-subtle">{new Date(`${item.date}T12:00:00Z`).toLocaleDateString(currentUiLocale(), { timeZone: "UTC" })}</span>
 							</div>
@@ -577,55 +507,4 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		:global(html:not(.force-ui-motion)) .rail-news-img { transition: none; translate: none; transform: none; }
 	}
 
-	.profile-hero { container-type: inline-size; background-color: rgb(var(--bg-elevated)); }
-	.profile-presence { box-shadow: 0 0 0 3px rgb(0 0 0 / 0.45); }
-	.profile-badges:empty { display: none; }
-	.profile-actions {
-		display: grid;
-		grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-		gap: 8px;
-	}
-	@container (max-width: 264px) {
-		.profile-actions { grid-template-columns: minmax(0, 1fr); }
-	}
-	.profile-action {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		gap: 6px;
-		min-width: 0;
-		height: 38px;
-		padding: 0 10px;
-		border: 1px solid rgb(255 255 255 / 0.16);
-		border-radius: 10px;
-		background: rgb(0 0 0 / 0.4);
-		backdrop-filter: blur(12px);
-		color: rgb(255 255 255 / 0.92);
-		font-size: 13px;
-		font-weight: 600;
-		line-height: 1;
-		white-space: nowrap;
-		cursor: pointer;
-		transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
-	}
-	.profile-action:hover:not(:disabled) { background: rgb(0 0 0 / 0.55); border-color: rgb(255 255 255 / 0.3); color: rgb(255 255 255); }
-	.profile-action:active:not(:disabled) { transform: scale(0.98); }
-	.profile-action:focus-visible { outline: 2px solid rgb(var(--brand-400)); outline-offset: 2px; }
-	.profile-action:disabled { opacity: 0.45; cursor: not-allowed; }
-	.profile-action--gold {
-		border-color: rgb(var(--brass-400) / 0.65);
-		background: color-mix(in srgb, rgb(var(--brass-500)) 32%, rgb(0 0 0 / 0.45));
-		color: rgb(var(--brass-300));
-	}
-	.profile-action--gold:hover:not(:disabled) {
-		background: color-mix(in srgb, rgb(var(--brass-500)) 42%, rgb(0 0 0 / 0.45));
-		border-color: rgb(var(--brass-300) / 0.85);
-		color: rgb(var(--brass-300));
-	}
-	:global(html.no-ui-motion) .profile-action,
-	:global(html.no-anim) .profile-action { transition: none; }
-	@media (prefers-reduced-motion: reduce) {
-		:global(html:not(.force-ui-motion)) .profile-action { transition: none; }
-		:global(html:not(.force-ui-motion)) .profile-action:active:not(:disabled) { transform: none; }
-	}
 </style>

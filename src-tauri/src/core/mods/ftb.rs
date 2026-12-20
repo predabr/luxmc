@@ -260,6 +260,7 @@ pub async fn details(http: &reqwest::Client, project_id: &str) -> AppResult<ModP
         body_type: "markdown".into(),
         icon_url: icon(&pack),
         downloads: installed_count(&pack),
+        followers: None,
         categories: categories(&pack),
         loaders: loaders(&pack),
         game_versions: game_versions(&pack),
@@ -273,7 +274,7 @@ pub async fn details(http: &reqwest::Client, project_id: &str) -> AppResult<ModP
         discord_url: link("Discord"),
         donation_url: None,
         author: author(&pack),
-        gallery: pack.get("art").and_then(serde_json::Value::as_array).map(|items| items.iter().filter(|item| matches!(item["type"].as_str(), Some("screenshot") | Some("splash"))).filter_map(|item| item["url"].as_str()).map(|url| ModGalleryImage { url: url.to_owned(), title: None, description: None }).collect()).unwrap_or_default(),
+        gallery: pack.get("art").and_then(serde_json::Value::as_array).map(|items| items.iter().filter(|item| matches!(item["type"].as_str(), Some("screenshot") | Some("splash"))).filter_map(|item| item["url"].as_str()).map(|url| ModGalleryImage { url: url.to_owned(), thumbnail_url: None, title: None, description: None }).collect()).unwrap_or_default(),
     })
 }
 

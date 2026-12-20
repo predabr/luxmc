@@ -11,7 +11,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	import { pageMotion } from "$lib/actions/pageMotion";
 	import SourceBadge from "./SourceBadge.svelte";
 	import { projectCompatibility } from "$lib/utils/projectCompatibility";
-	import { contentSourceLabel } from "$lib/utils/contentSource";
+	import { contentSourceLabel, popularityLabelKey } from "$lib/utils/contentSource";
 	import { favorites } from "$lib/stores/favorites.svelte";
 	import type { ModSearchResultItem, ModProjectDetails, ModVersion } from "$lib/api";
 
@@ -76,6 +76,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	const effectiveVersions = $derived(compatibility.gameVersions);
 	const effectiveCategories = $derived(details?.categories && details.categories.length > 0 ? details.categories : item.categories.filter(c => !['fabric', 'forge', 'neoforge', 'quilt'].includes(c.toLowerCase())));
 	const effectiveDownloads = $derived(details?.downloads || item.downloads || 0);
+	const effectiveFollowers = $derived(details?.followers ?? item.followers ?? null);
 	const coverUrl = $derived(item.bannerUrl || details?.gallery?.[0]?.url || null);
 	const iconUrl = $derived(details?.iconUrl || item.iconUrl || null);
 	const authorName = $derived(details?.author?.name || item.author || null);
@@ -194,6 +195,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 					</div>
 					<div class="detail-stats mt-5 flex flex-wrap items-center gap-x-7 gap-y-3 border-t border-fg/10 pt-4" aria-label={uiText("mods.downloads")}>
 						{#if effectiveDownloads > 0}<span class="detail-stat"><Download class="h-[18px] w-[18px] shrink-0 text-brand-400" aria-hidden="true" /><strong class="tabular-nums">{formatDownloads(effectiveDownloads)}</strong><span class="detail-stat-label">{uiText("mods.downloads")}</span></span>{/if}
+						{#if effectiveFollowers != null}<span class="detail-stat" title={uiText(popularityLabelKey(item.source))}><Heart class="h-[18px] w-[18px] shrink-0 text-brand-400" aria-hidden="true" /><strong class="tabular-nums">{new Intl.NumberFormat(currentUiLocale()).format(effectiveFollowers)}</strong><span class="detail-stat-label">{uiText(popularityLabelKey(item.source))}</span></span>{/if}
 						{#if details?.updatedAt || item.updatedAt}<span class="detail-stat"><Clock class="h-[18px] w-[18px] shrink-0 text-brand-400" aria-hidden="true" /><strong>{formatDate(details?.updatedAt || item.updatedAt)}</strong><span class="detail-stat-label">{uiText("mods.updated")}</span></span>{/if}
 						{#if versions.length > 0}<span class="detail-stat"><Layers class="h-[18px] w-[18px] shrink-0 text-brand-400" aria-hidden="true" /><strong class="tabular-nums">{versions.length}</strong><span class="detail-stat-label">{uiText("settings.catVersions")}</span></span>{/if}
 						{#if loadingDetails}<span class="detail-stat text-brand-400" role="status"><Loader2 class="h-[18px] w-[18px] shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" /><strong>{uiText("common.loading")}</strong></span>{/if}

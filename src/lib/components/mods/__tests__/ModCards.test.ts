@@ -164,3 +164,18 @@ describe("ModCard & ModCardList", () => {
 		expect(screen.getByText("123.456")).toBeTruthy();
 	});
 });
+
+describe("CurseForge likes", () => {
+	it("shows the real thumbs-up count with a heart labelled as likes", () => {
+		const { container } = render(ModCardList, {
+			item: { ...sampleMod, source: "curseforge", sourceId: "238222", followers: 5195 },
+			contentType: "Mod",
+			onOpenDetails: vi.fn(),
+			onInstall: vi.fn()
+		});
+		const likes = container.querySelector('[title="Curtidas"]');
+		expect(likes).toBeTruthy();
+		expect(likes?.textContent).toContain("5.195");
+		expect(likes?.querySelector("svg.lucide-heart")).toBeTruthy();
+	});
+});

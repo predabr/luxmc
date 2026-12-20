@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModProjectDetails } from "$lib/api/types";
-import { catalogGallery, latestMinecraftVersion, descriptionArtwork } from "./catalogGallery";
+import { catalogGallery, latestMinecraftVersion, descriptionArtwork, galleryThumbnailUrl, galleryLoading, preloadGalleryImages } from "./catalogGallery";
 
 const mocks = vi.hoisted(() => ({ details: vi.fn() }));
 vi.mock("$lib/api/mods", () => ({ modsProjectDetails: mocks.details }));
@@ -68,6 +68,27 @@ describe("catalog gallery recovery", () => {
 	it("keeps a failed gallery lookup from interrupting the catalog", async () => {
 		mocks.details.mockRejectedValueOnce(new Error("offline"));
 		expect(await catalogGallery("modrinth","offline-pack")).toEqual([]);
+	});
+	it("uses the lightweight thumbnail for gallery grids and cards, keeping the full image for the lightbox", async () => {
+		const image = { url: "https://cdn.modrinth.com/data/pack/images/scene.png", thumbnailUrl: "https://cdn.modrinth.com/data/pack/images/scene_350.webp" };
+		expect(galleryThumbnailUrl(image)).toBe(image.thumbnailUrl);
+		expect(galleryThumbnailUrl({ url: image.url })).toBe(image.url);
+		mocks.details.mockResolvedValueOnce({ ...details("thumb-pack"), gallery: [image] });
+		expect(await catalogGallery("modrinth", "thumb-pack")).toEqual([image.thumbnailUrl]);
+	});
+	it("loads only the first gallery row eagerly and preloads thumbnails once", () => {
+		expect(galleryLoading(0)).toEqual({ loading: "eager", fetchPriority: "high" });
+		expect(galleryLoading(3)).toEqual({ loading: "eager", fetchPriority: "high" });
+		expect(galleryLoading(4)).toEqual({ loading: "lazy", fetchPriority: "low" });
+		const requested: string[] = [];
+		vi.stubGlobal('Image', class {
+			decoding = ""; fetchPriority = ""; referrerPolicy = "";
+			set src(value: string) { requested.push(value); }
+		});
+		const images = Array.from({ length: 8 }, (_, i) => ({ url: `https://example.com/full-${i}.png`, thumbnailUrl: `https://example.com/thumb-${i}.webp` }));
+		preloadGalleryImages(images);
+		preloadGalleryImages(images);
+		expect(requested).toEqual(images.slice(0, 6).map(image => image.thumbnailUrl));
 	});
 	it("never displays loader names as Minecraft versions", () => {
 		expect(latestMinecraftVersion(["Forge","Fabric","Java 17","1.20.1","1.12.2"])).toBe("1.20.1");

@@ -51,14 +51,19 @@
 		background:
 			radial-gradient(
 				ellipse 72% 130% at 84% 0%,
-				rgb(var(--brand-500) / 0.22),
+				rgb(var(--brand-500) / 0.42),
 				transparent 62%
+			),
+			radial-gradient(
+				ellipse 64% 120% at 10% 100%,
+				rgb(var(--amethyst-500) / 0.3),
+				transparent 66%
 			),
 			linear-gradient(
 				120deg,
 				rgb(var(--bg-subtle)),
-				rgb(var(--surface-card)) 58%,
-				color-mix(in srgb, rgb(var(--brand-500)) 18%, rgb(var(--bg-elevated)))
+				color-mix(in srgb, rgb(var(--brand-500)) 24%, rgb(var(--surface-card))) 58%,
+				color-mix(in srgb, rgb(var(--brand-500)) 32%, rgb(var(--bg-elevated)))
 			);
 	}
 

@@ -9,6 +9,7 @@
 	});
 	import { interfaceOpacityRatio } from '$lib/utils/interfaceOpacity';
 	import LaunchSessionStatus from "$lib/components/instances/LaunchSessionStatus.svelte";
+	import InstanceDropImport from "$lib/components/instances/InstanceDropImport.svelte";
 	import { launchTiming, LAUNCH_STAGE_LABEL_KEYS } from "$lib/utils/launchTiming";
 import PlanRequiredModal from '$lib/components/profile/PlanRequiredModal.svelte';
 import { createLaunchLogBuffer } from "$lib/utils/launchLogBuffer";
@@ -1310,6 +1311,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     {/await}
 {/if}
 <VoiceCallBanner />
+<InstanceDropImport />
 
 </ErrorBoundary>
 

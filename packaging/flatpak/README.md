@@ -1,7 +1,7 @@
 # Luxmc — Flatpak / Flathub packaging
 
 App ID: `io.github.luxmc.Luxmc` (same identifier as `src-tauri/tauri.conf.json`).
-License: LicenseRef-Luxmc-Noncommercial-2.0 (source-available, noncommercial; see ../../LICENSE). Note: Flathub generally requires OSI-approved licenses for source builds; submission may need adjustment or an exception. Version at packaging time: 4.3.1.
+License: LicenseRef-Luxmc-Noncommercial-2.0 (source-available, noncommercial; see ../../LICENSE). Note: Flathub generally requires OSI-approved licenses for source builds; submission may need adjustment or an exception. Version at packaging time: 4.3.2.
 
 ## Files
 
@@ -56,12 +56,12 @@ environment where this packaging was prepared — no flatpak-builder there):
 1. Confirm control of the GitHub org/repo matching the `io.github.luxmc`
    namespace (Flathub verifies app-ID ownership against it) and publish the
    source there — the manifest's `type: dir` source must become a pinned
-   `type: git` source (url + tag `v4.3.1` + commit) for submission.
+   `type: git` source (url + tag `v4.3.2` + commit) for submission.
 2. Vendor dependencies for the offline build (above) and do one successful
    local `flatpak-builder` build + run.
 3. Add at least one screenshot at a stable public URL to the metainfo
    (placeholder comment is in the XML) and fill in bugtracker/VCS URLs and the
-   real 4.3.1 changelog.
+   real 4.3.2 changelog.
 4. Create a Flathub account, fork `flathub/flathub`, add the manifest +
    metainfo + desktop + icon on a branch named `io.github.luxmc.Luxmc`, and
    open the submission PR (or use the newer submission flow at

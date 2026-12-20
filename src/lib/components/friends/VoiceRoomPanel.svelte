@@ -63,6 +63,7 @@
 	}
 
 	let showLocalPreview = $state(true);
+	let failedFrameUrls = $state<Record<string, boolean>>({});
 	let theaterMode = $state(false);
 	let multiViewMode = $state<"grid" | "focus">("grid");
 
@@ -161,11 +162,14 @@
 		)
 	);
 
+	let wasScreenSharing = false;
 	$effect(() => {
-		if (voiceChat.screenSharing) {
+		const sharing = voiceChat.screenSharing;
+		if (sharing && !wasScreenSharing) {
 			showLocalPreview = true;
 		}
-		voiceChat.localPreviewVisible = voiceChat.screenSharing && showLocalPreview;
+		wasScreenSharing = sharing;
+		voiceChat.localPreviewVisible = sharing && showLocalPreview;
 	});
 
 	function attachStream(node: HTMLVideoElement, stream: MediaStream | null) {
@@ -476,12 +480,14 @@
 								</div>
 
 								{#if !item.isLocal || showLocalPreview}
-									{@const frameUrl = item.isLocal ? voiceChat.localScreenFrameUrl : voiceChat.remoteScreenFrameUrls[item.id]}
+									{@const rawFrameUrl = item.isLocal ? voiceChat.localScreenFrameUrl : voiceChat.remoteScreenFrameUrls[item.id]}
+									{@const frameUrl = rawFrameUrl && !failedFrameUrls[rawFrameUrl] ? rawFrameUrl : null}
 									<div class="relative aspect-video w-full bg-bg-overlay">
 										{#if frameUrl}
 											<img
 												src={frameUrl}
-												alt={item.title}
+												alt=""
+												onerror={() => (failedFrameUrls = { ...failedFrameUrls, [frameUrl]: true })}
 												ondblclick={(e) => requestElementFullscreen(e.currentTarget)}
 												class="h-full w-full object-contain"
 											/>
@@ -642,12 +648,14 @@
 						</div>
 
 						{#if !focusedEntry.isLocal || showLocalPreview}
-							{@const focusedFrameUrl = focusedEntry.isLocal ? voiceChat.localScreenFrameUrl : voiceChat.remoteScreenFrameUrls[focusedEntry.id]}
+							{@const rawFocusedFrameUrl = focusedEntry.isLocal ? voiceChat.localScreenFrameUrl : voiceChat.remoteScreenFrameUrls[focusedEntry.id]}
+							{@const focusedFrameUrl = rawFocusedFrameUrl && !failedFrameUrls[rawFocusedFrameUrl] ? rawFocusedFrameUrl : null}
 							<div class="relative w-full bg-bg-overlay {theaterMode ? 'aspect-video max-h-[70dvh]' : 'aspect-video max-h-[440px]'}">
 								{#if focusedFrameUrl}
 									<img
 										src={focusedFrameUrl}
-										alt={focusedEntry.title}
+										alt=""
+										onerror={() => (failedFrameUrls = { ...failedFrameUrls, [focusedFrameUrl]: true })}
 										class="h-full w-full object-contain"
 									/>
 								{:else}

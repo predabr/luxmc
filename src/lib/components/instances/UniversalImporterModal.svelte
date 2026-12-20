@@ -14,7 +14,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		Sparkles
 	} from "lucide-svelte";
 	import { api } from "$lib/api/client";
-    import { chooseImportDirectory } from '$lib/api/importer';
+    import { chooseImportDirectory, importErrorMessage } from '$lib/api/importer';
 	import { profiles } from "$lib/stores/profiles.svelte";
 	import Modal from "$lib/components/ui/Modal.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -41,9 +41,12 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	type Props = {
 		open: boolean;
 		onClose: () => void;
+		initialInstance?: ExternalInstance | null;
+		renamedFrom?: string | null;
+		onImported?: (name: string) => void;
 	};
 
-	let { open, onClose }: Props = $props();
+	let { open, onClose, initialInstance = null, renamedFrom = null, onImported }: Props = $props();
 
 	const importedSourcesKey = "luxmc.importedSources";
 	function readImportedSources(): Set<string> {
@@ -67,11 +70,19 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let importingPath = $state<string | null>(null);
     let manual = $state<ExternalInstance | null>(null);
     let choosing = $state(false);
+    let importError = $state<string | null>(null);
+    let scanError = $state<string | null>(null);
+    const manualNameTaken = $derived(
+        manual !== null &&
+        manual.name.trim() !== '' &&
+        profiles.list.some((profile) => profile.name.trim().toLowerCase() === manual!.name.trim().toLowerCase())
+    );
     async function chooseFolder() {
         if (choosing) return;
         choosing = true;
+        importError = null;
         try { manual = await chooseImportDirectory(); }
-        catch (cause) { console.error(String(cause)); }
+        catch (cause) { importError = importErrorMessage(cause) || uiText('importFolder.dropFailed'); }
         finally { choosing = false; }
     }
     let exportProfileId = $state("");
@@ -87,10 +98,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	async function scanLaunchers() {
 		loading = true;
+		scanError = null;
 		try {
 			detected = await api.invoke<ExternalInstance[]>("importer_detect_launchers");
 		} catch (e) {
-			console.error(uiText("ui.88f8071333396051", {arg0: (e)}));
+			scanError = importErrorMessage(e) || uiText('importFolder.dropFailed');
 		} finally {
 			loading = false;
 		}
@@ -100,12 +112,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		if (open) {
 			importedPaths = readImportedSources();
 			lastImported = null;
+			importError = null;
+			if (initialInstance) manual = { ...initialInstance };
 			scanLaunchers();
 		}
 	});
 
 	async function handleImport(inst: ExternalInstance) {
+        if (!inst.name.trim()) { importError = uiText('importFolder.nameRequired'); return; }
         if (!inst.mcVersion.trim()) { manual = {...inst}; return; }
+		importError = null;
 		importingPath = inst.path;
 
 		try {
@@ -121,10 +137,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			if (res.success) {
 				rememberImportedSource(inst.path);
 				lastImported = res.name || inst.name;
+				onImported?.(lastImported);
 				await profiles.refresh();
+			} else {
+				importError = res.message || uiText('importFolder.dropFailed');
 			}
 		} catch (e) {
-			console.error(uiText("ui.08ecb8adbe4e3173", {arg0: (e)}));
+			importError = importErrorMessage(e) || uiText('importFolder.dropFailed');
 		} finally {
 			importingPath = null;
 		}
@@ -136,6 +155,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         <section class="space-y-3 rounded-2xl border border-border bg-bg-subtle p-5">
             <h3 class="font-semibold text-fg">{uiText('importFolder.title')}</h3>
             <p class="text-xs leading-relaxed text-fg-muted">{uiText('importFolder.description')}</p>
+            <p class="text-xs leading-relaxed text-brand-300">{uiText('importFolder.dropHint')}</p>
+            {#if renamedFrom}
+                <p role="status" class="rounded-xl border border-brand-400/30 bg-brand-500/10 px-3 py-2 text-xs leading-relaxed text-fg">{uiText('importFolder.renamed', { name: renamedFrom })}</p>
+            {/if}
+            {#if importError}
+                <p role="alert" class="rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-xs leading-relaxed text-fg">{importError}</p>
+            {/if}
             <Button variant="secondary" disabled={choosing || importingPath !== null} onclick={chooseFolder}><FolderOpen class="h-4 w-4" />{uiText('importFolder.choose')}</Button>
             {#if manual}
                 <p class="break-all text-xs text-fg-muted">{manual.path}</p>
@@ -144,7 +170,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
                     <label class="text-xs">{uiText('importFolder.version')}<input bind:value={manual.mcVersion} placeholder="1.21.1" class="mt-2 w-full rounded-xl border border-border bg-bg-elevated p-3" /></label>
                     <label class="text-xs">Loader<select bind:value={manual.loader} class="mt-2 w-full rounded-xl border border-border bg-bg-elevated p-3">{#each ['vanilla','fabric','quilt','forge','neoforge'] as loader}<option value={loader}>{loader}</option>{/each}</select></label>
                 </div>
-                <Button variant="primary" disabled={!manual.mcVersion.trim() || importingPath !== null} onclick={() => manual && handleImport(manual)}><Download class="h-4 w-4" />{uiText('importFolder.import')}</Button>
+                {#if manualNameTaken}
+                    <p role="alert" class="rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-xs leading-relaxed text-fg">{uiText('importFolder.nameTaken')}</p>
+                {/if}
+                <Button variant="primary" disabled={!manual.name.trim() || !manual.mcVersion.trim() || manualNameTaken || importingPath !== null} onclick={() => manual && handleImport(manual)}><Download class="h-4 w-4" />{uiText('importFolder.import')}</Button>
             {/if}
         </section>
         <section class="rounded-2xl border border-border p-5 space-y-3" aria-label={uiText("ui.2b3376fa2c123da2")}>
@@ -173,6 +202,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			</div>
 		</div>
 
+		{#if scanError}
+			<p role="alert" class="rounded-2xl border border-danger/40 bg-danger/10 px-4 py-3 text-xs leading-relaxed text-fg">{scanError}</p>
+		{/if}
 		{#if lastImported}
 			<div role="status" class="flex items-center gap-2.5 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
 				<Check class="h-4 w-4 shrink-0 text-emerald-400" />

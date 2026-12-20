@@ -214,7 +214,7 @@
   "app": {
     "name": "Luxmc",
     "tagline": "Minecraft launcher for Windows and Linux",
-    "version": "v4.3.1",
+    "version": "v4.3.2",
     "pressForShortcuts": "Press {{key}} for shortcuts",
     "systemOnline": "System Online",
     "navigation": "Navigation",
@@ -850,7 +850,10 @@
     "clearSearch": "Clear search",
     "noFavoritesInType": "No favorites in {{type}} yet.",
     "favoritesHint": "Click the heart on cards to save them here.",
-    "exploreType": "Explore {{type}}"
+    "exploreType": "Explore {{type}}",
+    "likes": "Likes",
+    "followers": "Followers",
+    "stars": "Stars"
   },
   "instances": {
     "openInstance": "Open instance",
@@ -3774,7 +3777,16 @@
     "choose": "Choose folder",
     "name": "Name",
     "version": "Minecraft version",
-    "import": "Import this folder"
+    "import": "Import this folder",
+    "dropTitle": "Drop to import the instance",
+    "dropHint": "Drag an instance folder (Prism, Modrinth, MultiMC, CurseForge or a .minecraft folder) onto the LuxMC window. Nothing is imported until you confirm the name, version and loader.",
+    "dropInspecting": "Reading the dropped folder…",
+    "dropMultiple": "Drop one folder at a time — you dropped {{count}} items.",
+    "dropFailed": "That folder could not be imported.",
+    "dropDismiss": "Dismiss notice",
+    "renamed": "An instance named “{{name}}” already exists, so we suggested a new name. The current instance will not be overwritten.",
+    "nameTaken": "An instance with this name already exists. Pick another name so the two are not confused — nothing will be overwritten.",
+    "nameRequired": "Give the imported instance a name."
   },
   "recovery": {
     "reloadInterface": "Reload interface"

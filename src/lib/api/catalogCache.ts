@@ -14,6 +14,7 @@ export interface CatalogCacheOptions {
 	persistMaxBytes?: number;
 	persistMaxEntryBytes?: number;
 	serveStaleOnError?: boolean;
+	shouldCache?: (value: T) => boolean;
 	now?: () => number;
 	storage?: CatalogCacheStorage | null;
 }
@@ -70,9 +71,10 @@ function defaultStorage(): CatalogCacheStorage | null {
 }
 
 export class CatalogCache<T> {
-	private readonly options: Required<Omit<CatalogCacheOptions, "now" | "storage">>;
+	private readonly options: Required<Omit<CatalogCacheOptions, "now" | "storage" | "shouldCache">>;
 	private readonly now: () => number;
 	private readonly storage: CatalogCacheStorage | null;
+	private readonly shouldCache: (value: T) => boolean;
 	private readonly entries = new Map<string, Entry<T>>();
 	private readonly pending = new Map<string, Promise<T>>();
 	private loaded = false;
@@ -89,6 +91,7 @@ export class CatalogCache<T> {
 		};
 		this.now = options.now ?? (() => Date.now());
 		this.storage = options.storage === undefined ? defaultStorage() : options.storage;
+		this.shouldCache = options.shouldCache ?? (() => true);
 	}
 
 	get size(): number {
@@ -198,6 +201,7 @@ export class CatalogCache<T> {
 	}
 
 	private store(key: string, parts: unknown, value: T): void {
+		if (!this.shouldCache(value)) { if (this.entries.has(key)) { this.drop(key); this.persist(); } return; }
 		const previous = this.entries.get(key);
 		const serialized = JSON.stringify(value) ?? "null";
 		const entry: Entry<T> = {
@@ -244,6 +248,7 @@ export class CatalogCache<T> {
 			if (typeof k !== "string" || typeof storedAt !== "number" || !Number.isFinite(storedAt)) continue;
 			if (storedAt > now || now - storedAt >= this.options.maxAgeMs) continue;
 			if (k !== catalogCacheKey(p)) continue;
+			if (!this.shouldCache(value as T)) continue;
 			const size = (JSON.stringify(value) ?? "null").length;
 			const previous = this.entries.get(k);
 			if (previous) this.totalBytes -= previous.size;

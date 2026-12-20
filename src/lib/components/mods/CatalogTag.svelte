@@ -68,7 +68,7 @@
 
 <span class="catalog-tag catalog-tag--{tone}" {title}>
 	{#if tone === "loader" && loader}
-		<LoaderLogo {loader} size={11} />
+		<LoaderLogo {loader} size={13} />
 	{:else if Icon}
 		<Icon class="catalog-tag-icon" strokeWidth={1.9} aria-hidden="true" />
 	{/if}
@@ -79,14 +79,14 @@
 	.catalog-tag {
 		display: inline-flex;
 		align-items: center;
-		gap: 4px;
-		height: 22px;
-		padding: 2px 8px;
+		gap: 5px;
+		height: 26px;
+		padding: 3px 10px;
 		border: 1px solid rgb(var(--fg) / .06);
-		border-radius: 7px;
+		border-radius: 8px;
 		background: rgb(var(--fg) / .035);
 		color: rgb(var(--fg-muted));
-		font-size: 11px;
+		font-size: 12px;
 		font-weight: 550;
 		letter-spacing: .01em;
 		line-height: 1.3;
@@ -94,8 +94,8 @@
 	}
 	.catalog-tag-label { line-height: 1.3; }
 	.catalog-tag :global(.catalog-tag-icon) {
-		width: 11px;
-		height: 11px;
+		width: 13px;
+		height: 13px;
 		flex: none;
 		color: rgb(var(--fg-subtle));
 		opacity: .85;
@@ -110,7 +110,7 @@
 		background: rgb(var(--brand-500) / .07);
 	}
 	.catalog-tag--more {
-		padding-inline: 5px;
+		padding-inline: 6px;
 		border-color: transparent;
 		background: transparent;
 		color: rgb(var(--fg-subtle));

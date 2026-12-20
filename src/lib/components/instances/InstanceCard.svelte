@@ -204,7 +204,7 @@
 	data-solid-surface
 	aria-label={uiText("library.openInstance", { name: profile.name })}
 	style:--entry-index={Math.min(entryIndex, 11)}
-	class="instance-library-card group relative cursor-pointer rounded-[18px] border bg-bg-elevated p-3 text-left shadow-none transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 focus-within:z-30 motion-reduce:transform-none motion-reduce:transition-none {cardBorder} {animateEntry
+	class="instance-library-card group relative cursor-pointer rounded-[16px] border bg-bg-elevated p-2.5 text-left shadow-none transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 focus-within:z-30 motion-reduce:transform-none motion-reduce:transition-none {cardBorder} {animateEntry
 		? 'instance-card-entry'
 		: ''} {viewMode === 'grid' ? 'flex h-full flex-col' : 'flex h-full items-center gap-4'}"
 	onpointerenter={() => preloadRoute("/instances/" + profile.id)}
@@ -250,9 +250,9 @@
 	{/if}
 
 	{#if viewMode === "grid"}
-		<div class="relative grid aspect-[16/10] w-full shrink-0 place-items-center overflow-hidden rounded-[14px] border border-border bg-bg-subtle">
+		<div class="relative grid aspect-square w-full shrink-0 place-items-center overflow-hidden rounded-[14px] {bannerIsLogo || banner === resolvedIcon ? '' : 'border border-border bg-bg-subtle'}">
 			{#if bannerIsLogo || banner === resolvedIcon}
-				<span class="instance-icon-frame grid aspect-square h-[78%] max-w-[78%] place-items-center overflow-hidden rounded-lg border bg-bg-elevated/40">
+				<span class="instance-icon-frame grid aspect-square h-full w-full place-items-center overflow-hidden rounded-lg border bg-bg-subtle">
 					<img
 						src={banner}
 						alt=""
@@ -299,7 +299,7 @@
 			<div class="absolute bottom-2.5 right-2.5 z-10">{@render playButton(true)}</div>
 		</div>
 	{:else}
-		<div class="instance-icon-frame grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl border bg-bg-subtle p-1.5">
+		<div class="instance-icon-frame grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl border bg-bg-subtle p-0.5">
 			<img
 				src={resolvedIcon}
 				alt=""
@@ -319,9 +319,9 @@
 		</div>
 	{/if}
 
-	<div class={viewMode === "grid" ? "flex min-w-0 flex-1 flex-col px-0.5 pb-0.5 pt-3.5" : "min-w-0 flex-1"}>
+	<div class={viewMode === "grid" ? "flex min-w-0 flex-1 flex-col px-0.5 pb-0.5 pt-3" : "min-w-0 flex-1"}>
 		<div class="flex items-center gap-2">
-			<h3 class="min-w-0 flex-1 text-base font-semibold leading-snug text-fg">
+			<h3 class="min-w-0 flex-1 text-[15px] font-semibold leading-snug text-fg">
 				<button
 					type="button"
 					title={profile.name}

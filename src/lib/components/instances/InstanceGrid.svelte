@@ -63,12 +63,12 @@
 	}: Props = $props();
 
 	const columns = $derived(
-		viewMode === "list" ? 1 : Math.max(1, Math.min(5, Math.floor((containerWidth + 16) / 304) || 1))
+		viewMode === "list" ? 1 : Math.max(1, Math.min(6, Math.floor((containerWidth + 16) / 252) || 1))
 	);
 	const cardWidth = $derived(
-		columns > 0 && containerWidth > 0 ? (containerWidth - (columns - 1) * 16) / columns : 304
+		columns > 0 && containerWidth > 0 ? (containerWidth - (columns - 1) * 16) / columns : 252
 	);
-	const gridRowHeight = $derived(Math.ceil((cardWidth - 24) * 0.625 + 196));
+	const gridRowHeight = $derived(Math.ceil(cardWidth - 20 + 204));
 	const listRowHeight = $derived(
 		instances.some((p) => modpackUpdates.forProfile(p.id)?.info?.hasUpdate) ? 168 : 128
 	);

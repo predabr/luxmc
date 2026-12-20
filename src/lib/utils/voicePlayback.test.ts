@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-	confirmWebAudioSink,
 	httpRelayCoveredByP2p,
 	resolveRemoteAudioSink,
 	shouldRelayVoiceAudio
@@ -101,45 +100,38 @@ describe("httpRelayCoveredByP2p", () => {
 describe("resolveRemoteAudioSink", () => {
 	it("mutes the WebRTC sinks while relay PCM is live", () => {
 		expect(
-			resolveRemoteAudioSink({ relayLive: true, webAudioConfirmed: true, deafened: false, desiredGain: 1 })
+			resolveRemoteAudioSink({ relayLive: true, sinkPhase: "webaudio", deafened: false, desiredGain: 1 })
 		).toEqual({ mode: "relay", elementMuted: true, gain: 0 });
 	});
 
 	it("restores the WebAudio gain when relay stops instead of staying muted forever", () => {
 		expect(
-			resolveRemoteAudioSink({ relayLive: false, webAudioConfirmed: true, deafened: false, desiredGain: 1.2 })
+			resolveRemoteAudioSink({ relayLive: false, sinkPhase: "webaudio", deafened: false, desiredGain: 1.2 })
 		).toEqual({ mode: "webaudio", elementMuted: true, gain: 1.2 });
 	});
 
-	it("falls back to the native element while WebAudio is unconfirmed and relay is silent", () => {
+	it("falls back to the native element while WebAudio is unproven and relay is silent", () => {
 		expect(
-			resolveRemoteAudioSink({ relayLive: false, webAudioConfirmed: false, deafened: false, desiredGain: 1 })
+			resolveRemoteAudioSink({ relayLive: false, sinkPhase: "element", deafened: false, desiredGain: 1 })
 		).toEqual({ mode: "element", elementMuted: false, gain: 0 });
 	});
 
 	it("keeps everything muted when deafened, screen-muted or volume is zero", () => {
 		expect(
-			resolveRemoteAudioSink({ relayLive: false, webAudioConfirmed: true, deafened: true, desiredGain: 1 })
+			resolveRemoteAudioSink({ relayLive: false, sinkPhase: "webaudio", deafened: true, desiredGain: 1 })
 		).toEqual({ mode: "muted", elementMuted: true, gain: 0 });
 		expect(
 			resolveRemoteAudioSink({
 				relayLive: false,
-				webAudioConfirmed: false,
+				sinkPhase: "element",
 				deafened: false,
 				screenMuted: true,
 				desiredGain: 1
 			})
 		).toEqual({ mode: "muted", elementMuted: true, gain: 0 });
 		expect(
-			resolveRemoteAudioSink({ relayLive: false, webAudioConfirmed: true, deafened: false, desiredGain: 0 })
+			resolveRemoteAudioSink({ relayLive: false, sinkPhase: "webaudio", deafened: false, desiredGain: 0 })
 		).toEqual({ mode: "muted", elementMuted: true, gain: 0 });
 	});
 });
 
-describe("confirmWebAudioSink", () => {
-	it("confirms on audible pre-gain signal and never un-confirms", () => {
-		expect(confirmWebAudioSink(false, true)).toBe(true);
-		expect(confirmWebAudioSink(false, false)).toBe(false);
-		expect(confirmWebAudioSink(true, false)).toBe(true);
-	});
-});

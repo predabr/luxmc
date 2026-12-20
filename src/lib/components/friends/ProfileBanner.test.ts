@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render } from "@testing-library/svelte";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import ProfileBanner from "./ProfileBanner.svelte";
 
@@ -73,5 +74,15 @@ describe("ProfileBanner", () => {
 				.querySelector("[data-profile-banner]")
 				?.getAttribute("data-profile-banner-state")
 		).toBe("fallback");
+	});
+
+	it("keeps the banner full-bleed inside a profile signature and treats the owner as Pro", () => {
+		const signatureCss = readFileSync("src/lib/styles/profileSignature.css", "utf8");
+		const profileModal = readFileSync("src/lib/components/profile/ProfileModal.svelte", "utf8");
+
+		expect(signatureCss).toMatch(
+			/\.profile-signature \.profile-banner\[data-profile-banner\]\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;/s
+		);
+		expect(profileModal).toMatch(/isOwner\s*\?\s*"pro"/);
 	});
 });

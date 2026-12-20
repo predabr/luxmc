@@ -15,6 +15,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	import { catalogCompatibility, matchesContentLoader } from "$lib/utils/catalogCompatibility";
 	import { itemHasExcludedTag, itemMatchesEnvironment, type CatalogEnvironment } from "$lib/utils/catalogFilters";
 	import { contentSourceLabel } from "$lib/utils/contentSource";
+	import { galleryLoading, galleryThumbnailUrl, preloadGalleryImages } from "$lib/utils/catalogGallery";
 	import { processDescriptionMedia, YOUTUBE_ID_PATTERN } from "$lib/utils/descriptionMedia";
 	import { profiles } from "$lib/stores/profiles.svelte";
     import { settings } from '$lib/stores/settings.svelte';
@@ -721,6 +722,9 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 	}
 	function selectCatalogType(typeId: string) {
 		favoritesOnly = false; excludedCategories = []; currentPage = 1;
+		selectedEnvironment = "all"; selectedCompatibility = "all"; hideAlreadyInstalled = false;
+		if (typeId !== "Plugin" && selectedSource === "hangar") selectedSource = "all";
+		if (typeId !== "Modpack" && (selectedSource === "ftb" || selectedSource === "atlauncher" || selectedSource === "technic")) selectedSource = "all";
 		if (typeId === "Plugin") {
 			selectedSource = "hangar";
 			if (selectedLoader && !["paper", "velocity", "waterfall"].includes(selectedLoader)) selectedLoader = null;
@@ -945,6 +949,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		versionsError = ''; nextVersionOffset = null;
 		if (cached && Date.now() - cached.time < 300000) {
 			selectedItem = item; modDetails = cached.detail; modVersionsList = cached.versions;
+			preloadGalleryImages(cached.detail.gallery);
 			loadingDetails = false; loadingVersions = false; nextVersionOffset = cached.nextOffset; activeDetailTab = "overview";
 			return;
 		} else {
@@ -954,7 +959,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		loadingVersions = true;
 		try {
 			const detailRequest = modsProjectDetails(item.sourceId, item.source).then(detail => {
-				if (token === detailsToken) { modDetails = detail; loadingDetails = false; }
+				if (token === detailsToken) { modDetails = detail; loadingDetails = false; preloadGalleryImages(detail.gallery); }
 				return detail;
 			});
 			const versionRequest = (item.source === 'curseforge' || item.source === 'hangar'
@@ -1182,17 +1187,21 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 						</div>
 					{:else}
 						<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-							{#each modDetails.gallery as img}
+							{#each modDetails.gallery as img, index (img.url)}
 								<!-- svelte-ignore a11y_click_events_have_key_events -->
 								<!-- svelte-ignore a11y_no_static_element_interactions -->
 								<div class="group relative bg-bg-elevated/95 border border-fg/[0.08] rounded-2xl overflow-hidden cursor-pointer hover:border-brand-400/35 hover:-translate-y-0.5 transition-[border-color,transform] duration-150 shadow-sm" onclick={() => lightboxImage = img}>
-									<div class="h-44 w-full bg-bg-subtle overflow-hidden">
+									<div class="h-44 w-full bg-bg-subtle animate-pulse overflow-hidden">
 										<img decoding="async"
-											src={img.url}
+											src={galleryThumbnailUrl(img)}
 											alt={img.title || "Screenshot"}
-											loading="lazy"
-											class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-											onerror={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+											loading={galleryLoading(index).loading}
+											fetchpriority={galleryLoading(index).fetchPriority}
+											sizes="(max-width: 768px) 100vw, 50vw"
+											referrerpolicy="no-referrer"
+											class="w-full h-full object-cover opacity-0 group-hover:scale-105 transition-[opacity,transform] duration-300"
+											onload={(e) => { (e.currentTarget as HTMLImageElement).classList.remove('opacity-0'); (e.currentTarget as HTMLImageElement).parentElement?.classList.remove('animate-pulse'); }}
+											onerror={(e) => { const el = e.currentTarget as HTMLImageElement; if (el.src !== img.url) { el.src = img.url; } else { el.style.display = 'none'; } }}
 										/>
 									</div>
 									{#if img.title}
@@ -1471,7 +1480,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
                     <div class="catalog-loading-track" role="progressbar" aria-label={uiText('ui.268872b3efb06a70')} aria-valuetext={uiText("ui.5f0db2a236d0014f")}><span></span></div>
                 {/if}
                 <div bind:clientWidth={resultsWidth} aria-busy={loading} class={loading ? "opacity-75 transition-opacity duration-150" : ""}>
-                    <CatalogResults items={catalogItems} columns={resultColumns} layout={viewShape === "row" ? "rows" : "grid"} listRowHeight={144} rowHeight={viewMode === "compact" ? 400 : viewMode === "large" ? 520 : 480}>
+                    <CatalogResults items={catalogItems} columns={resultColumns} layout={viewShape === "row" ? "rows" : "grid"} listRowHeight={viewMode === "compact" ? 164 : 172} rowHeight={viewMode === "compact" ? 464 : viewMode === "large" ? 624 : viewMode === "interactive" ? 566 : 556}>
                         {#snippet children(item)}
                             {@const id = `${item.source}:${item.sourceId}`}
                             {#if viewShape === "row"}
@@ -1603,7 +1612,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
     .catalog-main { margin-top: 0; }
     :global(.catalog-item-dragging) { opacity: .42; }
     .catalog-compact :global(.catalog-card:not(.catalog-list-card) .catalog-cover) { height:156px; }
-    .catalog-compact :global(.catalog-card:not(.catalog-list-card) .catalog-logo) { height:48px; width:48px; }
+    .catalog-compact :global(.catalog-card:not(.catalog-list-card) .catalog-logo) { height:56px; width:56px; }
     .catalog-search-clear { position: absolute; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; border: 1px solid rgb(var(--border)); background: rgb(var(--bg-subtle)); color: rgb(var(--fg-muted)); right: 8px; top: 50%; translate: 0 -50%; transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease, transform 120ms ease; }
     .catalog-search-clear:active { transform: scale(.94); }
     .catalog-filter-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: 0; padding: 10px 18px; border: 1px solid rgb(var(--border)); border-radius: 10px; background: rgb(var(--bg-elevated)); color: rgb(var(--fg-muted)); font-size: 14px; font-weight: 650; transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease, transform 120ms ease; }
@@ -1649,11 +1658,11 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
     .catalog-view-modes :global(button) { border-radius: 6px; }
     .catalog-view-shapes :global(button) { border-radius: 6px; }
     .catalog-skeleton-grid { display: grid; gap: 16px; }
-    .catalog-skeleton { height: 480px; border: 1px solid rgb(var(--border)); border-radius: 12px; overflow: hidden; background: rgb(var(--bg-elevated)); }
+    .catalog-skeleton { height: 540px; border: 1px solid rgb(var(--border)); border-radius: 12px; overflow: hidden; background: rgb(var(--bg-elevated)); }
     .catalog-skeleton-art { height: 224px; background: rgb(var(--bg-subtle)); }
-    .catalog-skeleton-compact .catalog-skeleton { height: 384px; }
+    .catalog-skeleton-compact .catalog-skeleton { height: 448px; }
     .catalog-skeleton-compact .catalog-skeleton-art { height: 156px; }
-    .catalog-skeleton-large .catalog-skeleton { height: 520px; }
+    .catalog-skeleton-large .catalog-skeleton { height: 608px; }
     .catalog-skeleton-large .catalog-skeleton-art { height: 260px; }
     .catalog-loading-track { position: relative; height: 3px; margin: -7px 2px 14px; overflow: hidden; border-radius: 999px; background: rgb(var(--brand-500) / .14); }
     .catalog-loading-track span { position: absolute; inset: 0 auto 0 -35%; width: 35%; border-radius: inherit; background: rgb(var(--brand-action)); animation: catalog-loading-sweep 1.15s ease-in-out infinite; }

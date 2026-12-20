@@ -540,3 +540,19 @@ body.motion-paused .profile-signature *::after {
 .profile-signature[data-profile-layout="centered"] [data-profile-preview] [data-profile-status] {
 	display: block;
 }
+
+/* The banner component itself stays absolute and full-bleed inside its frame.
+   Without this, the generic [data-profile-banner] position:relative above wins
+   over the component style and the image collapses to zero height. */
+.profile-signature .profile-banner[data-profile-banner] {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+}
+.profile-signature .profile-banner[data-profile-banner-state="fallback"] {
+	background:
+		radial-gradient(ellipse 72% 120% at 82% 0%, color-mix(in srgb, var(--profile-accent), transparent 34%), transparent 62%),
+		radial-gradient(ellipse 64% 110% at 12% 100%, color-mix(in srgb, var(--profile-accent-2), transparent 44%), transparent 66%),
+		linear-gradient(118deg, rgb(var(--bg-subtle)), color-mix(in srgb, var(--profile-accent), rgb(var(--bg-elevated)) 82%) 58%, rgb(var(--bg-elevated)));
+}

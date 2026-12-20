@@ -384,6 +384,31 @@ async fn find_installed_json(
     None
 }
 
+fn clean_forge_loader_version(mc_version: &str, raw: &str) -> String {
+    let mut version = raw.trim().to_string();
+    loop {
+        let lower = version.to_ascii_lowercase();
+        if lower.starts_with("forge-") || lower.starts_with("forge_") {
+            version = version[6..].trim().to_string();
+        } else if lower.starts_with("forge")
+            && version[5..].chars().next().is_some_and(|ch| ch.is_ascii_digit())
+        {
+            version = version[5..].trim().to_string();
+        } else if let Some(rest) = version.strip_prefix(&format!("{mc_version}-")) {
+            version = rest.trim().to_string();
+        } else if let Some(rest) = version.strip_suffix(&format!("-{mc_version}")) {
+            version = rest.trim().to_string();
+        } else {
+            break;
+        }
+    }
+    version
+}
+
+fn forge_full_version(mc_version: &str, raw: &str) -> String {
+    format!("{mc_version}-{}", clean_forge_loader_version(mc_version, raw))
+}
+
 pub async fn prepare_forge(
     http: &reqwest::Client,
     libraries_dir: &Path,
@@ -391,7 +416,7 @@ pub async fn prepare_forge(
     loader_version: Option<&str>,
 ) -> AppResult<PreparedLoader> {
     let chosen_version = match loader_version.map(str::trim).filter(|version| !version.is_empty()) {
-        Some(version) => version.strip_prefix("forge-").unwrap_or(version).to_string(),
+        Some(version) => clean_forge_loader_version(mc_version, version),
         None => {
             let fetch_http = http.clone();
             let fetch_mc = mc_version.to_string();
@@ -403,12 +428,7 @@ pub async fn prepare_forge(
         }
     };
 
-    let clean_chosen = chosen_version.strip_prefix("forge-").unwrap_or(&chosen_version);
-    let mut full_version = if clean_chosen.starts_with(mc_version) {
-        clean_chosen.to_string()
-    } else {
-        format!("{}-{}", mc_version, clean_chosen)
-    };
+    let mut full_version = forge_full_version(mc_version, &chosen_version);
 
     let build_installer_paths = |ver: &str| {
         let url = format!("{}/net/minecraftforge/forge/{}/forge-{}-installer.jar", FORGE_MAVEN, ver, ver);
@@ -456,6 +476,13 @@ pub async fn prepare_forge(
             }
         }
         if !resolved {
+            if matches!(&first_err, AppError::Http(error) if error.status() == Some(reqwest::StatusCode::NOT_FOUND)) {
+                return Err(AppError::InvalidState(format!(
+                    "Forge {} para Minecraft {} não está disponível para download. Verifique se a versão do Minecraft e do loader são compatíveis ou escolha outra versão do Forge.",
+                    clean_forge_loader_version(mc_version, &chosen_version),
+                    mc_version
+                )));
+            }
             return Err(first_err);
         }
     }
@@ -843,7 +870,7 @@ mod tests {
         use std::io::Write;
         let root = tempfile::tempdir().unwrap();
         let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        archive.start_file("maven/example/library.jar", zip::write::SimpleFileOptions::default()).unwrap();
+        archive.start_file("maven/example/library.jar", zip::write::FileOptions::default()).unwrap();
         archive.write_all(b"correct-library").unwrap();
         let bytes = archive.finish().unwrap().into_inner();
         super::extract_installer_maven_files(&bytes, root.path()).unwrap();
@@ -855,6 +882,15 @@ mod tests {
         std::fs::write(&file, b"damaged-library").unwrap();
         super::extract_installer_maven_files(&bytes, root.path()).unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"correct-library");
+    }
+
+    #[test]
+    fn normalizes_legacy_forge_version_names() {
+        for raw in ["Forge9.11.1.965", "forge-9.11.1.965", "Forge-9.11.1.965", "1.6.4-Forge9.11.1.965", "1.6.4-9.11.1.965", "9.11.1.965"] {
+            assert_eq!(super::forge_full_version("1.6.4", raw), "1.6.4-9.11.1.965", "{raw}");
+        }
+        assert_eq!(super::forge_full_version("1.20.1", "47.4.10"), "1.20.1-47.4.10");
+        assert_eq!(super::forge_full_version("1.12.2", "forge-14.23.5.2860"), "1.12.2-14.23.5.2860");
     }
 
     #[test]

@@ -828,7 +828,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								{@const jumpMeta = `${jumpProfile.loader} · ${jumpProfile.mcVersion} · ${jumpProfile.lastPlayed ? lastSeenLabel(new Date(jumpProfile.lastPlayed).toISOString()) : uiText("library.neverPlayed")}`}
 								<div class="home-card-in flex min-w-0 items-center gap-4 rounded-2xl border border-dashed border-brand-500/30 bg-transparent p-4 transition-[border-color,background-color,transform] duration-200 ease-out hover:border-brand-500/60 hover:bg-brand-500/[0.04] active:scale-[0.995] motion-reduce:transform-none" style="animation-delay: {jumpIndex * 45}ms">
 									<button type="button" class="home-jump-open flex min-w-0 flex-1 cursor-pointer items-center gap-4 rounded-xl bg-transparent p-0 text-left shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70" onclick={() => void goto(`/instances/${jumpProfile.id}`)} aria-label={uiText("library.openInstance", {name: jumpProfile.name})}>
-										<span class="instance-icon-frame grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl border bg-bg-subtle p-1">
+										<span class="instance-icon-frame grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl border bg-bg-subtle p-0.5">
 											<img src={jumpIcon} alt="" loading="eager" decoding="async" class="h-full w-full rounded-[10px] object-cover" onload={event => { const img = event.currentTarget as HTMLImageElement; if (img.naturalWidth > 0 && img.naturalWidth <= 128 && img.naturalHeight <= 128) img.classList.add("instance-icon-pixel"); }} onerror={event => { const img = event.currentTarget as HTMLImageElement; img.src = "/grass_block.png"; img.classList.add("instance-icon-pixel"); }} />
 										</span>
 										<span class="min-w-0">
@@ -871,13 +871,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 					<div class="flex flex-wrap items-center gap-2">
 						<div class="relative min-w-[180px] flex-1">
-							<Search class="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-fg-subtle" />
+							<Search class="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-fg-muted" />
 							<input
 								bind:this={homeSearchInput}
 								type="text"
 								placeholder={uiText("library.searchCount", {count: profiles.list.length})}
 								bind:value={searchQuery}
-								class="h-11 w-full rounded-xl border border-border bg-bg-subtle pl-11 pr-10 text-sm text-fg placeholder:text-fg-subtle outline-none transition-[border-color,box-shadow] duration-200 ease-out focus:border-brand-500 focus:ring-2 focus:ring-brand-500/25"
+								class="h-11 w-full rounded-xl border border-border-strong bg-surface-input pl-11 pr-10 text-sm text-fg placeholder:text-fg-muted outline-none transition-[border-color,box-shadow] duration-200 ease-out focus:border-brand-500 focus:ring-2 focus:ring-brand-500/25"
 							/>
 							{#if searchQuery}
 								<button
@@ -973,26 +973,26 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						{/if}
 					</div>
 				{:else}
-					<div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))] gap-5">
+					<div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,170px),1fr))] gap-3">
                         {#if selectedGroup === null}
                             {#each visibleFolders as folder, folderIndex (folder)}
-                                <div animate:flip={{ duration: 220, easing: quintOut }} out:fade={{ duration: 160 }} style="animation-delay: {Math.min(folderIndex, 11) * 35}ms" class="home-card-in group relative flex flex-col rounded-[18px] border border-border bg-bg-elevated p-3.5 transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-border-strong hover:shadow-soft active:scale-[0.99] motion-reduce:transform-none {groupHover === folder ? 'border-brand-400/70 ring-1 ring-brand-400/40' : ''}">
+                                <div animate:flip={{ duration: 220, easing: quintOut }} out:fade={{ duration: 160 }} style="animation-delay: {Math.min(folderIndex, 11) * 35}ms" class="home-card-in group relative flex flex-col rounded-[14px] border border-border bg-bg-elevated p-2 transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-border-strong hover:shadow-soft active:scale-[0.99] motion-reduce:transform-none {groupHover === folder ? 'border-brand-400/70 ring-1 ring-brand-400/40' : ''}">
                                 <button type="button" data-library-folder={folder} aria-label={uiText('library.openFolder', {name:folder})}
                                     class="block w-full flex-1 cursor-pointer text-left disabled:cursor-default"
                                     disabled={!!movingProfile} ondragover={event => { if (event.dataTransfer?.types.includes('application/x-luxmc-instance')) { event.preventDefault(); groupHover=folder; event.dataTransfer.dropEffect='move'; } }}
                                     ondragleave={() => groupHover=null} ondrop={event => dropIntoGroup(event,folder)} onclick={() => selectedGroup=folder}>
-                                    <span class="relative block aspect-[4/3] w-full overflow-hidden rounded-xl bg-bg-subtle">
+                                    <span class="relative block aspect-square w-full overflow-hidden rounded-[10px] bg-bg-subtle">
                                         <span class="relative grid h-full w-full place-items-center">
                                         <FolderOpen class="h-11 w-11 text-fg-subtle" strokeWidth={1.4} />
                                         {#if folderImage(folder)}<img data-folder-image src={folderImage(folder)} alt="" loading="eager" decoding="async" class="absolute inset-0 h-full w-full object-cover" onload={event => { (event.currentTarget as HTMLImageElement).style.visibility='visible'; }} onerror={event => { (event.currentTarget as HTMLImageElement).style.visibility='hidden'; }} />{/if}
                                         </span>
                                     </span>
-                                    <span class="block min-w-0 px-0.5 pb-0.5 pt-3">
-                                        <span class="line-clamp-2 break-words text-[15px] font-semibold leading-snug text-fg" title={folder}>{folder}</span>
-                                        <span class="mt-1 block truncate text-[13px] text-fg-muted" title={`${groupMembers(folder).length} · ${uiText('library.folderItems')}`}>{groupMembers(folder).length} · {uiText('library.folderItems')}</span>
+                                    <span class="block min-w-0 px-0.5 pb-0 pt-1.5">
+                                        <span class="block truncate text-base font-semibold leading-[1.15] text-fg" title={folder}>{folder}</span>
+                                        <span class="-mt-px block truncate text-sm leading-[1.15] text-fg-muted" title={`${groupMembers(folder).length} · ${uiText('library.folderItems')}`}>{groupMembers(folder).length} · {uiText('library.folderItems')}</span>
                                     </span>
                                 </button>
-                                <div class="pointer-events-none absolute right-5 top-5 flex items-center gap-1 opacity-0 transition-[opacity,transform] duration-200 ease-out translate-y-0.5 group-hover:translate-y-0 group-focus-within:translate-y-0 focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
+                                <div class="pointer-events-none absolute right-4 top-4 flex items-center gap-1 opacity-0 transition-[opacity,transform] duration-200 ease-out translate-y-0.5 group-hover:translate-y-0 group-focus-within:translate-y-0 focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
                                     <button type="button" class={launcherButton({variant:'ghost',size:'iconSm',class:'border-border bg-bg-elevated/95 hover:bg-bg-subtle'})} disabled={folderImageBusy} aria-label={uiText('library.chooseFolderImage', {name:folder})} title={uiText('library.chooseFolderImage', {name:folder})} onclick={() => chooseFolderImage(folder)}>{#if folderImageBusy && folderImageTarget === folder}<LoaderCircle class="h-4 w-4 animate-spin" />{:else}<ImagePlus class="h-4 w-4" />{/if}</button>
                                     {#if folderImage(folder)}<button type="button" class={launcherButton({variant:'ghostDanger',size:'iconSm',class:'border-border bg-bg-elevated/95 hover:bg-bg-subtle'})} disabled={folderImageBusy} aria-label={uiText('library.removeFolderImage', {name:folder})} title={uiText('library.removeFolderImage', {name:folder})} onclick={() => removeFolderImage(folder)}><X class="h-4 w-4" /></button>{/if}
                                     <button type="button" class={launcherButton({variant:'ghostDanger',size:'iconSm',class:'border-border bg-bg-elevated/95 hover:bg-bg-subtle'})} aria-label={uiText('library.deleteFolder', {name:folder})} title={uiText('library.deleteFolder', {name:folder})} onclick={() => { deletingFolder = folder; deletingFolderError = ''; }}><Trash2 class="h-4 w-4" /></button>
@@ -1012,14 +1012,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								draggable={!movingProfile}
                                 ondragstart={event => { if (event.dataTransfer) { event.dataTransfer.setData('application/x-luxmc-instance',inst.id); event.dataTransfer.effectAllowed='move'; } }}
                                 ondragend={() => groupHover=null}
-                                animate:flip={{ duration: 220, easing: quintOut }} out:fade={{ duration: 160 }} style="animation-delay: {Math.min(instIndex, 11) * 35}ms" class="home-card-in group relative flex cursor-pointer flex-col rounded-[18px] border border-border bg-bg-elevated p-3.5 text-left transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-border-strong hover:shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 focus-within:z-30 active:scale-[0.99] motion-reduce:transform-none"
+                                animate:flip={{ duration: 220, easing: quintOut }} out:fade={{ duration: 160 }} style="animation-delay: {Math.min(instIndex, 11) * 35}ms" class="home-card-in group relative flex cursor-pointer flex-col rounded-[14px] border border-border bg-bg-elevated p-2 text-left transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-border-strong hover:shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 focus-within:z-30 active:scale-[0.99] motion-reduce:transform-none"
 								onpointerenter={() => preloadRoute(`/instances/${inst.id}`)}
 								onpointerdown={event => { if (!(event.target instanceof Element && event.target.closest('button,a,input,select,textarea'))) preloadRoute(`/instances/${inst.id}`, true); }}
 								onclick={event => { if (event.target instanceof Element && event.target.closest("button,select,label,input,a")) return; void goto(`/instances/${inst.id}`); }}
 								onkeydown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); void goto(`/instances/${inst.id}`); } }}
 							>
-								<div class="relative grid aspect-[4/3] w-full shrink-0 place-items-center overflow-hidden rounded-xl border border-border {cardIconSrc !== '/grass_block.png' ? 'bg-bg-subtle' : tileCol.bg}">
-									<span class="instance-icon-frame grid aspect-square h-[76%] max-w-[76%] place-items-center overflow-hidden rounded-lg border bg-bg-elevated/40">
+								<div class="relative grid aspect-square w-full shrink-0 place-items-center rounded-[10px]">
+									<span class="instance-icon-frame grid h-full w-full place-items-center overflow-hidden rounded-lg border {cardIconSrc !== '/grass_block.png' ? 'bg-bg-subtle' : tileCol.bg}">
 										<img loading="lazy" decoding="async"
 											src={cardIconSrc}
 											alt=""
@@ -1069,19 +1069,19 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 									{/if}
 								</div>
 
-								<div class="min-w-0 px-0.5 pb-0.5 pt-3.5">
+								<div class="min-w-0 px-0.5 pb-0 pt-1.5">
 									<div class="flex items-start gap-1">
-										<div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-											<h3 title={inst.name} class="line-clamp-2 min-w-0 break-words text-[15px] font-semibold leading-snug text-fg">{inst.name}</h3>
+										<div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+											<h3 title={inst.name} class="truncate min-w-0 text-base font-semibold leading-[1.15] text-fg">{inst.name}</h3>
 											{#if !inst.lastPlayed}
-												<span class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-brand-500/35 bg-brand-500/10 px-2 py-0.5 text-[11px] font-medium text-brand-400">
+												<span class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-brand-500/35 bg-brand-500/10 px-1.5 py-0 text-[10px] font-medium leading-4 text-brand-400">
 													<Sparkles class="h-3 w-3" />{t("library.newInstanceBadge")}
 												</span>
 											{/if}
 										</div>
 										{@render instanceMenu(inst, `card-${inst.id}`, "-mr-1.5 -mt-1 h-8 w-8 shrink-0 transition-[opacity,background-color,color,transform] duration-200 ease-out " + (activeContextMenuId === `card-${inst.id}` ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"))}
 									</div>
-									<p class="mt-1 truncate text-[13px] capitalize text-fg-muted" title={`${inst.loader} · ${inst.mcVersion}`}>{inst.loader} · {inst.mcVersion}</p>
+									<p class="-mt-px truncate text-sm leading-[1.15] capitalize text-fg-muted" title={`${inst.loader} · ${inst.mcVersion}`}>{inst.loader} · {inst.mcVersion}</p>
 								</div>
 							</div>
 						{/each}

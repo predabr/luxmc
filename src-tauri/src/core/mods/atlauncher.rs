@@ -399,6 +399,7 @@ pub async fn details(http: &reqwest::Client, project_id: &str) -> AppResult<ModP
         body_type: "text".into(),
         icon_url: Some(icon_url(&pack.name)),
         downloads: 0,
+        followers: None,
         categories: vec!["modpack".into()],
         loaders: Vec::new(),
         game_versions: game_versions(&pack),
@@ -977,7 +978,7 @@ mod tests {
         {
             let f = std::fs::File::create(&zip_path).unwrap();
             let mut writer = zip::ZipWriter::new(f);
-            let options = zip::write::SimpleFileOptions::default();
+            let options = zip::write::FileOptions::default();
             writer.start_file("../../escape.txt", options).unwrap();
             writer.write_all(b"pwned").unwrap();
             writer.finish().unwrap();
@@ -994,7 +995,7 @@ mod tests {
         {
             let f = std::fs::File::create(&zip_path).unwrap();
             let mut writer = zip::ZipWriter::new(f);
-            let options = zip::write::SimpleFileOptions::default();
+            let options = zip::write::FileOptions::default();
             writer.start_file("config/test.toml", options).unwrap();
             writer.write_all(b"enabled = true\n").unwrap();
             writer.finish().unwrap();

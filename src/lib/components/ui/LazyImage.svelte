@@ -6,13 +6,15 @@
     alt = "", 
     class: klass = "",
     fallback = "",
-    loading = "lazy"
+    loading = "lazy",
+    fetchPriority = "auto"
   }: { 
     src: string; 
     alt?: string; 
     class?: string; 
     fallback?: string;
     loading?: "lazy" | "eager";
+    fetchPriority?: "high" | "low" | "auto";
   } = $props();
   
   let loaded = $state(false);
@@ -54,6 +56,7 @@
       {src}
       {alt}
       {loading}
+      fetchpriority={fetchPriority}
       decoding="async"
       referrerpolicy="no-referrer"
       class="h-full w-full transition-opacity duration-150 {loaded ? 'opacity-100' : 'opacity-0'} {klass.includes('object-cover') ? 'object-cover' : 'object-contain'}"

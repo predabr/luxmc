@@ -209,6 +209,10 @@ pub async fn validate_key(client: &reqwest::Client) -> Result<bool, String> {
     }
 }
 
+fn thumbs_up_count(m: &serde_json::Value) -> Option<u64> {
+    m.get("thumbsUpCount").and_then(|v| v.as_u64())
+}
+
 pub async fn search_mods(
     http: &reqwest::Client,
     query: &str,
@@ -413,7 +417,7 @@ pub async fn search_mods(
                 versions,
                 source: "curseforge".into(),
                 source_id: cf_id.to_string(),
-                followers: None,
+                followers: thumbs_up_count(m),
                 updated_at: m
                     .get("dateModified")
                     .and_then(|d| d.as_str())
@@ -733,6 +737,7 @@ pub async fn get_mod_details(
             arr.iter()
                 .filter_map(|s| {
                     let url = s.get("url")?.as_str()?.to_string();
+                    let thumbnail_url = s.get("thumbnailUrl").and_then(|t| t.as_str()).filter(|t| !t.is_empty() && *t != url).map(str::to_string);
                     let title = s.get("title").and_then(|t| t.as_str()).map(|s| s.to_string());
                     let description = s
                         .get("description")
@@ -740,6 +745,7 @@ pub async fn get_mod_details(
                         .map(|s| s.to_string());
                     Some(ModGalleryImage {
                         url,
+                        thumbnail_url,
                         title,
                         description,
                     })
@@ -810,6 +816,7 @@ pub async fn get_mod_details(
         body_type: "html".to_string(),
         icon_url,
         downloads,
+        followers: thumbs_up_count(m),
         categories,
         loaders,
         game_versions,
@@ -1219,6 +1226,13 @@ pub async fn get_file_single(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thumbs_up_count_reads_real_curseforge_likes() {
+        assert_eq!(thumbs_up_count(&serde_json::json!({"thumbsUpCount": 5195})), Some(5195));
+        assert_eq!(thumbs_up_count(&serde_json::json!({"thumbsUpCount": 0})), Some(0));
+        assert_eq!(thumbs_up_count(&serde_json::json!({})), None);
+    }
 
     #[test]
     fn newest_installable_release_excludes_server_and_unavailable_archives() {

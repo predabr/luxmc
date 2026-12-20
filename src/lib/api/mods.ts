@@ -16,7 +16,8 @@ const searchCache = new CatalogCache<ModSearchResultItem[]>({
 	maxBytes: 4_000_000,
 	persistMaxBytes: 384_000,
 	persistMaxEntryBytes: 128_000,
-	serveStaleOnError: true
+	serveStaleOnError: true,
+	shouldCache: (value) => value.length > 0
 });
 const detailsCache = new CatalogCache<ModProjectDetails>({
 	namespace: "mods-details",

@@ -302,6 +302,7 @@ pub async fn details(http: &reqwest::Client, project_id: &str) -> AppResult<ModP
         body_type: "markdown".into(),
         icon_url: project.avatar_url.clone(),
         downloads: project.stats.downloads,
+        followers: Some(project.stats.stars),
         categories: project_categories(&project),
         loaders,
         game_versions: project_versions(&project, None),
