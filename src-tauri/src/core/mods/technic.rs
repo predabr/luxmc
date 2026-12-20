@@ -888,7 +888,7 @@ mod tests {
             let f = std::fs::File::create(bin.join("modpack.jar")).unwrap();
             let mut writer = zip::ZipWriter::new(f);
             writer
-                .start_file("version.json", zip::write::FileOptions::default())
+                .start_file("version.json", zip::write::SimpleFileOptions::default())
                 .unwrap();
             writer
                 .write_all(
@@ -911,7 +911,7 @@ mod tests {
             let f = std::fs::File::create(&zip_path).unwrap();
             let mut writer = zip::ZipWriter::new(f);
             writer
-                .start_file("../outside.jar", zip::write::FileOptions::default())
+                .start_file("../outside.jar", zip::write::SimpleFileOptions::default())
                 .unwrap();
             writer.write_all(b"evil").unwrap();
             writer.finish().unwrap();

@@ -978,7 +978,7 @@ mod tests {
         {
             let f = std::fs::File::create(&zip_path).unwrap();
             let mut writer = zip::ZipWriter::new(f);
-            let options = zip::write::FileOptions::default();
+            let options = zip::write::SimpleFileOptions::default();
             writer.start_file("../../escape.txt", options).unwrap();
             writer.write_all(b"pwned").unwrap();
             writer.finish().unwrap();
@@ -995,7 +995,7 @@ mod tests {
         {
             let f = std::fs::File::create(&zip_path).unwrap();
             let mut writer = zip::ZipWriter::new(f);
-            let options = zip::write::FileOptions::default();
+            let options = zip::write::SimpleFileOptions::default();
             writer.start_file("config/test.toml", options).unwrap();
             writer.write_all(b"enabled = true\n").unwrap();
             writer.finish().unwrap();

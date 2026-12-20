@@ -870,7 +870,7 @@ mod tests {
         use std::io::Write;
         let root = tempfile::tempdir().unwrap();
         let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        archive.start_file("maven/example/library.jar", zip::write::FileOptions::default()).unwrap();
+        archive.start_file("maven/example/library.jar", zip::write::SimpleFileOptions::default()).unwrap();
         archive.write_all(b"correct-library").unwrap();
         let bytes = archive.finish().unwrap().into_inner();
         super::extract_installer_maven_files(&bytes, root.path()).unwrap();
