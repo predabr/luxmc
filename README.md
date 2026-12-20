@@ -2,9 +2,14 @@
   <img src="static/logo.png" alt="LuxMC Launcher" width="84" />
   <h1>LuxMC Launcher <code>v4.3.2</code></h1>
   <p><strong>Português</strong> | <a href="README.en.md">English</a> | <a href="README.es.md">Español</a></p>
+  <p>
+    <a href="https://github.com/predabr/luxmc/releases/latest"><img src="https://img.shields.io/github/v/release/predabr/luxmc?color=c9a227&label=release" alt="Latest release" /></a>
+    <a href="https://github.com/predabr/luxmc/releases"><img src="https://img.shields.io/github/downloads/predabr/luxmc/total?color=c9a227&label=downloads" alt="Downloads" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-Luxmc%202.0%20source--available-c9a227" alt="License: Luxmc 2.0 source-available" /></a>
+  </p>
 </div>
 
-Launcher gratuito e de código disponível (source-available) de Minecraft para **Windows, Linux e macOS**, construído com **Rust + Tauri 2** e **Svelte 5 + TypeScript**.
+Launcher gratuito e de código disponível (source-available) de Minecraft para **Windows, Linux e macOS**, construído com **Rust + Tauri 2** e **Svelte 5 + TypeScript**, com identidade visual própria em dourado sobre fundo profundo.
 
 - **Site oficial:** https://luxmc-official-3.sldz.shop
 - **Downloads (v4.3.2):** https://github.com/predabr/luxmc/releases/latest
@@ -14,20 +19,36 @@ Launcher gratuito e de código disponível (source-available) de Minecraft para 
 
 ---
 
+## O launcher
+
+<img src="docs/assets/screenshots/home.webp" alt="Tela inicial do LuxMC Launcher" width="100%" />
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshots/mods.webp" alt="Catálogo de mods e modpacks" width="100%" /><br /><sub>Catálogo de mods e modpacks</sub></td>
+    <td width="50%"><img src="docs/assets/screenshots/servers.webp" alt="Servidores existentes" width="100%" /><br /><sub>Servidores existentes</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshots/friends.webp" alt="Amigos e party" width="100%" /><br /><sub>Amigos e party</sub></td>
+    <td width="50%"><img src="docs/assets/screenshots/skins.webp" alt="Skins e capas" width="100%" /><br /><sub>Skins e capas</sub></td>
+  </tr>
+</table>
+
 ## Principais recursos
 
-- **Instâncias isoladas:** suporte a Vanilla, Fabric, Forge, NeoForge, Quilt, Legacy Fabric e Babric, com Java, RAM e argumentos JVM independentes.
-- **Modrinth & CurseForge integrados:** baixe mods, modpacks (`.mrpack` e CurseForge), shaders, resource packs e mundos direto no launcher, com atualização manual sob demanda.
-- **Chat de Voz HD & Transmissão de Tela:** chamadas P2P criptografadas (Opus 48 kHz), supressor de ruído estilo Krisp e compartilhamento de tela (incluindo suporte nativo a Wayland/PipeWire no Linux).
-- **Skins e Capas 3D + NameMC:** seletor integrado do NameMC e sincronização de skins e capas dentro do jogo para contas Microsoft e offline.
-- **Salas LAN P2P & Servidores:** jogue com amigos sem abrir portas no roteador e gerencie servidores locais no painel.
+- **Instâncias isoladas:** Vanilla, Fabric, Forge, NeoForge, Quilt, Legacy Fabric e Babric, com Java, RAM e argumentos JVM independentes por instância.
+- **Catálogos integrados:** Modrinth, CurseForge, FTB, ATLauncher e Technic para mods, modpacks, shaders, resource packs e mundos, além do Hangar para plugins Paper — tudo direto no launcher.
+- **Servidores existentes:** aba de servidores para entrar direto, com atualização silenciosa da lista.
+- **Amigos, voz e tela P2P:** party com chamadas de voz criptografadas (Opus 48 kHz), compartilhamento de tela (incluindo Wayland/PipeWire no Linux) e LAN P2P sem abrir portas no roteador.
+- **Skins e capas 3D + NameMC:** seletor integrado do NameMC e sincronização de skins e capas dentro do jogo para contas Microsoft e offline.
+- **Servidores locais e Crash Doctor:** gerencie servidores locais no painel e gere um relatório de crash sanitizado em um clique.
 - **Atualizador automático:** verificação assinada (Ed25519 + SHA-256) com instalação limpa no Windows e Linux.
 
 ## Instalação
 
 - **Windows:** baixe o instalador `.exe` na [última release](https://github.com/predabr/luxmc/releases/latest) ou pelo [site oficial](https://luxmc-official-3.sldz.shop).
 - **Linux:** baixe o pacote `.deb`, `.rpm`, `.pkg.tar.zst` (Arch) ou `.AppImage` na [última release](https://github.com/predabr/luxmc/releases/latest).
-- **macOS:** baixe o `.dmg` na [última release](https://github.com/predabr/luxmc/releases/latest).
+- **macOS:** baixe o `.dmg` universal na [última release](https://github.com/predabr/luxmc/releases/latest).
 
 ## Desenvolvimento
 
