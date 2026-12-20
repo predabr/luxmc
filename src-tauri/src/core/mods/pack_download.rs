@@ -292,7 +292,29 @@ pub async fn verify_existing_cancellable(path: &Path, size: Option<u64>, sha1: O
         let signature = fingerprint(&before);
         let key = format!("{:?}:{signature}:{sha1:?}:{sha512:?}:{archive}", path);
         if (sha1.is_some() || sha512.is_some()) && VERIFIED.lock().is_ok_and(|cache| cache.contains(&key)) { return true; }
+        let receipt = path.with_file_name(format!("{}.luxmc-verified", path.file_name().unwrap_or_default().to_string_lossy()));
+        let receipt_stamp = crate::core::launcher::launch_state::metadata_stamp(&before);
+        let receipt_value = receipt_stamp.as_ref().map(|stamp| {
+            format!("{stamp}:{}:{}:{archive}",
+                sha1.as_deref().unwrap_or_default().to_ascii_lowercase(),
+                sha512.as_deref().unwrap_or_default().to_ascii_lowercase())
+        });
         if sha1.is_some() || sha512.is_some() {
+            if let Some(expected) = &receipt_value {
+                if let Ok(saved) = std::fs::read_to_string(&receipt) {
+                    let downloader_receipt = !archive && sha512.is_none()
+                        && receipt_stamp.as_ref().zip(sha1.as_ref()).is_some_and(|(stamp, hash)| {
+                            saved == format!("{stamp}:{}", hash.to_ascii_lowercase())
+                        });
+                    if saved == *expected || downloader_receipt {
+                        if let Ok(mut cache) = VERIFIED.lock() {
+                            if cache.len() >= 4096 { cache.clear(); }
+                            cache.insert(key);
+                        }
+                        return cancelled(cancel.as_deref()).is_ok();
+                    }
+                }
+            }
             let mut first = sha1::Sha1::new();
             let mut second = sha2::Sha512::new();
             let mut buffer = [0u8; 65536];
@@ -309,6 +331,13 @@ pub async fn verify_existing_cancellable(path: &Path, size: Option<u64>, sha1: O
         let Ok(after) = file.metadata() else { return false; };
         if signature != fingerprint(&after) { return false; }
         if sha1.is_some() || sha512.is_some() {
+            if let Some(value) = &receipt_value {
+                let temporary = receipt.with_extension(format!("verified-{}", uuid::Uuid::new_v4()));
+                if std::fs::write(&temporary, value).is_ok() {
+                    let _ = std::fs::rename(&temporary, &receipt);
+                }
+                let _ = std::fs::remove_file(temporary);
+            }
             if let Ok(mut cache) = VERIFIED.lock() {
                 if cache.len() >= 4096 { cache.clear(); }
                 cache.insert(key);
@@ -523,12 +552,15 @@ mod tests {
         std::fs::write(&path, b"valid").unwrap();
         let hash = format!("{:x}", sha1::Sha1::digest(b"valid"));
         assert!(verify_existing(&path, Some(5), Some(&hash), None, false).await);
+        let receipt = path.with_file_name(format!("{}.luxmc-verified", path.file_name().unwrap().to_string_lossy()));
+        assert!(receipt.is_file(), "recibo em disco evita re-hash apos reiniciar o launcher");
         assert!(verify_existing(&path, Some(5), Some(&hash), None, false).await);
         assert!(!verify_existing(&path, Some(5), Some("wrong"), None, false).await);
         tokio::time::sleep(Duration::from_millis(100)).await;
         std::fs::write(&path, b"other").unwrap();
         assert!(!verify_existing(&path, Some(5), Some(&hash), None, false).await);
         std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(receipt).unwrap();
     }
 
     #[test]

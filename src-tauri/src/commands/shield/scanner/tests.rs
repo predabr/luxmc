@@ -82,6 +82,7 @@ fn content_hash_invalidates_cache_even_with_same_size_and_timestamp() {
     let modified = path.metadata().unwrap().modified().unwrap();
     let size = path.metadata().unwrap().len();
     assert!(scan_mods_directory(root.path()).is_clean);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
     jar(&path, "Example.class", marker);
     std::fs::File::options().write(true).open(&path).unwrap().set_times(std::fs::FileTimes::new().set_modified(modified)).unwrap();
     assert_eq!(path.metadata().unwrap().len(), size);
@@ -222,4 +223,21 @@ fn clean_embedded_libraries_pass_and_excessive_nesting_fails_closed() {
     let result = scan_mods_directory(root.path());
     assert!(result.threats.iter().any(|finding| finding.code == "scan_incomplete"));
     assert!(enforce_scan(&result).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn unchanged_jar_is_served_from_stamp_cache_without_rehashing() {
+    let root = tempfile::tempdir().unwrap();
+    let mods = root.path().join("mods");
+    std::fs::create_dir(&mods).unwrap();
+    let path = mods.join("cached.jar");
+    jar(&path, "Example.class", b"benign test data");
+    assert!(scan_mods_directory(&mods).is_clean);
+    let persisted = Mutex::new(persisted_load(persisted_cache_path(&mods).as_deref()));
+    let dirty = std::sync::atomic::AtomicBool::new(false);
+    let counters = ScanCounters::default();
+    assert!(scan_file(&path, &persisted, &dirty, &counters).unwrap().is_empty());
+    assert_eq!(counters.stamp_hits.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert_eq!(counters.hashed_bytes.load(std::sync::atomic::Ordering::Relaxed), 0);
 }

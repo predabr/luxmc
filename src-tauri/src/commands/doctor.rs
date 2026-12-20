@@ -40,17 +40,22 @@ fn recommended_ram_mb(mod_count: i64, total_ram_mb: i64) -> i64 {
 #[tauri::command]
 #[allow(non_snake_case)]
 pub async fn doctor_instance_readiness(profileId: String) -> AppResult<InstanceReadiness> {
+    let readiness_started = std::time::Instant::now();
     let db = crate::db::shared_db().await?;
     let row = sqlx::query_as::<_, crate::db::models::ProfileRow>("SELECT * FROM profiles WHERE id = ?")
         .bind(&profileId)
         .fetch_optional(db.pool())
         .await?
         .ok_or_else(|| AppError::NotFound(format!("Instância {profileId} não encontrada")))?;
+    let repair_started = std::time::Instant::now();
     crate::commands::instances::repair_instance_duplicates(&row).await?;
+    let repair_ms = repair_started.elapsed().as_millis();
+    let checks_started = std::time::Instant::now();
     let (health, conflicts) = tokio::try_join!(
-        crate::commands::instances::instance_health_check(profileId.clone()),
+        crate::commands::instances::instance_health_check_light(profileId.clone()),
         doctor_check_instance_conflicts(profileId)
     )?;
+    tracing::info!(target: "launch_timing", "[launch-timing] readiness repair_ms={} checks_ms={} total_ms={}", repair_ms, checks_started.elapsed().as_millis(), readiness_started.elapsed().as_millis());
     let required_java = crate::core::minecraft::detect_java_major_from_version_id(&row.mc_version);
     let total_ram_mb = crate::core::optimizer::get_total_memory_mb();
     let recommended_ram_mb = recommended_ram_mb(row.mod_count, total_ram_mb);

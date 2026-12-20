@@ -1,6 +1,12 @@
 use crate::error::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+const MANIFEST_NAME: &str = ".luxmc-backup-manifest.json";
+const MANIFEST_SCHEMA: u32 = 1;
+const IO_BUFFER: usize = 256 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -77,15 +83,225 @@ pub fn retention_victims(entries: &[WorldBackupEntry], keep_per_world: u32, prot
     victims
 }
 
-async fn prune_retention(entries: &[WorldBackupEntry], keep_per_world: u32, protected: Option<&str>) -> usize {
+async fn prune_retention_victims(entries: &[WorldBackupEntry], keep_per_world: u32, protected: Option<&str>) -> HashSet<String> {
     let victims = retention_victims(entries, keep_per_world, protected);
-    let mut removed = 0;
+    let mut removed = HashSet::new();
     for entry in entries.iter().filter(|entry| victims.contains(&entry.file_name)) {
         if tokio::fs::remove_file(&entry.file_path).await.is_ok() {
-            removed += 1;
+            removed.insert(entry.file_name.clone());
         }
     }
     removed
+}
+
+async fn prune_retention(entries: &[WorldBackupEntry], keep_per_world: u32, protected: Option<&str>) -> usize {
+    prune_retention_victims(entries, keep_per_world, protected).await.len()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldFile {
+    path: String,
+    size: u64,
+    modified_ns: u64,
+    #[serde(skip)]
+    absolute: PathBuf,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BackupManifest {
+    schema: u32,
+    world: String,
+    files: Vec<WorldFile>,
+}
+
+#[derive(Debug, Default)]
+struct BackupStats {
+    reused_files: usize,
+    copied_files: usize,
+    reused_bytes: u64,
+    copied_bytes: u64,
+    size_bytes: u64,
+}
+
+fn modified_ns(metadata: &std::fs::Metadata) -> u64 {
+    metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_nanos().min(u64::MAX as u128) as u64)
+        .unwrap_or(0)
+}
+
+fn scan_world(world_dir: &Path) -> AppResult<Vec<WorldFile>> {
+    let mut files = Vec::new();
+    let mut stack = vec![(world_dir.to_path_buf(), String::new())];
+    while let Some((dir, prefix)) = stack.pop() {
+        for entry in std::fs::read_dir(&dir)? {
+            let entry = entry?;
+            let file_type = entry.file_type()?;
+            if file_type.is_symlink() {
+                return Err(AppError::InvalidInput("O mundo contém um link simbólico; backup interrompido".into()));
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let relative = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
+            if file_type.is_dir() {
+                stack.push((entry.path(), relative));
+            } else if file_type.is_file() {
+                if relative == MANIFEST_NAME {
+                    continue;
+                }
+                let metadata = entry.metadata()?;
+                files.push(WorldFile {
+                    path: relative,
+                    size: metadata.len(),
+                    modified_ns: modified_ns(&metadata),
+                    absolute: entry.path(),
+                });
+            }
+        }
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(files)
+}
+
+fn read_manifest(archive_path: &Path, world: &str) -> Option<BackupManifest> {
+    let file = std::fs::File::open(archive_path).ok()?;
+    let mut archive = zip::ZipArchive::new(std::io::BufReader::with_capacity(IO_BUFFER, file)).ok()?;
+    let mut entry = archive.by_name(MANIFEST_NAME).ok()?;
+    if entry.size() > 64 * 1024 * 1024 {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(entry.size() as usize);
+    entry.read_to_end(&mut bytes).ok()?;
+    let manifest: BackupManifest = serde_json::from_slice(&bytes).ok()?;
+    (manifest.schema == MANIFEST_SCHEMA && manifest.world == world).then_some(manifest)
+}
+
+fn unchanged_since(scan: &[WorldFile], manifest: &BackupManifest) -> bool {
+    scan.len() == manifest.files.len()
+        && scan.iter().zip(&manifest.files).all(|(current, saved)| {
+            current.path == saved.path && current.size == saved.size && current.modified_ns == saved.modified_ns
+        })
+}
+
+fn file_options(path: &str) -> zip::write::SimpleFileOptions {
+    let extension = path.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
+    let already_compressed = matches!(
+        extension.as_str(),
+        "mca" | "mcc" | "dat" | "dat_old" | "nbt" | "png" | "jpg" | "jpeg" | "webp" | "zip" | "jar" | "gz" | "ogg" | "mp3"
+    );
+    if already_compressed {
+        zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored)
+            .large_file(true)
+    } else {
+        zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .compression_level(Some(1))
+            .large_file(true)
+    }
+}
+
+fn ensure_unchanged(world_dir: &Path, scan: &[WorldFile]) -> AppResult<()> {
+    let after = scan_world(world_dir)?;
+    if after.len() != scan.len()
+        || after.iter().zip(scan).any(|(current, before)| {
+            current.path != before.path || current.size != before.size || current.modified_ns != before.modified_ns
+        })
+    {
+        return Err(AppError::InvalidState(
+            "O mundo mudou durante o backup; nenhum backup novo foi mantido. Feche o Minecraft e tente novamente.".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn write_backup_zip(
+    world_dir: &Path,
+    world: &str,
+    scan: &[WorldFile],
+    previous: Option<&Path>,
+    previous_manifest: Option<BackupManifest>,
+    temporary: &Path,
+    destination: &Path,
+) -> AppResult<BackupStats> {
+    let result = write_backup_zip_inner(world_dir, world, scan, previous, previous_manifest, temporary, destination);
+    if result.is_err() {
+        let _ = std::fs::remove_file(temporary);
+    }
+    result
+}
+
+fn write_backup_zip_inner(
+    world_dir: &Path,
+    world: &str,
+    scan: &[WorldFile],
+    previous: Option<&Path>,
+    previous_manifest: Option<BackupManifest>,
+    temporary: &Path,
+    destination: &Path,
+) -> AppResult<BackupStats> {
+    let mut stats = BackupStats::default();
+    let previous_manifest = previous_manifest.or_else(|| previous.and_then(|path| read_manifest(path, world)));
+    let reusable: HashMap<&str, &WorldFile> = previous_manifest
+        .as_ref()
+        .map(|manifest| manifest.files.iter().map(|file| (file.path.as_str(), file)).collect())
+        .unwrap_or_default();
+    let mut previous_archive = if reusable.is_empty() {
+        None
+    } else {
+        previous
+            .and_then(|path| std::fs::File::open(path).ok())
+            .and_then(|file| zip::ZipArchive::new(std::io::BufReader::with_capacity(IO_BUFFER, file)).ok())
+    };
+    if previous_archive.is_none() {
+        stats.reused_files = 0;
+    }
+    let output = std::fs::File::create(temporary)
+        .map_err(|error| AppError::Internal(format!("Falha ao criar arquivo de backup: {error}")))?;
+    let mut zip = zip::ZipWriter::new(std::io::BufWriter::with_capacity(IO_BUFFER, output));
+    for file in scan {
+        let mut reused = false;
+        if let (Some(saved), Some(archive)) = (reusable.get(file.path.as_str()), previous_archive.as_mut()) {
+            if saved.size == file.size && saved.modified_ns == file.modified_ns {
+                if let Ok(entry) = archive.by_name(&file.path) {
+                    if entry.size() == file.size
+                        && matches!(entry.compression(), zip::CompressionMethod::Stored | zip::CompressionMethod::Deflated)
+                    {
+                        zip.raw_copy_file(entry)?;
+                        reused = true;
+                    }
+                }
+            }
+        }
+        if reused {
+            stats.reused_files += 1;
+            stats.reused_bytes += file.size;
+        } else {
+            zip.start_file(&file.path, file_options(&file.path))?;
+            let source = std::fs::File::open(&file.absolute)?;
+            let copied = std::io::copy(&mut std::io::BufReader::with_capacity(IO_BUFFER, source), &mut zip)?;
+            if copied != file.size {
+                return Err(AppError::InvalidState(
+                    "O mundo mudou durante o backup; nenhum backup novo foi mantido. Feche o Minecraft e tente novamente.".into(),
+                ));
+            }
+            stats.copied_files += 1;
+            stats.copied_bytes += copied;
+        }
+    }
+    let manifest = BackupManifest { schema: MANIFEST_SCHEMA, world: world.to_string(), files: scan.to_vec() };
+    zip.start_file(MANIFEST_NAME, file_options(MANIFEST_NAME))?;
+    zip.write_all(&serde_json::to_vec(&manifest)?)?;
+    let mut writer = zip.finish().map_err(|error| AppError::Internal(error.to_string()))?;
+    writer.flush()?;
+    drop(writer);
+    ensure_unchanged(world_dir, scan)?;
+    std::fs::rename(temporary, destination)?;
+    stats.size_bytes = std::fs::metadata(destination).map(|metadata| metadata.len()).unwrap_or(0);
+    Ok(stats)
 }
 
 #[tauri::command]
@@ -100,61 +316,79 @@ pub async fn instance_backup_world_core(profileId: String, worldFolder: String) 
     instance_backup_world_core_protected(profileId, worldFolder, None).await
 }
 
+async fn create_backup_entry(
+    game_dir: &Path,
+    world_folder: &str,
+    previous: Option<PathBuf>,
+    scan: Option<Vec<WorldFile>>,
+    previous_manifest: Option<BackupManifest>,
+) -> AppResult<WorldBackupEntry> {
+    if crate::core::launcher::get_active_game_pid() != 0 {
+        return Err(AppError::InvalidState("Feche o Minecraft antes de criar um backup consistente".into()));
+    }
+    let saves_dir = game_dir.join("saves");
+    let world_dir = crate::core::instance_paths::resolve_within(&saves_dir, world_folder)?;
+    if !world_dir.is_dir() {
+        return Err(AppError::NotFound("Pasta do mundo não encontrada".into()));
+    }
+    let backups_dir = game_dir.join("backups_luxmc");
+    tokio::fs::create_dir_all(&backups_dir).await?;
+    let zip_name = format!("{}_{}.zip", world_folder, chrono::Local::now().format("%Y%m%d_%H%M%S%.9f"));
+    let zip_dest = backups_dir.join(&zip_name);
+    let world_owned = world_folder.to_string();
+    let dest_owned = zip_dest.clone();
+    let stats = tokio::task::spawn_blocking(move || -> AppResult<BackupStats> {
+        let started = std::time::Instant::now();
+        let scan = match scan {
+            Some(scan) => scan,
+            None => scan_world(&world_dir)?,
+        };
+        let temporary = dest_owned.with_extension("zip.partial");
+        let stats = write_backup_zip(&world_dir, &world_owned, &scan, previous.as_deref(), previous_manifest, &temporary, &dest_owned)?;
+        tracing::info!(
+            target: "launch-timing",
+            world = %world_owned,
+            files = scan.len(),
+            reused_files = stats.reused_files,
+            copied_files = stats.copied_files,
+            reused_bytes = stats.reused_bytes,
+            copied_bytes = stats.copied_bytes,
+            backup_bytes = stats.size_bytes,
+            elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
+            "world backup written"
+        );
+        Ok(stats)
+    })
+    .await
+    .map_err(|error| AppError::Internal(error.to_string()))??;
+    Ok(WorldBackupEntry {
+        file_name: zip_name,
+        file_path: zip_dest.to_string_lossy().to_string(),
+        size_bytes: stats.size_bytes,
+        created_at: chrono::Local::now().format("%d/%m/%Y %H:%M").to_string(),
+        world_name: world_folder.to_string(),
+    })
+}
+
 #[allow(non_snake_case)]
 async fn instance_backup_world_core_protected(profileId: String, worldFolder: String, protected: Option<&str>) -> AppResult<WorldBackupEntry> {
     let db = crate::db::shared_db().await?;
-    let row = sqlx::query_as::<_, crate::db::models::ProfileRow>("SELECT * FROM profiles WHERE id = ?")
+    let game_dir: String = sqlx::query_scalar("SELECT game_dir FROM profiles WHERE id = ?")
         .bind(&profileId)
         .fetch_optional(db.pool())
         .await?
         .ok_or_else(|| AppError::NotFound(format!("profile {profileId} not found")))?;
-
-    let saves_dir = PathBuf::from(&row.game_dir).join("saves");
-    if crate::core::launcher::get_active_game_pid() != 0 { return Err(AppError::InvalidState("Feche o Minecraft antes de criar um backup consistente".into())); }
-    let world_dir = crate::core::instance_paths::resolve_within(&saves_dir, &worldFolder)?;
-    if !world_dir.is_dir() {
-        return Err(AppError::NotFound("Pasta do mundo não encontrada".into()));
-    }
-
-    let backups_dir = PathBuf::from(&row.game_dir).join("backups_luxmc");
-    tokio::fs::create_dir_all(&backups_dir).await?;
-
-    let now_str = chrono::Local::now().format("%Y%m%d_%H%M%S%.9f").to_string();
-    let zip_name = format!("{}_{}.zip", worldFolder, now_str);
-    let zip_dest = backups_dir.join(&zip_name);
-
-    let zip_dest_result = zip_dest.clone();
-    let size_bytes = tokio::task::spawn_blocking(move || -> AppResult<u64> {
-        let temporary = zip_dest.with_extension("zip.partial");
-        let file = std::fs::File::create(&temporary)
-            .map_err(|e| AppError::Internal(format!("Falha ao criar arquivo de backup: {e}")))?;
-        let mut zip = zip::ZipWriter::new(file);
-
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
-
-        add_folder_to_zip(&mut zip, &world_dir, "", options)?;
-        zip.finish().map_err(|e| AppError::Internal(e.to_string()))?;
-        std::fs::rename(&temporary,&zip_dest)?;
-
-        Ok(std::fs::metadata(&zip_dest).map(|m| m.len()).unwrap_or(0))
-    })
-    .await
-    .map_err(|error| AppError::Internal(error.to_string()))??;
-
+    let existing = instance_list_world_backups(profileId.clone()).await.unwrap_or_default();
+    let previous = existing
+        .iter()
+        .find(|entry| entry.world_name == worldFolder)
+        .map(|entry| PathBuf::from(&entry.file_path));
+    let entry = create_backup_entry(Path::new(&game_dir), &worldFolder, previous, None, None).await?;
     let settings = backup_settings().await;
-    if let Ok(entries) = instance_list_world_backups(profileId.clone()).await {
-        let own: Vec<WorldBackupEntry> = entries.into_iter().filter(|entry| entry.world_name == worldFolder).collect();
-        prune_retention(&own, settings.retention_count, protected).await;
-    }
-
-    Ok(WorldBackupEntry {
-        file_name: zip_name,
-        file_path: zip_dest_result.to_string_lossy().to_string(),
-        size_bytes,
-        created_at: chrono::Local::now().format("%d/%m/%Y %H:%M").to_string(),
-        world_name: worldFolder,
-    })
+    let mut own: Vec<WorldBackupEntry> = vec![entry.clone()];
+    own.extend(existing.into_iter().filter(|backup| backup.world_name == worldFolder));
+    prune_retention(&own, settings.retention_count, protected).await;
+    Ok(entry)
 }
 
 #[tauri::command]
@@ -204,85 +438,126 @@ pub async fn instance_list_world_backups(
     Ok(result)
 }
 
+#[cfg(test)]
 fn add_folder_to_zip(
     zip: &mut zip::ZipWriter<std::fs::File>,
-    dir: &std::path::Path,
+    dir: &Path,
     prefix: &str,
-    options: zip::write::SimpleFileOptions,
+    _options: zip::write::SimpleFileOptions,
 ) -> AppResult<()> {
-
-    let listing = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) => return Err(e.into()),
-    };
-    {
-        let entries = listing;
-        for entry in entries {
-            let entry = entry?;
-            let path = entry.path();
-            if entry.file_type()?.is_symlink() { return Err(AppError::InvalidInput("O mundo contém um link simbólico; backup interrompido".into())); }
-            let name = entry.file_name().to_string_lossy().to_string();
-            let zip_path = if prefix.is_empty() {
-                name.clone()
-            } else {
-                format!("{}/{}", prefix, name)
-            };
-
-            if path.is_dir() {
-                add_folder_to_zip(zip, &path, &zip_path, options)?;
-            } else if path.is_file() {
-                zip.start_file(&zip_path, options)?;
-                std::io::copy(&mut std::fs::File::open(&path)?,zip)?;
-            }
-        }
+    for file in scan_world(dir)? {
+        let zip_path = if prefix.is_empty() { file.path.clone() } else { format!("{prefix}/{}", file.path) };
+        zip.start_file(&zip_path, file_options(&file.path))?;
+        let source = std::fs::File::open(&file.absolute)?;
+        std::io::copy(&mut std::io::BufReader::with_capacity(IO_BUFFER, source), zip)?;
     }
     Ok(())
 }
 
+static AUTOMATIC_BACKUP_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 pub async fn automatic(profile_id: &str) -> AppResult<Vec<WorldBackupEntry>> {
-    let settings = backup_settings_from_value(&crate::commands::settings::settings_get().await?);
-    if !settings.enabled { return Ok(Vec::new()); }
-    backup_all_worlds(profile_id, true).await
+    let _guard = AUTOMATIC_BACKUP_LOCK.lock().await;
+    let raw = crate::commands::settings::settings_get().await?;
+    if !backup_settings_from_value(&raw).enabled {
+        return Ok(Vec::new());
+    }
+    backup_all_worlds(profile_id, true, &raw).await
 }
 
 #[tauri::command]
 pub async fn instance_backup_all_worlds(state: tauri::State<'_, crate::state::AppState>, profile_id: String) -> AppResult<Vec<WorldBackupEntry>> {
     let _guard = state.launch_lock.try_lock().map_err(|_| AppError::InvalidState("Aguarde a preparação do Minecraft terminar".into()))?;
-    backup_all_worlds(&profile_id, false).await
+    let raw = crate::commands::settings::settings_get().await.unwrap_or_default();
+    backup_all_worlds(&profile_id, false, &raw).await
 }
 
-async fn backup_all_worlds(profile_id: &str, only_stale: bool) -> AppResult<Vec<WorldBackupEntry>> {
-    let settings = backup_settings().await;
+async fn backup_all_worlds(profile_id: &str, only_unchanged_skip: bool, raw_settings: &serde_json::Value) -> AppResult<Vec<WorldBackupEntry>> {
+    let settings = backup_settings_from_value(raw_settings);
     let db = crate::db::shared_db().await?;
     let game_dir: String = sqlx::query_scalar("SELECT game_dir FROM profiles WHERE id = ?").bind(profile_id).fetch_one(db.pool()).await?;
-    let saves = PathBuf::from(&game_dir).join("saves");
-    if !saves.is_dir() { return Ok(Vec::new()); }
+    let game_dir = PathBuf::from(game_dir);
+    let saves = game_dir.join("saves");
+    if !saves.is_dir() {
+        return Ok(Vec::new());
+    }
     let existing = instance_list_world_backups(profile_id.into()).await?;
-    let mut created = Vec::new();
-    let mut first_error: Option<AppError> = None;
+    let mut names = Vec::new();
     let mut worlds = tokio::fs::read_dir(&saves).await?;
     while let Some(world) = worlds.next_entry().await? {
-        if !world.file_type().await?.is_dir() || !world.path().join("level.dat").is_file() { continue; }
-        let name = world.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') { continue; }
-        let recent = existing.iter().filter(|backup| backup.world_name == name).any(|backup| std::fs::metadata(&backup.file_path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|elapsed| elapsed.as_secs() < 86400));
-        if only_stale && recent { continue; }
-        match instance_backup_world_core(profile_id.into(), name).await {
-            Ok(entry) => created.push(entry),
-            Err(error) => { if first_error.is_none() { first_error = Some(error); } }
+        if !world.file_type().await?.is_dir() || world.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        if world.path().join("level.dat").is_file() {
+            names.push(world.file_name().to_string_lossy().into_owned());
         }
     }
-    let entries = instance_list_world_backups(profile_id.into()).await?;
-    prune_retention(&entries, settings.retention_count, None).await;
-    let raw = crate::commands::settings::settings_get().await.unwrap_or_default();
-    let limit = raw["backupLimitGb"].as_u64().unwrap_or(5).clamp(1, 100) * 1024 * 1024 * 1024;
-    let entries = instance_list_world_backups(profile_id.into()).await?;
+    names.sort();
+    let mut created = Vec::new();
+    let mut first_error: Option<AppError> = None;
+    let mut scans = Vec::with_capacity(names.len());
+    for name in &names {
+        let previous = existing
+            .iter()
+            .find(|backup| backup.world_name == *name)
+            .map(|backup| PathBuf::from(&backup.file_path));
+        let world_dir = saves.join(name);
+        let scan_previous = previous.clone();
+        let scan_name = name.clone();
+        scans.push((name.clone(), previous, tokio::task::spawn_blocking(move || -> AppResult<(Vec<WorldFile>, Option<BackupManifest>, bool, f64)> {
+            let started = std::time::Instant::now();
+            let scan = scan_world(&world_dir)?;
+            let manifest = scan_previous.as_deref().and_then(|path| read_manifest(path, &scan_name));
+            let unchanged = manifest.as_ref().is_some_and(|manifest| unchanged_since(&scan, manifest));
+            Ok((scan, manifest, unchanged, started.elapsed().as_secs_f64() * 1000.0))
+        })));
+    }
+    for (name, previous, handle) in scans {
+        let scanned = handle
+            .await
+            .map_err(|error| AppError::Internal(error.to_string()))
+            .and_then(|result| result);
+        let (scan, manifest, unchanged, scan_ms) = match scanned {
+            Ok(result) => result,
+            Err(error) => {
+                if first_error.is_none() {
+                    first_error = Some(error);
+                }
+                continue;
+            }
+        };
+        if only_unchanged_skip && unchanged {
+            tracing::info!(target: "launch-timing", world = %name, files = scan.len(), scan_ms, "world unchanged since last backup; skipping");
+            continue;
+        }
+        match create_backup_entry(&game_dir, &name, previous, Some(scan), manifest).await {
+            Ok(entry) => created.push(entry),
+            Err(error) => {
+                if first_error.is_none() {
+                    first_error = Some(error);
+                }
+            }
+        }
+    }
+    let mut entries = created.clone();
+    entries.extend(existing);
+    let removed = prune_retention_victims(&entries, settings.retention_count, None).await;
+    entries.retain(|entry| !removed.contains(&entry.file_name));
+    let limit = raw_settings["backupLimitGb"].as_u64().unwrap_or(5).clamp(1, 100) * 1024 * 1024 * 1024;
     let mut size: u64 = entries.iter().map(|entry| entry.size_bytes).sum();
-    let mut newest = std::collections::HashSet::new();
-    let protected: std::collections::HashSet<String> = entries.iter().filter(|entry| newest.insert(entry.world_name.clone())).map(|entry| entry.file_name.clone()).collect();
+    let mut newest = HashSet::new();
+    let protected: HashSet<String> = entries
+        .iter()
+        .filter(|entry| newest.insert(entry.world_name.clone()))
+        .map(|entry| entry.file_name.clone())
+        .collect();
     for entry in entries.iter().rev() {
-        if size <= limit { break; }
-        if protected.contains(&entry.file_name) { continue; }
+        if size <= limit {
+            break;
+        }
+        if protected.contains(&entry.file_name) {
+            continue;
+        }
         if tokio::fs::remove_file(&entry.file_path).await.is_ok() {
             size = size.saturating_sub(entry.size_bytes);
         }
@@ -359,6 +634,7 @@ fn extract_backup(source: &std::path::Path, staging: &std::path::Path) -> AppRes
             if file.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000) { return Err(AppError::InvalidInput("Link simbólico no backup".into())); }
             total = total.saturating_add(file.size());
             if total > 32 * 1024 * 1024 * 1024 { return Err(AppError::InvalidInput("Backup descompactado acima de 32 GiB".into())); }
+            if file.name().unwrap_or_default() == MANIFEST_NAME { continue; }
             let target = crate::core::mods::pack_download::destination(staging,&file.name().unwrap_or_default())?;
             if file.is_dir() { std::fs::create_dir_all(target)?; }
             else { if let Some(parent) = target.parent() { std::fs::create_dir_all(parent)?; } std::io::copy(&mut file,&mut std::fs::File::create(target)?)?; }
@@ -454,5 +730,90 @@ mod tests {
         super::extract_backup(&archive,&staging).unwrap();assert_eq!(std::fs::read(staging.join("region/r.0.0.mca")).unwrap(),b"world data");assert_eq!(std::fs::read(world.join("level.dat")).unwrap(),b"world metadata");
         let attack=root.join("attack.zip");let mut writer=zip::ZipWriter::new(std::fs::File::create(&attack).unwrap());writer.start_file("../escape.txt",zip::write::SimpleFileOptions::default()).unwrap();writer.write_all(b"escape").unwrap();writer.finish().unwrap();
         assert!(super::extract_backup(&attack,&staging).is_err());assert!(!root.join("escape.txt").exists());std::fs::remove_dir_all(root).unwrap();
+    }
+    fn fixture_world() -> (std::path::PathBuf, std::path::PathBuf) {
+        let root = std::env::temp_dir().join(format!("luxmc-backup-perf-{}", uuid::Uuid::new_v4()));
+        let world = root.join("Alpha");
+        std::fs::create_dir_all(world.join("region")).unwrap();
+        std::fs::write(world.join("level.dat"), b"level").unwrap();
+        std::fs::write(world.join("region/r.0.0.mca"), vec![7u8; 4096]).unwrap();
+        std::fs::write(world.join("notes.json"), b"{\"a\":1}").unwrap();
+        (root, world)
+    }
+
+    #[test]
+    fn manifest_detects_unchanged_and_changed_worlds() {
+        let (root, world) = fixture_world();
+        let scan = super::scan_world(&world).unwrap();
+        let archive = root.join("Alpha_1.zip");
+        let temporary = root.join("Alpha_1.zip.partial");
+        super::write_backup_zip(&world, "Alpha", &scan, None, None, &temporary, &archive).unwrap();
+        let manifest = super::read_manifest(&archive, "Alpha").unwrap();
+        assert!(super::unchanged_since(&super::scan_world(&world).unwrap(), &manifest));
+        assert!(super::read_manifest(&archive, "Beta").is_none());
+        std::fs::write(world.join("region/r.0.0.mca"), vec![9u8; 8192]).unwrap();
+        assert!(!super::unchanged_since(&super::scan_world(&world).unwrap(), &manifest));
+        std::fs::write(world.join("region/r.0.0.mca"), vec![7u8; 4096]).unwrap();
+        std::fs::write(world.join("extra.txt"), b"new").unwrap();
+        assert!(!super::unchanged_since(&super::scan_world(&world).unwrap(), &manifest));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn incremental_backup_reuses_unchanged_entries_and_restores_current_files() {
+        let (root, world) = fixture_world();
+        let first = root.join("Alpha_1.zip");
+        super::write_backup_zip(&world, "Alpha", &super::scan_world(&world).unwrap(), None, None, &root.join("a.partial"), &first).unwrap();
+        std::fs::write(world.join("notes.json"), b"{\"a\":2,\"b\":3}").unwrap();
+        let second = root.join("Alpha_2.zip");
+        let stats = super::write_backup_zip(&world, "Alpha", &super::scan_world(&world).unwrap(), Some(&first), None, &root.join("b.partial"), &second).unwrap();
+        assert_eq!(stats.reused_files, 2);
+        assert_eq!(stats.copied_files, 1);
+        let staging = root.join("restored");
+        std::fs::create_dir_all(&staging).unwrap();
+        super::extract_backup(&second, &staging).unwrap();
+        assert_eq!(std::fs::read(staging.join("notes.json")).unwrap(), b"{\"a\":2,\"b\":3}");
+        assert_eq!(std::fs::read(staging.join("region/r.0.0.mca")).unwrap(), vec![7u8; 4096]);
+        assert!(!staging.join(super::MANIFEST_NAME).exists());
+        let manifest = super::read_manifest(&second, "Alpha").unwrap();
+        assert!(super::unchanged_since(&super::scan_world(&world).unwrap(), &manifest));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn already_compressed_world_files_are_stored_and_text_is_deflated() {
+        let (root, world) = fixture_world();
+        let archive_path = root.join("Alpha_1.zip");
+        super::write_backup_zip(&world, "Alpha", &super::scan_world(&world).unwrap(), None, None, &root.join("a.partial"), &archive_path).unwrap();
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&archive_path).unwrap()).unwrap();
+        assert_eq!(archive.by_name("region/r.0.0.mca").unwrap().compression(), zip::CompressionMethod::Stored);
+        assert_eq!(archive.by_name("level.dat").unwrap().compression(), zip::CompressionMethod::Stored);
+        assert_eq!(archive.by_name("notes.json").unwrap().compression(), zip::CompressionMethod::Deflated);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn corrupt_or_foreign_previous_backup_falls_back_to_full_copy() {
+        let (root, world) = fixture_world();
+        let corrupt = root.join("corrupt.zip");
+        std::fs::write(&corrupt, b"not a zip").unwrap();
+        let archive = root.join("Alpha_1.zip");
+        let stats = super::write_backup_zip(&world, "Alpha", &super::scan_world(&world).unwrap(), Some(&corrupt), None, &root.join("a.partial"), &archive).unwrap();
+        assert_eq!(stats.reused_files, 0);
+        assert_eq!(stats.copied_files, 3);
+        assert!(super::read_manifest(&archive, "Alpha").is_some());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn change_during_backup_is_detected_and_reserved_manifest_is_not_scanned() {
+        let (root, world) = fixture_world();
+        std::fs::write(world.join(super::MANIFEST_NAME), b"leftover").unwrap();
+        let scan = super::scan_world(&world).unwrap();
+        assert_eq!(scan.len(), 3);
+        assert!(super::ensure_unchanged(&world, &scan).is_ok());
+        std::fs::write(world.join("level.dat"), b"changed level data").unwrap();
+        assert!(super::ensure_unchanged(&world, &scan).is_err());
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

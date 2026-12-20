@@ -4,7 +4,7 @@ use crate::error::AppResult;
 #[derive(Clone, Default)]
 pub struct Audit { pub errors: Vec<String>, pub warnings: Vec<String> }
 
-type Fingerprint = (u64, std::time::SystemTime, Option<std::time::SystemTime>);
+type Fingerprint = (u64, std::time::SystemTime, Option<std::time::SystemTime>, Option<String>);
 type Inspection = (Audit, HashMap<String, String>, Vec<(String, String)>);
 type MetadataEntry = (Fingerprint, Option<ModMetadata>);
 type AuditEntry = (Fingerprint, Inspection);
@@ -12,8 +12,8 @@ static METADATA_CACHE: std::sync::LazyLock<std::sync::Mutex<HashMap<std::path::P
 static AUDIT_CACHE: std::sync::LazyLock<std::sync::Mutex<HashMap<std::path::PathBuf, AuditEntry>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
 
 fn fingerprint(metadata: &std::fs::Metadata) -> Option<Fingerprint> {
-    metadata.is_file().then(|| (metadata.len(), metadata.modified().ok(), metadata.created().ok()))
-        .and_then(|(length, modified, created)| modified.map(|modified| (length, modified, created)))
+    metadata.is_file().then(|| (metadata.len(), metadata.modified().ok(), metadata.created().ok(), crate::core::launcher::launch_state::metadata_stamp(metadata)))
+        .and_then(|(length, modified, created, stamp)| modified.map(|modified| (length, modified, created, stamp)))
 }
 
 struct ArchiveReader<'a> {
@@ -452,17 +452,25 @@ pub fn resolve_duplicate_mods(root: &Path, keep_files: Option<&HashSet<String>>)
     Ok(removed)
 }
 
-pub fn audit(root: &Path, deep: bool) -> AppResult<Audit> { audit_cancellable(root, deep, None) }
+pub fn audit(root: &Path, deep: bool) -> AppResult<Audit> {
+    let started = std::time::Instant::now();
+    let result = audit_cancellable(root, deep, None);
+    tracing::info!(target: "launch_timing", "[launch-timing] integrity_audit deep={} ok={} ms={}", deep, result.is_ok(), started.elapsed().as_millis());
+    result
+}
 
 fn inspect_archive(folder: &str, path: &Path, deep: bool, cancel: Option<&std::sync::atomic::AtomicBool>) -> AppResult<(Audit, HashMap<String,String>, Vec<(String,String)>)> {
     crate::core::mods::pack_download::cancelled(cancel)?;
-    if !deep && folder == "mods" {
-        if let Some(current) = std::fs::metadata(path).ok().and_then(|metadata| fingerprint(&metadata)) {
-            let cached = AUDIT_CACHE.lock().ok().and_then(|cache| cache.get(path).filter(|(saved, _)| *saved == current).map(|(_, inspection)| inspection.clone()));
-            if let Some(cached) = cached {
-                crate::core::mods::pack_download::cancelled(cancel)?;
-                if std::fs::metadata(path).ok().and_then(|metadata| fingerprint(&metadata)) == Some(current) { return Ok(cached); }
-            }
+    let current = if deep {
+        None
+    } else {
+        std::fs::metadata(path).ok().and_then(|metadata| fingerprint(&metadata))
+    };
+    if let Some(current) = &current {
+        let cached = AUDIT_CACHE.lock().ok().and_then(|cache| cache.get(path).filter(|(saved, _)| saved == current).map(|(_, inspection)| inspection.clone()));
+        if let Some(cached) = cached {
+            crate::core::mods::pack_download::cancelled(cancel)?;
+            if std::fs::metadata(path).ok().and_then(|metadata| fingerprint(&metadata)).as_ref() == Some(current) { return Ok(cached); }
         }
     }
     let started = std::time::Instant::now();
@@ -470,6 +478,14 @@ fn inspect_archive(folder: &str, path: &Path, deep: bool, cancel: Option<&std::s
     let result = inspect_archive_from_reader(folder, path, deep, cancel, &mut reader);
     reader.unchanged()?;
     if started.elapsed().as_millis() > 500 { tracing::info!(file = ?path.file_name(), seconds = started.elapsed().as_secs_f64(), "Slow archive validation"); }
+    if let (Ok(inspection), Some(current)) = (&result, current) {
+        if std::fs::metadata(path).ok().and_then(|metadata| fingerprint(&metadata)).as_ref() == Some(&current) {
+            if let Ok(mut cache) = AUDIT_CACHE.lock() {
+                if cache.len() >= 4096 { cache.clear(); }
+                cache.insert(path.to_owned(), (current, inspection.clone()));
+            }
+        }
+    }
     result
 }
 
@@ -479,10 +495,10 @@ pub(crate) fn remember_verified_mod_archive(path: &Path, bytes: &[u8]) {
     if before.0 != bytes.len() as u64 { return; }
     let Ok(inspection) = inspect_archive_from_reader("mods", path, false, None, std::io::Cursor::new(bytes)) else { return; };
     let metadata = read_mod_metadata_from_reader(std::io::Cursor::new(bytes));
-    if std::fs::metadata(path).ok().and_then(|metadata| fingerprint(&metadata)) != Some(before) { return; }
+    if std::fs::metadata(path).ok().and_then(|metadata| fingerprint(&metadata)).as_ref() != Some(&before) { return; }
     if let Ok(mut cache) = AUDIT_CACHE.lock() {
         if cache.len() >= 4096 { cache.clear(); }
-        cache.insert(path.to_owned(), (before, inspection));
+        cache.insert(path.to_owned(), (before.clone(), inspection));
     }
     if let Ok(mut cache) = METADATA_CACHE.lock() {
         if cache.len() >= 4096 { cache.clear(); }
@@ -568,7 +584,7 @@ pub fn audit_with_progress(root: &Path, deep: bool, cancel: Option<&std::sync::a
     let total = files.len();
     let completed = std::sync::atomic::AtomicUsize::new(0);
     progress(0, total);
-    let workers = if deep { 1 } else { std::thread::available_parallelism().map(|count| count.get()).unwrap_or(1).saturating_mul(2).min(8) };
+    let workers = std::thread::available_parallelism().map(|count| count.get()).unwrap_or(1).saturating_mul(2).min(if deep { 4 } else { 8 });
     let progress_lock = std::sync::Mutex::new(());
     let queue = std::sync::Mutex::new(files.into_iter().enumerate());
     let parts = std::thread::scope(|scope| -> AppResult<Vec<_>> {
@@ -635,6 +651,23 @@ mod tests {
         std::fs::write(&path, b"corrupted").unwrap();
         assert!(super::audit(root.path(), false).unwrap().errors.iter().any(|error| error.contains("corrompido")));
         assert!(super::mod_metadata(&path).is_none());
+    }
+
+    #[test]
+    fn audit_populates_the_inspection_cache_and_invalidates_on_change() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("mods")).unwrap();
+        let path = root.path().join("mods/fixture.jar");
+        mod_jar(&path, "fixture");
+        assert!(super::audit(root.path(), false).unwrap().errors.is_empty());
+        assert!(super::AUDIT_CACHE.lock().unwrap().contains_key(&path));
+        assert!(super::audit(root.path(), false).unwrap().errors.is_empty());
+        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let length = std::fs::metadata(&path).unwrap().len();
+        std::fs::write(&path, vec![b'x'; length as usize]).unwrap();
+        std::fs::File::options().write(true).open(&path).unwrap()
+            .set_times(std::fs::FileTimes::new().set_modified(modified + std::time::Duration::from_secs(1))).unwrap();
+        assert!(super::audit(root.path(), false).unwrap().errors.iter().any(|error| error.contains("corrompido")));
     }
 
     #[test]

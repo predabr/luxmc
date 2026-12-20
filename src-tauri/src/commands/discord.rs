@@ -386,7 +386,7 @@ pub async fn discord_set_activity(
         } else {
             activity_obj["buttons"] = serde_json::json!([
                 { "label": "Baixar Luxmc", "url": "https://luxmc-official-3.sldz.shop" },
-                { "label": "Discord Oficial", "url": "https://discord.gg/MYd7HspVYv" }
+                { "label": "Discord Oficial", "url": "https://discord.gg/8EJyMWg59e" }
             ]);
         }
 

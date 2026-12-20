@@ -16,7 +16,6 @@
 		Star,
 		StickyNote,
 		Clock,
-		Cpu,
 		Download,
 		Play,
 		Pencil,
@@ -68,7 +67,6 @@
 		colorOptions = [],
 		getIconSrc = defaultGetIconSrc,
 		formatTimeAgo,
-		formatBytes,
 		selectionMode = false,
 		isSelected = false,
 		launchingInstanceId = null,
@@ -179,8 +177,8 @@
 				: "border-border hover:border-border-strong"
 	);
 	const iconButtonClass = $derived(
-		`grid h-10 cursor-pointer place-items-center rounded-[10px] border border-border bg-bg-subtle text-fg-muted transition-[background-color,border-color,color,transform] duration-150 hover:border-border-strong hover:bg-bg-elevated hover:text-fg active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 motion-reduce:transition-none motion-reduce:active:scale-100 ${
-			viewMode === "grid" ? "w-full" : "w-10 shrink-0"
+		`grid h-9 cursor-pointer place-items-center rounded-[10px] border border-border bg-bg-subtle text-fg-muted transition-[background-color,border-color,color,transform] duration-150 hover:border-border-strong hover:bg-bg-elevated hover:text-fg active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 motion-reduce:transition-none motion-reduce:active:scale-100 ${
+			viewMode === "grid" ? "w-full" : "w-9 shrink-0"
 		}`
 	);
 
@@ -253,62 +251,82 @@
 	{/if}
 
 	{#if viewMode === "grid"}
-		<div class="relative aspect-square w-full shrink-0 overflow-hidden rounded-[14px] border border-border bg-bg-subtle">
-			<img
-				src={banner}
-				alt=""
-				class="instance-card-artwork h-full w-full transition-transform duration-300 ease-out group-hover:scale-[1.03] motion-reduce:transform-none motion-reduce:transition-none {bannerIsLogo ||
-				banner === resolvedIcon
-					? 'bg-bg-subtle object-contain p-6'
-					: 'object-cover object-center'}"
-				class:instance-card-logo={bannerIsLogo || banner === resolvedIcon}
-				style:opacity={1}
-				loading="lazy"
-				decoding="async"
-				onload={(event) => {
-					const image = event.currentTarget as HTMLImageElement;
-					bannerIsLogo = image.naturalWidth / Math.max(1, image.naturalHeight) <= 1.2;
-				}}
-				onerror={() => {
-					bannerFailed = true;
-				}}
-			/>
+		<div class="relative grid aspect-[16/10] w-full shrink-0 place-items-center overflow-hidden rounded-[14px] border border-border bg-bg-subtle">
+			{#if bannerIsLogo || banner === resolvedIcon}
+				<span class="grid aspect-square h-[78%] max-w-[78%] place-items-center overflow-hidden rounded-lg border border-fg/10 bg-bg-elevated/40 shadow-soft">
+					<img
+						src={banner}
+						alt=""
+						class="instance-card-artwork instance-card-logo h-full w-full object-contain transition-transform duration-300 ease-out group-hover:scale-[1.03] motion-reduce:transform-none motion-reduce:transition-none {isPixelIcon ? 'instance-icon-pixel' : ''}"
+						loading="lazy"
+						decoding="async"
+						onload={(event) => {
+							const image = event.currentTarget as HTMLImageElement;
+							if (image.naturalWidth > 0 && image.naturalWidth <= 128 && image.naturalHeight <= 128) image.classList.add("instance-icon-pixel");
+						}}
+						onerror={() => {
+							bannerFailed = true;
+						}}
+					/>
+				</span>
+			{:else}
+				<img
+					src={banner}
+					alt=""
+					class="instance-card-artwork absolute inset-0 h-full w-full object-cover object-center transition-transform duration-300 ease-out group-hover:scale-[1.03] motion-reduce:transform-none motion-reduce:transition-none"
+					style:opacity={1}
+					loading="lazy"
+					decoding="async"
+					onload={(event) => {
+						const image = event.currentTarget as HTMLImageElement;
+						bannerIsLogo = image.naturalWidth / Math.max(1, image.naturalHeight) <= 1.2;
+					}}
+					onerror={() => {
+						bannerFailed = true;
+					}}
+				/>
+			{/if}
 			{#if hasUpdate}
 				<button
 					type="button"
-					class="absolute left-2.5 top-2.5 z-10 inline-flex h-8 max-w-[calc(100%-4.5rem)] cursor-pointer items-center gap-1.5 rounded-full border border-brand-500/40 bg-bg-elevated/95 px-2.5 text-xs font-medium text-brand-400 transition-colors duration-150 hover:bg-bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
+					class="absolute left-2 top-2 z-10 inline-flex h-8 max-w-[calc(100%-4.5rem)] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-brand-500/40 bg-bg-elevated/95 px-2.5 text-xs font-medium text-brand-400 transition-colors duration-150 hover:bg-bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 					onclick={() => onSelect?.(profile.id)}
 				>
 					<Download class="h-3.5 w-3.5 shrink-0" />
 					<span class="truncate">{uiText("refinement.packUpdate")}</span>
 				</button>
 			{/if}
-			<div class="absolute right-2.5 top-2.5 z-10">{@render selection(true)}</div>
+			<div class="absolute right-2 top-2 z-10">{@render selection(true)}</div>
 			<div class="absolute bottom-2.5 right-2.5 z-10">{@render playButton(true)}</div>
 		</div>
 	{:else}
-		<div class="h-16 w-16 shrink-0 overflow-hidden rounded-[12px] border border-border bg-bg-subtle">
+		<div class="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl border border-border bg-bg-subtle p-1.5">
 			<img
 				src={resolvedIcon}
 				alt=""
-				class="h-full w-full {isPixelIcon ? 'p-2.5 object-contain [image-rendering:pixelated]' : 'object-cover'}"
+				class="h-full w-full rounded-[11px] {isPixelIcon ? 'instance-icon-pixel object-cover' : 'object-cover'}"
 				loading="lazy"
 				decoding="async"
+				onload={(event) => {
+					const image = event.currentTarget as HTMLImageElement;
+					if (image.naturalWidth > 0 && image.naturalWidth <= 128 && image.naturalHeight <= 128) image.classList.add("instance-icon-pixel");
+				}}
 				onerror={(e) => {
-					(e.currentTarget as HTMLImageElement).src = "/grass_block.png";
-					(e.currentTarget as HTMLImageElement).className = "h-full w-full p-2.5 object-contain [image-rendering:pixelated]";
+					const image = e.currentTarget as HTMLImageElement;
+					image.src = "/grass_block.png";
+					image.classList.add("instance-icon-pixel");
 				}}
 			/>
 		</div>
 	{/if}
 
-	<div class={viewMode === "grid" ? "flex min-w-0 flex-1 flex-col px-0.5 pb-0.5 pt-3" : "min-w-0 flex-1"}>
+	<div class={viewMode === "grid" ? "flex min-w-0 flex-1 flex-col px-0.5 pb-0.5 pt-3.5" : "min-w-0 flex-1"}>
 		<div class="flex items-center gap-2">
-			<h3 class="min-w-0 flex-1 truncate text-[15px] font-semibold leading-snug text-fg">
+			<h3 class="min-w-0 flex-1 text-base font-semibold leading-snug text-fg">
 				<button
 					type="button"
 					title={profile.name}
-					class="max-w-full cursor-pointer truncate text-left focus-visible:underline focus-visible:outline-none"
+					class="line-clamp-2 max-w-full cursor-pointer break-words text-left focus-visible:underline focus-visible:outline-none"
 					onclick={() => (selectionMode ? onToggleSelect?.(profile.id) : onSelect?.(profile.id))}
 				>
 					{profile.name}
@@ -323,7 +341,7 @@
 
 		<p class="mt-1 truncate text-[13px] text-fg-muted" title={subtitleTitle}>{subtitleText}</p>
 
-		<dl class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
+		<dl class="mt-2.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-fg-muted">
 			<div class="flex items-center gap-1.5">
 				<Clock class="h-3.5 w-3.5 text-fg-subtle" />
 				<dt class="sr-only">{uiText("ui.173500a0335fc472")}</dt>
@@ -334,22 +352,12 @@
 				<dt class="sr-only">Mods</dt>
 				<dd class="tabular-nums">{uiText("instances.modsCount", { count: profile.modCount ?? 0 })}</dd>
 			</div>
-			<div class="flex items-center gap-1.5">
-				<Cpu class="h-3.5 w-3.5 text-fg-subtle" />
-				<dt class="sr-only">RAM</dt>
-				<dd class="tabular-nums">{uiText("instances.ramCount", { ram: ((profile.ramMb || 4096) / 1024).toFixed(1) })}</dd>
+			<div class="flex min-w-0 items-center gap-1.5">
+				<span class="h-1.5 w-1.5 shrink-0 rounded-full {isRunningThis ? 'bg-brand-400' : 'bg-fg-subtle/60'}"></span>
+				<dt class="sr-only">{uiText("ui.3e38d7ca2ab89f80")}</dt>
+				<dd class="truncate">{uiText("ui.3e38d7ca2ab89f80")} {lastPlayed}</dd>
 			</div>
 		</dl>
-
-		<div class="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-fg-subtle">
-			<span class="flex min-w-0 items-center gap-1.5 truncate">
-				<span class="h-1.5 w-1.5 shrink-0 rounded-full {isRunningThis ? 'bg-brand-400' : 'bg-fg-subtle/60'}"></span>
-				<span class="truncate">{uiText("ui.3e38d7ca2ab89f80")} {lastPlayed}</span>
-			</span>
-			{#if profile.diskUsage}
-				<span class="shrink-0 font-mono text-[11px] tabular-nums">{formatBytes(profile.diskUsage)}</span>
-			{/if}
-		</div>
 
 		{#if viewMode === "list" && hasUpdate}
 			<button
@@ -383,18 +391,18 @@
 			role="checkbox"
 			aria-checked={isSelected}
 			aria-label={uiText("ui.cdcc8c2293d065b1", { arg0: profile.name })}
-			class="relative z-10 grid h-10 w-10 cursor-pointer place-items-center rounded-[10px] border transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 motion-reduce:transition-none {isSelected
+			class="relative z-10 grid h-9 w-9 cursor-pointer place-items-center rounded-[10px] border transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 motion-reduce:transition-none {isSelected
 				? 'border-brand-500 bg-brand-500 text-brand-foreground'
 				: 'border-border bg-bg-elevated/95 text-fg-muted hover:border-border-strong hover:text-fg'}"
 			onclick={() => onToggleSelect?.(profile.id)}
 		>
-			{#if isSelected}<Check class="h-5 w-5" />{/if}
+			{#if isSelected}<Check class="h-[18px] w-[18px]" />{/if}
 		</button>
 	{:else}
 		<LuxTooltip text={profile.favorite ? uiText("library.removeFavorite") : uiText("library.addFavorite")} side="left">
 			<button
 				type="button"
-				class="relative z-10 grid h-10 w-10 cursor-pointer place-items-center rounded-[10px] border border-border bg-bg-elevated/95 transition-[opacity,background-color,border-color,color,transform] duration-150 hover:border-border-strong hover:bg-bg-subtle active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 motion-reduce:transition-none {profile.favorite
+				class="relative z-10 grid h-9 w-9 cursor-pointer place-items-center rounded-[10px] border border-border bg-bg-elevated/95 transition-[opacity,background-color,border-color,color,transform] duration-150 hover:border-border-strong hover:bg-bg-subtle active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 motion-reduce:transition-none {profile.favorite
 					? 'text-warning opacity-100'
 					: overlay
 						? 'pointer-events-none text-fg-subtle opacity-0 hover:text-fg focus-visible:pointer-events-auto focus-visible:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100'
@@ -403,7 +411,7 @@
 				aria-pressed={!!profile.favorite}
 				onclick={handleFavorite}
 			>
-				<Star class="h-5 w-5 {profile.favorite ? 'fill-warning text-warning' : ''}" />
+				<Star class="h-[18px] w-[18px] {profile.favorite ? 'fill-warning text-warning' : ''}" />
 			</button>
 		</LuxTooltip>
 	{/if}
@@ -447,7 +455,7 @@
 			</button>
 		</LuxTooltip>
 
-		<InstanceActionsMenu bind:isOpen={menuOpen} {actions} triggerClass={viewMode === "grid" ? "h-10 w-full" : "h-10 w-10"} />
+		<InstanceActionsMenu bind:isOpen={menuOpen} {actions} triggerClass={viewMode === "grid" ? "h-9 w-full" : "h-9 w-9"} />
 	</div>
 {/snippet}
 
@@ -455,12 +463,12 @@
 	{#if isRunningThis}
 		<Button
 			variant="danger"
-			size="xl"
+			size={overlay ? "md" : "lg"}
 			data-solid-danger
 			disabled={appState.isStopping}
 			class={overlay
-				? "bg-bg-elevated/95 px-5 shadow-soft disabled:opacity-100"
-				: "min-w-32 px-5"}
+				? "bg-bg-elevated/95 px-3.5 shadow-soft disabled:opacity-100"
+				: "min-w-28 px-4"}
 			onclick={async () => {
 				try {
 					appState.isStopping = true;
@@ -477,7 +485,7 @@
 			aria-label={uiText("library.stopInstance", { name: profile.name })}
 		>
 			{#if appState.isStopping}
-				<Loader2 class="h-5 w-5 animate-spin" />
+				<Loader2 class="h-[18px] w-[18px] animate-spin" />
 				<span>{sentenceCase(uiText("ui.504e804c01b6e701"))}</span>
 			{:else}
 				<Square class="h-4 w-4 fill-current" />
@@ -487,24 +495,24 @@
 	{:else}
 		<Button
 			variant="play"
-			size="xl"
+			size={overlay ? "md" : "lg"}
 			data-solid-cta
 			class={overlay
-				? `px-5 shadow-soft transition-[opacity,transform,background-color] duration-200 ease-out focus-visible:pointer-events-auto focus-visible:translate-y-0 focus-visible:opacity-100 group-focus-within:pointer-events-auto group-focus-within:translate-y-0 group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100 motion-reduce:translate-y-0 motion-reduce:transition-none ${
+				? `px-3.5 shadow-soft transition-[opacity,transform,background-color] duration-200 ease-out focus-visible:pointer-events-auto focus-visible:translate-y-0 focus-visible:opacity-100 group-focus-within:pointer-events-auto group-focus-within:translate-y-0 group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100 motion-reduce:translate-y-0 motion-reduce:transition-none ${
 						isLaunchingThis
 							? "translate-y-0 opacity-100 disabled:opacity-100"
 							: "pointer-events-none translate-y-1.5 opacity-0 disabled:opacity-0"
 					}`
-				: "min-w-32 px-5"}
+				: "min-w-28 px-4"}
 			onclick={() => onQuickPlay?.(profile)}
 			disabled={isLaunchingThis || appState.isLaunching}
 			aria-label={uiText("ui.1172eaaf58da8c29", { arg0: profile.name })}
 		>
 			{#if isLaunchingThis}
-				<Loader2 class="h-5 w-5 animate-spin" />
+				<Loader2 class="h-[18px] w-[18px] animate-spin" />
 				<span class="max-w-32 truncate">{appState.launchStatusText || uiText("ui.dc0546b3e22c8f9e")}</span>
 			{:else}
-				<Play class="h-5 w-5 fill-current" />
+				<Play class="h-[18px] w-[18px] fill-current" />
 				<span>{uiText("instances.play")}</span>
 			{/if}
 		</Button>

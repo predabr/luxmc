@@ -1,9 +1,27 @@
+export type ContentSourceId = "modrinth" | "curseforge" | "ftb" | "atlauncher" | "technic";
+
+export interface CatalogProvider {
+	id: ContentSourceId;
+	label: string;
+	fullName: string;
+	modpackOnly: boolean;
+}
+
+export const catalogProviders: readonly CatalogProvider[] = [
+	{ id: "modrinth", label: "Modrinth", fullName: "Modrinth", modpackOnly: false },
+	{ id: "curseforge", label: "CurseForge", fullName: "CurseForge", modpackOnly: false },
+	{ id: "ftb", label: "FTB", fullName: "Feed The Beast", modpackOnly: true },
+	{ id: "atlauncher", label: "ATLauncher", fullName: "ATLauncher", modpackOnly: true },
+	{ id: "technic", label: "Technic", fullName: "Technic", modpackOnly: true }
+];
+
+export function providersForCatalogType(catalogType: string): CatalogProvider[] {
+	return catalogProviders.filter((provider) => !provider.modpackOnly || catalogType === "Modpack");
+}
+
 export function contentSourceLabel(source: string | null | undefined): string {
 	const normalized = (source ?? "").trim().toLowerCase();
-	if (normalized === "modrinth") return "Modrinth";
-	if (normalized === "curseforge") return "CurseForge";
-	if (normalized === "ftb") return "Feed The Beast";
-	if (normalized === "atlauncher") return "ATLauncher";
-	if (normalized === "technic") return "Technic";
+	const provider = catalogProviders.find((entry) => entry.id === normalized);
+	if (provider) return provider.fullName;
 	return source ?? "";
 }

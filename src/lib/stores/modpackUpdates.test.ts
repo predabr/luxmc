@@ -63,6 +63,7 @@ describe('persistent modpack updates', () => {
         expect(updates.task).toMatchObject({ busy: false, complete: true, percent: 100 });
         expect(updates.forProfile('pack-a')?.info).toMatchObject({ hasUpdate: false, currentVersion: '2', projectId: 'project' });
         expect(mocks.stop).toHaveBeenCalledOnce(); expect(mocks.queue).toHaveBeenCalledOnce();
+        expect(mocks.toast).not.toHaveBeenCalledWith('ui.d438a4bceadd94fb', 'success');
     });
     it('ignores a check started before the update completed', async () => {
         const { modpackUpdates: updates } = await import('./modpackUpdates.svelte');
@@ -80,6 +81,7 @@ describe('persistent modpack updates', () => {
         expect(updates.forProfile('pack-a')?.info?.currentVersion).toBe('1');
         expect(updates.task).toMatchObject({ busy: false, complete: false, error: 'Error: Download failed' });
         expect(mocks.stop).toHaveBeenCalledOnce(); expect(mocks.refresh).not.toHaveBeenCalled();
+        expect(mocks.toast).not.toHaveBeenCalled();
     });
     it('blocks changes while Minecraft is launching', async () => {
         const { modpackUpdates: updates } = await import('./modpackUpdates.svelte'); mocks.game.isLaunching = true;

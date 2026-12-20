@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentSourceLabel } from "./contentSource";
+import { catalogProviders, contentSourceLabel, providersForCatalogType } from "./contentSource";
 
 describe("contentSourceLabel", () => {
 	it("names every catalog provider in full", () => {
@@ -10,6 +10,20 @@ describe("contentSourceLabel", () => {
 		expect(contentSourceLabel("FTB")).toBe("Feed The Beast");
 		expect(contentSourceLabel("atlauncher")).toBe("ATLauncher");
 		expect(contentSourceLabel("technic")).toBe("Technic");
+	});
+
+	it("only offers modpack-only providers for modpacks", () => {
+		expect(providersForCatalogType("Modpack").map((p) => p.id)).toEqual([
+			"modrinth", "curseforge", "ftb", "atlauncher", "technic"
+		]);
+		expect(providersForCatalogType("Mod").map((p) => p.id)).toEqual(["modrinth", "curseforge"]);
+		expect(providersForCatalogType("Shader").map((p) => p.id)).toEqual(["modrinth", "curseforge"]);
+	});
+
+	it("keeps every provider label in sync with the registry", () => {
+		for (const provider of catalogProviders) {
+			expect(contentSourceLabel(provider.id)).toBe(provider.fullName);
+		}
 	});
 
 	it("keeps unknown providers readable instead of guessing", () => {

@@ -15,6 +15,7 @@ pub mod network;
 pub mod optimizer;
 pub mod server;
 pub mod native_rust;
+pub mod launch_log;
 pub mod panic_log;
 pub mod process;
 

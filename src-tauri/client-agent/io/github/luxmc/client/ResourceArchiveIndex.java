@@ -10,7 +10,6 @@ public final class ResourceArchiveIndex {
     private static final int MAX_ENTRIES = 50000;
     private static final long MAX_BYTES = 16L * 1024 * 1024;
     private static final Map<ZipFile, Index> cache = new WeakHashMap<ZipFile, Index>();
-    private static final ClassFileHints.Hint ZIP = new ClassFileHints.Hint("java/util/zip/ZipFile");
     private static final class Index {
         final List<ZipEntry> entries;
         final long bytes;
@@ -20,7 +19,7 @@ public final class ResourceArchiveIndex {
         if (!"true".equals(System.getProperty("luxmc.resourceIndex"))) return;
         instrumentation.addTransformer(new ClassFileTransformer() {
             public byte[] transform(ClassLoader loader, String name, Class<?> type, ProtectionDomain domain, byte[] bytes) {
-                if (loader == null || name == null || !(name.startsWith("net/minecraft/") || name.indexOf('/') < 0 && name.length() <= 8 && !name.isEmpty() && name.charAt(0) >= 'a' && name.charAt(0) <= 'z') || !ClassFileHints.contains(bytes, ZIP)) return null;
+                if (loader == null || name == null || !(name.startsWith("net/minecraft/") || name.indexOf('/') < 0 && name.length() <= 8 && !name.isEmpty() && name.charAt(0) >= 'a' && name.charAt(0) <= 'z') || (ClassFileHints.mask(bytes) & ClassFileHints.ZIP) == 0) return null;
                 try {
                     ClassReader reader = new ClassReader(bytes);
                     ClassWriter writer = new ClassWriter(reader, 0);

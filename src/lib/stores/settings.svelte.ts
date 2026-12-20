@@ -77,6 +77,9 @@ export interface AppSettings {
 	startFullscreen?: boolean;
 	activeAccountId?: string | null;
 	signedOut?: boolean;
+	onboardingCompleted?: boolean;
+	githubStarPromptSeen?: boolean;
+	discordInvitePromptSeen?: boolean;
 	autoGamemode?: boolean;
 	highProcessPriority?: boolean;
 	openLogsOnCrash?: boolean;

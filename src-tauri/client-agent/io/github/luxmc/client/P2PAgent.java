@@ -16,14 +16,12 @@ import org.objectweb.asm.*;
 public final class P2PAgent {
     private static volatile long expires;
     private static volatile int port;
-    private static final ClassFileHints.Hint KEY_PAIR = new ClassFileHints.Hint("java/security/KeyPair");
-    private static final ClassFileHints.Hint PROFILE = new ClassFileHints.Hint("com/mojang/authlib/GameProfile");
 
     public static void install(Instrumentation instrumentation) {
         instrumentation.addTransformer(new ClassFileTransformer() {
             public byte[] transform(ClassLoader loader, String name, Class<?> type, ProtectionDomain domain, byte[] bytes) {
                 if (loader == null || name == null || name.startsWith("io/github/luxmc/") || name.startsWith("java/")) return null;
-                if (!ClassFileHints.contains(bytes, KEY_PAIR) || !ClassFileHints.contains(bytes, PROFILE)) return null;
+                if ((ClassFileHints.mask(bytes) & ClassFileHints.P2P) != ClassFileHints.P2P) return null;
                 final Map<String, String> targets = new HashMap<String, String>();
                 ClassReader reader = new ClassReader(bytes);
                 reader.accept(new ClassVisitor(Opcodes.ASM9) {

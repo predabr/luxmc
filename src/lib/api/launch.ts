@@ -3,6 +3,7 @@ import { z } from "zod";
 import { api } from "./client";
 import { appState } from "$lib/stores/app.svelte";
 import { downloadActivity } from "$lib/stores/downloadActivity.svelte";
+import { launchTiming } from "$lib/utils/launchTiming";
 
 export function sanitizeLaunchDiagnostic(value: unknown): string {
     return String(value).replace(/(?:authorization[\s:="']+(?:bearer\s+)?|bearer\s+|(?:access[_-]?token|refresh[_-]?token|session[_-]?id|password)[\s:="']+)[^\s"',;]+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/gi, "[redacted]").slice(0, 4096);
@@ -27,16 +28,20 @@ export async function launchGame(request: {
     const sessionId = crypto.randomUUID();
     appState.activeLaunchSessionId = sessionId;
     let result: { pid: number; sessionId?: string };
+    launchTiming.mark("invoke");
     try {
         result = await api.invoke<{ pid: number; sessionId?: string }>("launch_game", { request: { ...request, sessionId } });
     } catch (error) {
+        launchTiming.markStage("failed");
         appState.lastLaunchError = sanitizeLaunchDiagnostic(error);
         throw new Error(appState.lastLaunchError);
     }
     if (revision !== appState.gameSessionRevision || result.pid <= 0) {
+        launchTiming.markStage("failed");
         appState.lastLaunchError = "O Minecraft encerrou durante o início. Consulte os logs da instância.";
         throw new Error("O Minecraft encerrou durante o início. Consulte os logs da instância.");
     }
+    launchTiming.mark("spawned");
     appState.activeLaunchSessionId = result.sessionId || sessionId;
     return result;
 }
@@ -93,7 +98,7 @@ export async function loadersVersions(loader: string, mcVersion: string): Promis
 	return api.invoke("loaders_versions", { loader, mcVersion });
 }
 
-export async function versionsList(): Promise<{
+export interface VersionsListResponse {
 	versions: Array<{
 		id: string;
 		versionType: string;
@@ -102,8 +107,27 @@ export async function versionsList(): Promise<{
 	}>;
 	latestRelease: string;
 	latestSnapshot: string;
-}> {
-	return api.invoke("versions_list");
+}
+
+const VERSIONS_LIST_TTL_MS = 30_000;
+let versionsListCache: { at: number; value: VersionsListResponse } | null = null;
+let versionsListPending: Promise<VersionsListResponse> | null = null;
+
+export function invalidateVersionsListCache() {
+	versionsListCache = null;
+}
+
+export async function versionsList(): Promise<VersionsListResponse> {
+	if (versionsListCache && Date.now() - versionsListCache.at < VERSIONS_LIST_TTL_MS) return versionsListCache.value;
+	if (!versionsListPending) {
+		versionsListPending = api.invoke<VersionsListResponse>("versions_list")
+			.then((value) => {
+				versionsListCache = { at: Date.now(), value };
+				return value;
+			})
+			.finally(() => { versionsListPending = null; });
+	}
+	return versionsListPending;
 }
 
 export async function fetchVersionsDirect(): Promise<{

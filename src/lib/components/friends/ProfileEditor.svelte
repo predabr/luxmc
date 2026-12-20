@@ -21,6 +21,7 @@
 	import ProfileFavourites from "./ProfileFavourites.svelte";
 	import { distinctFavourites, favouriteKey, favouriteArtwork, safeFavouriteIcon } from "$lib/utils/profileFavourites";
 	import ProfileImageEditor from "./ProfileImageEditor.svelte";
+	import ProfileBanner from "./ProfileBanner.svelte";
 	import ProfileStyleEditor from "./ProfileStyleEditor.svelte";
 	import ProfileSignature from "$lib/components/ui/ProfileSignature.svelte";
 	import { profileBenefits, profileShowcaseLayouts } from "$lib/utils/profileStyle";
@@ -594,7 +595,7 @@
 								{/if}
 							</div>
 
-							<div class="group relative mt-2.5 grid h-32 place-items-center overflow-hidden rounded-[10px] border border-fg/[0.07] bg-bg/90">
+							<div class="group profile-banner-frame mt-2.5 grid place-items-center rounded-[10px] border border-fg/[0.07]">
 								{#if draft.banner}
 									<img src={draft.banner} alt="" class="h-full w-full object-cover object-center" />
 								{:else}
@@ -992,14 +993,13 @@
 				<article class="relative isolate overflow-hidden rounded-[12px] border border-fg/10 bg-bg-elevated shadow-[0_14px_36px_rgb(0_0_0/0.45)]">
 					<div
 						data-profile-banner
-						class="pointer-events-none !absolute inset-0 -z-10 overflow-hidden bg-transparent"
+						aria-hidden="true"
+						class="profile-banner-frame pointer-events-none border-b border-fg/[0.08]"
 					>
-						{#if draft.banner}
-							<img src={draft.banner} alt="" aria-hidden="true" class="h-full w-full object-cover object-center" />
-						{/if}
+						<ProfileBanner src={draft.banner} variant="header" />
 					</div>
 
-					<div data-profile-preview class="relative z-10 space-y-3 px-4 pb-4 pt-12">
+					<div data-profile-preview class="relative z-10 -mt-8 space-y-3 px-4 pb-4">
 						<div class="flex items-end justify-between gap-2">
 							<div data-profile-avatar class="h-16 w-16 shrink-0 rounded-[12px] border-[3px] border-bg-elevated bg-transparent shadow-soft">
 								{#if draft.portrait}
@@ -1062,12 +1062,11 @@
 
 			<div class="space-y-2 pt-0.5">
 				<span class="block text-xs font-medium text-fg-muted">{t("profileStudio.friendsSidebarPreview")}</span>
-				<div class="relative isolate flex items-center gap-2.5 overflow-hidden rounded-[10px] border border-fg/[0.08] bg-bg-elevated px-3 py-2.5">
-					{#if draft.banner}
-						<img src={draft.banner} alt="" aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 h-full w-full object-cover object-center opacity-55" />
-						<div class="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-r from-bg-elevated/92 via-bg-elevated/65 to-bg-elevated/85"></div>
-					{/if}
-					<div class="relative z-10 flex min-w-0 flex-1 items-center gap-2.5">
+				<div class="relative isolate overflow-hidden rounded-[10px] border border-fg/[0.08] bg-bg-elevated">
+					<div aria-hidden="true" class="profile-banner-frame border-b border-fg/[0.08]">
+						<ProfileBanner src={draft.banner} variant="header" />
+					</div>
+					<div class="relative z-10 flex min-w-0 flex-1 items-center gap-2.5 bg-bg-elevated px-3 py-2.5">
 						<div class="relative shrink-0">
 							<img
 								src={draft.portrait || profile.avatarUrl || "/grass_head.png"}

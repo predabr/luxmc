@@ -15,9 +15,6 @@ import org.objectweb.asm.*;
 
 public final class LanAgent {
     private static final ThreadLocal<Integer> pending = new ThreadLocal<Integer>();
-    private static final ClassFileHints.Hint SERVING = new ClassFileHints.Hint("Started serving on");
-    private static final ClassFileHints.Hint PUBLISHED = new ClassFileHints.Hint("Published LAN server on port");
-    private static final ClassFileHints.Hint STARTED = new ClassFileHints.Hint("Started on ");
 
     public static int capacity(int original) {
         String path = System.getProperty("luxmc.p2p.session", "");
@@ -77,7 +74,7 @@ public final class LanAgent {
         instrumentation.addTransformer(new ClassFileTransformer() {
             public byte[] transform(ClassLoader loader, String name, Class<?> type, ProtectionDomain domain, byte[] bytes) {
                 if (loader == null || name == null || name.startsWith("io/github/luxmc/") || name.startsWith("java/")) return null;
-                if (!ClassFileHints.contains(bytes, SERVING) && !ClassFileHints.contains(bytes, PUBLISHED) && !ClassFileHints.contains(bytes, STARTED)) return null;
+                if ((ClassFileHints.mask(bytes) & ClassFileHints.LAN) == 0) return null;
                 final Set<String> targets = new HashSet<String>();
                 ClassReader reader = new ClassReader(bytes);
                 if (!reader.getSuperName().equals("net/minecraft/server/MinecraftServer")) return null;

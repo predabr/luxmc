@@ -15,10 +15,32 @@ fn parse_loader_id(raw_id: &str) -> Option<(String, String)> {
     None
 }
 
-fn declared(value: &serde_json::Value) -> Option<(String, String)> {
-    if let Some(loaders) = value.pointer("/minecraft/modLoaders").and_then(|v| v.as_array()) {
-        let entry = loaders.iter().find(|v| v.get("primary").and_then(|v| v.as_bool()) == Some(true)).or_else(|| loaders.first())?;
-        let raw_id = entry.get("id")?.as_str()?;
+#[derive(serde::Deserialize)]
+struct ManifestProbe {
+    #[serde(default)]
+    minecraft: Option<ManifestMinecraft>,
+    #[serde(default)]
+    dependencies: Option<std::collections::HashMap<String, String>>,
+}
+
+#[derive(serde::Deserialize)]
+struct ManifestMinecraft {
+    #[serde(default, rename = "modLoaders")]
+    mod_loaders: Vec<ManifestLoader>,
+}
+
+#[derive(serde::Deserialize)]
+struct ManifestLoader {
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    primary: Option<bool>,
+}
+
+fn declared(value: &ManifestProbe) -> Option<(String, String)> {
+    if let Some(loaders) = value.minecraft.as_ref().map(|minecraft| &minecraft.mod_loaders).filter(|loaders| !loaders.is_empty()) {
+        let entry = loaders.iter().find(|entry| entry.primary == Some(true)).or_else(|| loaders.first())?;
+        let raw_id = entry.id.as_deref()?;
         if let Some((loader, version)) = parse_loader_id(raw_id) {
             if !version.is_empty() {
                 return Some((loader, version));
@@ -34,8 +56,8 @@ fn declared(value: &serde_json::Value) -> Option<(String, String)> {
         ("neoforge", "neoforge"), ("neo-forge", "neoforge"), ("neoforged", "neoforge"),
         ("quilt-loader", "quilt"), ("quilt", "quilt"),
     ] {
-        if let Some(version) = value.get("dependencies").and_then(|v| v.get(key)).and_then(|v| v.as_str()) {
-            return Some((loader.into(), version.into()));
+        if let Some(version) = value.dependencies.as_ref().and_then(|dependencies| dependencies.get(key)) {
+            return Some((loader.into(), version.clone()));
         }
     }
     None
@@ -46,7 +68,7 @@ pub fn resolve(root: &Path, configured: &str, version: Option<&str>) -> AppResul
         let file = root.join(name);
         if file.exists() {
             if file.metadata()?.len() > 8 * 1024 * 1024 { return Err(AppError::InvalidInput("Manifest exceeds 8 MiB".into())); }
-            let value: serde_json::Value = serde_json::from_reader(std::fs::File::open(file)?)?;
+            let value: ManifestProbe = serde_json::from_reader(std::io::BufReader::new(std::fs::File::open(file)?))?;
             if let Some((loader, version)) = declared(&value) { return Ok((loader, Some(version))); }
         }
     }
@@ -74,28 +96,32 @@ pub fn resolve(root: &Path, configured: &str, version: Option<&str>) -> AppResul
 mod tests {
     use super::*;
 
+    fn probe(value: serde_json::Value) -> ManifestProbe {
+        serde_json::from_value(value).unwrap()
+    }
+
     #[test]
     fn manifest_identifies_fabric_independently_of_pack_name() {
         let value = serde_json::json!({"name":"Smoke CurseForge", "minecraft":{"modLoaders":[{"id":"fabric-0.14.23"}]}});
-        assert_eq!(declared(&value), Some(("fabric".into(), "0.14.23".into())));
+        assert_eq!(declared(&probe(value)), Some(("fabric".into(), "0.14.23".into())));
     }
 
     #[test]
     fn every_supported_loader_retains_its_exact_pinned_version() {
         for (loader, key, version) in [("fabric", "fabric-loader", "0.16.10"), ("quilt", "quilt-loader", "0.27.1"), ("forge", "forge", "47.4.10"), ("neoforge", "neoforge", "21.1.256")] {
             let value = serde_json::json!({"dependencies": {key: version, "minecraft": "1.20.1"}});
-            assert_eq!(declared(&value), Some((loader.into(), version.into())));
+            assert_eq!(declared(&probe(value)), Some((loader.into(), version.into())));
         }
-        assert_eq!(declared(&serde_json::json!({"dependencies": {"minecraft": "1.8.9"}})), None);
+        assert_eq!(declared(&probe(serde_json::json!({"dependencies": {"minecraft": "1.8.9"}}))), None);
     }
 
     #[test]
     fn primary_loader_wins_and_modrinth_uses_dependencies() {
         let value = serde_json::json!({"minecraft":{"modLoaders":[{"id":"forge-47.0.0"},{"id":"fabric-0.14.23","primary":true}]}});
-        assert_eq!(declared(&value).unwrap().0, "fabric");
+        assert_eq!(declared(&probe(value)).unwrap().0, "fabric");
         let value = serde_json::json!({"dependencies":{"minecraft":"1.21.1","neoforge":"21.1.1"}});
-        assert_eq!(declared(&value), Some(("neoforge".into(), "21.1.1".into())));
+        assert_eq!(declared(&probe(value)), Some(("neoforge".into(), "21.1.1".into())));
         let value_cf = serde_json::json!({"minecraft":{"modLoaders":[{"id":"NeoForge-21.1.137"}]}});
-        assert_eq!(declared(&value_cf), Some(("neoforge".into(), "21.1.137".into())));
+        assert_eq!(declared(&probe(value_cf)), Some(("neoforge".into(), "21.1.137".into())));
     }
 }

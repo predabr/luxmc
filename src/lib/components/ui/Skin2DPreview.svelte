@@ -5,19 +5,45 @@
 		alt?: string;
 		model?: "steve" | "alex";
 		className?: string;
+		lazy?: boolean;
 	};
 
 	let {
 		src,
 		alt = "Skin Preview",
 		model = "steve",
-		className = "h-28"
+		className = "h-28",
+		lazy = false
 	}: Props = $props();
 
 	let canvasEl = $state<HTMLCanvasElement | null>(null);
+	let visible = $state(false);
 
 	$effect(() => {
-		if (!canvasEl || !src) return;
+		if (!lazy) {
+			visible = true;
+			return;
+		}
+		if (!canvasEl || visible) return;
+		if (typeof IntersectionObserver === "undefined") {
+			visible = true;
+			return;
+		}
+		const observer = new IntersectionObserver(
+			(entries) => {
+				if (entries.some((entry) => entry.isIntersecting)) {
+					visible = true;
+					observer.disconnect();
+				}
+			},
+			{ rootMargin: "240px" }
+		);
+		observer.observe(canvasEl);
+		return () => observer.disconnect();
+	});
+
+	$effect(() => {
+		if (!canvasEl || !src || !visible) return;
 		const canvas = canvasEl;
 		const selectedModel = model;
 		const ctx = canvas.getContext("2d");

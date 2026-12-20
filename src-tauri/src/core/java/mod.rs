@@ -61,7 +61,15 @@ struct ComponentDownload {
 struct ResolvedRuntime {
     path: String,
     fingerprint: String,
+    #[serde(default)]
+    major: u32,
 }
+
+static VERIFICATION_CACHE_LOCK: std::sync::LazyLock<std::sync::Mutex<()>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(()));
+static VERIFICATION_CACHE_MEMORY: std::sync::LazyLock<
+    std::sync::Mutex<Option<(PathBuf, u64, u128, std::collections::HashMap<String, ResolvedRuntime>)>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(None));
 
 #[derive(Clone)]
 pub struct JavaRuntimeManager {
@@ -152,57 +160,89 @@ impl JavaRuntimeManager {
     }
 
     fn read_verification_cache(&self) -> std::collections::HashMap<String, ResolvedRuntime> {
-        std::fs::read(self.verification_cache_path())
+        let destination = self.verification_cache_path();
+        let stamp = std::fs::metadata(&destination).ok().and_then(|metadata| {
+            let modified = metadata.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+            Some((metadata.len(), modified))
+        });
+        if let Some((len, modified)) = stamp {
+            if let Ok(memory) = VERIFICATION_CACHE_MEMORY.lock() {
+                if let Some((known_path, known_len, known_modified, cache)) = memory.as_ref() {
+                    if *known_path == destination && *known_len == len && *known_modified == modified {
+                        return cache.clone();
+                    }
+                }
+            }
+        }
+        let cache: std::collections::HashMap<String, ResolvedRuntime> = std::fs::read(&destination)
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if let Some((len, modified)) = stamp {
+            if let Ok(mut memory) = VERIFICATION_CACHE_MEMORY.lock() {
+                *memory = Some((destination, len, modified, cache.clone()));
+            }
+        }
+        cache
+    }
+
+    fn write_verification_cache(&self, cache: &std::collections::HashMap<String, ResolvedRuntime>) {
+        let destination = self.verification_cache_path();
+        if let Some(parent) = destination.parent() { let _ = std::fs::create_dir_all(parent); }
+        let temporary = destination.with_extension("json.tmp");
+        if let Ok(bytes) = serde_json::to_vec_pretty(cache) {
+            if std::fs::write(&temporary, bytes).is_ok() && std::fs::rename(&temporary, &destination).is_ok() {
+                if let Ok(mut memory) = VERIFICATION_CACHE_MEMORY.lock() { *memory = None; }
+            }
+        }
     }
 
     fn cache_entry(&self, major: u32) -> Option<ResolvedRuntime> {
-        self.read_verification_cache().get(&major.to_string()).cloned()
+        let cache = self.read_verification_cache();
+        if let Some(entry) = cache.get(&major.to_string()) {
+            return Some(entry.clone());
+        }
+        cache.values().filter(|entry| entry.major == major).min_by(|a, b| a.path.cmp(&b.path)).cloned()
+    }
+
+    fn cached_path_matches(&self, path: &std::path::Path, fingerprint: &str, major: u32) -> bool {
+        let wanted = path.to_string_lossy();
+        self.read_verification_cache().iter().any(|(key, entry)| {
+            entry.path == wanted && entry.fingerprint == fingerprint
+                && (entry.major == major || (entry.major == 0 && key == &major.to_string()))
+        })
     }
 
     pub fn cached_fingerprint_matches(&self, path: &std::path::Path, major: u32) -> bool {
         let Some(fingerprint) = runtime_fingerprint(path) else { return false };
-        self.cache_entry(major).is_some_and(|entry| entry.path == path.to_string_lossy() && entry.fingerprint == fingerprint)
+        self.cached_path_matches(path, &fingerprint, major)
     }
 
     pub fn record_verification(&self, major: u32, path: &std::path::Path) {
-        static CACHE_WRITE: std::sync::LazyLock<std::sync::Mutex<()>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(()));
         let Some(fingerprint) = runtime_fingerprint(path) else { return };
-        let _guard = CACHE_WRITE.lock();
+        let _guard = VERIFICATION_CACHE_LOCK.lock();
         let mut cache = self.read_verification_cache();
-        let key = major.to_string();
-        let entry = ResolvedRuntime { path: path.to_string_lossy().to_string(), fingerprint };
-        if cache.get(&key).map(|known| known.path == entry.path && known.fingerprint == entry.fingerprint).unwrap_or(false) { return; }
+        let entry = ResolvedRuntime { path: path.to_string_lossy().to_string(), fingerprint, major };
+        let key = format!("{major}|{}", entry.path);
+        if cache.get(&key).map(|known| known.fingerprint == entry.fingerprint).unwrap_or(false) { return; }
         if cache.len() > 64 { cache.clear(); }
         cache.insert(key, entry);
-        let destination = self.verification_cache_path();
-        if let Some(parent) = destination.parent() { let _ = std::fs::create_dir_all(parent); }
-        let temporary = destination.with_extension("json.tmp");
-        if let Ok(bytes) = serde_json::to_vec_pretty(&cache) {
-            let _ = std::fs::write(&temporary, bytes);
-            let _ = std::fs::rename(&temporary, &destination);
-        }
+        self.write_verification_cache(&cache);
     }
 
     pub fn forget_verification(&self, major: u32) {
-        static CACHE_WRITE: std::sync::LazyLock<std::sync::Mutex<()>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(()));
-        let _guard = CACHE_WRITE.lock();
+        let _guard = VERIFICATION_CACHE_LOCK.lock();
         let mut cache = self.read_verification_cache();
-        if cache.remove(&major.to_string()).is_none() { return; }
-        let destination = self.verification_cache_path();
-        let temporary = destination.with_extension("json.tmp");
-        if let Ok(bytes) = serde_json::to_vec_pretty(&cache) {
-            let _ = std::fs::write(&temporary, bytes);
-            let _ = std::fs::rename(&temporary, &destination);
-        }
+        let before = cache.len();
+        cache.retain(|key, entry| key != &major.to_string() && entry.major != major);
+        if cache.len() == before { return; }
+        self.write_verification_cache(&cache);
     }
 
     async fn verified_or_cached(&self, candidate: &std::path::Path, major: u32) -> bool {
         let fingerprint = runtime_fingerprint(candidate);
-        if let (Some(fp), Some(entry)) = (&fingerprint, self.cache_entry(major)) {
-            if entry.path == candidate.to_string_lossy() && entry.fingerprint == *fp { return true; }
+        if let Some(fp) = &fingerprint {
+            if self.cached_path_matches(candidate, fp, major) { return true; }
         }
         if self.verify_runtime(candidate, major).await {
             if fingerprint.is_some() { self.record_verification(major, candidate); }
@@ -213,7 +253,8 @@ impl JavaRuntimeManager {
     }
 
     pub fn release_version_string(&self, path: &std::path::Path) -> Option<String> {
-        let root = path.parent().and_then(std::path::Path::parent)?;
+        let canonical = canonical_java_path(path);
+        let root = canonical.parent().and_then(std::path::Path::parent)?;
         let release = std::fs::read_to_string(root.join("release")).ok()?;
         let line = release.lines().find(|line| line.starts_with("JAVA_VERSION="))?;
         let value = line.trim_start_matches("JAVA_VERSION=").trim().trim_matches('"').to_string();
@@ -251,6 +292,13 @@ impl JavaRuntimeManager {
     }
 
     pub async fn resolve_java(&self, major: u32, custom: Option<&str>) -> AppResult<PathBuf> {
+        let started = std::time::Instant::now();
+        let result = self.resolve_java_inner(major, custom).await;
+        tracing::info!(target: "launch_timing", "[launch-timing] java_resolve_ms={:.1} major={} custom={} ok={}", started.elapsed().as_secs_f64() * 1000.0, major, custom.is_some_and(|path| !path.trim().is_empty()), result.is_ok());
+        result
+    }
+
+    async fn resolve_java_inner(&self, major: u32, custom: Option<&str>) -> AppResult<PathBuf> {
         if let Some(custom) = custom.filter(|path| !path.trim().is_empty()) {
             let path = PathBuf::from(custom.trim());
             let probe = if cfg!(windows) && path.file_name().is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("javaw.exe")) {
@@ -319,7 +367,10 @@ impl JavaRuntimeManager {
     }
 
     fn find_system_java(&self, major: u32) -> AppResult<PathBuf> {
-        let check_binary = verified_java;
+        let mut seen_candidates = std::collections::HashSet::new();
+        let mut check_binary = |path: &PathBuf, expected: u32| {
+            seen_candidates.insert(path.clone()) && verified_java(path, expected)
+        };
 
         if cfg!(windows) {
             if major == 8 {
@@ -695,15 +746,20 @@ fn safe_runtime_path(path: &str) -> bool {
     !path.is_empty() && !path.contains(':') && !path.contains('\\') && std::path::Path::new(path).components().all(|part| matches!(part, std::path::Component::Normal(_)))
 }
 
+fn canonical_java_path(path: &std::path::Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
+}
+
 fn runtime_fingerprint(path: &std::path::Path) -> Option<String> {
-    let root = path.parent().and_then(std::path::Path::parent)?;
+    let canonical = canonical_java_path(path);
+    let root = canonical.parent().and_then(std::path::Path::parent)?.to_owned();
     let vm = ["bin/server/jvm.dll", "bin/client/jvm.dll", "lib/server/libjvm.so", "lib/amd64/server/libjvm.so", "lib/server/libjvm.dylib"].iter().map(|name| root.join(name)).find(|file| file.is_file())?;
-    let mut files = vec![path.to_owned(), vm];
+    let mut files = vec![canonical, vm];
     for name in ["bin/java.dll", "bin/zip.dll", "lib/rt.jar", "lib/modules", "release"] { let file = root.join(name); if file.is_file() { files.push(file); } }
     let mut fingerprint = String::new();
     for file in files {
         let metadata = std::fs::metadata(&file).ok()?;
-        let modified = metadata.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok().map_or(0, |duration| duration.as_secs());
+        let modified = metadata.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok().map_or(0, |duration| duration.as_nanos());
         fingerprint.push_str(&format!("{}:{}:{};", file.file_name().unwrap_or_default().to_string_lossy(), metadata.len(), modified));
     }
     Some(fingerprint)
@@ -711,6 +767,15 @@ fn runtime_fingerprint(path: &std::path::Path) -> Option<String> {
 
 fn verified_java(path: &std::path::Path, expected_major: u32) -> bool {
     static VERIFIED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(PathBuf, u32), Option<String>>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let canonical = canonical_java_path(path);
+    if let Some(root) = canonical.parent().and_then(std::path::Path::parent) {
+        if let Ok(release) = std::fs::read_to_string(root.join("release")) {
+            if let Some(line) = release.lines().find(|line| line.starts_with("JAVA_VERSION=")) {
+                let version = line.trim_start_matches("JAVA_VERSION=").trim().trim_matches('"');
+                if !version.is_empty() && parse_java_major(version) != expected_major { return false; }
+            }
+        }
+    }
     let fingerprint = runtime_fingerprint(path);
     let key = (path.to_owned(), expected_major);
     if let Some(current) = &fingerprint { if VERIFIED.lock().is_ok_and(|cache| cache.get(&key).and_then(|known| known.as_deref()) == Some(current.as_str())) { return true; } }
@@ -719,7 +784,7 @@ fn verified_java(path: &std::path::Path, expected_major: u32) -> bool {
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
-            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(15)),
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(2)),
             _ => { let _ = child.kill(); let _ = child.wait(); return false; }
         }
     }
@@ -747,6 +812,7 @@ pub fn probe_java_major(path: &std::path::Path) -> Option<u32> {
     if !probe.is_file() {
         return None;
     }
+    let probe = canonical_java_path(&probe);
     if let Some(root) = probe.parent().and_then(std::path::Path::parent) {
         if let Ok(release) = std::fs::read_to_string(root.join("release")) {
             if let Some(line) = release.lines().find(|l| l.starts_with("JAVA_VERSION=")) {
@@ -778,7 +844,7 @@ pub fn probe_java_major(path: &std::path::Path) -> Option<u32> {
         match child.try_wait() {
             Ok(Some(_)) => break,
             Ok(None) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_millis(15));
+                std::thread::sleep(std::time::Duration::from_millis(2));
             }
             _ => {
                 let _ = child.kill();
@@ -962,6 +1028,64 @@ mod runtime_tests {
         assert_eq!(resolved, bin);
         manager.forget_verification(major);
         assert!(manager.cache_entry(major).is_none());
+    }
+    #[test]
+    fn two_runtimes_of_the_same_major_keep_separate_verification_entries() {
+        let temporary = tempfile::tempdir().unwrap();
+        let manager = JavaRuntimeManager::new(reqwest::Client::new(), temporary.path().to_path_buf());
+        let mut bins = Vec::new();
+        for name in ["first", "second"] {
+            let home = temporary.path().join(name);
+            let bin = home.join("bin/java.exe");
+            std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+            std::fs::create_dir_all(home.join("bin/server")).unwrap();
+            std::fs::write(&bin, name.as_bytes()).unwrap();
+            std::fs::write(home.join("bin/server/jvm.dll"), b"jvm").unwrap();
+            manager.record_verification(21, &bin);
+            bins.push(bin);
+        }
+        for bin in &bins {
+            assert!(manager.cached_fingerprint_matches(bin, 21));
+            assert!(!manager.cached_fingerprint_matches(bin, 17));
+        }
+        manager.forget_verification(21);
+        for bin in &bins { assert!(!manager.cached_fingerprint_matches(bin, 21)); }
+    }
+    #[test]
+    fn release_file_mismatch_rejects_a_candidate_without_executing_it() {
+        let temporary = tempfile::tempdir().unwrap();
+        let home = temporary.path().join("jre17");
+        let bin = home.join("bin/java");
+        std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(home.join("lib/server")).unwrap();
+        std::fs::write(&bin, b"not executable").unwrap();
+        std::fs::write(home.join("lib/server/libjvm.so"), b"jvm").unwrap();
+        std::fs::write(home.join("release"), "JAVA_VERSION=\"17.0.9\"\n").unwrap();
+        assert!(!verified_java(&bin, 21));
+        assert!(!verified_java(&bin, 17), "matching release still requires a runnable binary");
+    }
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_java_shim_resolves_release_and_fingerprint_without_executing() {
+        let temporary = tempfile::tempdir().unwrap();
+        let home = temporary.path().join("jvm/java-21-openjdk");
+        let bin = home.join("bin/java");
+        std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(home.join("lib/server")).unwrap();
+        std::fs::write(&bin, b"not executable").unwrap();
+        std::fs::write(home.join("lib/server/libjvm.so"), b"jvm").unwrap();
+        std::fs::write(home.join("release"), "JAVA_VERSION=\"21.0.7\"\n").unwrap();
+        let shim_dir = temporary.path().join("usr/bin");
+        std::fs::create_dir_all(&shim_dir).unwrap();
+        let shim = shim_dir.join("java");
+        std::os::unix::fs::symlink(&bin, &shim).unwrap();
+        assert_eq!(probe_java_major(&shim), Some(21));
+        assert_eq!(runtime_fingerprint(&shim), runtime_fingerprint(&bin));
+        assert!(runtime_fingerprint(&shim).is_some());
+        let manager = JavaRuntimeManager::new(reqwest::Client::new(), temporary.path().to_path_buf());
+        assert_eq!(manager.release_version_string(&shim).as_deref(), Some("21.0.7"));
+        manager.record_verification(21, &shim);
+        assert!(manager.cached_fingerprint_matches(&shim, 21));
     }
     #[tokio::test]
     async fn cached_system_java_is_reused_without_rescanning_the_machine() {

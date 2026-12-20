@@ -67,6 +67,7 @@ impl XboxClient {
         let resp = self
             .http
             .post(XBOX_USER_AUTH)
+            .timeout(std::time::Duration::from_secs(15))
             .json(&req)
             .header("Content-Type", "application/json")
             .header("Accept", "application/json")
@@ -98,6 +99,7 @@ impl XboxClient {
         let resp = self
             .http
             .post(XBOX_XSTS_AUTH)
+            .timeout(std::time::Duration::from_secs(15))
             .json(&req)
             .header("Content-Type", "application/json")
             .header("Accept", "application/json")

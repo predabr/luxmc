@@ -4,7 +4,8 @@
     import { planPrompt } from '$lib/stores/planPrompt.svelte';
     import { account } from '$lib/stores/account.svelte';
     import { openMembershipPortal } from '$lib/api/membership';
-    import { translateUi as t } from '$lib/i18n/useTranslation.svelte';
+    import { translateUi as t, currentUiLocale } from '$lib/i18n/useTranslation.svelte';
+    import { formatPlanPrice } from '$lib/utils/planPricing';
     import { Sparkles, ArrowUpRight, LoaderCircle } from 'lucide-svelte';
     let busy = $state(false);
     let error = $state('');
@@ -23,6 +24,8 @@
     <p class="font-semibold">{planPrompt.feature}</p>
     <p class="mt-3 text-sm leading-6 text-fg-muted">{t(planPrompt.requiredPlan === 'pro' ? 'proCards.benefits' : 'planPrompt.help')}</p>
     <p class="mt-3 text-xs leading-5 text-fg-muted">{t('planPrompt.wallpaper')}</p>
+    <p class="mt-4 rounded-xl border border-brand-400/25 bg-brand-500/10 px-4 py-3 text-sm font-semibold text-fg">{t('planPrompt.price', { plan: planPrompt.requiredPlan === 'pro' ? 'Luxmc Pro' : 'Luxmc Plus', price: formatPlanPrice(planPrompt.requiredPlan, currentUiLocale()) })}</p>
+    <p class="mt-2 text-xs leading-5 text-fg-muted">{t('planPrompt.priceNote')}</p>
     {#if error}<p role="alert" class="mt-4 text-sm text-danger">{error}</p>{/if}
     <div class="mt-6 flex flex-wrap justify-end gap-2">
         <button type="button" class={button({variant:'ghost'})} onclick={close}>{t('planPrompt.later')}</button>

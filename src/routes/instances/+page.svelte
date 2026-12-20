@@ -511,7 +511,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					clientId: settings.value.discordClientId || undefined,
 					buttons: [
 						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
-						{ label: "Discord Oficial", url: "https://discord.gg/MYd7HspVYv" }
+						{ label: "Discord Oficial", url: "https://discord.gg/8EJyMWg59e" }
 					]
 				}).catch(() => {});
 			}
@@ -1463,11 +1463,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				<div class="space-y-1.5">
 					<span class="block text-xs font-semibold uppercase tracking-wide text-fg-subtle">{uiText("ui.f15f8f19139853cf")}</span>
 					<div class="flex items-center gap-1.5 rounded-md border border-border bg-bg-subtle p-1.5">
-						{#each [{ id: "grass_block", label: uiText("ui.40d7347a8c8fa495"), src: "/grass_block.png" }, { id: "modpack_fo", label: uiText("ui.e6e64f0d1eeaced1"), src: "/modpack_fo_icon.png" }, { id: "modpack_better_mc", label: uiText("ui.aaa7a30b891a76cc"), src: "/modpack_bmc_icon.webp" }, { id: "modpack_cobblemon", label: uiText("ui.7f1c6e0fb0701436"), src: "/modpack_cobblemon_icon.png" }, { id: "logo", label: uiText("ui.d707dc2f1936efd8"), src: "/logo.png" }, { id: "grass_head", label: "Steve", src: "/grass_head.png" }] as ip}
+						{#each [{ id: "grass_block", label: uiText("ui.40d7347a8c8fa495"), src: "/grass_block.png" }, { id: "modpack_fo", label: uiText("ui.e6e64f0d1eeaced1"), src: "/modpack_fo_icon.png" }, { id: "modpack_better_mc", label: uiText("ui.aaa7a30b891a76cc"), src: "/modpack_bmc_icon.webp" }, { id: "modpack_cobblemon", label: uiText("ui.7f1c6e0fb0701436"), src: "/modpack_cobblemon_icon.png" }, { id: "logo", label: uiText("ui.d707dc2f1936efd8"), src: "/logo.png" }] as ip}
 							<button type="button" class="flex h-8 w-8 cursor-pointer items-center justify-center overflow-hidden rounded-md border transition-colors duration-150 {editIcon === ip.id ? 'border-brand-500 bg-bg-elevated' : 'border-transparent opacity-70 hover:bg-fg/[0.06] hover:opacity-100'}"
 								onclick={() => editIcon = ip.id} title={ip.label}
 							>
-								<img loading="eager" decoding="async" src={ip.src} alt={ip.label} class={ip.id === "grass_block" || ip.id === "logo" || ip.id === "grass_head" ? "h-6 w-6 object-contain" : "h-full w-full object-cover"} />
+								<img loading="eager" decoding="async" src={ip.src} alt={ip.label} class={ip.id === "grass_block" || ip.id === "logo" ? "h-6 w-6 object-contain" : "h-full w-full object-cover"} />
 							</button>
 						{/each}
 					</div>

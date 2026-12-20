@@ -5,6 +5,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import Modal from '$lib/components/ui/Modal.svelte';
     let showApplyPrompt = $state(false);
     import NameMcPicker from "$lib/components/skins/NameMcPicker.svelte";
+    import { defaultSkinById, defaultSkinForUrl, defaultSkinUrl, filterDefaultSkins, isDefaultSkinId, type DefaultSkin } from "$lib/components/skins/defaultSkins";
     import type { NameMcSkin } from "$lib/api/namemc";
 	import { quintOut } from "svelte/easing";
     import { skinAvatar, createSkinAvatar, inferSkinModelType, classifyTexture, textureCanvas } from "$lib/utils/textureImage";
@@ -74,6 +75,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let saveError = $state("");
 
 	let savedSkinsExpanded = $state(true);
+	let defaultSkinsExpanded = $state(true);
+	let capesExpanded = $state(true);
 	type SavedSkinItem = { id: string; name: string; url: string; model: "steve" | "alex"; capeType?: CapeType; capeUrl?: string };
 	type SavedCapeItem = { id: string; name: string; url: string; preview: string };
 	const defaultSavedSkins: SavedSkinItem[] = [];
@@ -179,6 +182,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     let collectionSearch = $state("");
     const normalizeSkinName = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
     const matchingSkins = $derived(savedSkins.filter(skin => normalizeSkinName(skin.name).includes(normalizeSkinName(collectionSearch.trim()))));
+    const matchingDefaultSkins = $derived(filterDefaultSkins(collectionSearch));
+    const searching = $derived(collectionSearch.trim().length > 0);
 
 	let selectedSkinId = $state("");
 	let selectedSkinNick = $state(uiText("ui.0419454263a82604"));
@@ -338,6 +343,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 		const hasAppliedSkin = Boolean(initialSkin && initialSkin !== "/steve.png");
 		if (persistedSkinId) {
+			const defaultMatch = defaultSkinById(persistedSkinId);
+			if (defaultMatch && defaultSkinForUrl(initialSkin)?.id === defaultMatch.id) {
+				selectedSkinId = defaultMatch.id;
+				selectedSkinNick = defaultMatch.name;
+			}
 			const savedMatch = savedSkins.find(s => s.id === persistedSkinId);
 			if (savedMatch) {
 				selectedSkinId = savedMatch.id;
@@ -348,11 +358,15 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				}
 			}
 		}
-		if (!savedSkins.some(skin => skin.id === selectedSkinId)) {
+		if (!savedSkins.some(skin => skin.id === selectedSkinId) && !isDefaultSkinId(selectedSkinId)) {
 			const matchSaved = savedSkins.find(s => s.url === initialSkin);
+			const matchDefault = defaultSkinForUrl(initialSkin);
 			if (matchSaved) {
 				selectedSkinId = matchSaved.id;
 				selectedSkinNick = matchSaved.name;
+			} else if (matchDefault) {
+				selectedSkinId = matchDefault.id;
+				selectedSkinNick = matchDefault.name;
 			} else {
 				selectedSkinId = "";
 				selectedSkinNick = account.value?.username || uiText("ui.0419454263a82604");
@@ -375,7 +389,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             const draft = JSON.parse(sessionStorage.getItem(`luxmc_skin_draft:${draftOwner}`) || "null");
             if (draft && typeof draft.skinUrl === "string" && /^(data:image\/png;base64,|https:\/\/|\/)/.test(draft.skinUrl) &&
                 (draft.model === "steve" || draft.model === "alex") && capeTypes.includes(draft.cape) &&
-                typeof draft.customCapeUrl === "string" && typeof draft.id === "string" && typeof draft.name === "string" && savedSkins.some(saved => saved.id === draft.id)) {
+                typeof draft.customCapeUrl === "string" && typeof draft.id === "string" && typeof draft.name === "string" && (savedSkins.some(saved => saved.id === draft.id) || isDefaultSkinId(draft.id))) {
                 previewSkinUrl = draft.skinUrl;
                 skinType = draft.model;
                 selectedCape = draft.cape;
@@ -489,6 +503,27 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         } catch {}
     }
 
+	function isDefaultSelected(skin: DefaultSkin): boolean {
+		return selectedSkinId === skin.id || defaultSkinForUrl(currentSkinUrl)?.id === skin.id;
+	}
+
+	function selectDefaultSkin(skin: DefaultSkin) {
+		importController?.abort();
+		selectedSkinId = skin.id;
+		selectedSkinNick = skin.name;
+		skinType = skin.model;
+		previewSkinUrl = defaultSkinUrl(skin);
+		void tick().then(() => { if (hasPendingChange) showApplyPrompt = true; });
+		try {
+			localStorage.setItem("luxmc_selected_skin_id", skin.id);
+			localStorage.setItem("luxmc_selected_skin_nick", skin.name);
+		} catch {}
+	}
+
+	function openMicrosoftLogin() {
+		window.dispatchEvent(new Event("luxmc:open-account-login"));
+	}
+
 	function removeSavedSkin(id: string) {
 		savedSkins = savedSkins.filter(s => s.id !== id);
 		if (selectedSkinId === id) {
@@ -527,6 +562,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	function setModelType(model: "steve" | "alex") {
 		skinType = model;
+		const selectedDefault = defaultSkinById(selectedSkinId);
+		if (selectedDefault) {
+			previewSkinUrl = defaultSkinUrl(selectedDefault, model);
+		}
 		if (savedSkins.some(skin => skin.id === selectedSkinId)) {
 			savedSkins = savedSkins.map(s => s.id === selectedSkinId ? { ...s, model } : s);
 			try {
@@ -733,7 +772,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 </script>
 
 <div class="appearance-studio lux-page-enter flex h-full select-none flex-col gap-5 pb-20 text-left">
-	<header class="flex items-center justify-between gap-4 py-1">
+	<header class="flex flex-wrap items-center justify-between gap-4 py-1">
 		<div class="flex items-center gap-3.5">
 			<div data-solid-surface class="inline-flex items-center overflow-hidden rounded-xl border border-border bg-surface-card shadow-soft" role="group" aria-label={uiText("skinsStudio.navigation")}>
 				<button
@@ -762,11 +801,26 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					<Shirt class="h-5 w-5 text-brand-400" />
 				</span>
 				<div>
-					<p class="studio-eyebrow">{uiText("skinsStudio.studioLabel")}</p>
-					<h1 class="mt-0.5 text-2xl font-bold tracking-tight text-fg">{uiText("skinsStudio.visualTitle")}</h1>
-					<p class="mt-0.5 text-xs text-fg-muted">{uiText("skinsStudio.visualHelp")}</p>
+					<h1 class="text-2xl font-bold tracking-tight text-fg">{uiText("skinsStudio.selectorTitle")}</h1>
 				</div>
 			</div>
+		</div>
+
+		<div class="flex flex-wrap items-center gap-2.5">
+			<label data-solid-surface class="flex h-[44px] w-64 max-w-full items-center gap-2.5 rounded-[11px] border border-border bg-surface-input px-3.5 text-left text-fg-muted transition-colors hover:border-border-strong focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-400/70">
+				<Search class="h-4 w-4 shrink-0 text-fg-subtle" />
+				<input
+					type="search"
+					aria-label={uiText("skinsStudio.searchSkins")}
+					placeholder={uiText("skinsStudio.searchSkins")}
+					bind:value={collectionSearch}
+					class="w-full min-w-0 bg-transparent text-left text-sm text-fg placeholder:text-fg-subtle outline-none"
+				/>
+			</label>
+			<button type="button" onclick={handleAddSkinFile} class={launcherButton({ variant: "primary", size: "lg" })}>
+				<Plus class="h-5 w-5 shrink-0" />
+				{uiText("skinsStudio.addSkin")}
+			</button>
 		</div>
 	</header>
 
@@ -793,6 +847,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		</div>
 	</Modal>
 
+	{#if hasPendingChange || saving || saveError || syncError}
 	<div data-solid-surface class="appearance-apply sticky top-0 z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 shadow-soft" class:has-pending={hasPendingChange}>
 		<div class="flex min-w-0 flex-1 items-center gap-3">
 			<span class="studio-state flex h-10 w-10 shrink-0 items-center justify-center rounded-full">
@@ -818,32 +873,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			</Button>
 		</div>
 	</div>
+	{/if}
 
-	<div class="appearance-workspace grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-		<div data-solid-surface class="studio-preview flex min-w-0 flex-col items-center shadow-soft lg:sticky lg:top-2 lg:col-span-5">
-			<div class="flex w-full items-center justify-between gap-3 px-5 pt-5 pb-3">
-				<div class="min-w-0">
-					<p class="studio-eyebrow">{uiText("skinsStudio.preview")}</p>
-					<p class="mt-0.5 truncate text-sm font-semibold text-fg">{selectedSkinNick || username}</p>
-				</div>
-			</div>
-
-			<div class="skin-preview-stage relative flex h-[400px] w-full flex-col items-center justify-center overflow-hidden">
-				<div class="pointer-events-none absolute right-4 top-3 z-10 flex items-center justify-end">
-					<button
-						type="button"
-						onclick={() => (isRotating = !isRotating)}
-						data-solid-surface class="lux-press pointer-events-auto grid h-[42px] w-[42px] cursor-pointer place-items-center rounded-[11px] border border-border bg-surface-raised text-fg-muted transition-colors hover:border-border-strong hover:bg-surface-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
-						title={isRotating ? uiText("ui.6ed3c3a7bd4a365f") : uiText("ui.e7d44cc64970d022")}
-					>
-						{#if isRotating}
-							<Pause class="h-5 w-5 shrink-0 text-brand-400" />
-						{:else}
-							<Play class="h-5 w-5 shrink-0" />
-						{/if}
-					</button>
-				</div>
-
+	<div class="appearance-workspace grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(320px,400px)_minmax(0,1fr)]">
+		<div class="studio-preview flex min-w-0 flex-col items-center lg:sticky lg:top-2">
+			<div class="skin-preview-stage relative flex h-[520px] w-full flex-col items-center justify-center">
 				<SkinViewer3D
 					interactive
 					bind:this={viewerRef}
@@ -857,229 +891,165 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				/>
 			</div>
 
-			<div class="studio-controls flex w-full flex-col gap-3 p-4">
-				<div class="flex items-center justify-between gap-2 px-0.5 text-[11px] text-fg-muted">
-					<span class="inline-flex items-center gap-1.5">
-						<Move class="h-3 w-3 text-brand-400/80" />
-						<span>{uiText("ui.7d6a6d773e0cd710")}</span>
-					</span>
+			<p class="mt-1 inline-flex items-center gap-1.5 text-[11px] text-fg-muted">
+				<Move class="h-3 w-3 text-brand-400/80" />
+				<span>{uiText("ui.7d6a6d773e0cd710")}</span>
+			</p>
+
+			<div class="studio-toolbar mt-3" role="group" aria-label={uiText("skinsStudio.animation")}>
+				{#each [
+					{ id: "idle" as const, label: uiText("ui.31e8729fef873dd7") },
+					{ id: "walk" as const, label: uiText("ui.e3691dd454b50eb6") },
+					{ id: "run" as const, label: uiText("ui.f58a67a713c98dd0") },
+					{ id: "fly" as const, label: uiText("ui.011029a4827dc053") }
+				] as anim}
+					<button
+						type="button"
+						onclick={() => (activeAnimation = anim.id)}
+						aria-pressed={activeAnimation === anim.id}
+						class="studio-tool-btn {activeAnimation === anim.id ? 'studio-tool-btn-active' : ''}"
+					>
+						{anim.label}
+					</button>
+				{/each}
+
+				<span class="studio-tool-divider" aria-hidden="true"></span>
+
+				<div class="flex items-center gap-0.5" role="group" aria-label={uiText("skinsStudio.cameraAngle")}>
+					<button
+						type="button"
+						onclick={() => { activeCameraView = "front"; isRotating = false; viewerRef?.setFrontView(); }}
+						aria-pressed={activeCameraView === "front"}
+						class="studio-tool-btn {activeCameraView === 'front' ? 'studio-tool-btn-active' : ''}"
+						title={uiText("ui.ce1785248bf1aa9e")}
+					>
+						{uiText("ui.ba711a7a53056618")}
+					</button>
+					<button
+						type="button"
+						onclick={() => { activeCameraView = "back"; isRotating = false; viewerRef?.setBackView(); }}
+						aria-pressed={activeCameraView === "back"}
+						class="studio-tool-btn {activeCameraView === 'back' ? 'studio-tool-btn-active' : ''}"
+						title={uiText("ui.bddf50fe294ea9a8")}
+					>
+						{uiText("ui.357ac3567b470c10")}
+					</button>
+					<button
+						type="button"
+						onclick={() => { activeCameraView = "iso"; viewerRef?.setIsometricView(); }}
+						aria-pressed={activeCameraView === "iso"}
+						class="studio-tool-btn {activeCameraView === 'iso' ? 'studio-tool-btn-active' : ''}"
+						title={uiText("ui.3618d6380d8c5b40")}
+					>
+						3D
+					</button>
 				</div>
 
-				<div class="studio-control-dock grid w-full grid-cols-4 gap-1 p-1" role="group" aria-label={uiText("skinsStudio.animation")}>
-					{#each [
-						{ id: "idle" as const, label: uiText("ui.31e8729fef873dd7") },
-						{ id: "walk" as const, label: uiText("ui.e3691dd454b50eb6") },
-						{ id: "run" as const, label: uiText("ui.f58a67a713c98dd0") },
-						{ id: "fly" as const, label: uiText("ui.011029a4827dc053") }
-					] as anim}
-						<button
-							type="button"
-							onclick={() => (activeAnimation = anim.id)}
-							aria-pressed={activeAnimation === anim.id}
-							class="studio-seg-btn {activeAnimation === anim.id ? 'studio-seg-btn-active' : ''}"
-						>
-							{anim.label}
-						</button>
-					{/each}
+				<span class="studio-tool-divider" aria-hidden="true"></span>
+
+				<div class="flex items-center gap-0.5" role="group" aria-label={uiText("skinsStudio.zoomReset")}>
+					<button
+						type="button"
+						onclick={() => (isRotating = !isRotating)}
+						aria-pressed={isRotating}
+						class="studio-tool-icon {isRotating ? 'studio-tool-btn-active' : ''}"
+						title={isRotating ? uiText("ui.6ed3c3a7bd4a365f") : uiText("ui.e7d44cc64970d022")}
+						aria-label={isRotating ? uiText("ui.6ed3c3a7bd4a365f") : uiText("ui.e7d44cc64970d022")}
+					>
+						{#if isRotating}
+							<Pause class="h-4 w-4 shrink-0" />
+						{:else}
+							<Play class="h-4 w-4 shrink-0" />
+						{/if}
+					</button>
+					<button
+						type="button"
+						onclick={() => { activeCameraView = "iso"; viewerRef?.resetCamera(); }}
+						class="studio-tool-icon"
+						title={uiText("ui.3fdd339b0d171ddb")}
+						aria-label={uiText("ui.3fdd339b0d171ddb")}
+					>
+						<RotateCcw class="h-4 w-4 shrink-0" />
+					</button>
+					<button
+						type="button"
+						onclick={() => viewerRef?.zoomIn()}
+						class="studio-tool-icon"
+						title={uiText("skinsStudio.zoomIn")}
+						aria-label={uiText("skinsStudio.zoomIn")}
+					>
+						<ZoomIn class="h-4 w-4 shrink-0" />
+					</button>
+					<button
+						type="button"
+						onclick={() => viewerRef?.zoomOut()}
+						class="studio-tool-icon"
+						title={uiText("skinsStudio.zoomOut")}
+						aria-label={uiText("skinsStudio.zoomOut")}
+					>
+						<ZoomOut class="h-4 w-4 shrink-0" />
+					</button>
 				</div>
-
-				<div class="flex w-full items-center gap-2">
-					<div class="studio-control-dock grid flex-1 grid-cols-3 gap-1 p-1" role="group" aria-label={uiText("skinsStudio.cameraAngle")}>
-						<button
-							type="button"
-							onclick={() => { activeCameraView = "front"; isRotating = false; viewerRef?.setFrontView(); }}
-							aria-pressed={activeCameraView === "front"}
-							class="studio-cam-btn {activeCameraView === 'front' ? 'studio-cam-btn-active' : ''}"
-							title={uiText("ui.ce1785248bf1aa9e")}
-						>
-							{uiText("ui.ba711a7a53056618")}
-						</button>
-						<button
-							type="button"
-							onclick={() => { activeCameraView = "back"; isRotating = false; viewerRef?.setBackView(); }}
-							aria-pressed={activeCameraView === "back"}
-							class="studio-cam-btn {activeCameraView === 'back' ? 'studio-cam-btn-active' : ''}"
-							title={uiText("ui.bddf50fe294ea9a8")}
-						>
-							{uiText("ui.357ac3567b470c10")}
-						</button>
-						<button
-							type="button"
-							onclick={() => { activeCameraView = "iso"; viewerRef?.setIsometricView(); }}
-							aria-pressed={activeCameraView === "iso"}
-							class="studio-cam-btn {activeCameraView === 'iso' ? 'studio-cam-btn-active' : ''}"
-							title={uiText("ui.3618d6380d8c5b40")}
-						>
-							3D
-						</button>
-					</div>
-
-					<div class="studio-control-dock flex items-center gap-0.5 p-1" role="group" aria-label={uiText("skinsStudio.zoomReset")}>
-						<button
-							type="button"
-							onclick={() => { activeCameraView = "iso"; viewerRef?.resetCamera(); }}
-							class="studio-icon-btn"
-							title={uiText("ui.3fdd339b0d171ddb")}
-							aria-label={uiText("ui.3fdd339b0d171ddb")}
-						>
-							<RotateCcw class="h-5 w-5 shrink-0" />
-						</button>
-						<button
-							type="button"
-							onclick={() => viewerRef?.zoomIn()}
-							class="studio-icon-btn"
-							title={uiText("skinsStudio.zoomIn")}
-							aria-label={uiText("skinsStudio.zoomIn")}
-						>
-							<ZoomIn class="h-5 w-5 shrink-0" />
-						</button>
-						<button
-							type="button"
-							onclick={() => viewerRef?.zoomOut()}
-							class="studio-icon-btn"
-							title={uiText("skinsStudio.zoomOut")}
-							aria-label={uiText("skinsStudio.zoomOut")}
-						>
-							<ZoomOut class="h-5 w-5 shrink-0" />
-						</button>
-					</div>
-				</div>
-
-				<button
-					type="button"
-					onclick={() => (showEditModal = true)}
-					class="studio-model-btn group"
-				>
-					<span class="studio-model-icon">
-						<Pencil class="h-5 w-5 shrink-0" />
-					</span>
-					<span class="min-w-0 flex-1 text-left">
-						<span class="block text-xs font-semibold text-fg">{uiText("skinsStudio.model")}</span>
-						<span class="block truncate text-[11px] text-fg-muted">
-							{skinType === "alex" ? uiText("skinsStudio.alexSlim") : uiText("skinsStudio.steveClassic")} · {selectedSkinNick || username}
-						</span>
-					</span>
-					<ChevronRight class="h-5 w-5 shrink-0 text-fg-subtle" />
-				</button>
 			</div>
+
+			<button
+				type="button"
+				onclick={() => (showEditModal = true)}
+				class={launcherButton({ variant: "secondary", size: "lg", class: "mt-4" })}
+			>
+				<Pencil class="h-4 w-4 shrink-0" />
+				{uiText("skinsStudio.editSkin")}
+			</button>
 		</div>
 
-		<div class="studio-library flex min-w-0 flex-col gap-5 lg:col-span-7">
-			<section data-solid-surface class="studio-panel space-y-4 p-5 shadow-soft" aria-label={uiText("ui.cd41a52072c213e4")}>
-				<div class="flex flex-wrap items-center justify-between gap-3">
-					<div>
-						<div class="flex items-center gap-2">
-							<h2 class="flex items-center gap-2 text-base font-semibold text-fg">
-								<Layers class="h-5 w-5 shrink-0 text-brand-400" />
-								{uiText("ui.cd41a52072c213e4")}
-							</h2>
-							<span class="studio-pill tabular-nums">{savedCapes.length}</span>
-						</div>
-						<p class="mt-0.5 text-xs text-fg-muted">{uiText("skinsStudio.capeDescription")}</p>
-					</div>
-					<div class="flex flex-wrap items-center gap-2">
-						<button
-							type="button"
-							disabled={openingCapePicker || importingNameMcCape}
-							onclick={openNameMcCapePicker}
-							class={launcherButton({ variant: "brandOutline", size: "md" })}
-						>
-							<Globe2 class="h-5 w-5 shrink-0" />
-							{importingNameMcCape ? uiText("skinsStudio.importing") : "NameMC"}
-						</button>
-						<button
-							type="button"
-							onclick={handleCustomCapeUpload}
-							class={launcherButton({ variant: "secondary", size: "md" })}
-						>
-							<Upload class="h-5 w-5 shrink-0" />
-							{uiText("skinsStudio.addCapeFile")}
-						</button>
-						{#if selectedCape !== "none"}
-							<button
-								type="button"
-								onclick={removeCurrentCape}
-								class={launcherButton({ variant: "danger", size: "md" })}
-							>
-								<X class="h-5 w-5 shrink-0" />
-								{uiText("skinsStudio.removeCapeFile")}
-							</button>
-						{/if}
-					</div>
-				</div>
+		<div class="studio-library flex min-w-0 flex-col gap-5">
+			<section data-solid-surface class="studio-panel shadow-soft" aria-label={uiText("skinsStudio.defaultSkins")}>
+				<button
+					type="button"
+					onclick={() => (defaultSkinsExpanded = !defaultSkinsExpanded)}
+					aria-expanded={defaultSkinsExpanded || searching}
+					class="lux-press flex min-h-[44px] w-full cursor-pointer items-center gap-2 px-5 py-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
+				>
+					{#if defaultSkinsExpanded || searching}
+						<ChevronUp class="h-5 w-5 shrink-0 text-fg-muted" />
+					{:else}
+						<ChevronDown class="h-5 w-5 shrink-0 text-fg-muted" />
+					{/if}
+					<span class="text-base font-semibold text-fg">{uiText("skinsStudio.defaultSkins")}</span>
+					<span class="studio-pill tabular-nums">{matchingDefaultSkins.length}</span>
+				</button>
 
-				{#if savedCapes.length > 0 || (accountCapeUrl && !savedCapes.some((c) => c.url === accountCapeUrl))}
-					<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-						{#each savedCapes as item (item.id)}
-							{@const isActiveCape = selectedCape === "custom" && (selectedCapeId === item.id || customCapeDataUrl === item.url)}
-							<div
-								role="button"
-								tabindex="0"
-								onclick={() => selectSavedCape(item)}
-								onkeydown={(e) => {
-									if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
-										e.preventDefault();
-										selectSavedCape(item);
-									}
-								}}
-								aria-pressed={isActiveCape}
-								data-solid-surface class="lux-card-interactive group relative flex min-h-[42px] cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 {isActiveCape ? 'border-brand-500 bg-brand-500/15' : 'border-border bg-surface-raised hover:border-border-strong hover:bg-surface-hover'}"
-							>
-								<div data-solid-surface class="flex h-14 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-surface-card p-0.5">
-									{#if item.preview}
-										<img src={item.preview} alt={item.name} class="h-full w-full object-fill [image-rendering:pixelated]" />
-									{:else}
-										<Layers class="h-4 w-4 text-fg-subtle" />
-									{/if}
-								</div>
-								<div class="min-w-0 flex-1">
-									<p title={item.name} class="truncate text-xs font-semibold text-fg">{item.name}</p>
-									<p class="mt-0.5 text-[10.5px] {isActiveCape ? 'font-semibold text-brand-300' : 'text-fg-muted'}">
-										{isActiveCape ? "Equipada" : "Clique para equipar"}
-									</p>
-								</div>
-								<div class="flex shrink-0 items-center gap-1">
-									{#if isActiveCape}
-										<span class="flex h-5 w-5 items-center justify-center rounded-full bg-brand-500 text-brand-foreground">
-											<Check class="h-3 w-3 stroke-[3]" />
-										</span>
-									{/if}
+				{#if defaultSkinsExpanded || searching}
+					<div class="px-5 pb-5" transition:slide={{ easing: quintOut, duration: 200 }}>
+						{#if matchingDefaultSkins.length === 0}
+							<p role="status" class="py-2 text-sm text-fg-muted">{uiText("skinsStudio.noSearchResults")}</p>
+						{:else}
+							<div class="studio-skin-grid lux-list-stagger">
+								{#each matchingDefaultSkins as skin (skin.id)}
+									{@const isSelected = isDefaultSelected(skin)}
 									<button
 										type="button"
-										onclick={(e) => {
-											e.stopPropagation();
-											deleteSavedCape(item.id);
-										}}
-										aria-label={`Remover capa ${item.name}`}
-										title="Excluir capa da lista"
-										class={launcherButton({ variant: "ghostDanger", size: "iconSm", class: "opacity-0 focus-visible:opacity-100 group-hover:opacity-100" })}
+										onclick={() => selectDefaultSkin(skin)}
+										aria-pressed={isSelected}
+										aria-label={skin.name}
+										data-solid-surface
+										class="studio-skin-card lux-card-interactive group relative flex cursor-pointer flex-col items-center gap-1 rounded-2xl border px-3 pb-3 pt-4 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 {isSelected
+											? 'border-brand-400 ring-1 ring-brand-400/70'
+											: 'border-fg/10 hover:border-brand-400/40'}"
 									>
-										<Trash2 class="h-5 w-5 shrink-0" />
+										{#if isSelected}
+											<span class="absolute right-2.5 top-2.5 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-brand-500 text-brand-foreground shadow-soft">
+												<Check class="h-3.5 w-3.5 stroke-[3]" />
+											</span>
+										{/if}
+										<Skin2DPreview src={defaultSkinUrl(skin)} alt={skin.name} model={skin.model} lazy className="h-36" />
+										<span class="mt-1 w-full truncate text-xs font-semibold text-fg">{skin.name}</span>
+										<span class="text-[10px] uppercase tracking-wide text-fg-subtle">{skin.model === "alex" ? uiText("skinsStudio.alexSlim") : uiText("skinsStudio.steveClassic")}</span>
 									</button>
-								</div>
+								{/each}
 							</div>
-						{/each}
-
-						{#if accountCapeUrl && !savedCapes.some((c) => c.url === accountCapeUrl)}
-							<button
-								type="button"
-								onclick={() => void addSavedCape("Capa da conta", accountCapeUrl)}
-								data-solid-surface class="lux-card-interactive flex min-h-[42px] cursor-pointer items-center gap-3 rounded-xl border border-dashed border-border bg-surface-raised px-3.5 py-3 text-left text-fg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
-							>
-								<span data-solid-surface class="grid h-12 w-9 shrink-0 place-items-center rounded-lg border border-border bg-surface-card text-brand-400">
-									<Layers class="h-4 w-4" />
-								</span>
-								<div class="min-w-0 flex-1">
-									<p class="truncate text-xs font-semibold text-fg">{uiText("skinsStudio.accountCape")}</p>
-									<p class="mt-0.5 text-xs text-fg-muted">{uiText("skinsStudio.addToList")}</p>
-								</div>
-							</button>
 						{/if}
 					</div>
-				{:else}
-					<p role="status" data-solid-surface class="rounded-xl border border-dashed border-border bg-surface-raised px-4 py-3.5 text-left text-sm leading-relaxed text-fg-muted">
-						Nenhuma capa salva ainda. Adicione um PNG ou escolha no NameMC para montar sua lista de capas.
-					</p>
 				{/if}
 			</section>
 
@@ -1120,7 +1090,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					<button
 						type="button"
 						onclick={() => (savedSkinsExpanded = !savedSkinsExpanded)}
-						aria-expanded={savedSkinsExpanded}
+						aria-expanded={savedSkinsExpanded || searching}
 						class="lux-press inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-[11px] px-2 text-left text-sm font-semibold text-fg-muted transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 					>
 						{#if savedSkinsExpanded}
@@ -1131,19 +1101,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						<span>{uiText("ui.a28ec08e13c3486e")}</span>
 					</button>
 
-					{#if savedSkinsExpanded}
-						<label data-solid-surface class="flex min-h-[42px] items-center gap-2.5 rounded-[11px] border border-border bg-surface-input px-3.5 py-2 text-left text-fg-muted transition-colors hover:border-border-strong focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-400/70">
-							<Search class="h-4 w-4 shrink-0 text-fg-subtle" />
-							<input
-								type="search"
-								aria-label={uiText("skinsStudio.searchCollection")}
-								placeholder={uiText("skinsStudio.searchCollection")}
-								bind:value={collectionSearch}
-								class="w-full min-w-0 bg-transparent text-left text-sm text-fg placeholder:text-fg-subtle outline-none"
-							/>
-						</label>
+					{#if savedSkinsExpanded || searching}
 
-						{#if collectionSearch && matchingSkins.length === 0}
+						{#if searching && matchingSkins.length === 0 && matchingDefaultSkins.length > 0}
 							<p role="status" class="p-3 text-xs text-fg-muted">{uiText("skinsStudio.noSearchResults")}</p>
 						{/if}
 
@@ -1180,13 +1140,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 										: 'border-fg/10 hover:border-brand-400/40'}"
 								>
 									{#if isSelected}
-										<div class="absolute right-2 top-2 z-10 flex h-4 w-4 items-center justify-center rounded-full bg-brand-500 text-brand-foreground">
-											<Check class="h-2.5 w-2.5 stroke-[3]" />
+										<div class="absolute right-2.5 top-2.5 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-brand-500 text-brand-foreground shadow-soft">
+											<Check class="h-3.5 w-3.5 stroke-[3]" />
 										</div>
 									{/if}
 
 									<div class="studio-skin-preview flex w-full items-center justify-center overflow-hidden rounded-xl py-1">
-										<Skin2DPreview src={s.url} alt={s.name} model={s.model} className="h-24" />
+										<Skin2DPreview src={s.url} alt={s.name} model={s.model} lazy className="h-36" />
 									</div>
 
 									<div class="flex w-full items-center justify-between gap-1.5 px-0.5">
@@ -1237,7 +1197,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								</div>
 							{/each}
 
-							{#if savedSkins.length === 0}
+							{#if savedSkins.length === 0 && !searching}
 								<div role="status" data-solid-surface class="col-span-full flex min-h-[168px] flex-col items-start justify-center gap-2 rounded-2xl border border-dashed border-border bg-surface-raised p-6 text-left">
 									<Shirt class="h-7 w-7 text-brand-400" />
 									<p class="text-sm font-semibold text-fg">{uiText("ui.ed03cfca46dfa4bd")}</p>
@@ -1255,6 +1215,156 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					{/if}
 				</div>
 			</section>
+
+			<section data-solid-surface class="studio-panel space-y-4 p-5 shadow-soft" aria-label={uiText("ui.cd41a52072c213e4")}>
+				<div class="flex flex-wrap items-center justify-between gap-3">
+					<div>
+						<div class="flex items-center gap-2">
+							<h2 class="flex items-center gap-2 text-base font-semibold text-fg">
+								<Layers class="h-5 w-5 shrink-0 text-brand-400" />
+								{uiText("ui.cd41a52072c213e4")}
+							</h2>
+							<span class="studio-pill tabular-nums">{savedCapes.length}</span>
+						</div>
+						<p class="mt-0.5 text-xs text-fg-muted">{uiText("skinsStudio.capeDescription")}</p>
+					</div>
+					<div class="flex flex-wrap items-center gap-2">
+						<button
+							type="button"
+							onclick={() => (capesExpanded = !capesExpanded)}
+							aria-expanded={capesExpanded}
+							aria-label={uiText("ui.cd41a52072c213e4")}
+							class={launcherButton({ variant: "ghost", size: "icon" })}
+						>
+							{#if capesExpanded}
+								<ChevronUp class="h-5 w-5 shrink-0" />
+							{:else}
+								<ChevronDown class="h-5 w-5 shrink-0" />
+							{/if}
+						</button>
+						<button
+							type="button"
+							disabled={openingCapePicker || importingNameMcCape}
+							onclick={openNameMcCapePicker}
+							class={launcherButton({ variant: "brandOutline", size: "md" })}
+						>
+							<Globe2 class="h-5 w-5 shrink-0" />
+							{importingNameMcCape ? uiText("skinsStudio.importing") : "NameMC"}
+						</button>
+						<button
+							type="button"
+							onclick={handleCustomCapeUpload}
+							class={launcherButton({ variant: "secondary", size: "md" })}
+						>
+							<Upload class="h-5 w-5 shrink-0" />
+							{uiText("skinsStudio.addCapeFile")}
+						</button>
+						{#if selectedCape !== "none"}
+							<button
+								type="button"
+								onclick={removeCurrentCape}
+								class={launcherButton({ variant: "danger", size: "md" })}
+							>
+								<X class="h-5 w-5 shrink-0" />
+								{uiText("skinsStudio.removeCapeFile")}
+							</button>
+						{/if}
+					</div>
+				</div>
+
+				{#if capesExpanded}
+				{#if savedCapes.length > 0 || (accountCapeUrl && !savedCapes.some((c) => c.url === accountCapeUrl))}
+					<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+						{#each savedCapes as item (item.id)}
+							{@const isActiveCape = selectedCape === "custom" && (selectedCapeId === item.id || customCapeDataUrl === item.url)}
+							<div
+								role="button"
+								tabindex="0"
+								onclick={() => selectSavedCape(item)}
+								onkeydown={(e) => {
+									if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+										e.preventDefault();
+										selectSavedCape(item);
+									}
+								}}
+								aria-pressed={isActiveCape}
+								data-solid-surface class="lux-card-interactive group relative flex min-h-[42px] cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 {isActiveCape ? 'border-brand-500 bg-brand-500/15' : 'border-border bg-surface-raised hover:border-border-strong hover:bg-surface-hover'}"
+							>
+								<div data-solid-surface class="flex h-14 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-surface-card p-0.5">
+									{#if item.preview}
+										<img src={item.preview} alt={item.name} class="h-full w-full object-fill [image-rendering:pixelated]" />
+									{:else}
+										<Layers class="h-4 w-4 text-fg-subtle" />
+									{/if}
+								</div>
+								<div class="min-w-0 flex-1">
+									<p title={item.name} class="truncate text-xs font-semibold text-fg">{item.name}</p>
+									<p class="mt-0.5 text-[10.5px] {isActiveCape ? 'font-semibold text-brand-300' : 'text-fg-muted'}">
+										{isActiveCape ? uiText("skinsStudio.capeEquipped") : uiText("skinsStudio.capeClickToEquip")}
+									</p>
+								</div>
+								<div class="flex shrink-0 items-center gap-1">
+									{#if isActiveCape}
+										<span class="flex h-5 w-5 items-center justify-center rounded-full bg-brand-500 text-brand-foreground">
+											<Check class="h-3 w-3 stroke-[3]" />
+										</span>
+									{/if}
+									<button
+										type="button"
+										onclick={(e) => {
+											e.stopPropagation();
+											deleteSavedCape(item.id);
+										}}
+										aria-label={`Remover capa ${item.name}`}
+										title="Excluir capa da lista"
+										class={launcherButton({ variant: "ghostDanger", size: "iconSm", class: "opacity-0 focus-visible:opacity-100 group-hover:opacity-100" })}
+									>
+										<Trash2 class="h-5 w-5 shrink-0" />
+									</button>
+								</div>
+							</div>
+						{/each}
+
+						{#if accountCapeUrl && !savedCapes.some((c) => c.url === accountCapeUrl)}
+							<button
+								type="button"
+								onclick={() => void addSavedCape("Capa da conta", accountCapeUrl)}
+								data-solid-surface class="lux-card-interactive flex min-h-[42px] cursor-pointer items-center gap-3 rounded-xl border border-dashed border-border bg-surface-raised px-3.5 py-3 text-left text-fg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
+							>
+								<span data-solid-surface class="grid h-12 w-9 shrink-0 place-items-center rounded-lg border border-border bg-surface-card text-brand-400">
+									<Layers class="h-4 w-4" />
+								</span>
+								<div class="min-w-0 flex-1">
+									<p class="truncate text-xs font-semibold text-fg">{uiText("skinsStudio.accountCape")}</p>
+									<p class="mt-0.5 text-xs text-fg-muted">{uiText("skinsStudio.addToList")}</p>
+								</div>
+							</button>
+						{/if}
+					</div>
+				{:else}
+					<p role="status" data-solid-surface class="rounded-xl border border-dashed border-border bg-surface-raised px-4 py-3.5 text-left text-sm leading-relaxed text-fg-muted">
+						{uiText("skinsStudio.noCapesSaved")}
+					</p>
+				{/if}
+				{/if}
+			</section>
+
+			{#if !isMicrosoft}
+				<section data-solid-surface class="studio-demo flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border p-5 shadow-soft" aria-label={uiText("skinsStudio.demoTitle")}>
+					<div class="flex min-w-0 items-start gap-3">
+						<span class="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-brand-400/30 bg-brand-500/10 text-brand-400">
+							<Info class="h-5 w-5 shrink-0" />
+						</span>
+						<div class="min-w-0">
+							<p class="text-sm font-semibold text-fg">{account.value ? uiText("skinsStudio.localAccountTitle") : uiText("skinsStudio.demoTitle")}</p>
+							<p class="mt-0.5 max-w-xl text-xs leading-5 text-fg-muted">{uiText("skinsStudio.demoHelp")}</p>
+						</div>
+					</div>
+					<button type="button" onclick={openMicrosoftLogin} class={launcherButton({ variant: "primary", size: "lg" })}>
+						{uiText("skinsStudio.signInMicrosoft")}
+					</button>
+				</section>
+			{/if}
 
 			<details data-solid-surface class="studio-visibility rounded-2xl border border-border p-4 text-left shadow-soft">
 				<summary class="flex min-h-[42px] cursor-pointer items-center gap-2 rounded-[11px] text-left text-sm font-medium text-fg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70">
@@ -1358,13 +1468,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		max-width: 1400px;
 		margin-inline: auto;
 	}
-	.studio-eyebrow {
-		color: rgb(var(--brand-400));
-		font-size: 10px;
-		font-weight: 700;
-		letter-spacing: 0.14em;
-		text-transform: uppercase;
-	}
 	.appearance-apply {
 		background: rgb(var(--surface-card));
 		border: 1px solid rgb(var(--border));
@@ -1382,7 +1485,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		background: rgb(var(--brand-500) / 0.15);
 		color: rgb(var(--brand-400));
 	}
-	.studio-preview,
 	.studio-panel {
 		border: 1px solid rgb(var(--border));
 		border-radius: 16px;
@@ -1400,116 +1502,86 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	}
 	.skin-preview-stage {
 		isolation: isolate;
-		contain: layout paint style;
-		background: rgb(var(--surface-raised));
-		border-block: 1px solid rgb(var(--border));
 	}
-	.studio-controls {
-		border-top: 1px solid rgb(var(--fg) / 0.08);
-		background: rgb(var(--surface-card));
+	.skin-preview-stage::before {
+		content: "";
+		position: absolute;
+		inset: 8% 4% 0;
+		background: radial-gradient(ellipse 62% 52% at 50% 46%, rgb(var(--brand-500) / 0.13), transparent 70%);
+		pointer-events: none;
 	}
-	.studio-control-dock {
-		border-radius: 14px;
-		background: rgb(var(--surface-input));
-		border: 1px solid rgb(var(--border));
+	.skin-preview-stage::after {
+		content: "";
+		position: absolute;
+		left: 50%;
+		bottom: 34px;
+		width: 46%;
+		height: 26px;
+		translate: -50% 0;
+		border-radius: 50%;
+		background: radial-gradient(ellipse at center, rgb(0 0 0 / 0.42), transparent 70%);
+		pointer-events: none;
 	}
-	.studio-seg-btn {
-		height: var(--btn-h-md);
-		border-radius: 10px;
-		font-size: var(--btn-font-md);
+	.studio-toolbar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: center;
+		gap: 2px;
+		max-width: 100%;
+		padding: 4px;
+		border-radius: 999px;
+		border: 1px solid rgb(var(--fg) / 0.08);
+		background: rgb(var(--surface-card) / 0.55);
+	}
+	.studio-tool-divider {
+		width: 1px;
+		height: 18px;
+		margin-inline: 4px;
+		background: rgb(var(--fg) / 0.1);
+	}
+	.studio-tool-btn {
+		height: 32px;
+		padding-inline: 10px;
+		border-radius: 999px;
+		font-size: 12px;
 		font-weight: 600;
 		color: rgb(var(--fg-muted));
 		cursor: pointer;
 		transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-out);
 	}
-	.studio-seg-btn:focus-visible, .studio-cam-btn:focus-visible, .studio-icon-btn:focus-visible, .studio-model-btn:focus-visible { outline: 2px solid rgb(var(--brand-action)); outline-offset: 2px; }
-	.studio-seg-btn:hover {
-		color: rgb(var(--fg));
-		background: rgb(var(--fg) / 0.06);
-	}
-	.studio-seg-btn:active {
-		transform: scale(0.97);
-	}
-	.studio-seg-btn-active {
-		background: rgb(var(--brand-500));
-		color: rgb(var(--brand-foreground));
-	}
-	.studio-seg-btn-active:hover {
-		background: rgb(var(--brand-400));
-		color: rgb(var(--brand-foreground));
-	}
-	.studio-cam-btn {
-		height: var(--btn-h-md);
-		border-radius: 9px;
-		font-size: 12px;
-		font-weight: 600;
+	.studio-tool-icon {
+		display: grid;
+		place-items: center;
+		width: 32px;
+		height: 32px;
+		border-radius: 999px;
 		color: rgb(var(--fg-muted));
 		cursor: pointer;
-		border: 1px solid transparent;
-		transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+		transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-out);
 	}
-	.studio-cam-btn:hover {
+	.studio-tool-btn:focus-visible, .studio-tool-icon:focus-visible { outline: 2px solid rgb(var(--brand-action)); outline-offset: 2px; }
+	.studio-tool-btn:hover, .studio-tool-icon:hover {
 		color: rgb(var(--fg));
-		background: rgb(var(--fg) / 0.06);
+		background: rgb(var(--fg) / 0.07);
 	}
-	.studio-cam-btn-active {
-		background: rgb(var(--brand-500) / 0.14);
-		border-color: rgb(var(--brand-400) / 0.35);
+	.studio-tool-btn:active, .studio-tool-icon:active {
+		transform: scale(0.96);
+	}
+	.studio-tool-btn-active {
+		background: rgb(var(--brand-500) / 0.16);
 		color: rgb(var(--brand-300));
 	}
-	.studio-icon-btn {
-		display: grid;
-		place-items: center;
-		width: var(--btn-h-md);
-		height: var(--btn-h-md);
-		border-radius: 9px;
-		color: rgb(var(--fg-muted));
-		cursor: pointer;
-		transition: background-color 140ms ease, color 140ms ease, transform 100ms ease;
-	}
-	.studio-icon-btn:hover {
-		background: rgb(var(--fg) / 0.08);
-		color: rgb(var(--fg));
-	}
-	.studio-icon-btn:active {
-		transform: scale(0.94);
-	}
-	.studio-model-btn {
-		display: flex;
-		width: 100%;
-		align-items: center;
-		gap: 12px;
-		padding: 10px 12px;
-		border-radius: 14px;
-		border: 1px solid rgb(var(--fg) / 0.11);
-		background: rgb(var(--surface-raised));
-		cursor: pointer;
-		transition: border-color 150ms ease, background-color 150ms ease, transform 120ms ease;
-	}
-	.studio-model-btn:hover {
-		border-color: rgb(var(--brand-400) / 0.42);
-		background: rgb(var(--surface-hover));
-	}
-	.studio-model-btn:active {
-		transform: scale(0.99);
-	}
-	.studio-model-icon {
-		display: grid;
-		place-items: center;
-		width: 42px;
-		height: 42px;
-		flex-shrink: 0;
-		border-radius: 10px;
-		border: 1px solid rgb(var(--brand-400) / 0.25);
-		background: rgb(var(--brand-500) / 0.12);
-		color: rgb(var(--brand-400));
+	.studio-tool-btn-active:hover {
+		background: rgb(var(--brand-500) / 0.22);
+		color: rgb(var(--brand-300));
 	}
 	.studio-collection-heading {
 		border-bottom: 1px solid rgb(var(--fg) / 0.08);
 	}
 	.studio-skin-grid {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
+		grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
 		gap: 10px;
 	}
 	.studio-skin-card {
@@ -1532,7 +1604,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	.studio-add-skin:hover {
 		background: rgb(var(--surface-hover));
 	}
-	.studio-visibility {
+	.studio-visibility,
+	.studio-demo {
 		background: rgb(var(--surface-card));
 	}
 	:global(.no-ui-motion) .studio-skin-card,
@@ -1551,7 +1624,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			width: 100%;
 		}
 		.skin-preview-stage {
-			height: 340px;
+			height: 400px;
 		}
 	}
 	@media (max-width: 639px) {

@@ -9,8 +9,12 @@
 	});
 	import { interfaceOpacityRatio } from '$lib/utils/interfaceOpacity';
 	import LaunchSessionStatus from "$lib/components/instances/LaunchSessionStatus.svelte";
+	import { launchTiming, LAUNCH_STAGE_LABEL_KEYS } from "$lib/utils/launchTiming";
 import PlanRequiredModal from '$lib/components/profile/PlanRequiredModal.svelte';
 import { createLaunchLogBuffer } from "$lib/utils/launchLogBuffer";
+	import { isCleanGameExit } from "$lib/utils/gameExit";
+	import { decideOnboarding, markOnboardingCompleted, readOnboardingCompleted } from "$lib/utils/onboardingGate";
+import { nextPostLoginPrompt, type PostLoginPrompt } from "$lib/utils/postLoginPromptQueue";
 import { membershipState, appearanceSnapshot } from "$lib/stores/membership.svelte";
 import { APP_VERSION } from "$lib/version";
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
@@ -44,21 +48,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import ErrorBoundary from "$lib/components/ui/ErrorBoundary.svelte";
 	import Cutscene from "$lib/components/visuals/Cutscene.svelte";
 	import CrashDoctorModal from "$lib/components/ui/CrashDoctorModal.svelte";
-	import CommandPalette from "$lib/components/command-palette/CommandPalette.svelte";
-	import WhatsNewModal from "$lib/components/whats-new/WhatsNewModal.svelte";
-	import type { PaletteItem } from "$lib/utils/commandPalette";
 	import JavaManagerModal from "$lib/components/ui/JavaManagerModal.svelte";
 	import EnvironmentDiagnostics from "$lib/components/ui/EnvironmentDiagnostics.svelte";
-	import { modsSearch } from "$lib/api/mods";
-	import { catalogServersSearch } from "$lib/api/catalogServers";
-	import { instancesOpenFolder } from "$lib/api/instances";
+	import WhatsNewModal from "$lib/components/whats-new/WhatsNewModal.svelte";
 	import { ShieldAlert } from "lucide-svelte";
 	import MiniPlayer from "$lib/components/ui/MiniPlayer.svelte";
 	import LiveWallpaper from "$lib/components/visuals/LiveWallpaper.svelte";
 	import ClientOverlayModal from "$lib/components/ui/ClientOverlayModal.svelte";
 	import { listenOverlayToggle } from "$lib/api/events";
 	import { startSoundscape, stopSoundscape, destroyAudio } from "$lib/utils/sound";
-	import { bootstrapSettings, schedulePersist, startAutoPersist } from "$lib/stores/persistence.svelte";
+	import { bootstrapSettings, startAutoPersist } from "$lib/stores/persistence.svelte";
 	import { setToastInstance } from "$lib/stores/toasts.svelte";
 	import { settings } from "$lib/stores/settings.svelte";
 	import { account, saveCurrentAccount, loadCurrentAccount } from "$lib/stores/account.svelte";
@@ -299,205 +298,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		unlockStalePointerLock();
 	});
 
-	let paletteOpen = $state(false);
-	let paletteLoading = $state(false);
-	let paletteRemoteItems = $state<PaletteItem[]>([]);
-	let paletteJavaOpen = $state(false);
-	let paletteDiagnosticsOpen = $state(false);
-	let paletteQueryTimer: ReturnType<typeof setTimeout> | null = null;
-	let paletteQueryToken = 0;
-
-	const paletteStaticItems = $derived.by<PaletteItem[]>(() => {
-		const groupInstances = uiText("commandPaletteData.groups.instances");
-		const groupPages = uiText("commandPaletteData.groups.pages");
-		const groupSettings = uiText("commandPaletteData.groups.settings");
-		const groupActions = uiText("commandPaletteData.groups.actions");
-		const instances = [...profiles.list]
-			.sort((a, b) => Number(b.favorite ?? false) - Number(a.favorite ?? false) || (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
-			.map((profile): PaletteItem => ({
-				id: `instance:${profile.id}`,
-				title: profile.name,
-				subtitle: `${profile.mcVersion} · ${profile.loader}${profile.modCount ? ` · ${profile.modCount} mods` : ""}`,
-				group: groupInstances,
-				keywords: `${profile.loader} ${profile.mcVersion} ${profile.group ?? ""}`,
-				icon: profile.icon || undefined
-			}));
-		const pages: Array<[string, string]> = [
-			["/", uiText("nav.home")],
-			["/instances", uiText("nav.instances")],
-			["/mods", uiText("nav.mods")],
-			["/mods?type=servers", uiText("commandPaletteData.pages.servers")],
-			["/hosting/server", uiText("nav.serverManager")],
-			["/friends", uiText("nav.friends")],
-			["/skins", uiText("nav.skins")],
-			["/news", uiText("nav.news")],
-			["/screenshots", uiText("nav.screenshots")],
-			["/downloads", uiText("nav.downloads")],
-			["/logs", uiText("nav.logs")],
-			["/organizer", uiText("nav.organizer")],
-			["/plugins", uiText("commandPaletteData.pages.plugins")],
-			["/workshop", uiText("commandPaletteData.pages.workshop")],
-			["/boost", uiText("commandPaletteData.pages.boost")]
-		];
-		const settingsTabs = ["general", "appearance", "interface", "wallpapers", "language", "java", "accounts", "privacy", "commands", "catalog"] as const;
-		const soundOn = settings.value.soundEnabled !== false;
-		return [
-			...instances,
-			...pages.map(([href, title]): PaletteItem => ({ id: `route:${href}`, title, group: groupPages })),
-			...settingsTabs.map((tab): PaletteItem => ({
-				id: `settings:${tab}`,
-				title: uiText(`commandPaletteData.settings.${tab}`),
-				subtitle: uiText("nav.settings"),
-				group: groupSettings,
-				keywords: `${uiText("nav.settings")} ${tab}`
-			})),
-			{ id: "action:new-instance", title: uiText("instances.newInstance"), group: groupActions, keywords: "criar create nueva nova" },
-			{ id: "action:profile", title: uiText("commandPaletteData.actions.profile"), group: groupActions },
-			{ id: "action:toggle-sound", title: uiText(soundOn ? "commandPaletteData.actions.muteSound" : "commandPaletteData.actions.enableSound"), group: groupActions, keywords: "som sound sonido audio" },
-			{ id: "action:java", title: uiText("commandPaletteData.actions.java"), group: groupActions, keywords: "java runtime jdk" },
-			{ id: "action:diagnostics", title: uiText("commandPaletteData.actions.diagnostics"), group: groupActions },
-			{ id: "action:onboarding", title: uiText("commandPaletteData.actions.onboarding"), group: groupActions, keywords: "onboarding setup configuração inicial configuracion" },
-			...(profiles.activeId ? [{ id: "action:open-instance-folder", title: uiText("commandPaletteData.actions.openInstanceFolder"), subtitle: profiles.active?.name, group: groupActions } satisfies PaletteItem] : [])
-		];
-	});
-	const paletteItems = $derived([...paletteStaticItems, ...paletteRemoteItems]);
-
-	function closePalette() {
-		paletteOpen = false;
-		paletteQueryToken += 1;
-		paletteLoading = false;
-		paletteRemoteItems = [];
-		if (paletteQueryTimer) clearTimeout(paletteQueryTimer);
-		paletteQueryTimer = null;
-	}
-
-	function togglePalette() {
-		if (!account.value || showSplash) return;
-		if (paletteOpen) closePalette();
-		else paletteOpen = true;
-	}
-
-	function handlePaletteQuery(query: string) {
-		const trimmed = query.trim();
-		const token = ++paletteQueryToken;
-		if (paletteQueryTimer) clearTimeout(paletteQueryTimer);
-		if (trimmed.length < 2) {
-			paletteLoading = false;
-			paletteRemoteItems = [];
-			return;
-		}
-		paletteLoading = true;
-		paletteQueryTimer = setTimeout(() => {
-			const version = profiles.active?.mcVersion ?? "";
-			const groupMods = uiText("commandPaletteData.groups.mods");
-			const groupServers = uiText("commandPaletteData.groups.servers");
-			void Promise.allSettled([
-				modsSearch(trimmed, version, 6, 0, "mod", "relevance"),
-				catalogServersSearch({ query: trimmed, limit: 6 })
-			]).then(([modsResult, serversResult]) => {
-				if (token !== paletteQueryToken || !paletteOpen) return;
-				const items: PaletteItem[] = [];
-				if (modsResult.status === "fulfilled") {
-					for (const mod of modsResult.value) {
-						items.push({
-							id: `mod:${mod.sourceId}:${mod.title}`,
-							title: mod.title,
-							subtitle: mod.author ? `${mod.author} · ${mod.source}` : mod.source,
-							group: groupMods,
-							keywords: [mod.slug, mod.source, ...mod.categories].join(" "),
-							icon: mod.iconUrl ?? undefined
-						});
-					}
-				}
-				if (serversResult.status === "fulfilled") {
-					for (const server of serversResult.value.items) {
-						const players = server.playersOnline !== null && server.playersMax !== null ? ` · ${server.playersOnline}/${server.playersMax}` : "";
-						items.push({
-							id: `server:${server.projectId}:${server.name}`,
-							title: server.name,
-							subtitle: `${server.address}${players}`,
-							group: groupServers,
-							keywords: [server.address, server.slug, ...server.categories].join(" "),
-							icon: server.iconUrl ?? undefined
-						});
-					}
-				}
-				paletteRemoteItems = items;
-				paletteLoading = false;
-			});
-		}, 250);
-	}
-
-	function handlePaletteSelect(item: PaletteItem) {
-		const separator = item.id.indexOf(":");
-		const kind = separator >= 0 ? item.id.slice(0, separator) : "";
-		const value = separator >= 0 ? item.id.slice(separator + 1) : "";
-		closePalette();
-		if (kind === "instance") {
-			appState.closeSettings();
-			void goto(`/instances/${encodeURIComponent(value)}`);
-		} else if (kind === "route") {
-			appState.closeSettings();
-			void goto(value);
-		} else if (kind === "settings") {
-			appState.openSettings(value);
-		} else if (kind === "mod") {
-			appState.closeSettings();
-			void goto(`/mods?type=mod&search=${encodeURIComponent(value.slice(value.indexOf(":") + 1))}`);
-		} else if (kind === "server") {
-			appState.closeSettings();
-			void goto(`/mods?type=servers&search=${encodeURIComponent(value.slice(value.indexOf(":") + 1))}`);
-		} else if (value === "new-instance") {
-			appState.closeSettings();
-			void goto("/instances?new=true");
-		} else if (value === "profile") {
-			appState.showProfileModal = true;
-		} else if (value === "toggle-sound") {
-			const next = settings.value.soundEnabled === false;
-			settings.patch({ soundEnabled: next });
-			schedulePersist();
-			if (!next) stopSoundscape();
-		} else if (value === "java") {
-			paletteJavaOpen = true;
-		} else if (value === "diagnostics") {
-			paletteDiagnosticsOpen = true;
-		} else if (value === "onboarding") {
-			appState.closeSettings();
-			window.dispatchEvent(new CustomEvent("luxmc:open-onboarding"));
-		} else if (value === "open-instance-folder" && profiles.activeId) {
-			void instancesOpenFolder(profiles.activeId).catch((error) => toast(String(error), "error"));
-		}
-	}
-
-	onMount(() => {
-		const onKeydown = (event: KeyboardEvent) => {
-			if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-				if (!account.value) return;
-				event.preventDefault();
-				togglePalette();
-			} else if (event.key === "Escape" && paletteOpen) {
-				closePalette();
-			}
-		};
-		const onToggleEvent = () => togglePalette();
-		const onDiagnosticsEvent = () => { paletteDiagnosticsOpen = true; };
-		window.addEventListener("keydown", onKeydown);
-		window.addEventListener("luxmc-toggle-palette", onToggleEvent);
-		window.addEventListener("luxmc-open-diagnostics", onDiagnosticsEvent);
-		return () => {
-			window.removeEventListener("keydown", onKeydown);
-			window.removeEventListener("luxmc-toggle-palette", onToggleEvent);
-			window.removeEventListener("luxmc-open-diagnostics", onDiagnosticsEvent);
-			if (paletteQueryTimer) clearTimeout(paletteQueryTimer);
-		};
-	});
-
 	let initialized = $state(false);
 	let showSplash = $state(true);
-	let showGithubStarModal = $state(false);
-	let showDiscordInviteModal = $state(false);
-	let showOnboarding = $state(false);
+	let activePostLoginPrompt = $state<PostLoginPrompt | null>(null);
 	let onboardingForced = $state(false);
+	let forcedOnboardingQueued = $state(false);
 	let onboardingImport: Promise<typeof import("$lib/components/ui/OnboardingModal.svelte")> | null = null;
 
 	function loadOnboarding() {
@@ -505,30 +310,92 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		return onboardingImport;
 	}
 
+	let javaManagerOpen = $state(false);
+	let diagnosticsOpen = $state(false);
+
 	$effect(() => {
 		function openOnboarding() {
+			if (activePostLoginPrompt && activePostLoginPrompt !== "onboarding") {
+				forcedOnboardingQueued = true;
+				return;
+			}
 			onboardingForced = true;
-			showOnboarding = true;
+			activePostLoginPrompt = "onboarding";
 		}
+		function openJavaManager() { javaManagerOpen = true; }
+		function openDiagnostics() { diagnosticsOpen = true; }
 		window.addEventListener("luxmc:open-onboarding", openOnboarding);
-		return () => window.removeEventListener("luxmc:open-onboarding", openOnboarding);
+		window.addEventListener("luxmc-open-java-manager", openJavaManager);
+		window.addEventListener("luxmc-open-diagnostics", openDiagnostics);
+		return () => {
+			window.removeEventListener("luxmc:open-onboarding", openOnboarding);
+			window.removeEventListener("luxmc-open-java-manager", openJavaManager);
+			window.removeEventListener("luxmc-open-diagnostics", openDiagnostics);
+		};
 	});
 
-	function showPostOnboardingPrompt() {
+	function readLegacyPromptSeen(key: string): boolean {
 		try {
-			if (localStorage.getItem("luxmc_discord_invite_prompt_seen_v1") !== "1") {
-				showDiscordInviteModal = true;
-			} else if (localStorage.getItem("luxmc_github_star_prompt_seen_v2") !== "1") {
-				showGithubStarModal = true;
-			}
+			return localStorage.getItem(key) === "1";
+		} catch {
+			return false;
+		}
+	}
+
+	function persistPromptSeen(prompt: Exclude<PostLoginPrompt, "onboarding">) {
+		try {
+			localStorage.setItem(
+				prompt === "github-star" ? "luxmc_github_star_prompt_seen_v2" : "luxmc_discord_invite_prompt_seen_v1",
+				"1"
+			);
 		} catch {}
+		if (prompt === "github-star" && settings.value.githubStarPromptSeen !== true) {
+			settings.patch({ githubStarPromptSeen: true });
+		}
+		if (prompt === "discord-invite" && settings.value.discordInvitePromptSeen !== true) {
+			settings.patch({ discordInvitePromptSeen: true });
+		}
+	}
+
+	function advancePostLoginPromptQueue(onboardingPending = false) {
+		if (activePostLoginPrompt) return;
+		if (forcedOnboardingQueued) {
+			forcedOnboardingQueued = false;
+			onboardingForced = true;
+			activePostLoginPrompt = "onboarding";
+			return;
+		}
+		const githubStarSeen =
+			settings.value.githubStarPromptSeen === true ||
+			readLegacyPromptSeen("luxmc_github_star_prompt_seen_v2");
+		const discordInviteSeen =
+			settings.value.discordInvitePromptSeen === true ||
+			readLegacyPromptSeen("luxmc_discord_invite_prompt_seen_v1");
+		if (githubStarSeen && settings.value.githubStarPromptSeen !== true) {
+			settings.patch({ githubStarPromptSeen: true });
+		}
+		if (discordInviteSeen && settings.value.discordInvitePromptSeen !== true) {
+			settings.patch({ discordInvitePromptSeen: true });
+		}
+		activePostLoginPrompt = nextPostLoginPrompt({
+			onboardingPending,
+			githubStarSeen,
+			discordInviteSeen
+		});
+	}
+
+	function persistOnboardingCompleted() {
+		markOnboardingCompleted();
+		if (settings.value.onboardingCompleted !== true) settings.patch({ onboardingCompleted: true });
 	}
 
 	function finishOnboarding() {
-		showOnboarding = false;
+		const wasForced = onboardingForced;
+		activePostLoginPrompt = null;
 		onboardingForced = false;
-		try { localStorage.setItem("luxmc_onboarding_completed_v1", "1"); } catch {}
-		showPostOnboardingPrompt();
+		persistOnboardingCompleted();
+		if (!wasForced) advancePostLoginPromptQueue();
+		else if (forcedOnboardingQueued) advancePostLoginPromptQueue();
 	}
 
 	function handleCutsceneComplete() {
@@ -540,20 +407,38 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				(typeof navigator !== "undefined" && Boolean(navigator.webdriver));
 			if (isAutomatedTest) return;
 			void (async () => {
-				await profiles.refresh().catch(() => {});
-				if (localStorage.getItem("luxmc_onboarding_completed_v1") !== "1" || profiles.list.length === 0) showOnboarding = true;
-				else showPostOnboardingPrompt();
+				if (!document.documentElement.classList.contains("settings-ready")) {
+					await Promise.race([
+						new Promise((resolve) => document.addEventListener("luxmc-settings-ready", resolve, { once: true })),
+						new Promise((resolve) => setTimeout(resolve, 4000))
+					]);
+				}
+				await Promise.allSettled([profiles.refresh(), loadCurrentAccount()]);
+				const decision = decideOnboarding({
+					completedInStorage: readOnboardingCompleted(),
+					completedInSettings: settings.value.onboardingCompleted === true,
+					hasAccount: Boolean(account.value?.username || settings.value.activeAccountId),
+					hasInstance: profiles.list.length > 0
+				});
+				if (decision.action === "show") advancePostLoginPromptQueue(true);
+				else {
+					if (decision.markCompleted) persistOnboardingCompleted();
+					advancePostLoginPromptQueue();
+				}
 			})();
 		} catch {}
 	}
 
+	function handleGithubStarClose() {
+		persistPromptSeen("github-star");
+		activePostLoginPrompt = null;
+		advancePostLoginPromptQueue();
+	}
+
 	function handleDiscordInviteClose() {
-		showDiscordInviteModal = false;
-		try {
-			if (localStorage.getItem("luxmc_github_star_prompt_seen_v2") !== "1") {
-				showGithubStarModal = true;
-			}
-		} catch {}
+		persistPromptSeen("discord-invite");
+		activePostLoginPrompt = null;
+		advancePostLoginPromptQueue();
 	}
 	let shieldInfection = $state<{ threats: import("$lib/api/types").ShieldThreat[]; instanceName: string | null } | null>(null);
 	function dismissInfectionToCatalog() {
@@ -574,18 +459,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         return discordSetActivity({ ...activity, ...(privateMode ? { details: activity.inGame ? "Jogando Minecraft" : "No Luxmc", state: "Luxmc Launcher", largeText: `Luxmc Launcher v${APP_VERSION}`, largeImage: LUXMC_PRESENCE_IMAGE } : {}), clientId: settings.value.discordClientId || undefined });
     }
 	const launcherStartTime = Math.floor(Date.now() / 1000);
-	const LAUNCH_STAGE_LABELS: Record<string, string> = $derived({
-		preparing: uiText("ui.21e7c4817452bf68"),
-		checkingJava: uiText("instanceSettingsNav.preparingRuntime"),
-		resolvingClasspath: uiText("ui.4a2bda9086a2b484"),
-		extractingNatives: uiText("ui.7aaa8c5b3528ffea"),
-		resolvingArgs: uiText("ui.45eb67dd71456de2"),
-		validatingArgs: uiText("instanceSettingsNav.validatingArguments"),
-		spawning: uiText("instanceSettingsNav.startingGame"),
-        waitingForWindow: uiText("instanceSettingsNav.waitingWindow"),
-		running: uiText("ui.10096bc49ab1ac37"),
-		failed: uiText("ui.48a319d9cbd85a5a")
-	});
+	const LAUNCH_STAGE_LABELS: Record<string, string> = $derived(Object.fromEntries(Object.entries(LAUNCH_STAGE_LABEL_KEYS).map(([stage, key]) => [stage, uiText(key)])));
 
 	let logSessionOpen: Promise<number | null> | null = null;
 	let logSessionId = $state<number | null>(null);
@@ -853,26 +727,27 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		const exitPromise = listenGameExit((event) => {
 			if (disposed) return;
             if (event.sessionId && appState.activeLaunchSessionId && event.sessionId !== appState.activeLaunchSessionId) return;
-            if (!event.success && !appState.wasManuallyTerminated) appState.lastLaunchError = event.errorMessage || `Minecraft encerrou com código ${event.code}. Consulte os logs.`;
+            const cleanShutdown = event.success || isCleanGameExit(event.errorMessage);
+            if (!cleanShutdown && !appState.wasManuallyTerminated) appState.lastLaunchError = event.errorMessage || `Minecraft encerrou com código ${event.code}. Consulte os logs.`;
             appState.recordGameExit();
 			closeLogSession(
 				event.code,
 				event.errorMessage || uiText("ui.f5b08a1d2113f1f0", {arg0: (event.code)}),
-				event.success ? null : "crash"
+				cleanShutdown ? null : "crash"
 			);
 			gamingStats.onGameExit();
 			const lastProfileId = appState.activeGameDetails?.profileId || profiles.activeId || "";
 			appState.isGameRunning = false;
 			appState.activeGameDetails = null;
 
-            if (settings.value.launcherActionOnLaunch !== "keep_open" || !event.success) {
+            if (settings.value.launcherActionOnLaunch !== "keep_open" || !cleanShutdown) {
 				import("@tauri-apps/api/window").then(({ getCurrentWindow }) => {
 					const win = getCurrentWindow();
 					win.show().then(() => win.setFocus()).catch(() => {});
 				}).catch(() => {});
 			}
 
-			const wasManual = appState.wasManuallyTerminated || event.code === 143 || event.code === 137 || event.code === 130;
+			const wasManual = cleanShutdown || appState.wasManuallyTerminated || event.code === 143 || event.code === 137 || event.code === 130;
 			appState.wasManuallyTerminated = false;
 
 			if (!wasManual && (!event.success || (event.code !== 0 && event.code !== null))) {
@@ -983,7 +858,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				startTime: gameStartTime || launcherStartTime,
 				buttons: [
 					{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
-					{ label: "Discord Oficial", url: "https://discord.gg/MYd7HspVYv" }
+					{ label: "Discord Oficial", url: "https://discord.gg/8EJyMWg59e" }
 				]
 			}).catch(() => {});
 		});
@@ -993,8 +868,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		}).catch(() => {});
 
 		const stagePromise = listenLaunchStage((stage) => {
-			if (disposed || appState.isGameRunning) return;
+			if (disposed || (!appState.isLaunching && !appState.isGameRunning)) return;
 			appState.launchStage = stage;
+			launchTiming.markStage(stage);
 			const label = LAUNCH_STAGE_LABELS[stage];
 			if (label) appState.launchStatusText = label;
 		});
@@ -1108,7 +984,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					inGame: false,
 					buttons: [
 						{ label: "Baixar Luxmc", url: "https://luxmc-official-3.sldz.shop" },
-						{ label: "Discord Oficial", url: "https://discord.gg/MYd7HspVYv" }
+						{ label: "Discord Oficial", url: "https://discord.gg/8EJyMWg59e" }
 					]
 				}).catch(() => {});
 			}
@@ -1236,7 +1112,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				inGame: false,
 				buttons: [
 					{ label: "Baixar Luxmc", url: "https://luxmc-official-3.sldz.shop" },
-					{ label: "Discord Oficial", url: "https://discord.gg/MYd7HspVYv" }
+					{ label: "Discord Oficial", url: "https://discord.gg/8EJyMWg59e" }
 				]
 			}).catch(() => {});
 		}, 300);
@@ -1374,9 +1250,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					{/if}
 				{/if}
 			</div>
-			<main use:scrollActivity data-scroll-root data-refined-ui={page.url.pathname !== '/skins'} class="lux-content-surface relative z-10 min-h-0 flex-1 overflow-x-hidden overflow-y-auto {page.url.pathname === "/" ? "p-0" : "px-6 py-6"} custom-scrollbar custom-scrollbar-root">
+			<main use:scrollActivity data-scroll-root data-refined-ui={page.url.pathname !== '/skins'} class="lux-content-surface relative z-10 min-h-0 flex-1 overflow-x-hidden overflow-y-auto {page.url.pathname === "/" || page.url.pathname.startsWith("/instances/") ? "p-0" : "px-6 py-6"} custom-scrollbar custom-scrollbar-root">
 				{#key page.url.pathname}
-					<div use:pageMotion={page.url.pathname} data-page-route={page.url.pathname} class="lux-route-stage mx-auto {page.url.pathname === "/" ? "" : "max-w-[1600px]"} min-h-full flex flex-col w-full">
+					<div use:pageMotion={page.url.pathname} data-page-route={page.url.pathname} class="[contain:layout_style] mx-auto {page.url.pathname === "/" || page.url.pathname.startsWith("/instances/") ? "" : "max-w-[1600px]"} min-h-full flex flex-col w-full">
 						{@render children?.()}
 					</div>
 				{/key}
@@ -1410,16 +1286,15 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	</div>
 {/if}
 <CrashDoctorModal />
-<CommandPalette open={paletteOpen} items={paletteItems} loading={paletteLoading} onClose={closePalette} onSelect={handlePaletteSelect} onQuery={handlePaletteQuery} />
-<JavaManagerModal open={paletteJavaOpen} onClose={() => (paletteJavaOpen = false)} />
-<EnvironmentDiagnostics open={paletteDiagnosticsOpen} onClose={() => (paletteDiagnosticsOpen = false)} />
+{#if javaManagerOpen}<JavaManagerModal open={javaManagerOpen} onClose={() => (javaManagerOpen = false)} />{/if}
+<EnvironmentDiagnostics open={diagnosticsOpen} onClose={() => (diagnosticsOpen = false)} />
 <MiniPlayer />
 <ClientOverlayModal />
 {#if appState.showProfileModal}
     <ProfileModal onClose={() => (appState.showProfileModal = false)} />
 {/if}
 <SettingsModal />
-{#if showOnboarding}
+{#if activePostLoginPrompt === "onboarding"}
 	{#await loadOnboarding()}
 		<div class="fixed inset-0 z-40 grid place-items-center bg-bg-overlay/70 text-sm text-fg-muted" role="status">Preparando configuração inicial…</div>
 	{:then onboarding}
@@ -1430,8 +1305,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		</div>
 	{/await}
 {/if}
-<DiscordInviteModal open={showDiscordInviteModal} onClose={handleDiscordInviteClose} />
-<GithubStarModal open={showGithubStarModal} onClose={() => (showGithubStarModal = false)} />
+<DiscordInviteModal open={activePostLoginPrompt === "discord-invite"} onClose={handleDiscordInviteClose} />
+<GithubStarModal open={activePostLoginPrompt === "github-star"} onClose={handleGithubStarClose} />
 
 {#if publicProfile.open || publicProfileLoaded}
     {#await loadPublicProfile()}

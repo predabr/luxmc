@@ -72,7 +72,7 @@
 	onMount(() => {
 		void (async () => {
 			await profiles.refresh();
-			if (!force && profiles.list.length > 0) {
+			if (!force && (profiles.list.length > 0 || account.value?.username)) {
 				onComplete();
 				return;
 			}

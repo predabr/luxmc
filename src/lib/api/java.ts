@@ -1,16 +1,36 @@
 import { api } from "./client";
 import type { JavaScanResult, JavaInstallStatus, DepCheckResult, ModpackUpdateInfo, ModpackVersionDiff } from "./types";
 
+const JAVA_SCAN_TTL_MS = 60_000;
+let javaScanCache: { at: number; value: JavaScanResult } | null = null;
+let javaScanPending: Promise<JavaScanResult> | null = null;
+
+export function invalidateJavaScanCache() {
+	javaScanCache = null;
+}
+
 export async function javaScan(): Promise<JavaScanResult> {
-	return api.invoke<JavaScanResult>("java_scan");
+	if (javaScanCache && Date.now() - javaScanCache.at < JAVA_SCAN_TTL_MS) return javaScanCache.value;
+	if (!javaScanPending) {
+		javaScanPending = api.invoke<JavaScanResult>("java_scan")
+			.then((value) => {
+				javaScanCache = { at: Date.now(), value };
+				return value;
+			})
+			.finally(() => { javaScanPending = null; });
+	}
+	return javaScanPending;
 }
 
 export async function javaInstall(major: number): Promise<JavaInstallStatus> {
-	return api.invoke<JavaInstallStatus>("java_install", { major });
+	const result = await api.invoke<JavaInstallStatus>("java_install", { major });
+	invalidateJavaScanCache();
+	return result;
 }
 
 export async function javaUninstall(major: number): Promise<void> {
-	return api.invoke("java_uninstall", { major });
+	await api.invoke("java_uninstall", { major });
+	invalidateJavaScanCache();
 }
 
 export async function modsCheckMissingDeps(

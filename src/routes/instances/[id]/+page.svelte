@@ -20,6 +20,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 	import { page } from "$app/state";
     import { goto } from "$app/navigation";
 	import { fade, scale } from "svelte/transition";
+	import { Portal } from "bits-ui";
 	import { onMount, untrack } from "svelte";
 	import {
 		ArrowLeft,
@@ -108,6 +109,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 	import { open, save, confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 	import { convertFileSrc } from "@tauri-apps/api/core";
 	import { handlePostLaunchActions } from "$lib/utils/launcherLifecycle";
+	import { launchTiming } from "$lib/utils/launchTiming";
 	import {
 		launchGame,
 		stopGame,
@@ -322,7 +324,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
     }
 
     // Icon editing: saved immediately via profiles_update (same pattern as CreateInstanceModal upload/randomize).
-    const instanceIconPresets = ["grass_block", "modpack_fo", "modpack_better_mc", "modpack_cobblemon", "modpack_vanilla_perfected", "/branding/luxmc-mark-512.png", "grass_head", "/alex.png", "/steve.png", "/home.png", "/mods.png", "/servers.png", "/skins.png", "/screenshot.png", "/instances.png"];
+    const instanceIconPresets = ["grass_block", "modpack_fo", "modpack_better_mc", "modpack_cobblemon", "modpack_vanilla_perfected", "/branding/luxmc-mark-512.png", "/home.png", "/mods.png", "/servers.png", "/skins.png", "/screenshot.png", "/instances.png"];
     let showIconEditor = $state(false);
     let savingInstanceIcon = $state(false);
     async function saveInstanceIcon(icon: string) {
@@ -490,6 +492,11 @@ import { shieldThreatText } from "$lib/utils/shieldText";
         { id: 'advanced', icon: Code, group: 'game', labelKey: 'ui.b9dac8db6dc5de93' }
     ] as const;
     let settingsModalSyncedFor = $state<string | null>(null);
+    let instanceSettingsScrollEl = $state<HTMLDivElement | null>(null);
+    function selectInstanceSettingsSection(id: typeof instanceSettingsSection) {
+        instanceSettingsSection = id;
+        instanceSettingsScrollEl?.scrollTo({ top: 0 });
+    }
 	$effect(() => {
 		const open = settingsVisible;
 		const profileId = activeProfile?.id ?? null;
@@ -1012,7 +1019,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 	let isLaunching = $derived(appState.isLaunching && appState.launchingProfileId === instanceId);
 	let isInstalled = $state(true);
 	let launchStatusText = $derived(appState.launchStatusText);
-	let downloadProgressPercent = $state(0);
+	let downloadProgressPercent = $derived(appState.launchDownloadPercent ?? 0);
 
 	// Real Data from File System & Backend
 	let worldsList = $state<WorldDetail[]>([]);
@@ -1995,60 +2002,15 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 
 		const launchProfile = activeProfile;
 		const targetProfileId = launchProfile?.id || instanceId || "";
-		if (!skipConflictCheck) {
-			try {
-				let readiness = await doctorInstanceReadiness(targetProfileId);
-				if (!readiness.ready && readiness.conflicts.hasConflicts) {
-					pendingLaunchConflicts = readiness.conflicts;
-					showModConflictModal = true;
-					return;
-				}
-				if (!readiness.ready && readiness.repairable && !readiness.preparationRequired) {
-					appState.launchingProfileId = targetProfileId;
-					appState.isLaunching = true;
-					appState.launchStatusText = uiText("ui.b6d484d52a57df94");
-					toast(uiText("ui.5d2502a90ec845c1"), "info");
-					try {
-						const outcome = await doctorRepairAll(targetProfileId);
-						for (const warning of outcome.warnings) toast(warning, "warning");
-					} catch (repairError) {
-						console.error("Auto repair failed:", repairError);
-						toast(uiText("ui.793b29f6f9f9c6e2") + String(repairError), "error");
-						appState.isLaunching = false;
-						return;
-					}
-					readiness = await doctorInstanceReadiness(targetProfileId);
-					if (!readiness.ready) {
-						toast(readiness.blockers[0] || uiText("ui.0a6aaa8e4cd3261f"), "error");
-						appState.isLaunching = false;
-						return;
-					}
-					appState.isLaunching = false;
-				}
-				if (!readiness.ready && !readiness.preparationRequired) {
-					toast(uiText("ui.bb62da2d79a47c08", {arg0: (readiness.blockers[0] || uiText("ui.9e8298233a54f645"))}), "error");
-					return;
-				}
-				for (const warning of readiness.warnings) toast(warning, "info");
-				const conflicts = readiness.conflicts;
-				if (conflicts.hasConflicts) {
-					pendingLaunchConflicts = conflicts;
-					showModConflictModal = true;
-					return;
-				}
-			} catch (e) {
-				toast(String(e), "error");
-				return;
-			}
-		}
-
 		appState.launchingProfileId = targetProfileId;
 		appState.isLaunching = true;
-		downloadProgressPercent = 15;
-		appState.launchStatusText = uiText("ui.99900384cb24abb8");
-
-		try {
-			// Ensure valid account
+		appState.launchStatusText = uiText("launchProgress.checkingInstance");
+		const stopLaunchFeedback = () => {
+			appState.isLaunching = false;
+			appState.launchingProfileId = null;
+			appState.launchStatusText = "";
+		};
+		const accountPromise = (async () => {
 			let userUuid = account.value?.uuid;
 			let userAccId = account.value?.id || userUuid;
 			if (!userUuid) {
@@ -2063,14 +2025,71 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 				userUuid = devAcc.uuid;
 				userAccId = devAcc.id;
 			}
+			return { userUuid, userAccId };
+		})();
+		accountPromise.catch(() => {});
+		if (!skipConflictCheck) {
+			try {
+				let readiness = await doctorInstanceReadiness(targetProfileId);
+				if (!readiness.ready && readiness.conflicts.hasConflicts) {
+					pendingLaunchConflicts = readiness.conflicts;
+					showModConflictModal = true;
+					stopLaunchFeedback();
+					return;
+				}
+				if (!readiness.ready && readiness.repairable && !readiness.preparationRequired) {
+					appState.launchingProfileId = targetProfileId;
+					appState.isLaunching = true;
+					appState.launchStatusText = uiText("ui.b6d484d52a57df94");
+					toast(uiText("ui.5d2502a90ec845c1"), "info");
+					try {
+						const outcome = await doctorRepairAll(targetProfileId);
+						for (const warning of outcome.warnings) toast(warning, "warning");
+					} catch (repairError) {
+						console.error("Auto repair failed:", repairError);
+						toast(uiText("ui.793b29f6f9f9c6e2") + String(repairError), "error");
+						stopLaunchFeedback();
+						return;
+					}
+					readiness = await doctorInstanceReadiness(targetProfileId);
+					if (!readiness.ready) {
+						toast(readiness.blockers[0] || uiText("ui.0a6aaa8e4cd3261f"), "error");
+						stopLaunchFeedback();
+						return;
+					}
+				}
+				if (!readiness.ready && !readiness.preparationRequired) {
+					toast(uiText("ui.bb62da2d79a47c08", {arg0: (readiness.blockers[0] || uiText("ui.9e8298233a54f645"))}), "error");
+					stopLaunchFeedback();
+					return;
+				}
+				for (const warning of readiness.warnings) toast(warning, "info");
+				const conflicts = readiness.conflicts;
+				if (conflicts.hasConflicts) {
+					pendingLaunchConflicts = conflicts;
+					showModConflictModal = true;
+					stopLaunchFeedback();
+					return;
+				}
+			} catch (e) {
+				toast(String(e), "error");
+				stopLaunchFeedback();
+				return;
+			}
+		}
+
+		launchTiming.mark("readinessDone");
+		appState.launchingProfileId = targetProfileId;
+		appState.isLaunching = true;
+		appState.launchStatusText = uiText("ui.21e7c4817452bf68");
+
+		try {
+			const { userUuid } = await accountPromise;
 
 			const verId = launchProfile?.mcVersion || "1.20.4";
-			downloadProgressPercent = 35;
-			appState.launchStatusText = uiText("ui.8fbc6893bdbc6efd");
 
 
 
-			appState.launchStatusText = uiText("ui.99900384cb24abb8");
 			const globalVulkan = typeof window !== "undefined" && localStorage.getItem("luxmc_enable_vulkan") === "true";
 			const isVulkan = globalVulkan || launchProfile?.useVulkan === true;
 			const skinToPass = activeSkinStore.current.skinUrl || account.value?.skinUrl || null;
@@ -2129,7 +2148,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 					clientId: settings.value.discordClientId || undefined,
 					buttons: [
 						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
-						{ label: "Discord Oficial", url: "https://discord.gg/MYd7HspVYv" }
+						{ label: "Discord Oficial", url: "https://discord.gg/8EJyMWg59e" }
 					]
 				}).catch(() => {});
 			}
@@ -2143,24 +2162,17 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 				loader: launchProfile?.loader || "vanilla"
 			};
 			if (launchProfile?.id) profiles.setLastPlayed(launchProfile.id);
-			downloadProgressPercent = 100;
 			appState.launchStatusText = uiText("ui.56374a8d934236e2", {arg0: (result.pid)});
             void handlePostLaunchActions(result.pid);
 		} catch (e) {
 			console.error("Launch error:", e);
 			toast(uiText("ui.ea9a9c9188e1f662") + String(e), "error");
 			appState.launchStatusText = "";
-			downloadProgressPercent = 0;
 			appState.isGameRunning = false;
 		} finally {
-			if (launchResetTimer) clearTimeout(launchResetTimer);
-			launchResetTimer = setTimeout(() => {
-				launchResetTimer = null;
-				appState.isLaunching = false;
-				appState.launchingProfileId = null;
-				appState.launchStatusText = "";
-				downloadProgressPercent = 0;
-			}, 2000);
+			appState.isLaunching = false;
+			appState.launchingProfileId = null;
+			appState.launchStatusText = "";
 		}
 	}
 
@@ -2252,9 +2264,9 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 	}
 </script>
 
-<div class="lux-inst-page flex w-full select-none gap-6">
+<div class="lux-inst-page flex w-full select-none">
 
-	<div class="flex min-w-0 flex-1 flex-col space-y-6">
+	<div class="flex min-w-0 flex-1 flex-col space-y-6 px-6 py-6">
 
 		<a href="/instances" class={button({ variant: "ghost", size: "sm", class: "-ml-2 w-fit" })}>
 			<ArrowLeft class="h-3.5 w-3.5" /> {uiText("common.back")}
@@ -3240,14 +3252,15 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 
         {/if}
         {#if settingsOpen}
+        <Portal to="body">
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="lux-settings-backdrop fixed inset-0 z-50 flex items-center justify-center bg-bg-overlay/80 p-3 backdrop-blur-sm sm:p-6" in:fade={{ duration: 200 }} out:fade={{ duration: 160 }} onclick={() => settingsOpen = false}>
             <!-- svelte-ignore a11y_click_events_have_key_events -->
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
-            <section role="dialog" aria-modal="true" aria-label={uiText("ui.6c5b8d86c6726795")} class="lux-settings-panel instance-settings-editor flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border bg-bg-elevated text-left shadow-elevated" in:scale={{ duration: 240, start: 0.97, easing: quintOut }} out:scale={{ duration: 170, start: 0.98, easing: quintOut }} onclick={(e) => e.stopPropagation()}>
-            <header class="flex shrink-0 items-center gap-3 border-b border-border bg-bg-subtle px-5 py-4 text-left sm:px-6">
+            <section role="dialog" aria-modal="true" aria-label={uiText("ui.6c5b8d86c6726795")} class="lux-settings-panel instance-settings-editor flex h-[min(86dvh,720px)] w-full max-w-[880px] flex-col overflow-hidden rounded-2xl border border-border bg-bg-elevated text-left shadow-elevated" in:scale={{ duration: 240, start: 0.97, easing: quintOut }} out:scale={{ duration: 170, start: 0.98, easing: quintOut }} onclick={(e) => e.stopPropagation()}>
+            <header class="flex shrink-0 items-center gap-3 border-b border-border bg-bg-subtle px-5 py-3.5 text-left sm:px-6">
                 <nav class="flex min-w-0 flex-1 items-center gap-2 text-lg" aria-label={uiText("ui.6c5b8d86c6726795")}>
                     <span class="truncate font-semibold text-fg-muted">{instanceNameInput}</span>
                     <ChevronRight class="h-5 w-5 shrink-0 text-fg-subtle" />
@@ -3255,28 +3268,28 @@ import { shieldThreatText } from "$lib/utils/shieldText";
                 </nav>
                 <button type="button" class={button({ variant: 'secondary', size: 'icon', class: 'h-11 w-11 shrink-0 rounded-full transition-transform duration-200 hover:scale-105 active:scale-95 motion-reduce:transition-none' })} aria-label={uiText("common.close")} title={uiText("common.close")} onclick={() => settingsOpen = false}><X class="h-5 w-5" /></button>
             </header>
-            <div class="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+            <div bind:this={instanceSettingsScrollEl} class="instance-settings-scroll custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
 			<div inert={savingInstanceSettings} class="instance-settings-layout">
                 <nav class="instance-settings-navigation" aria-label={uiText("instanceSettingsNav.navigation")}>
                     {#each instanceSettingsSections as section, index}
                         {#if index === 0 || instanceSettingsSections[index - 1].group !== section.group}
                             <p class="w-full px-2.5 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-fg-subtle first:pt-0">{uiText(section.group === 'instance' ? "ui.c641bdc857f2ba84" : "socialUi.screenKindGame")}</p>
                         {/if}
-                        <button type="button" aria-pressed={instanceSettingsSection === section.id} class={button({ variant: instanceSettingsSection === section.id ? 'tinted' : 'ghost', class: 'lux-settings-nav-btn h-11 justify-start rounded-xl px-3.5 text-left text-sm' })} onclick={() => instanceSettingsSection = section.id}>
-                            <section.icon class="h-5 w-5 shrink-0" /><span class="truncate">{uiText(section.labelKey)}</span>
+                        <button type="button" aria-pressed={instanceSettingsSection === section.id} class={button({ variant: instanceSettingsSection === section.id ? 'tinted' : 'ghost', class: 'lux-settings-nav-btn h-auto min-h-10 justify-start rounded-xl px-3.5 py-2 text-left text-[13px]' })} onclick={() => selectInstanceSettingsSection(section.id)}>
+                            <section.icon class="h-[18px] w-[18px] shrink-0" /><span class="min-w-0 leading-tight">{uiText(section.labelKey)}</span>
                         </button>
                     {/each}
                 </nav>
 
-				<div class="instance-settings-content min-w-0 space-y-4 text-left">
-                    <p class="text-sm text-fg-muted">{uiText(`instanceSettingsNav.${instanceSettingsSection}Help`)}</p>
+				<div class="instance-settings-content min-w-0 space-y-3 text-left">
+                    <p class="text-[13px] leading-relaxed text-fg-muted">{uiText(`instanceSettingsNav.${instanceSettingsSection}Help`)}</p>
 					<section id="instance-settings-geral" hidden={instanceSettingsSection !== 'general'} class="instance-settings-group">
-						<div class="space-y-6">
+						<div class="space-y-4">
 						<div class="flex flex-wrap items-start gap-6">
 							<div class="min-w-[240px] flex-1 space-y-5">
 								<div class="space-y-2.5">
-									<label for="instance-settings-name" class="block text-base font-semibold text-fg">{uiText("instances.name")}</label>
-									<input id="instance-settings-name" type="text" aria-label={uiText("instances.namePlaceholder")} bind:value={instanceNameInput} class="h-12 w-full rounded-xl border border-border bg-bg-subtle px-4 text-[15px] font-medium text-fg outline-none transition-[border-color,box-shadow] duration-200 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/25" />
+									<label for="instance-settings-name" class="block text-sm font-semibold text-fg">{uiText("instances.name")}</label>
+									<input id="instance-settings-name" type="text" aria-label={uiText("instances.namePlaceholder")} bind:value={instanceNameInput} class="h-11 w-full rounded-xl border border-border bg-bg-subtle px-4 text-sm font-medium text-fg outline-none transition-[border-color,box-shadow] duration-200 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/25" />
 								</div>
 
 							<details class="rounded-xl border border-border p-4">
@@ -3288,7 +3301,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
                             </details>
 							</div>
 							<div class="flex shrink-0 items-start gap-3">
-								<div class="flex h-32 w-32 items-center justify-center overflow-hidden rounded-2xl border border-border bg-bg-subtle p-2 shadow-elevated">
+								<div class="flex h-28 w-28 items-center justify-center overflow-hidden rounded-2xl border border-border bg-bg-subtle p-2 shadow-elevated">
 									<img loading="lazy" decoding="async" src={settingsIcon} alt={uiText("ui.e76907efa549eca8")} class="h-full w-full rounded-xl object-contain" onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/grass_block.png'; }} />
 								</div>
 								<div class="flex flex-col gap-2">
@@ -3300,31 +3313,27 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 						</div>
 
                             <div class="space-y-2.5 py-2">
-                                <div class="text-base font-semibold text-fg">{uiText("ui.ac95c6bd19634d35")}</div>
+                                <div class="text-sm font-semibold text-fg">{uiText("ui.ac95c6bd19634d35")}</div>
                                 <button type="button" class={button({ variant: 'secondary', size: 'lg', class: 'rounded-xl px-5' })} disabled={duplicatingInstance} aria-busy={duplicatingInstance} onclick={duplicateCurrentInstance}>
                                     {#if duplicatingInstance}<Loader2 class="h-4 w-4 animate-spin" />{:else}<Copy class="h-4 w-4" />{/if}{uiText("instances.duplicate")}
                                 </button>
-                                <p class="max-w-xl text-sm text-fg-muted">{uiText("instanceSettingsNav.duplicateDesc")}</p>
+                                <p class="max-w-xl text-[13px] leading-relaxed text-fg-muted">{uiText("instanceSettingsNav.duplicateDesc")}</p>
                             </div>
 
                             <div class="space-y-2.5 py-2">
-                                <div class="text-base font-semibold text-fg">{uiText("ui.79ef883cba2c401e")}</div>
+                                <div class="text-sm font-semibold text-fg">{uiText("ui.79ef883cba2c401e")}</div>
                                 <button type="button" class={button({ variant: 'danger', size: 'lg', class: 'rounded-xl px-5' })} disabled={deletingInstance || appState.isGameRunning} onclick={deleteCurrentInstance}><Trash2 class="h-4 w-4" />{uiText("ui.79ef883cba2c401e")}</button>
-                                <p class="max-w-xl text-sm text-fg-muted">{uiText("ui.58df83b9244fd69a")}</p>
+                                <p class="max-w-xl text-[13px] leading-relaxed text-fg-muted">{uiText("ui.58df83b9244fd69a")}</p>
                             </div>
 
 						</div>
 
 					</section><section id="instance-settings-instalacao" hidden={instanceSettingsSection !== 'runtime'} class="instance-settings-group">
-						<div class="space-y-6">
-							<div>
-								<h3 class="text-xs font-bold text-fg uppercase tracking-wider">{uiText("ui.c30103f0b0461371")}</h3>
-								<p class="text-[11px] text-fg/40 mt-0.5">{uiText("ui.c77441d30550b560")}</p>
-							</div>
+						<div class="space-y-4">
 
 							<div class="space-y-3">
 								<span class="text-xs font-bold text-fg/70 block">{uiText("ui.afd4e4e867ce4d76")}</span>
-								<div class="grid grid-cols-2 gap-3">
+								<div class="grid grid-cols-2 gap-2 min-[560px]:grid-cols-3">
 									{#each ["fabric", "forge", "neoforge", "quilt", "legacyfabric", "babric", "vanilla"] as loader}
 										<button
 											type="button"
@@ -3344,44 +3353,43 @@ import { shieldThreatText } from "$lib/utils/shieldText";
                                 {#if instanceLoaderChecking}<p role="status" class="text-xs text-fg-muted">{uiText('ui.39928af4a13cacba')}</p>{/if}
                                 {#if instanceLoaderHint}<p role="status" class="rounded-xl border border-border bg-bg-subtle p-4 text-xs leading-relaxed text-fg-muted">{instanceLoaderHint}</p>{/if}
                                 {#if instanceLoaderError}<p role="alert" class="text-xs text-danger">{instanceLoaderError}</p>{/if}
-                                {#if instanceLoaderChoices.length}<select aria-label={uiText('instances.loaderVersion')} bind:value={instanceLoaderVersion} class="w-full rounded-xl border border-border bg-bg-elevated px-4 py-3 text-sm text-fg"><option value="">{uiText('loaderCompatibility.automatic')}</option>{#each instanceLoaderChoices as version}<option value={version.id}>{version.id}</option>{/each}</select>{:else}
+                                {#if instanceLoaderChoices.length}<select aria-label={uiText('instances.loaderVersion')} bind:value={instanceLoaderVersion} class="w-full min-w-0 rounded-xl border border-border bg-bg-elevated px-4 py-3 text-sm text-fg"><option value="">{uiText('loaderCompatibility.automatic')}</option>{#each instanceLoaderChoices as version}<option value={version.id}>{version.id}</option>{/each}</select>{:else}
 								<input type="text" bind:value={instanceLoaderVersion} class="w-full bg-bg-elevated border border-fg/10 rounded-2xl px-4 py-2.5 text-xs text-fg font-mono outline-none focus:border-brand-500" />
                                 {/if}
 							</div>
 						</div>
 
 					</section><section id="instance-settings-otimizacao" hidden={instanceSettingsSection !== 'performance'} class="instance-settings-group">
-						<div class="space-y-5">
+						<div class="space-y-3">
 							<div>
 								<div class="flex items-center gap-2">
 									<Zap class="w-4 h-4 text-brand-400" />
 									<h3 class="text-xs font-bold text-fg uppercase tracking-wider">{uiText("ui.a38614a12123f0eb")}</h3>
 								</div>
-								<p class="text-[11px] text-fg/40 mt-0.5">{uiText("ui.ae23252a007d7244")}</p>
 							</div>
 
-							<div class="rounded-2xl border border-border bg-bg-subtle p-4 space-y-4">
+							<div class="rounded-2xl border border-border bg-bg-subtle p-4 space-y-3">
                             <h3 class="text-sm font-semibold text-fg">{uiText("ui.d6558f3825d66efd")}</h3>
-                            <label for="instance-ram-min" class="flex justify-between text-xs text-fg-muted"><span>{uiText("ui.40b336d098b84bde")}</span><span>{(instanceMinRamMb / 1024).toFixed(1)} GB</span></label>
+                            <label for="instance-ram-min" class="flex justify-between text-[13px] text-fg-muted"><span>{uiText("ui.40b336d098b84bde")}</span><span class="font-mono font-semibold text-fg">{(instanceMinRamMb / 1024).toFixed(1)} GB</span></label>
                             <input id="instance-ram-min" type="range" min="512" max={instanceRamMb} step="256" bind:value={instanceMinRamMb} class="w-full accent-brand-500" />
-                            <label for="instance-ram-max" class="flex justify-between text-xs text-fg-muted"><span>{uiText("ui.6c14c547e5a5577b")}</span><span>{(instanceRamMb / 1024).toFixed(1)} GB</span></label>
+                            <label for="instance-ram-max" class="flex justify-between text-[13px] text-fg-muted"><span>{uiText("ui.6c14c547e5a5577b")}</span><span class="font-mono font-semibold text-fg">{(instanceRamMb / 1024).toFixed(1)} GB</span></label>
                             <input id="instance-ram-max" type="range" min="1024" max={Math.max(1024, Math.floor(systemRamMb / 256) * 256)} step="256" bind:value={instanceRamMb} class="w-full accent-brand-500" />
                             <p class="text-xs text-fg-muted">{uiText("ui.26d3b594b40df6af")}</p>
                         </div>
 
                             <div class="bg-bg-elevated border border-fg/5 rounded-2xl p-4 space-y-3">
 								<div class="flex items-center justify-between">
-									<span class="text-xs font-bold text-fg/90 flex items-center gap-2">
+									<span class="text-[13px] font-bold text-fg/90 flex items-center gap-2">
 										<Cpu class="w-3.5 h-3.5 text-brand-500" /> {uiText("ui.4c49e2c6fdf378cf")}
 									</span>
 									<span class="text-[10px] font-mono text-brand-400 bg-brand-500/10 px-2 py-0.5 rounded-md border border-brand-500/25">
 										{uiText("ui.1fc12aa36d25d2fa")}
 									</span>
 								</div>
-								<div class="grid grid-cols-2 gap-2 text-xs">
-									<div class="bg-bg-overlay/30 p-2.5 rounded-xl border border-fg/5">
+								<div class="grid grid-cols-1 gap-2 text-xs min-[520px]:grid-cols-2">
+									<div class="min-w-0 bg-bg-overlay/30 p-2.5 rounded-xl border border-fg/5">
 										<span class="text-[10px] text-fg/40 block">{uiText("ui.d4b6159f5b365816")}</span>
-										<span class="text-xs font-bold text-fg truncate block mt-0.5" title={gpuInfo?.renderer || 'Buscando...'}>
+										<span class="text-[13px] font-bold text-fg truncate block mt-0.5" title={gpuInfo?.renderer || 'Buscando...'}>
 											{gpuInfo?.renderer || uiText("ui.eff6696501ec9ecd")}
 										</span>
 										<span class="text-[10px] text-brand-500 font-mono block mt-0.5">
@@ -3390,7 +3398,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 									</div>
 									<div class="bg-bg-overlay/30 p-2.5 rounded-xl border border-fg/5">
 										<span class="text-[10px] text-fg/40 block">{uiText("ui.2bd57c28deb45064")}</span>
-										<span class="text-xs font-bold text-fg block mt-0.5">
+										<span class="text-[13px] font-bold text-fg block mt-0.5">
 											{Math.round(systemRamMb / 1024)} {uiText("ui.1fdb78b55e9d4eb5")}
 										</span>
 										<span class="text-[10px] text-fg/40 font-mono block mt-0.5">
@@ -3401,13 +3409,13 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 							</div>
 
 							<div class="bg-bg-elevated border border-fg/5 rounded-2xl p-4 space-y-3">
-								<div class="flex items-center justify-between">
-									<div>
-										<div class="flex items-center gap-2">
-											<span class="text-xs font-bold text-fg">{uiText("ui.8ff821a4aea0985d")}</span>
+								<div class="flex items-center justify-between gap-4">
+									<div class="min-w-0">
+										<div class="flex flex-wrap items-center gap-2">
+											<span class="text-[13px] font-bold text-fg">{uiText("ui.8ff821a4aea0985d")}</span>
 											<span class="text-[9px] bg-brand-500/20 text-brand-500 px-1.5 py-0.5 rounded font-bold">{uiText("ui.2aa20679b65d4368")}</span>
 										</div>
-										<span class="text-[10px] text-fg/40 block mt-0.5">
+										<span class="text-[11px] leading-relaxed text-fg/40 block mt-0.5">
 											{uiText("ui.465353a6e568f0af")} {instanceRamMb} {uiText("ui.cd328bf785bc5db7")}
 										</span>
 									</div>
@@ -3421,24 +3429,24 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 									</button>
 								</div>
 
-								<div class="space-y-1.5">
-									<div class="flex items-center justify-between text-[10px]">
-										<span class="text-fg/50">{uiText("ui.602df047702d4df1")}</span>
-										<span class="font-mono text-fg/30">{generatedAikarFlags.length} {uiText("ui.4069611a089d3052")}</span>
-									</div>
-									<div class="bg-bg-overlay/50 p-2.5 rounded-xl border border-fg/5 max-h-24 overflow-y-auto custom-scrollbar font-mono text-[10px] text-brand-400 leading-relaxed break-all">
+								<details class="lux-flags-details">
+									<summary class="flex items-center justify-between gap-3 text-[11px] text-fg/50 transition-colors hover:text-fg">
+										<span class="flex items-center gap-1"><ChevronRight class="lux-flags-chevron h-3.5 w-3.5 shrink-0 transition-transform duration-200" />{uiText("ui.602df047702d4df1")}</span>
+										<span class="shrink-0 font-mono text-fg/30">{generatedAikarFlags.length} {uiText("ui.4069611a089d3052")}</span>
+									</summary>
+									<div class="mt-2 bg-bg-overlay/50 p-2.5 rounded-xl border border-fg/5 max-h-28 overflow-y-auto custom-scrollbar font-mono text-[10px] text-brand-400 leading-relaxed break-all">
 										{generatedAikarFlags.join(" ")}
 									</div>
-								</div>
+								</details>
 							</div>
 
-							<div class="bg-bg-elevated border border-fg/5 rounded-2xl p-4 flex items-center justify-between">
-								<div>
-									<div class="flex items-center gap-2">
-										<span class="text-xs font-bold text-fg">{uiText("ui.7cde29d5642062fa")}</span>
+							<div class="bg-bg-elevated border border-fg/5 rounded-2xl p-4 flex items-center justify-between gap-4">
+								<div class="min-w-0">
+									<div class="flex flex-wrap items-center gap-2">
+										<span class="text-[13px] font-bold text-fg">{uiText("ui.7cde29d5642062fa")}</span>
 										<span class="text-[9px] bg-cyan-500/20 text-cyan-400 px-1.5 py-0.5 rounded font-bold">{uiText("ui.b74b99727ed37f3a")}</span>
 									</div>
-									<span class="text-[10px] text-fg/40 block mt-0.5">
+									<span class="text-[11px] leading-relaxed text-fg/40 block mt-0.5">
 										{uiText("ui.fa9cc525f5941eec")}
 									</span>
 								</div>
@@ -3454,14 +3462,14 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 						</div>
 
 							<div class="bg-bg-elevated border border-fg/5 rounded-2xl p-4 space-y-3">
-								<div><span class="text-xs font-bold text-fg">{uiText("ui.cf5346ca62930ed6")}</span><span class="mt-0.5 block text-[10px] text-fg/40">{uiText("ui.110aacf7b0065c8b")}</span></div>
+								<div><span class="text-[13px] font-bold text-fg">{uiText("ui.cf5346ca62930ed6")}</span><span class="mt-0.5 block text-[11px] text-fg/40">{uiText("ui.110aacf7b0065c8b")}</span></div>
 								<div class="grid gap-2 sm:grid-cols-2">
 {#if runtimePlatform.isLinux}
-									<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center justify-between text-left" })} aria-pressed={instanceUseGameMode} onclick={() => instanceUseGameMode = !instanceUseGameMode}><span><span class="block font-bold text-fg">{uiText("ui.d0fba50ac6075a55")}</span><span class="block text-[10px] text-fg/40">{uiText("ui.3dbb98af2279bcb7")}</span></span><span class="h-2.5 w-2.5 rounded-full {instanceUseGameMode ? 'bg-brand-400' : 'bg-fg/20'}"></span></button>
-									<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center justify-between text-left" })} aria-pressed={instanceUseMangoHud} onclick={() => instanceUseMangoHud = !instanceUseMangoHud}><span><span class="block font-bold text-fg">{uiText("ui.b424331359cf27e5")}</span><span class="block text-[10px] text-fg/40">{uiText("ui.8cac59e97e95d402")}</span></span><span class="h-2.5 w-2.5 rounded-full {instanceUseMangoHud ? 'bg-brand-400' : 'bg-fg/20'}"></span></button>
-									<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center justify-between text-left" })} aria-pressed={instanceForceDedicatedGpu} onclick={() => instanceForceDedicatedGpu = !instanceForceDedicatedGpu}><span><span class="block font-bold text-fg">{uiText("ui.ed43d0e547b9621c")}</span><span class="block text-[10px] text-fg/40">{uiText("ui.e1f6fe8e2a2809b6")}</span></span><span class="h-2.5 w-2.5 rounded-full {instanceForceDedicatedGpu ? 'bg-brand-400' : 'bg-fg/20'}"></span></button>
+									<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "flex h-auto min-h-11 items-center justify-between py-2 text-left" })} aria-pressed={instanceUseGameMode} onclick={() => instanceUseGameMode = !instanceUseGameMode}><span><span class="block font-bold text-fg">{uiText("ui.d0fba50ac6075a55")}</span><span class="block text-[10px] text-fg/40">{uiText("ui.3dbb98af2279bcb7")}</span></span><span class="h-2.5 w-2.5 rounded-full {instanceUseGameMode ? 'bg-brand-400' : 'bg-fg/20'}"></span></button>
+									<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "flex h-auto min-h-11 items-center justify-between py-2 text-left" })} aria-pressed={instanceUseMangoHud} onclick={() => instanceUseMangoHud = !instanceUseMangoHud}><span><span class="block font-bold text-fg">{uiText("ui.b424331359cf27e5")}</span><span class="block text-[10px] text-fg/40">{uiText("ui.8cac59e97e95d402")}</span></span><span class="h-2.5 w-2.5 rounded-full {instanceUseMangoHud ? 'bg-brand-400' : 'bg-fg/20'}"></span></button>
+									<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "flex h-auto min-h-11 items-center justify-between py-2 text-left" })} aria-pressed={instanceForceDedicatedGpu} onclick={() => instanceForceDedicatedGpu = !instanceForceDedicatedGpu}><span><span class="block font-bold text-fg">{uiText("ui.ed43d0e547b9621c")}</span><span class="block text-[10px] text-fg/40">{uiText("ui.e1f6fe8e2a2809b6")}</span></span><span class="h-2.5 w-2.5 rounded-full {instanceForceDedicatedGpu ? 'bg-brand-400' : 'bg-fg/20'}"></span></button>
 									{/if}
-<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center justify-between text-left" })} aria-pressed={instanceForceFullVerification} onclick={() => instanceForceFullVerification = !instanceForceFullVerification}><span><span class="block font-bold text-fg">{uiText("ui.760daec3c6095582")}</span><span class="block text-[10px] text-fg/40">{uiText("ui.e5d1aaf3521787c0")}</span></span><span class="h-2.5 w-2.5 rounded-full {instanceForceFullVerification ? 'bg-brand-400' : 'bg-fg/20'}"></span></button>
+<button type="button" class={launcherButton({ variant: "secondary", size: "sm", class: "flex h-auto min-h-11 items-center justify-between py-2 text-left" })} aria-pressed={instanceForceFullVerification} onclick={() => instanceForceFullVerification = !instanceForceFullVerification}><span><span class="block font-bold text-fg">{uiText("ui.760daec3c6095582")}</span><span class="block text-[10px] text-fg/40">{uiText("ui.e5d1aaf3521787c0")}</span></span><span class="h-2.5 w-2.5 rounded-full {instanceForceFullVerification ? 'bg-brand-400' : 'bg-fg/20'}"></span></button>
 								</div>
 								{#if runtimePlatform.isLinux}
 <div class="flex items-center justify-between rounded-xl border border-fg/10 bg-bg-overlay/30 p-3"><div><span class="block text-xs font-bold text-fg">{uiText("ui.bbc209cb23b5013e")}</span><span class="block text-[10px] text-fg/40">{uiText("ui.f6bd97809dcbafe8")}</span></div><button type="button" role="switch" aria-checked={instanceUseGamescope} aria-label={uiText("ui.590148ebf7358843")} class="w-10 h-5 rounded-full px-0.5 {instanceUseGamescope ? 'bg-brand-500' : 'bg-bg-subtle'}" onclick={() => instanceUseGamescope = !instanceUseGamescope}><span class="block h-4 w-4 rounded-full bg-fg transition-transform {instanceUseGamescope ? 'translate-x-5' : ''}"></span></button></div>
@@ -3469,11 +3477,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 							{/if}
 </div>
 					</section><section id="instance-settings-janela" hidden={instanceSettingsSection !== 'window'} class="instance-settings-group">
-						<div class="space-y-6">
-							<div>
-								<h3 class="text-xs font-bold text-fg uppercase tracking-wider">{uiText("ui.56342ebec923727e")}</h3>
-								<p class="text-[11px] text-fg/40 mt-0.5">{uiText("ui.9a9496fbd02e9c15")}</p>
-							</div>
+						<div class="space-y-4">
 
 							<div class="grid grid-cols-2 gap-4">
 								<div class="space-y-1.5">
@@ -3486,9 +3490,9 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 								</div>
 							</div>
 
-							<div class="flex items-center justify-between bg-bg-elevated border border-fg/5 rounded-2xl p-4">
-								<div>
-									<span class="text-xs font-bold text-fg block">{uiText("ui.7c88f13b0bafe58a")}</span>
+							<div class="flex items-center justify-between gap-4 bg-bg-elevated border border-fg/5 rounded-2xl p-4">
+								<div class="min-w-0">
+									<span class="text-[13px] font-bold text-fg block">{uiText("ui.7c88f13b0bafe58a")}</span>
 									<span class="text-[10px] text-fg/40 block mt-0.5">{uiText("ui.ed605bc2ba679639")}</span>
 								</div>
 								<button
@@ -3503,11 +3507,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 						</div>
 
 					</section><section id="instance-settings-java" hidden={instanceSettingsSection !== 'runtime'} class="instance-settings-group">
-						<div class="space-y-6">
-							<div>
-								<h3 class="text-xs font-bold text-fg uppercase tracking-wider">{uiText("settings.javaMemory")}</h3>
-								<p class="text-[11px] text-fg/40 mt-0.5">{uiText("ui.3b67a722513ae251")}</p>
-							</div>
+						<div class="space-y-3">
 
 							<div class="bg-bg-elevated border border-brand-500/25 rounded-2xl p-4 space-y-2">
 								<div class="flex items-center justify-between text-xs">
@@ -3531,7 +3531,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 
 							                        <div class="rounded-2xl border border-border bg-bg-subtle p-4 space-y-3">
                             <label for="instance-java" class="block text-sm font-semibold text-fg">{uiText("ui.6980b7f402766d81")}</label>
-                            <select id="instance-java" bind:value={instanceJavaPath} class="w-full rounded-xl border border-border bg-bg-elevated px-3 py-3 text-xs text-fg"><option value="">{uiText("ui.1cd6b3e855b28ecc")}</option>{#each javaRuntimes as runtime}{#if runtime.path}<option value={runtime.path}>Java {runtime.major} · {runtime.versionString || runtime.path}</option>{/if}{/each}{#if instanceJavaPath && !javaRuntimes.some(runtime => runtime.path === instanceJavaPath)}<option value={instanceJavaPath}>{instanceJavaPath}</option>{/if}</select>
+                            <select id="instance-java" bind:value={instanceJavaPath} class="w-full min-w-0 rounded-xl border border-border bg-bg-elevated px-3 py-3 text-xs text-fg"><option value="">{uiText("ui.1cd6b3e855b28ecc")}</option>{#each javaRuntimes as runtime}{#if runtime.path}<option value={runtime.path}>Java {runtime.major} · {runtime.versionString || runtime.path}</option>{/if}{/each}{#if instanceJavaPath && !javaRuntimes.some(runtime => runtime.path === instanceJavaPath)}<option value={instanceJavaPath}>{instanceJavaPath}</option>{/if}</select>
                             <button type="button" class={button({ variant: "secondary", size: "sm" })} onclick={detectJava} disabled={scanningJava}><RefreshCw class="h-4 w-4 {scanningJava ? 'animate-spin' : ''}" />{scanningJava ? 'Detectando…' : uiText("ui.e78537280b2f6241")}</button>
                             <div class="flex flex-wrap gap-2" aria-label={uiText("ui.2afd44d7e0ca9df4")}>{#each ['automatic', 'g1gc'] as preset}<button type="button" class={button({ variant: (preset === 'automatic' ? instanceAutoOptimize : instanceJvmArgs.includes('-XX:+UseG1GC')) ? "primary" : "secondary", size: "sm" })} onclick={() => applyJvmPreset(preset as 'automatic' | 'g1gc')}>{preset === 'automatic' ? uiText("settings.refinement.automaticJvm") : 'G1GC'}</button>{/each}</div>
                         </div>
@@ -3545,7 +3545,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 										type="text"
 										bind:value={instanceJavaPath}
 										placeholder={uiText("ui.2ef129a3d9f14f60")}
-										class="flex-1 bg-bg-elevated border border-fg/10 rounded-xl px-4 py-2.5 text-xs text-fg font-mono outline-none focus:border-emerald-500"
+										class="min-w-0 flex-1 bg-bg-elevated border border-fg/10 rounded-xl px-4 py-2.5 text-xs text-fg font-mono outline-none focus:border-brand-500"
 									/>
 									<button
 										type="button"
@@ -3586,7 +3586,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 									type="text"
 									aria-label={uiText("ui.1a419508e060780b")} bind:value={instanceJvmArgs}
 									placeholder={uiText("ui.5854817f5f7815b4")}
-									class="w-full bg-bg-elevated border border-fg/10 rounded-xl px-4 py-2.5 text-xs text-fg font-mono outline-none focus:border-emerald-500"
+									class="w-full min-w-0 bg-bg-elevated border border-fg/10 rounded-xl px-4 py-2.5 text-xs text-fg font-mono outline-none focus:border-brand-500"
 								/>
 
 								{#if jvmValidation && !jvmValidation.valid}
@@ -3620,7 +3620,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 									<p class="text-[10px] text-fg/40 mt-0.5">{uiText("ui.091d6d888c29fde3")}</p>
 								</div>
 
-								<div class="grid grid-cols-3 gap-2 pt-1">
+								<div class="grid grid-cols-2 gap-2 pt-1 min-[560px]:grid-cols-3">
 									<button
 										type="button"
 										class="p-3 rounded-xl bg-bg-subtle hover:bg-bg-subtle border border-fg/5 hover:border-fg/20 text-left transition-[color,background-color,border-color,box-shadow,transform,opacity] cursor-pointer flex flex-col justify-between group disabled:opacity-50"
@@ -3715,27 +3715,22 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 						</div>
 
 					</section><section id="instance-settings-hooks" hidden={instanceSettingsSection !== 'advanced'} class="instance-settings-group">
-						<div class="space-y-6">
-							<div>
-								<h3 class="text-xs font-bold text-fg uppercase tracking-wider">{uiText("ui.b9dac8db6dc5de93")}</h3>
-								<p class="text-[11px] text-fg/40 mt-0.5">{uiText("ui.d7fc7773fcae43a9")}</p>
-							</div>
+						<div class="space-y-4">
 
 							<div class="space-y-2">
 								<span class="text-xs font-bold text-fg/70 block">{uiText("ui.a5d2b4869274d3b7")}</span>
-								<input type="text" bind:value={instancePreLaunchHook} placeholder={uiText("ui.020ca0f4c7f03f88")} class="w-full bg-bg-elevated border border-fg/10 rounded-2xl px-4 py-2.5 text-xs text-fg font-mono outline-none" />
+								<input type="text" bind:value={instancePreLaunchHook} placeholder={uiText("ui.020ca0f4c7f03f88")} class="w-full min-w-0 bg-bg-elevated border border-fg/10 rounded-2xl px-4 py-2.5 text-xs text-fg font-mono outline-none" />
 							</div>
 
 							<div class="space-y-2">
 								<span class="text-xs font-bold text-fg/70 block">{uiText("ui.c353a1ff17495f64")}</span>
-								<input type="text" bind:value={instancePostExitHook} placeholder={uiText("ui.020ca0f4c7f03f88")} class="w-full bg-bg-elevated border border-fg/10 rounded-2xl px-4 py-2.5 text-xs text-fg font-mono outline-none" />
+								<input type="text" bind:value={instancePostExitHook} placeholder={uiText("ui.020ca0f4c7f03f88")} class="w-full min-w-0 bg-bg-elevated border border-fg/10 rounded-2xl px-4 py-2.5 text-xs text-fg font-mono outline-none" />
 							</div>
 						</div>
                     </section>
 
                     <section id="instance-settings-maintenance" hidden={instanceSettingsSection !== 'maintenance'} class="instance-settings-group">
-                        <h3 class="text-sm font-semibold text-fg">{uiText("instanceSettingsNav.maintenance")}</h3>
-                            <div class="space-y-3 pt-2">
+                            <div class="space-y-3">
 								<div>
 									<span class="text-xs font-bold text-fg/80 block">{uiText("ui.064fc30a68b2488a")}</span>
 									<p class="text-[11px] text-fg/40 mt-0.5">{uiText("ui.a22fca1bf720bf8b")}</p>
@@ -3776,7 +3771,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			</div>
 
             </div>
-			<footer class="instance-settings-save flex shrink-0 items-center justify-end gap-3 border-t border-border bg-bg-subtle px-5 py-4 sm:px-6">
+			<footer class="instance-settings-save flex shrink-0 items-center justify-end gap-3 border-t border-border bg-bg-subtle px-5 py-3 sm:px-6">
 				<button
 					type="button"
 					disabled={savingInstanceSettings}
@@ -3798,6 +3793,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 
             </section>
 		</div>
+        </Portal>
         {/if}
 
 	</div>
@@ -4242,11 +4238,26 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 	.lux-inst-page :global(.instance-pack-row:nth-child(3)) { animation-delay: 70ms; }
 	.lux-inst-page :global(.instance-pack-row:nth-child(4)) { animation-delay: 105ms; }
 	.lux-inst-page :global(.instance-pack-row:nth-child(n+5)) { animation-delay: 140ms; }
+	.lux-settings-panel { gap: 0; }
+	.lux-settings-panel > header, .lux-settings-panel > footer { flex: 0 0 auto; }
+	.lux-settings-panel > .instance-settings-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+	.lux-settings-panel :global(.instance-settings-layout) { gap: 1.5rem; }
+	.lux-settings-panel :global(.instance-settings-group) { padding: .25rem 0 0; }
+	.lux-settings-panel :global(.instance-settings-group > div > div:first-child) { margin-bottom: 0; }
+	.lux-settings-panel :global(input[type="range"]) { height: 1.5rem; cursor: pointer; }
+	.lux-settings-panel :global(.lux-flags-details > summary) { cursor: pointer; list-style: none; }
+	.lux-settings-panel :global(.lux-flags-details > summary::-webkit-details-marker) { display: none; }
+	.lux-settings-panel :global(.lux-flags-details[open] .lux-flags-chevron) { transform: rotate(90deg); }
+	@media (min-width: 760px) {
+		.lux-settings-panel :global(.instance-settings-layout) { grid-template-columns: 216px minmax(0, 1fr); }
+		.lux-settings-panel :global(.instance-settings-navigation) { flex-direction: column; flex-wrap: nowrap; position: sticky; top: 0; }
+		.lux-settings-panel :global(.instance-settings-navigation button) { width: 100%; }
+	}
 	.lux-settings-panel :global(.instance-settings-navigation) { gap: .375rem; }
 	.lux-settings-panel :global(.lux-settings-nav-btn) { transition: background-color 200ms ease, color 200ms ease, transform 200ms cubic-bezier(.16,1,.3,1); }
 	.lux-settings-panel :global(.lux-settings-nav-btn:hover) { transform: translateX(2px); }
 	.lux-settings-panel :global(.lux-settings-nav-btn:active) { transform: scale(.98); }
-	.lux-settings-panel :global(.lux-settings-nav-btn[aria-pressed="true"]) { background: rgb(var(--brand-500) / .24); color: rgb(var(--brand-300)); border-color: rgb(var(--brand-400) / .45); font-weight: 650; animation: lux-tab-in 220ms cubic-bezier(.16,1,.3,1) both; }
+	.lux-settings-panel :global(.lux-settings-nav-btn[aria-pressed="true"]) { background: rgb(var(--brand-500) / .18); color: rgb(var(--brand-300)); border-color: transparent; font-weight: 650; animation: lux-tab-in 220ms cubic-bezier(.16,1,.3,1) both; }
 	.lux-settings-panel :global(.instance-settings-content > section:not([hidden])) { animation: lux-rise 260ms cubic-bezier(.16,1,.3,1) both; }
 	.lux-settings-panel :global(input), .lux-settings-panel :global(select), .lux-settings-panel :global(textarea) { transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease; }
 	@media (prefers-reduced-motion: reduce) {

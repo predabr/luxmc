@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Portal } from "bits-ui";
 import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation.svelte";
     import { button as launcherButton } from "$lib/components/ui/button";
 	import { backOut, quintOut } from "svelte/easing";
@@ -114,8 +115,9 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 </script>
 
 {#if open}
+	<Portal to="body">
 	<div 
-		class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-bg-overlay/75 backdrop-blur-md"
+		class="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-bg-overlay/75 backdrop-blur-md"
 		transition:fade={{ easing: quintOut, duration: 240 }}
 	>
 		<div 
@@ -230,4 +232,5 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 			</div>
 		</div>
 	</div>
+	</Portal>
 {/if}

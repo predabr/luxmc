@@ -111,8 +111,49 @@ pub async fn fetch_versions(
     fetch_versions_from(http, mc_version, FORGE_PROMOTIONS, FORGE_METADATA).await
 }
 
+fn game_versions_from_metadata(metadata: &str) -> Vec<String> {
+    let mut versions: Vec<String> = Vec::new();
+    for entry in metadata.split("<version>").skip(1) {
+        let Some(raw) = entry.split("</version>").next().map(str::trim) else { continue };
+        let Some((game_version, _)) = raw.split_once('-') else { continue };
+        let plausible = game_version.contains('.')
+            && game_version.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+            && game_version.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_'));
+        if plausible && !versions.iter().any(|version| version == game_version) {
+            versions.push(game_version.to_owned());
+        }
+    }
+    versions
+}
+
+pub(super) async fn supported_game_versions(http: &reqwest::Client) -> AppResult<Vec<String>> {
+    let ttl = std::time::Duration::from_secs(1800);
+    let cached = METADATA_CACHE.lock().ok().and_then(|cache| cache.get(FORGE_METADATA).cloned())
+        .filter(|(at, _)| at.elapsed() < ttl).map(|(_, text)| text);
+    let text = match cached {
+        Some(text) => text,
+        None => {
+            let text = http.get(FORGE_METADATA).timeout(std::time::Duration::from_secs(12)).send().await?.error_for_status()?.text().await?;
+            if !text.contains("<metadata") || !(text.contains("</metadata>") || text.contains("<metadata/>") || text.contains("<metadata />")) {
+                return Err(AppError::InvalidState("O serviço do Forge retornou metadados inválidos. Tente novamente.".into()));
+            }
+            if let Ok(mut cache) = METADATA_CACHE.lock() {
+                cache.retain(|_, (at, _)| at.elapsed() < ttl);
+                if cache.len() >= 64 { cache.clear(); }
+                cache.insert(FORGE_METADATA.to_owned(), (std::time::Instant::now(), text.clone()));
+            }
+            text
+        }
+    };
+    let versions = game_versions_from_metadata(&text);
+    if versions.is_empty() {
+        return Err(AppError::InvalidState("O provedor não informou as versões compatíveis. Tente novamente.".into()));
+    }
+    Ok(versions)
+}
+
 async fn fetch_versions_from(http: &reqwest::Client, mc_version: &str, promotions_url: &str, metadata_url: &str) -> AppResult<Vec<LoaderVersion>> {
-    let ttl = std::time::Duration::from_secs(300);
+    let ttl = std::time::Duration::from_secs(1800);
     let mut versions = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
@@ -170,6 +211,11 @@ async fn fetch_versions_from(http: &reqwest::Client, mc_version: &str, promotion
         }
     }
 
+    let stale_metadata = METADATA_CACHE
+        .lock()
+        .ok()
+        .and_then(|cache| cache.get(metadata_url).cloned())
+        .map(|(_, text)| text);
     let cached_metadata = METADATA_CACHE
         .lock()
         .ok()
@@ -217,7 +263,17 @@ async fn fetch_versions_from(http: &reqwest::Client, mc_version: &str, promotion
                 }
             }
         }
-        Err(error) if versions.is_empty() => return Err(error.into()),
+        Err(error) if versions.is_empty() => match stale_metadata {
+            Some(text) => {
+                for forge_ver in versions_from_metadata(&text, mc_version) {
+                    if seen.insert(forge_ver.clone()) {
+                        versions.push(LoaderVersion { id: forge_ver, stable: true });
+                    }
+                }
+                if versions.is_empty() { return Err(error.into()); }
+            }
+            None => return Err(error.into()),
+        },
         Err(_) => {}
     }
 
@@ -334,15 +390,17 @@ pub async fn prepare_forge(
     mc_version: &str,
     loader_version: Option<&str>,
 ) -> AppResult<PreparedLoader> {
-    let chosen_version = if let Some(v) = loader_version {
-        if !v.trim().is_empty() {
-            let clean = v.trim();
-            clean.strip_prefix("forge-").unwrap_or(clean).to_string()
-        } else {
-            get_latest_loader_version(http, mc_version).await?
+    let chosen_version = match loader_version.map(str::trim).filter(|version| !version.is_empty()) {
+        Some(version) => version.strip_prefix("forge-").unwrap_or(version).to_string(),
+        None => {
+            let fetch_http = http.clone();
+            let fetch_mc = mc_version.to_string();
+            super::latest_loader_version(
+                libraries_dir,
+                format!("forge:{mc_version}"),
+                async move { get_latest_loader_version(&fetch_http, &fetch_mc).await },
+            ).await?
         }
-    } else {
-        get_latest_loader_version(http, mc_version).await?
     };
 
     let clean_chosen = chosen_version.strip_prefix("forge-").unwrap_or(&chosen_version);
@@ -359,7 +417,7 @@ pub async fn prepare_forge(
     };
 
     let (installer_url, mut installer_dest) = build_installer_paths(&full_version);
-    if let Err(first_err) = crate::core::downloader::ensure_artifact(http, &installer_dest, &installer_url, 0, "").await {
+    if let Err(first_err) = super::ensure_maven_jar(http, &installer_dest, &installer_url).await {
         let mut candidates = Vec::new();
         let suffixed = format!("{}-{}", full_version, mc_version);
         if !full_version.ends_with(&format!("-{}", mc_version)) {
@@ -371,7 +429,7 @@ pub async fn prepare_forge(
             .and_then(|c| c.get(FORGE_METADATA).map(|(_, xml)| xml.clone()));
         let metadata_xml = match cached_xml {
             Some(xml) => Some(xml),
-            None => match http.get(FORGE_METADATA).send().await {
+            None => match http.get(FORGE_METADATA).timeout(std::time::Duration::from_secs(12)).send().await {
                 Ok(resp) if resp.status().is_success() => resp.text().await.ok(),
                 _ => None,
             },
@@ -390,7 +448,7 @@ pub async fn prepare_forge(
         let mut resolved = false;
         for cand in candidates {
             let (cand_url, cand_dest) = build_installer_paths(&cand);
-            if crate::core::downloader::ensure_artifact(http, &cand_dest, &cand_url, 0, "").await.is_ok() {
+            if super::ensure_maven_jar(http, &cand_dest, &cand_url).await.is_ok() {
                 full_version = cand;
                 installer_dest = cand_dest;
                 resolved = true;
@@ -550,15 +608,37 @@ pub async fn prepare_forge(
         async move { crate::core::downloader::ensure_artifact_any(&http, &dest, &urls, size, &sha1).await }
     }).buffer_unordered(crate::core::downloader::max_concurrent_downloads().min(24)).try_collect::<Vec<_>>().await?;
 
-    if !universal_dest.exists() {
-        let universal_url = format!("{}/{}", FORGE_MAVEN, universal_rel);
-        if let Ok(resp) = http.get(&universal_url).send().await {
-            if resp.status().is_success() {
-                if let Ok(b) = resp.bytes().await {
-                    if let Some(p) = universal_dest.parent() {
-                        let _ = tokio::fs::create_dir_all(p).await;
+    if !client_dest.exists() && !universal_dest.exists() {
+        let unavailable = universal_dest.with_file_name(format!(
+            "{}.luxmc-unavailable",
+            universal_dest.file_name().unwrap_or_default().to_string_lossy()
+        ));
+        let negative_fresh = tokio::fs::read_to_string(&unavailable).await.ok()
+            .and_then(|saved| saved.trim().parse::<u64>().ok())
+            .is_some_and(|expires_at| {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|now| now.as_secs() < expires_at)
+                    .unwrap_or(false)
+            });
+        if !negative_fresh {
+            let universal_url = format!("{}/{}", FORGE_MAVEN, universal_rel);
+            match crate::core::downloader::ensure_artifact(http, &universal_dest, &universal_url, 0, "").await {
+                Ok(()) => {
+                    let _ = tokio::fs::remove_file(&unavailable).await;
+                }
+                Err(crate::error::AppError::Http(error)) if error.status() == Some(reqwest::StatusCode::NOT_FOUND) => {
+                    let expires_at = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|now| now.as_secs() + 24 * 3600)
+                        .unwrap_or(0);
+                    if let Some(parent) = unavailable.parent() {
+                        let _ = tokio::fs::create_dir_all(parent).await;
                     }
-                    let _ = tokio::fs::write(&universal_dest, &b).await;
+                    let _ = tokio::fs::write(&unavailable, expires_at.to_string()).await;
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "Forge universal jar unavailable; continuing without it");
                 }
             }
         }
@@ -775,6 +855,12 @@ mod tests {
         std::fs::write(&file, b"damaged-library").unwrap();
         super::extract_installer_maven_files(&bytes, root.path()).unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"correct-library");
+    }
+
+    #[test]
+    fn supported_game_versions_come_from_metadata_prefixes() {
+        let xml = "<metadata><versions><version>1.12.2-14.23.5.2860</version><version>1.20.1-47.4.20</version><version>1.21.1-52.1.0</version><version>1.21.1-52.1.1</version><version>26.1-60.0.1</version></versions></metadata>";
+        assert_eq!(super::game_versions_from_metadata(xml), ["1.12.2", "1.20.1", "1.21.1", "26.1"]);
     }
 
     #[test]

@@ -428,15 +428,50 @@ pub fn check_mod_conflicts_with_paths(
     let mut has_embeddium = None;
     let mut has_create = None;
 
+    let primary_ids: Vec<Option<String>> = if jar_paths.is_empty() {
+        Vec::new()
+    } else {
+        let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 8);
+        let chunk = jar_paths.len().div_ceil(workers).max(1);
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = jar_paths
+                .chunks(chunk)
+                .enumerate()
+                .map(|(chunk_index, paths)| {
+                    let names = jar_filenames.get(chunk_index * chunk..(chunk_index * chunk + paths.len()).min(jar_filenames.len())).unwrap_or(&[]);
+                    scope.spawn(move || {
+                        paths
+                            .iter()
+                            .enumerate()
+                            .map(|(offset, path)| {
+                                if names.get(offset).is_some_and(|name| name.to_lowercase().ends_with(".disabled")) {
+                                    return None;
+                                }
+                                crate::core::mods::validation::primary_ids(path)
+                                    .map(|ids| ids.into_iter().collect::<Vec<_>>().join("+"))
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .flat_map(|handle| handle.join().unwrap_or_default())
+                .collect()
+        })
+    };
+
     for (idx, fname) in jar_filenames.iter().enumerate() {
         let lower = fname.to_lowercase();
         if lower.ends_with(".disabled") {
             continue;
         }
 
-        let base = if let Some(path) = jar_paths.get(idx) {
-            crate::core::mods::validation::primary_ids(path)
-                .map(|ids| ids.into_iter().collect::<Vec<_>>().join("+"))
+        let base = if jar_paths.get(idx).is_some() {
+            primary_ids
+                .get(idx)
+                .cloned()
+                .flatten()
                 .unwrap_or_else(|| fname.to_lowercase())
         } else {
             let stem = fname.strip_suffix(".jar").unwrap_or(fname).to_lowercase();
@@ -593,6 +628,32 @@ mod tests {
         assert!(res.has_conflicts);
         assert!(res.conflicts.iter().any(|c| c.title.contains("OptiFine & Iris")));
         assert!(res.conflicts.iter().any(|c| c.title.contains("OptiFine & Sodium")));
+    }
+
+    #[test]
+    fn test_check_mod_conflicts_with_paths_parallel_duplicates() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("luxmc-doctor-parallel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut names = Vec::new();
+        let mut paths = Vec::new();
+        for index in 0..24 {
+            let id = if index == 23 { "mod0".to_string() } else { format!("mod{index}") };
+            let name = format!("file{index}.jar");
+            let path = dir.join(&name);
+            let file = std::fs::File::create(&path).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            zip.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
+            write!(zip, "{{\"id\":\"{id}\",\"version\":\"1.0\"}}").unwrap();
+            zip.finish().unwrap();
+            names.push(name);
+            paths.push(path);
+        }
+        let res = check_mod_conflicts_with_paths(&names, &paths);
+        assert_eq!(res.duplicates.len(), 1);
+        assert!(res.duplicates[0].contains("file0.jar") && res.duplicates[0].contains("file23.jar"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -66,6 +66,18 @@ describe("modpack version replacement", () => {
         await screen.findByText(warning);
         expect(screen.getAllByText(warning)).toHaveLength(1);
     });
+    it("collapses a giant warning list instead of flooding the review", async () => {
+        const dependencies = Array.from({ length: 30 }, (_, index) => `fabric-module-${index} depende de Fabric API Base`);
+        mock.plan.mockResolvedValue({available:true,added:[],removed:['fabric-api.jar'],updated:[],configuration:Array.from({length:10},(_,index)=>`config/${index}.json`),risks:['Arquivos são removidos.','O pack altera configurações.'],dependencies,worlds:0,targetMinecraft:"26.4.1",targetLoader:"fabric"});
+        const view = render(ModpackVersions,{profileId:'profile',info:{projectId:'pack',source:'modrinth',currentVersion:'16.1.0-alpha.1',currentVersionId:'installed',hasUpdate:true,latestVersion:'16.1.0-alpha.2',versionId:'selected-version',changelog:null},onChanged:vi.fn()});
+        await fireEvent.click(screen.getByRole('button',{name:'Revisar atualização'}));
+        const summary = await screen.findByText('Mostrar mais 27 avisos');
+        const details = summary.closest('details')!;
+        expect(details.open).toBe(false);
+        expect(details.querySelectorAll('p')).toHaveLength(27);
+        expect(screen.getByText(/config\/5\.json \+4/)).toBeTruthy();
+        expect(view.container.textContent).not.toContain('config/9.json');
+    });
     it("blocks replacement while Minecraft is running", async () => {
         mock.game.isGameRunning = true; await open();
         expect((screen.getByRole("button", { name: "Planejar atualização" }) as HTMLButtonElement).disabled).toBe(true);

@@ -292,6 +292,7 @@ pub fn lib_url_from_name(name: &str, base_url: Option<&str>) -> String {
 pub async fn fetch_version_manifest(http: &reqwest::Client) -> AppResult<VersionManifest> {
     let manifest: VersionManifest = http
         .get(VERSION_MANIFEST_URL)
+        .timeout(std::time::Duration::from_secs(12))
         .send()
         .await?
         .error_for_status()?
@@ -303,6 +304,7 @@ pub async fn fetch_version_manifest(http: &reqwest::Client) -> AppResult<Version
 pub async fn fetch_version_detail(http: &reqwest::Client, url: &str) -> AppResult<VersionDetail> {
     let detail: VersionDetail = http
         .get(url)
+        .timeout(std::time::Duration::from_secs(12))
         .send()
         .await?
         .error_for_status()?

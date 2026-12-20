@@ -7,7 +7,7 @@ static LOADER_VERSIONS: std::sync::LazyLock<std::sync::Mutex<std::collections::H
 
 pub(super) async fn supported_game_versions(http: &reqwest::Client, meta: &str) -> AppResult<Vec<String>> {
     if let Some((at, versions)) = GAME_VERSIONS.lock().ok().and_then(|cache| cache.get(meta).cloned()) {
-        if at.elapsed() < std::time::Duration::from_secs(300) { return Ok(versions); }
+        if at.elapsed() < std::time::Duration::from_secs(1800) { return Ok(versions); }
     }
     let entries: Vec<serde_json::Value> = http.get(format!("{meta}/versions/game")).timeout(std::time::Duration::from_secs(12)).send().await?.error_for_status()?.json().await?;
     let versions: Vec<String> = entries.iter().filter_map(|entry| entry.get("version").and_then(|value| value.as_str())).filter(|version| !version.is_empty()).map(str::to_owned).collect();
@@ -51,18 +51,31 @@ pub async fn fetch_versions(
 
 pub(super) async fn fetch_versions_from(http: &reqwest::Client, mc_version: &str, meta: &str) -> AppResult<Vec<LoaderVersion>> {
     let cache_key = (meta.to_owned(), mc_version.to_owned());
-    if let Some((at, versions)) = LOADER_VERSIONS.lock().ok().and_then(|cache| cache.get(&cache_key).cloned()) {
-        if at.elapsed() < std::time::Duration::from_secs(300) { return Ok(versions); }
+    let stale = LOADER_VERSIONS.lock().ok().and_then(|cache| cache.get(&cache_key).cloned());
+    if let Some((at, versions)) = &stale {
+        if at.elapsed() < std::time::Duration::from_secs(1800) { return Ok(versions.clone()); }
     }
-    if meta != FABRIC_META && !supported_game_versions(http, meta).await?.iter().any(|version| version == mc_version) { return Ok(Vec::new()); }
+    if meta != FABRIC_META {
+        match supported_game_versions(http, meta).await {
+            Ok(supported) if !supported.iter().any(|version| version == mc_version) => return Ok(Vec::new()),
+            Ok(_) => {}
+            Err(error) => return stale.map(|(_, versions)| versions).ok_or(error),
+        }
+    }
     let url = format!("{meta}/versions/loader/{mc_version}");
-    let resp: Vec<serde_json::Value> = http
+    let resp: Vec<serde_json::Value> = match http
         .get(&url)
+        .timeout(std::time::Duration::from_secs(12))
         .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+        .await
+        .and_then(reqwest::Response::error_for_status)
+    {
+        Ok(response) => match response.json().await {
+            Ok(resp) => resp,
+            Err(error) => return stale.map(|(_, versions)| versions).ok_or_else(|| error.into()),
+        },
+        Err(error) => return stale.map(|(_, versions)| versions).ok_or_else(|| error.into()),
+    };
 
     let versions = resp
         .iter()
@@ -105,14 +118,18 @@ pub async fn prepare_fabric(
 }
 
 pub(super) async fn prepare_from_meta(http: &reqwest::Client, libraries_dir: &std::path::Path, mc_version: &str, loader_version: Option<&str>, meta: &str) -> AppResult<PreparedLoader> {
-    let chosen_version = if let Some(v) = loader_version {
-        if !v.trim().is_empty() {
-            v.trim().to_string()
-        } else {
-            get_latest_loader_version(http, mc_version, meta).await?
+    let chosen_version = match loader_version.map(str::trim).filter(|version| !version.is_empty()) {
+        Some(version) => version.to_string(),
+        None => {
+            let fetch_http = http.clone();
+            let fetch_mc = mc_version.to_string();
+            let fetch_meta = meta.to_string();
+            super::latest_loader_version(
+                libraries_dir,
+                format!("fabric:{meta}:{mc_version}"),
+                async move { get_latest_loader_version(&fetch_http, &fetch_mc, &fetch_meta).await },
+            ).await?
         }
-    } else {
-        get_latest_loader_version(http, mc_version, meta).await?
     };
 
     let profile_url = format!(
@@ -127,7 +144,7 @@ pub(super) async fn prepare_from_meta(http: &reqwest::Client, libraries_dir: &st
     let profile = match cached.filter(|profile| !profile.main_class.is_empty() && !profile.libraries.is_empty()) {
         Some(profile) => profile,
         None => {
-            let bytes = http.get(&profile_url).send().await?.error_for_status()?.bytes().await?;
+            let bytes = http.get(&profile_url).timeout(std::time::Duration::from_secs(15)).send().await?.error_for_status()?.bytes().await?;
             let profile: FabricProfile = serde_json::from_slice(&bytes)?;
             if !profile.main_class.is_empty() && !profile.libraries.is_empty() {
                 let _ = tokio::fs::create_dir_all(&cache_dir).await;
@@ -254,6 +271,21 @@ pub async fn ensure_fabric_api(
         return Ok(());
     }
 
+    let stamp_dir = mods_dir.parent().map(|parent| parent.join(".luxmc")).unwrap_or_else(|| mods_dir.to_path_buf());
+    let stamp_path = stamp_dir.join("fabric-api-check");
+    let now_secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    if let Ok(saved) = tokio::fs::read_to_string(&stamp_path).await {
+        if let Some((ts, version)) = saved.split_once('\n') {
+            let fresh = now_secs < ts.trim().parse::<u64>().unwrap_or(0);
+            if fresh && version.trim() == mc_version {
+                tracing::debug!("[launch-timing] fabric-api check skipped (negative cache)");
+                return Ok(());
+            }
+        }
+    }
+    let check_started = std::time::Instant::now();
+    let mut stamp_ttl_secs = 1800u64;
+
     tracing::info!(
         mc_version = %mc_version,
         "Fabric API missing in mods directory; downloading compatible version from Modrinth"
@@ -272,6 +304,7 @@ pub async fn ensure_fabric_api(
         .await
     {
         if resp.status().is_success() {
+            stamp_ttl_secs = 6 * 3600;
             if let Ok(versions) = resp.json::<Vec<serde_json::Value>>().await {
                 if let Some(first_ver) = versions.first() {
                     if let Some(files) = first_ver.get("files").and_then(|f| f.as_array()) {
@@ -280,18 +313,12 @@ pub async fn ensure_fabric_api(
                                 file.get("url").and_then(|u| u.as_str()),
                                 file.get("filename").and_then(|f| f.as_str()),
                             ) {
-                                let dest = mods_dir.join(filename);
-                                if let Ok(dl_resp) = http
-                                    .get(dl_url)
-                                    .timeout(std::time::Duration::from_secs(8))
-                                    .send()
-                                    .await
-                                {
-                                    if dl_resp.status().is_success() {
-                                        if let Ok(bytes) = dl_resp.bytes().await {
-                                            let _ = tokio::fs::write(&dest, &bytes).await;
-                                            tracing::info!(file = %filename, "Fabric API installed successfully");
-                                        }
+                                if !filename.contains(['/', '\\']) {
+                                    let dest = mods_dir.join(filename);
+                                    let size = file.get("size").and_then(|value| value.as_u64()).unwrap_or(0);
+                                    let sha1 = file.pointer("/hashes/sha1").and_then(|value| value.as_str()).unwrap_or_default();
+                                    if crate::core::downloader::ensure_artifact(http, &dest, dl_url, size, sha1).await.is_ok() {
+                                        tracing::info!(file = %filename, "Fabric API installed successfully");
                                     }
                                 }
                             }
@@ -302,6 +329,9 @@ pub async fn ensure_fabric_api(
         }
     }
 
+    let _ = tokio::fs::create_dir_all(&stamp_dir).await;
+    let _ = tokio::fs::write(&stamp_path, format!("{}\n{mc_version}", now_secs + stamp_ttl_secs)).await;
+    tracing::debug!(elapsed_ms = check_started.elapsed().as_millis() as u64, "[launch-timing] fabric-api check");
     Ok(())
 }
 

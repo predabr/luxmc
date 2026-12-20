@@ -1,0 +1,97 @@
+{
+  "minecraftVersion": "26.4.1",
+  "clientJarUrl": "https://piston-data.mojang.com/v1/objects/c51ee711a01fe08367403248f57ab6be85b372ac/client.jar",
+  "clientJarSha1": "c51ee711a01fe08367403248f57ab6be85b372ac",
+  "files": {
+    "steve-wide.png": {
+      "jarPath": "assets/minecraft/textures/entity/player/wide/steve.png",
+      "sha1": "a030e0de66508e6b21e44ede14cbf71b68edf68c",
+      "size": 848
+    },
+    "steve-slim.png": {
+      "jarPath": "assets/minecraft/textures/entity/player/slim/steve.png",
+      "sha1": "ca45338cbdbc7cd7a4475fd6c7cea2ad396413ce",
+      "size": 838
+    },
+    "alex-wide.png": {
+      "jarPath": "assets/minecraft/textures/entity/player/wide/alex.png",
+      "sha1": "6711cbdb3a384628df954612095e9beba905b64c",
+      "size": 968
+    },
+    "alex-slim.png": {
+      "jarPath": "assets/minecraft/textures/entity/player/slim/alex.png",
+      "sha1": "83fe1a79fe84b13b57dda8ef9647cb666d01768f",
+      "size": 958
+    },
+    "ari-wide.png": {
+      "jarPath": "assets/minecraft/textures/entity/player/wide/ari.png",
+      "sha1": "f54123bd79a864367becab2860d6e0b0f6cadb5a",
+      "size": 859
+    },
+    "ari-slim.png": {
+      "jarPath": "assets/minecraft/textures/entity/player/slim/ari.png",
+      "sha1": "79520ae3998e05644dc8bd7a003ca4e9dec8901a",
+      "size": 850
+    },
+    "efe-wide.png": {
+      "jarPath": "assets/minecraft/textures/entity/player/wide/efe.png",
+      "sha1": "baa84560f02dd92b114b2024821ef3bc553e173d",
+      "size": 969
+    },
+    "efe-slim.png": {
+      "jarPath": "assets/minecraft/textures/entity/player/slim/efe.png",
+      "sha1": "180587d9c6518e12584ae46a32e48de6fbd8ce5e",
+      "size": 959
+    },
+    "kai-wide.png": {
+      "jarPath": "assets/minecraft/textures/entity/player/wide/kai.png",
+      "sha1": "629230961148d5cfc5408b1df250a5037c24d0be",
+      "size": 1101
+    },
+    "kai-slim.png": {
+      "jarPath": "assets/minecraft/textures/entity/player/slim/kai.png",
+      "sha1": "b00e320dd63d4edca76b1924eb168cd12212e006",
+      "size": 1093
+    },
+    "makena-wide.png": {
+      "jarPath": "assets/minecraft/textures/entity/player/wide/makena.png",
+      "sha1": "c164f729446bac133b09b5829231e39cdbb33c7a",
+      "size": 1063
+    },
+    "makena-slim.png": {
+      "jarPath": "assets/minecraft/textures/entity/player/slim/makena.png",
+      "sha1": "c43e00b683570afacbc4fcec46bc6a6d0c8f0d83",
+      "size": 1072
+    },
+    "noor-wide.png": {
+      "jarPath": "assets/minecraft/textures/entity/player/wide/noor.png",
+      "sha1": "3b302379afb319a223adb42b6a99d6b408b2080e",
+      "size": 832
+    },
+    "noor-slim.png": {
+      "jarPath": "assets/minecraft/textures/entity/player/slim/noor.png",
+      "sha1": "5cf24630d47609244dd5a05ce4f83ffaec5c9916",
+      "size": 823
+    },
+    "sunny-wide.png": {
+      "jarPath": "assets/minecraft/textures/entity/player/wide/sunny.png",
+      "sha1": "26ab9268811af8d95e5ded6e8f385b60244d8a38",
+      "size": 951
+    },
+    "sunny-slim.png": {
+      "jarPath": "assets/minecraft/textures/entity/player/slim/sunny.png",
+      "sha1": "f839bb150796669bb7701ceb331ca1ecca1a022e",
+      "size": 947
+    },
+    "zuri-wide.png": {
+      "jarPath": "assets/minecraft/textures/entity/player/wide/zuri.png",
+      "sha1": "7fa3670b84da7892a666b24396dd6521eff3699c",
+      "size": 890
+    },
+    "zuri-slim.png": {
+      "jarPath": "assets/minecraft/textures/entity/player/slim/zuri.png",
+      "sha1": "ee158de232a674068ef1bb69a3ec9b13246c01ba",
+      "size": 878
+    }
+  }
+}

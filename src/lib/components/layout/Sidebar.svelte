@@ -2,7 +2,7 @@
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import LaunchCancelButton from "$lib/components/instances/LaunchCancelButton.svelte";
 	import { onMount } from "svelte";
-	import { PanelLeftClose, PanelLeftOpen, Users } from "lucide-svelte";
+	import { ChevronRight, ExternalLink, PanelLeftClose, PanelLeftOpen, Users } from "lucide-svelte";
 	import { toast } from "$lib/stores/toasts.svelte";
 	import { openPortal } from "$lib/api/deepLinks";
 	import { page } from "$app/state";
@@ -80,10 +80,17 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	);
 
 	function navItemClass(active: boolean): string {
+		const state = active
+			? "border-fg/[0.07] bg-surface-active font-semibold text-fg"
+			: "border-transparent font-medium text-fg-muted hover:bg-fg/[0.05] hover:text-fg";
 		if (expanded) {
-			return `launcher-nav-link relative flex h-11 w-full cursor-pointer items-center justify-start gap-3 rounded-[11px] border px-3 text-left text-sm ${active ? "border-fg/[0.08] bg-surface-active font-semibold text-fg before:absolute before:left-0 before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-brand-500" : "border-transparent font-medium text-fg-muted hover:border-border hover:bg-fg/[0.07] hover:text-fg"}`;
+			return `launcher-nav-link relative flex h-10 w-full cursor-pointer items-center justify-start gap-2.5 rounded-[10px] border px-2.5 text-left text-sm transition-[background-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 ${state}`;
 		}
-		return `launcher-nav-link relative flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-[11px] border border-transparent ${active ? "border-fg/[0.08] bg-surface-active font-semibold text-fg before:absolute before:left-0 before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-brand-500" : "text-fg-muted hover:border-border hover:bg-fg/[0.07] hover:text-fg"}`;
+		return `launcher-nav-link relative flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border transition-[background-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 ${state}`;
+	}
+
+	function navIconClass(active: boolean): string {
+		return `h-[18px] w-[18px] shrink-0 ${active ? "text-brand-500" : ""}`;
 	}
 
 	function getAccountStatus(acc: typeof account.value) {
@@ -171,9 +178,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 </script>
 
 <aside
-	class="launcher-sidebar relative z-40 flex h-full min-h-0 shrink-0 select-none flex-col bg-surface-sidebar py-2 transition-[width] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] {expanded ? 'w-[248px]' : 'w-[68px]'}"
+	class="launcher-sidebar relative z-40 flex h-full min-h-0 shrink-0 select-none flex-col bg-surface-sidebar pb-2 pt-1.5 transition-[width] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] {expanded ? 'w-[248px]' : 'w-[64px]'}"
 >
-	<div class="mb-2 flex h-7 shrink-0 items-center {expanded ? 'justify-end px-2' : 'justify-center'}">
+	<div class="mb-1 flex h-9 shrink-0 items-center {expanded ? 'justify-end px-2.5' : 'justify-center'}">
 		<button
 			type="button"
 			class="lux-press grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg text-fg-muted transition-colors duration-[120ms] hover:bg-fg/[0.08] hover:text-fg"
@@ -187,16 +194,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	</div>
 
 	<nav class="custom-scrollbar flex min-h-0 w-full flex-1 flex-col overflow-y-auto overflow-x-hidden">
-		<div class="flex flex-col gap-0.5 {expanded ? 'px-2' : 'items-center px-2'}">
+		<div class="flex flex-col gap-0.5 {expanded ? 'px-2.5' : 'items-center px-2'}">
 			<div class="relative flex w-full {expanded ? 'justify-start' : 'justify-center'}">
 				<button
 					type="button"
-					onclick={() => { appState.closeSettings(); goto("/"); }}
+					onclick={() => { void goto("/").then(() => appState.closeSettings()); }}
 					class={navItemClass(isHomeActive)}
 					aria-current={isHomeActive ? "page" : undefined}
 					title={t("nav.home") || uiText("nav.home")}
 				>
-					<Play class="ml-0.5 h-[18px] w-[18px] shrink-0 fill-current" />
+					<Play class="ml-0.5 {navIconClass(isHomeActive)} fill-current" />
 					{#if expanded}
 						<span class="min-w-0 flex-1 truncate text-left">{t("nav.home") || uiText("nav.home")}</span>
 					{/if}
@@ -213,15 +220,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						onpointerdown={() => preloadRoute(item.href, true)}
 						onclick={(e) => {
 							e.preventDefault();
-							appState.closeSettings();
-							goto(item.href);
+							void goto(item.href).then(() => appState.closeSettings());
 						}}
 						aria-label={t(item.labelKey) || item.title}
 						aria-current={active ? "page" : undefined}
 						title={t(item.labelKey) || item.title}
 						class={navItemClass(active)}
 					>
-						<item.icon class="h-[18px] w-[18px] shrink-0" strokeWidth={active ? 2.1 : 1.85} />
+						<item.icon class={navIconClass(active)} strokeWidth={active ? 2.1 : 1.85} />
 						{#if expanded}
 							<span class="min-w-0 flex-1 truncate text-left">{t(item.labelKey) || item.title}</span>
 						{/if}
@@ -243,7 +249,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								{/if}
 							{:else if voiceChat.active}
 								{#if expanded}
-									<span class="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-bg-subtle px-2 py-0.5 text-[10px] font-medium text-fg-muted">
+									<span class="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-surface-card px-2 py-0.5 text-[10px] font-medium text-fg-muted">
 										<span class="h-1.5 w-1.5 rounded-full bg-success"></span>
 										Live
 									</span>
@@ -258,16 +264,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			{/each}
 		</div>
 
-		<div class="mt-2.5 h-px shrink-0 {expanded ? 'mx-3' : 'mx-auto w-6'} bg-border"></div>
+		<div class="mt-3 h-px shrink-0 bg-border {expanded ? 'mx-3.5' : 'mx-auto w-6'}"></div>
 
 		{#if expanded}
-			<div class="mb-1 mt-2.5 flex shrink-0 items-center justify-between gap-2 px-3">
+			<div class="mb-1 mt-3 flex shrink-0 items-center justify-between gap-2 px-3.5">
 				<div class="flex min-w-0 items-center gap-1.5">
-					<span class="truncate text-[11px] font-semibold uppercase tracking-wide text-fg-subtle">
+					<span class="truncate text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-subtle">
 						{t("nav.instances") || uiText("library.title")}
 					</span>
 					{#if profiles.list.length > 0}
-						<span class="shrink-0 font-mono text-[10px] text-fg-muted tabular-nums">
+						<span class="shrink-0 rounded-full bg-fg/[0.06] px-1.5 py-px font-mono text-[10px] font-medium text-fg-muted tabular-nums">
 							{profiles.list.length}
 						</span>
 					{/if}
@@ -278,7 +284,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						e.preventDefault();
 						goto("/instances?new=true");
 					}}
-					class="lux-press grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg text-fg-muted transition-colors duration-[120ms] hover:bg-fg/[0.08] hover:text-fg"
+					class="-mr-1.5 grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-lg text-fg-muted transition-colors duration-[120ms] hover:bg-fg/[0.08] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70"
 					title={uiText("instances.newInstance")}
 					aria-label={uiText("instances.newInstance")}
 				>
@@ -288,7 +294,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		{/if}
 
 		{#if profiles.list.length > 0}
-			<div class="custom-scrollbar flex max-h-[38vh] w-full flex-col gap-0.5 overflow-y-auto overflow-x-hidden {expanded ? 'px-2' : 'items-center px-2'} py-0.5">
+			<div class="flex w-full flex-col gap-0.5 {expanded ? 'px-2.5' : 'items-center px-2'} py-0.5">
 				{#each sortedProfiles as prof (prof.id)}
 					{@const active = page.url.pathname === `/instances/${prof.id}` || (page.url.pathname === "/instances" && profiles.activeId === prof.id)}
 					{@const isRunningThis = appState.isGameRunning && appState.activeGameDetails?.profileId === prof.id}
@@ -301,13 +307,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 							e.preventDefault();
 							goto(`/instances/${prof.id}`);
 						}}
-						class="group relative flex cursor-pointer items-center overflow-hidden text-left transition-colors duration-150 {expanded ? 'h-14 w-full justify-start gap-3 rounded-[11px] border px-3' : 'h-11 w-11 shrink-0 justify-center rounded-[11px] p-0'} {active ? 'border-fg/[0.08] bg-surface-active text-fg before:absolute before:left-0 before:top-1/2 before:h-6 before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-brand-500' : 'border-transparent text-fg-muted hover:border-border hover:bg-fg/[0.07] hover:text-fg'}"
+						class="group relative flex cursor-pointer items-center overflow-hidden text-left transition-[background-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 {expanded ? 'h-[52px] w-full justify-start gap-2.5 rounded-[10px] border px-2.5' : 'h-11 w-11 shrink-0 justify-center rounded-[10px] border p-0'} {active ? 'border-fg/[0.07] bg-surface-active text-fg' : 'border-transparent text-fg-muted hover:bg-fg/[0.05] hover:text-fg'}"
 						aria-current={active ? "page" : undefined}
 						aria-label={prof.name}
 						title={`${prof.name} · ${prof.mcVersion} · ${prof.loader}`}
 					>
 						<div
-							class="relative shrink-0 overflow-hidden bg-bg-subtle {expanded ? 'h-9 w-9 rounded-md border border-border' : 'h-10 w-10 rounded-md'}"
+							class="relative grid shrink-0 place-items-center overflow-hidden bg-surface-card p-[3px] {expanded ? 'h-9 w-9 rounded-[9px] border border-border' : 'h-[38px] w-[38px] rounded-[9px] border border-border'}"
 						>
 							{#if iconSrc !== "/grass_block.png"}
 								<img
@@ -315,15 +321,20 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 									decoding="async"
 									src={iconSrc}
 									alt={prof.name}
-									class="h-full w-full object-cover"
+									class="h-full w-full rounded-[6px] object-cover"
+									onload={(e) => {
+										const image = e.currentTarget as HTMLImageElement;
+										if (image.naturalWidth > 0 && image.naturalWidth <= 128 && image.naturalHeight <= 128) image.classList.add("instance-icon-pixel");
+									}}
 									onerror={(e) => {
-										(e.currentTarget as HTMLImageElement).src = '/grass_block.png';
-										(e.currentTarget as HTMLImageElement).className = 'h-6 w-6 object-contain';
+										const image = e.currentTarget as HTMLImageElement;
+										image.src = '/grass_block.png';
+										image.classList.add("instance-icon-pixel");
 									}}
 								/>
 							{:else}
 								<div class="grid h-full w-full place-items-center">
-									<img loading="eager" decoding="async" src="/grass_block.png" alt={prof.name} class={expanded ? 'h-6 w-6 object-contain' : 'h-6 w-6 object-contain'} />
+									<img loading="eager" decoding="async" src="/grass_block.png" alt={prof.name} class="instance-icon-pixel h-6 w-6 rounded-[6px] object-contain" />
 								</div>
 							{/if}
 							{#if !expanded && isRunningThis}
@@ -367,7 +378,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 									disabled={appState.isLaunching || appState.isGameRunning}
 									title={uiText("sidebarQuick.playNow")}
 									aria-label={`${uiText("sidebarQuick.playNow")} ${prof.name}`}
-									class="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg text-fg-subtle opacity-0 transition-[opacity,background-color,color] duration-150 hover:bg-fg/[0.08] hover:text-fg focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 disabled:pointer-events-none"
+									class="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg text-fg-subtle opacity-0 transition-[opacity,background-color,color] duration-150 hover:bg-brand-500/[0.14] hover:text-brand-400 focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 disabled:pointer-events-none"
 								>
 									<Play class="ml-0.5 h-3.5 w-3.5 fill-current" />
 								</button>
@@ -378,18 +389,18 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			</div>
 		{/if}
 
-		<div class="mt-1 flex w-full shrink-0 {expanded ? 'justify-start' : 'justify-center'} px-2">
+		<div class="mt-1.5 flex w-full shrink-0 {expanded ? 'justify-start px-2.5' : 'justify-center px-2'}">
 			<a
 				href="/instances?new=true"
 				onclick={(e) => {
 					e.preventDefault();
 					goto("/instances?new=true");
 				}}
-				class="flex cursor-pointer items-center transition-colors duration-150 {expanded ? 'h-11 w-full justify-start gap-3 rounded-[11px] border border-dashed border-border px-3 text-left text-sm font-semibold text-fg-muted hover:border-border-strong hover:bg-fg/[0.07] hover:text-fg' : 'h-11 w-11 justify-center rounded-full border border-border text-fg-muted hover:bg-fg/[0.07] hover:text-fg'}"
+				class="flex cursor-pointer items-center transition-[background-color,border-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 {expanded ? 'h-10 w-full justify-start gap-2.5 rounded-[10px] border border-dashed border-border-strong/70 px-2.5 text-left text-sm font-medium text-fg-muted hover:border-brand-500/50 hover:bg-brand-500/[0.06] hover:text-fg' : 'h-11 w-11 justify-center rounded-[10px] border border-dashed border-border-strong/70 text-fg-muted hover:border-brand-500/50 hover:bg-brand-500/[0.06] hover:text-fg'}"
 				title={expanded ? uiText("instances.newInstance") : (t("home.createInstance") || uiText("instances.newInstance"))}
 				aria-label={uiText("instances.newInstance")}
 			>
-				<Plus class="h-[18px] w-[18px] shrink-0" strokeWidth={2} />
+				<Plus class="h-[18px] w-[18px] shrink-0 text-brand-500" strokeWidth={2} />
 				{#if expanded}
 					<span class="min-w-0 flex-1 truncate text-left">{uiText("instances.newInstance")}</span>
 				{/if}
@@ -397,7 +408,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		</div>
 	</nav>
 
-	<div class="mt-auto flex w-full shrink-0 flex-col gap-1.5 border-t border-border pt-2 {expanded ? 'px-2' : 'items-center px-2'}">
+	<div class="mt-auto flex w-full shrink-0 flex-col gap-0.5 border-t border-border pb-0.5 pt-2.5 {expanded ? 'px-2.5' : 'items-center px-2'}">
 		<LaunchCancelButton {expanded} />
 
 		<div class="relative flex w-full justify-center">
@@ -412,45 +423,45 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				aria-label={t("nav.settings") || uiText("ui.76b0fb6ad18939ac")}
 				title={t("nav.settings") || uiText("ui.76b0fb6ad18939ac")}
 			>
-				<SettingsIcon class="h-[18px] w-[18px] shrink-0" strokeWidth={settingsActive ? 2.1 : 1.85} />
+				<SettingsIcon class={navIconClass(settingsActive)} strokeWidth={settingsActive ? 2.1 : 1.85} />
 				{#if expanded}
 					<span class="min-w-0 flex-1 truncate text-left">{t("nav.settings") || uiText("ui.76b0fb6ad18939ac")}</span>
 				{/if}
 			</button>
 		</div>
 
-		<div class="flex w-full flex-col gap-0.5">
+		<div class="flex w-full flex-col gap-0.5 {expanded ? '' : 'items-center'}">
 			<button
 				type="button"
 				onclick={() => { void openPortal().catch(error => toast(String(error), "error")); }}
-				class="flex cursor-pointer items-center text-[13px] font-medium text-fg-muted transition-colors duration-[120ms] hover:bg-fg/[0.07] hover:text-fg {expanded ? 'h-10 w-full justify-start gap-3 rounded-[11px] px-3 text-left' : 'mx-auto h-11 w-11 justify-center rounded-full'}"
+				class={navItemClass(false)}
 				aria-label={uiText("ui.bccbcc41cb5cb8a9")}
 				title={expanded ? uiText("ui.bccbcc41cb5cb8a9") : `${uiText("ui.bccbcc41cb5cb8a9")} · ${uiText("ui.2c47c5da0bb95417")}`}
 			>
-				<Globe class="h-[18px] w-[18px] shrink-0" strokeWidth={1.85} />
-				{#if expanded}<span class="min-w-0 flex-1 truncate text-left">{uiText("design.webPortal")}</span>{/if}
+				<Globe class={navIconClass(false)} strokeWidth={1.85} />
+				{#if expanded}<span class="min-w-0 flex-1 truncate text-left">{uiText("design.webPortal")}</span><ExternalLink aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-fg-subtle" />{/if}
 			</button>
 
 			<button
 				type="button"
 				onclick={() => openUrl("https://github.com/predabr/luxmc")}
-				class="flex cursor-pointer items-center text-[13px] font-medium text-fg-muted transition-colors duration-[120ms] hover:bg-fg/[0.07] hover:text-fg {expanded ? 'h-10 w-full justify-start gap-3 rounded-[11px] px-3 text-left' : 'mx-auto h-11 w-11 justify-center rounded-full'}"
+				class={navItemClass(false)}
 				aria-label={uiText("ui.a1db67212cb86502")}
 				title={expanded ? "GitHub" : uiText("ui.9f7dd2ab68dc081b")}
 			>
-				<Github class="h-[18px] w-[18px] shrink-0" strokeWidth={1.85} />
-				{#if expanded}<span class="min-w-0 flex-1 truncate text-left">GitHub</span>{/if}
+				<Github class={navIconClass(false)} strokeWidth={1.85} />
+				{#if expanded}<span class="min-w-0 flex-1 truncate text-left">GitHub</span><ExternalLink aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-fg-subtle" />{/if}
 			</button>
 		</div>
 
 		<button
 			type="button"
 			title={`${uiText("ui.93e27c44e7cbee87")}${accountStatus.label})`}
-			class="mt-0.5 flex cursor-pointer items-center text-left transition-colors duration-150 hover:bg-fg/[0.07] {expanded ? 'h-12 w-full justify-start gap-3 rounded-[11px] px-2.5' : 'h-11 w-11 justify-center rounded-full'}"
+			class="mt-2 flex cursor-pointer items-center text-left transition-[background-color,border-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 {expanded ? 'h-[52px] w-full justify-start gap-2.5 rounded-[11px] border border-fg/[0.06] bg-fg/[0.04] px-2 hover:bg-fg/[0.07]' : 'h-11 w-11 justify-center rounded-[11px] border border-fg/[0.06] bg-fg/[0.04] hover:bg-fg/[0.07]'}"
 			onclick={() => (appState.showProfileModal = true)}
 		>
-			<div class="relative shrink-0 {expanded ? 'h-7 w-7' : 'h-9 w-9'}">
-				<div class="h-full w-full overflow-hidden rounded-md border border-border bg-bg-subtle">
+			<div class="relative shrink-0 {expanded ? 'h-9 w-9' : 'h-[38px] w-[38px]'}">
+				<div class="h-full w-full overflow-hidden rounded-[9px] border border-border bg-surface-card">
 					<img
 						loading="lazy"
 						decoding="async"
@@ -473,13 +484,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 			{#if expanded}
 				<div class="min-w-0 flex-1 text-left">
-					<div class="truncate text-[12px] font-semibold leading-tight text-fg">
+					<div class="truncate text-[13px] font-semibold leading-tight text-fg">
 						{friendsState.ownProfile?.displayName || account.value?.username || uiText("ui.bab0dd5d766ccc9a")}
 					</div>
-					<div class="mt-0.5 truncate text-[10px] font-medium text-fg-muted">
+					<div class="mt-0.5 truncate text-[11px] font-medium text-fg-muted">
 						{isOwner ? uiText("ownerTools.badge") : accountStatus.label}
 					</div>
 				</div>
+				<ChevronRight aria-hidden="true" class="h-4 w-4 shrink-0 text-fg-subtle" />
 			{/if}
 		</button>
 	</div>

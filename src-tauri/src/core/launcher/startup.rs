@@ -3,15 +3,24 @@ pub async fn confirm_startup(
     mut ready: impl FnMut() -> bool,
     interval: std::time::Duration,
 ) -> Result<(), String> {
+    // Check before sleeping: the window may already be visible (and on
+    // non-Windows readiness is trivially true), so sleeping first would add
+    // a full interval of pure delay. An already-queued exit still wins.
     let mut consecutive = 0;
     loop {
+        match exit.try_recv() {
+            Ok(reason) => return Err(reason),
+            Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
+                return Err("O monitor do Minecraft encerrou antes de confirmar o início.".into());
+            }
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {}
+        }
+        consecutive = if ready() { consecutive + 1 } else { 0 };
+        if consecutive >= 2 { return Ok(()); }
         tokio::select! {
             biased;
             result = &mut exit => return Err(result.unwrap_or_else(|_| "O monitor do Minecraft encerrou antes de confirmar o início.".into())),
-            _ = tokio::time::sleep(interval) => {
-                consecutive = if ready() { consecutive + 1 } else { 0 };
-                if consecutive >= 2 { return Ok(()); }
-            }
+            _ = tokio::time::sleep(interval) => {}
         }
     }
 }
@@ -59,6 +68,17 @@ mod tests {
         assert!(confirm_startup(receiver, || { calls += 1; matches!(calls, 1 | 3 | 4) }, std::time::Duration::from_millis(1)).await.is_ok());
         assert_eq!(calls, 4);
         assert!(sender.send("Encerrado mais tarde".into()).is_err());
+    }
+
+    #[tokio::test]
+    async fn an_already_visible_window_is_confirmed_after_one_interval() {
+        let (_sender, receiver) = tokio::sync::oneshot::channel::<String>();
+        let mut calls = 0;
+        let started = std::time::Instant::now();
+        assert!(confirm_startup(receiver, || { calls += 1; true }, std::time::Duration::from_millis(40)).await.is_ok());
+        // Immediate check + one stability interval, not two sleeps.
+        assert_eq!(calls, 2);
+        assert!(started.elapsed() < std::time::Duration::from_millis(75), "{:?}", started.elapsed());
     }
 
     #[tokio::test]

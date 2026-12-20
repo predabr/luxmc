@@ -1,4 +1,12 @@
 {
+  "launchProgress": {
+    "label": "Progreso de apertura de Minecraft",
+    "step": "Paso {{arg0}} de {{arg1}}",
+    "elapsed": "{{arg0}}s transcurridos",
+    "cancel": "Cancelar apertura",
+    "cancelling": "Cancelando...",
+    "checkingInstance": "Verificando la instancia..."
+  },
   "contentMedia": {
     "previewAlt": "Vista previa del vídeo",
     "playVideo": "Reproducir en el launcher",
@@ -121,6 +129,7 @@
   "membershipPanel": {
     "activeUntil": "Activo hasta {{date}} · {{collections}} colecciones · {{presets}} perfiles de apariencia",
     "free": "Tu launcher completo. Amplía tu perfil con Plus o Pro.",
+    "prices": "Plus {{plus}} · Pro {{pro}} por 30 días.",
     "favourites": "favoritos del perfil",
     "palettes": "paletas del perfil",
     "plus": "Seis paletas de perfil, marcos Halo y Contorno doble. Tus amigos pueden ver tu estilo.",
@@ -178,7 +187,8 @@
     "backupShort": "Copia de mundos",
     "otherVersions": "Elegir otra versión",
     "alreadyInstalled": "Versión ya instalada",
-    "extractedPack": "Paquete extraído"
+    "extractedPack": "Paquete extraído",
+    "moreWarnings": "Mostrar {{count}} avisos más"
   },
   "planPrompt": {
     "title": "Personaliza con Plus o Pro",
@@ -186,6 +196,8 @@
     "wallpaper": "Los fondos de pantalla, incluidos los vídeos, siguen siendo gratuitos en Luxmc Free.",
     "later": "Ahora no",
     "plans": "Ver los planes",
+    "price": "{{plan}} por {{price}} / 30 días.",
+    "priceNote": "El precio final se confirma en la página de planes antes del pago.",
     "openError": "No se pudieron abrir los planes. Inténtalo de nuevo.",
     "checkPlan": "Espera a que se confirme tu plan e inténtalo de nuevo.",
     "folderGif": "Los GIFs en carpetas requieren Luxmc Plus o Pro.",
@@ -203,7 +215,7 @@
   "app": {
     "name": "Luxmc",
     "tagline": "Launcher de Minecraft para Windows y Linux",
-    "version": "v4.2.4",
+    "version": "v4.3.0",
     "pressForShortcuts": "Presiona {{key}} para atajos de teclado",
     "systemOnline": "Sistema en línea",
     "navigation": "Navegación",
@@ -1754,9 +1766,6 @@
     "0382ae6075ad8e0a": "Cuenta atrás de la explosión de TNT",
     "fd4b64274351a9d6": "Física corrugada para las cubiertas de jugadores",
     "45ab9100638178eb": "Módulos restaurados al predeterminado.",
-    "5b63975b7d828550": "Paleta de mando",
-    "264777c968f2dba3": "Búsqueda de instancias, acciones, páginas...",
-    "c03e4e4fbca406c2": "No se han encontrado resultados para \"",
     "a659d3e33d649113": "Manage Instances",
     "8c9059dd7c2e7a90": "Content Center (Mods & Modpacks)",
     "d5986b954d27350d": "Diagnóstico del lanzador",
@@ -2929,7 +2938,6 @@
     "ed7ad2f20f94a37f": "Java Manager",
     "0266cae02b862726": "Silence Sleepy Effects",
     "e907f5d07d99bc56": "Navigate",
-    "199f6f88d1fcf30b": "Ctrl+K",
     "f130559f0e7ff9f8": "vs",
     "d88febcb6438066f": "Añadido",
     "71d1a9a7ef41cdb1": "Retirado",
@@ -3355,7 +3363,19 @@
     "navigation": "Navegación",
     "removeCapeFile": "Quitar capa",
     "steveClassic": "Steve (Clásico)",
-    "zoomReset": "Zoom y restablecer"
+    "zoomReset": "Zoom y restablecer",
+    "selectorTitle": "Selector de skins",
+    "searchSkins": "Buscar skins",
+    "addSkin": "Añadir skin",
+    "defaultSkins": "Skins predeterminadas",
+    "editSkin": "Editar skin",
+    "demoTitle": "Editando con una cuenta de demostración",
+    "localAccountTitle": "Editando con una cuenta local",
+    "demoHelp": "Inicia sesión con tu cuenta de Microsoft para guardar y aplicar skins en tu perfil de Minecraft. Los cambios locales se quedan en esta computadora.",
+    "signInMicrosoft": "Iniciar sesión con Microsoft",
+    "capeEquipped": "Equipada",
+    "capeClickToEquip": "Haz clic para equipar",
+    "noCapesSaved": "Aún no hay capas guardadas. Añade un PNG o elige una en NameMC para crear tu lista de capas."
   },
   "design": {
     "expandMenu": "Expandir menú",
@@ -3835,6 +3855,7 @@
     "favorite": "Marcar como favorito: {{title}}",
     "unfavorite": "Quitar de favoritos: {{title}}",
     "details": "Detalles: {{title}}",
+    "detailsShort": "Detalles",
     "eyebrow": "DESCUBRE TU PRÓXIMA AVENTURA",
     "title": "Un nuevo mundo empieza aquí.",
     "description": "Explora modpacks, descubre nuevas formas de jugar e instala directamente en tu biblioteca.",
@@ -4786,18 +4807,6 @@
     "namePlaceholder": "Mi Herramienta",
     "official": "Oficial"
   },
-  "commandPalette": {
-    "triggerTitle": "Búsqueda rápida y lanzamiento (Ctrl+K)",
-    "triggerPlaceholder": "Buscar o jugar...",
-    "emptyHint": "Prueba con otro término o revisa la ortografía.",
-    "emptyTitle": "No se encontró nada",
-    "hintClose": "cerrar",
-    "hintNavigate": "navegar",
-    "hintOpen": "abrir",
-    "placeholder": "Buscar instancias, mods y acciones…",
-    "results": "{{count}} resultados",
-    "title": "Búsqueda rápida"
-  },
   "socialUi": {
     "subtitle": "Tu grupo, tus mundos. Todo en un solo lugar.",
     "connected": "Red social conectada",
@@ -5174,7 +5183,8 @@
     "playingGame": "Jugando · {{game}}"
   },
   "titlebar": {
-    "noInstancesRunning": "Ninguna instancia ejecutándose"
+    "noInstancesRunning": "Ninguna instancia ejecutándose",
+    "instanceRunning": "Instancia en ejecución: {{name}}"
   },
   "boostUi": {
     "genericGpu": "Genérica",
@@ -5287,6 +5297,10 @@
     "perfDesc": "Ajusta CPU, RAM, descargas paralelas y funciones nativas de rendimiento.",
     "gamemodeTitle": "GameMode automático (Linux)",
     "gamemodeDesc": "Aplica automáticamente el perfil de CPU y prioridad de Feral GameMode al abrir cualquier instancia.",
+    "highPriorityTitle": "Prioridad alta para el proceso de Minecraft",
+    "highPriorityBadge": "Rendimiento",
+    "highPriorityDesc": "Prioriza el proceso del juego en el sistema operativo para reducir tirones y caídas de FPS.",
+    "storageAssetsLegend": "Recursos y bibliotecas",
     "waylandTitle": "Wayland nativo (LWJGL)",
     "waylandDesc": "Ejecuta versiones modernas de Minecraft de forma nativa en Wayland sin XWayland cuando es compatible.",
     "ramTitle": "Memoria RAM predeterminada de Minecraft",
@@ -5322,9 +5336,6 @@
     "channelBeta": "Beta",
     "shortcutsTitle": "Atajos y Comportamiento",
     "shortcutsDesc": "Navega más rápido por Luxmc con atajos de teclado y personaliza el comportamiento de la ventana.",
-    "scPaletteTitle": "Búsqueda rápida y comandos",
-    "scPaletteDesc": "Abre la paleta de comandos para cambiar de pestaña o iniciar cualquier instancia.",
-    "scOpenNow": "Abrir ahora",
     "scSettingsTitle": "Abrir o cerrar Ajustes",
     "scSettingsDesc": "Alterna esta ventana de configuración desde cualquier pantalla del launcher.",
     "scEscTitle": "Cerrar modal o panel",
@@ -5398,7 +5409,16 @@
     "noRecents": "Aún no hay iconos recientes.",
     "preview": "Vista previa del icono",
     "hint": "Elige un fondo y un símbolo. El icono se guarda con la instancia.",
-    "saveIcon": "Guardar icono"
+    "saveIcon": "Guardar icono",
+    "searchSymbols": "Buscar símbolos…",
+    "categoryAll": "Todos",
+    "categoryItems": "Objetos",
+    "categoryBlocks": "Bloques",
+    "categoryMobs": "Mobs",
+    "categoryNature": "Naturaleza",
+    "categoryFood": "Comida",
+    "categoryLogos": "Logos",
+    "noSymbols": "Ningún símbolo coincide con tu búsqueda."
   },
   "instanceContent": {
     "emptyModsTitle": "Ningún mod instalado",
@@ -5408,43 +5428,6 @@
     "uploadFiles": "Subir archivos",
     "browseContent": "Explorar contenido",
     "shareTab": "Compartir"
-  },
-  "commandPaletteData": {
-    "groups": {
-      "instances": "Instancias",
-      "pages": "Páginas",
-      "settings": "Configuración",
-      "actions": "Acciones",
-      "mods": "Mods",
-      "servers": "Servidores"
-    },
-    "pages": {
-      "servers": "Servidores públicos",
-      "plugins": "Plugins",
-      "workshop": "Taller",
-      "boost": "Boost de rendimiento"
-    },
-    "settings": {
-      "general": "General",
-      "appearance": "Apariencia",
-      "interface": "Interfaz",
-      "wallpapers": "Fondos de pantalla",
-      "language": "Idioma",
-      "java": "Java",
-      "accounts": "Cuentas",
-      "privacy": "Privacidad",
-      "commands": "Comandos",
-      "catalog": "Catálogo"
-    },
-    "actions": {
-      "profile": "Abrir perfil",
-      "enableSound": "Activar efectos de sonido",
-      "muteSound": "Silenciar efectos de sonido",
-      "java": "Administrador de Java",
-      "diagnostics": "Diagnóstico del launcher",
-      "openInstanceFolder": "Abrir carpeta de la instancia activa",
-      "onboarding": "Rehacer la configuración inicial"
-    }
   },
   "onboarding": {
     "accountAddAnother": "Añadir otra cuenta",

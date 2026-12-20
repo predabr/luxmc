@@ -103,6 +103,7 @@ impl MicrosoftOAuth {
         let resp = self
             .http
             .post(&token_url)
+            .timeout(std::time::Duration::from_secs(15))
             .form(&form)
             .send()
             .await?
@@ -132,6 +133,7 @@ impl MicrosoftOAuth {
         let resp = self
             .http
             .post(&token_url)
+            .timeout(std::time::Duration::from_secs(15))
             .form(&form)
             .send()
             .await?
@@ -223,6 +225,7 @@ impl AuthProvider for MicrosoftOAuth {
         let resp = self
             .http
             .post(&token_url)
+            .timeout(std::time::Duration::from_secs(15))
             .form(&form)
             .send()
             .await?

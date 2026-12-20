@@ -17,6 +17,7 @@
 		User
 	} from "lucide-svelte";
 	import MinecraftAvatar from "$lib/components/ui/MinecraftAvatar.svelte";
+	import ProfileBanner from "$lib/components/friends/ProfileBanner.svelte";
 	import { button } from "$lib/components/ui/button";
 	import { toast } from "$lib/stores/toasts.svelte";
 	import { publicProfile } from "$lib/stores/publicProfile.svelte";
@@ -127,35 +128,20 @@
 </script>
 
 <article
-	class="friend-row group relative isolate flex flex-col justify-between gap-3.5 overflow-visible rounded-2xl border p-4 transition-all {playing
-		? 'border-brand-400/40 bg-bg-elevated'
-		: online
-			? 'border-fg/12 bg-bg-elevated hover:border-brand-400/40'
-			: 'border-fg/[0.07] bg-bg-subtle/40 hover:border-fg/18 hover:bg-bg-elevated/80'}"
+	class="friend-row group relative isolate flex flex-col justify-between gap-3 overflow-visible rounded-2xl border bg-bg-elevated p-3.5 transition-colors duration-150 {playing
+		? 'border-brand-400/40'
+		: 'border-fg/[0.08] hover:border-brand-400/35'}"
 >
-	<!-- Status Left Rail Accent -->
-	<span
-		aria-hidden="true"
-		class="pointer-events-none absolute bottom-3 left-0 top-3 w-[3px] rounded-r-full {playing
-			? 'bg-brand-400'
-			: online
-				? 'bg-success shadow-[0_0_8px_rgba(34,197,94,0.55)]'
-				: 'bg-fg/10'}"
-	></span>
-
 	{#if cardBackground}
-		<div aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit]">
-			<img src={cardBackground} alt="" decoding="async" class="h-full w-full object-cover opacity-40" />
-			<div class="absolute inset-0 bg-gradient-to-r from-bg-elevated/95 via-bg-elevated/85 to-bg-elevated/45"></div>
-		</div>
+		<ProfileBanner src={cardBackground} variant="card" />
 	{/if}
 
 	<!-- Main Info Row -->
-	<div class="flex items-start gap-3.5 pl-1">
+	<div class="relative z-10 flex items-start gap-3">
 		<button
 			type="button"
 			onclick={() => publicProfile.show(friend)}
-			class="friend-avatar-btn shrink-0 cursor-pointer rounded-2xl focus-visible:ring-2 focus-visible:ring-brand-400"
+			class="friend-avatar-btn shrink-0 cursor-pointer rounded-2xl focus-visible:ring-2 focus-visible:ring-brand-400 {cardBackground ? 'bg-bg-elevated shadow-[0_2px_10px_rgb(0_0_0/0.45)]' : ''}"
 			aria-label={`${uiText("publicProfile.view")}: ${friend.username}`}
 		>
 			<MinecraftAvatar
@@ -166,41 +152,31 @@
 				status={friend.status}
 				{activity}
 				lastSeen={friend.lastSeen}
-				class="h-12 w-12"
+				class="h-11 w-11"
 			/>
 		</button>
 
-		<div class="min-w-0 flex-1">
+		<div class="min-w-0 flex-1 {cardBackground ? 'profile-banner-copy' : ''}">
 			<div class="flex flex-wrap items-center gap-1.5">
 				<h3 class="truncate text-sm font-bold tracking-tight text-fg">
 					<button
 						type="button"
-						class="cursor-pointer transition-colors hover:text-brand-300"
+						class="cursor-pointer transition-colors hover:text-brand-300 {cardBackground ? 'profile-banner-text' : ''}"
 						onclick={() => publicProfile.show(friend)}
 					>
 						{displayName}
 					</button>
 				</h3>
 				{#if playing}
-					<span class="inline-flex items-center gap-1 rounded-full border border-brand-400/40 bg-brand-500/12 px-2 py-0.5 text-[10px] font-bold text-brand-300">
+					<span class="inline-flex items-center gap-1 rounded-full border border-brand-400/40 bg-bg-elevated px-2 py-0.5 text-[10px] font-bold text-brand-300">
 						<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-brand-400"></span>
 						{uiText("ui.982d4bbcc310b45d")}
-					</span>
-				{:else if online}
-					<span class="inline-flex items-center gap-1 rounded-full border border-success/25 bg-success/10 px-2 py-0.5 text-[10px] font-semibold text-success">
-						<span aria-hidden="true" class="h-1.5 w-1.5 rounded-full bg-success"></span>
-						{uiText("rightSidebar.online")}
-					</span>
-				{:else}
-					<span class="inline-flex items-center gap-1 rounded-full border border-fg/15 bg-fg/[0.05] px-2 py-0.5 text-[10px] font-semibold text-fg-muted">
-						<span aria-hidden="true" class="h-1.5 w-1.5 rounded-full border border-fg-subtle"></span>
-						{uiText("rightSidebar.offline")}
 					</span>
 				{/if}
 			</div>
 
 			{#if displayName !== friend.username}
-				<p class="mt-0.5 truncate font-mono text-[11px] text-fg-subtle">@{friend.username}</p>
+				<p class="mt-0.5 truncate font-mono text-[11px] {cardBackground ? 'text-fg/80' : 'text-fg-subtle'}">@{friend.username}</p>
 			{/if}
 
 			{#if friend.role === "owner" || (friend.membership?.plan !== undefined && friend.membership.plan !== "free") || friend.tags?.length}
@@ -209,16 +185,16 @@
 				</div>
 			{/if}
 
-			<p class="mt-2 flex min-w-0 items-center gap-1.5 text-xs {playing ? 'font-medium text-brand-300' : 'text-fg-muted'}">
+			<p class="mt-2 flex min-w-0 items-center gap-1.5 text-xs {playing ? 'font-medium text-brand-300' : cardBackground ? 'text-fg/85' : 'text-fg-muted'}">
 				{#if playing}
 					<Gamepad2 class="h-3.5 w-3.5 shrink-0 text-brand-400" />
 				{:else if friend.status === "offline"}
-					<Clock3 class="h-3.5 w-3.5 shrink-0 text-fg-subtle" />
+					<Clock3 class="h-3.5 w-3.5 shrink-0 {cardBackground ? 'text-fg/70' : 'text-fg-subtle'}" />
 				{/if}
 				<span class="truncate">{activity}</span>
 			</p>
 			{#if friend.status === "offline" && friend.profileStatus}
-				<p class="mt-0.5 text-[10px] text-fg-subtle">{lastSeenLabel(friend.lastSeen)}</p>
+				<p class="mt-0.5 text-[10px] {cardBackground ? 'text-fg/75' : 'text-fg-subtle'}">{lastSeenLabel(friend.lastSeen)}</p>
 			{/if}
 		</div>
 
@@ -226,7 +202,7 @@
 		<div class="flex shrink-0 items-center gap-0.5">
 			<button
 				type="button"
-				class="grid h-10 w-10 cursor-pointer place-items-center rounded-lg text-fg-subtle transition-colors hover:bg-fg/10 hover:text-warning"
+				class="grid h-9 w-9 cursor-pointer place-items-center rounded-lg border border-fg/[0.1] bg-bg-elevated text-fg-muted transition-colors hover:border-warning/40 hover:text-warning"
 				aria-label={uiText("friendsDesign.favourite", { name: friend.username })}
 				aria-pressed={favourite}
 				title={uiText("friendsDesign.favourite", { name: friend.username })}
@@ -243,7 +219,7 @@
 						if (event.key === "Escape" && menu) menu.open = false;
 					}}
 					aria-label={uiText("friendsDesign.more", { name: friend.username })}
-					class="grid h-8 w-8 cursor-pointer list-none place-items-center rounded-lg text-fg-subtle transition-colors hover:bg-fg/10 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+					class="grid h-9 w-9 cursor-pointer list-none place-items-center rounded-lg border border-fg/[0.1] bg-bg-elevated text-fg-muted transition-colors hover:border-fg/[0.2] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
 				>
 					<MoreHorizontal class="h-4 w-4" />
 				</summary>
@@ -301,11 +277,11 @@
 
 	<!-- Context-Aware Action Footer (only shown when relevant action exists) -->
 	{#if (playing && friend.serverIp) || (online && onInvite)}
-		<div class="flex items-center justify-end gap-2 border-t border-fg/[0.08] pt-3 pl-1">
+		<div class="relative z-10 flex items-center justify-end gap-2 border-t {cardBackground ? 'border-fg/20' : 'border-fg/[0.08]'} pt-3">
 			{#if playing && friend.serverIp}
 				<button
 					type="button"
-					class="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-brand-500 px-3 text-xs font-bold text-brand-foreground shadow-sm transition-colors hover:bg-brand-400"
+					class="inline-flex h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] bg-brand-500 px-3 text-xs font-bold text-brand-foreground transition-colors hover:bg-brand-400"
 					onclick={onJoin}
 					disabled={busy}
 				>
@@ -315,7 +291,7 @@
 			{:else if online && onInvite}
 				<button
 					type="button"
-					class="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-brand-400/35 bg-brand-500/10 px-3 text-xs font-semibold text-brand-300 transition-colors hover:border-brand-400/60 hover:bg-brand-500/18"
+					class="inline-flex h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-brand-400/35 bg-bg-elevated px-3 text-xs font-semibold text-brand-300 transition-colors hover:border-brand-400/60"
 					onclick={onInvite}
 					disabled={busy}
 				>
@@ -328,43 +304,13 @@
 </article>
 
 <style>
-	.friend-row {
-		transition:
-			border-color 200ms ease,
-			box-shadow 240ms ease,
-			background-color 200ms ease,
-			translate 240ms cubic-bezier(0.16, 1, 0.3, 1);
-	}
-	.friend-row:hover {
-		translate: 0 -2px;
-		box-shadow: 0 14px 30px -12px rgb(0 0 0 / 0.45);
-	}
-	.friend-avatar-btn {
-		transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
-	}
-	.friend-row:hover .friend-avatar-btn {
-		transform: scale(1.05);
-	}
 	summary::-webkit-details-marker {
 		display: none;
 	}
 	:global(html.has-custom-wallpaper) .friend-menu {
-		background-color: rgb(var(--bg-elevated) / 0.96) !important;
-	}
-	:global(html.no-ui-motion) .friend-row,
-	:global(html.no-anim) .friend-row,
-	:global(html.no-ui-motion) .friend-avatar-btn,
-	:global(html.no-anim) .friend-avatar-btn {
-		transition: none;
-		translate: none;
-		transform: none;
+		background-color: rgb(var(--bg-elevated)) !important;
 	}
 	@media (prefers-reduced-motion: reduce) {
-		:global(html:not(.force-ui-motion)) .friend-row,
-		:global(html:not(.force-ui-motion)) .friend-avatar-btn {
-			transition: none;
-			translate: none;
-			transform: none;
-		}
+		:global(html:not(.force-ui-motion)) .friend-row { transition: none; }
 	}
 </style>

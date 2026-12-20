@@ -6,6 +6,7 @@
 	import { profileBenefits } from "$lib/utils/profileStyle";
 	import { isOwnerRole } from "$lib/utils/owner";
 	import { openMembershipPortal } from "$lib/api/membership";
+	import { formatPlanPrice } from "$lib/utils/planPricing";
 	import { button } from "$lib/components/ui/button";
 	import { toast } from "$lib/stores/toasts.svelte";
 	import { Sparkles, ExternalLink, Plus, Trash2, Star, Palette, Crown } from "lucide-svelte";
@@ -111,6 +112,14 @@
 					? uiText("membershipPanel.plus")
 					: uiText("refinement.freePlan")}
 		</p>
+		{#if !isOwner}
+			<p class="text-[11px] font-medium text-fg-muted">
+				{uiText("membershipPanel.prices", {
+					plus: formatPlanPrice("plus", currentUiLocale()),
+					pro: formatPlanPrice("pro", currentUiLocale())
+				})}
+			</p>
+		{/if}
 	{:else}
 		<p class="text-xs leading-5 text-fg-muted" role="status">
 			{uiText(membershipState.error ? "refinement.planRetryHint" : "refinement.planLoadingHint")}

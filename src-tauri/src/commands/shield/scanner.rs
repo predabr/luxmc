@@ -215,12 +215,13 @@ fn count_central_headers<R: Read + Seek>(reader: &mut R, start: u64, limit: usiz
 }
 
 fn file_stamp(meta: &std::fs::Metadata) -> Option<String> {
-    let mtime = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_millis())?;
-    Some(format!("{}:{}", meta.len(), mtime))
+    crate::core::launcher::launch_state::metadata_stamp(meta)
+}
+
+#[derive(Default)]
+struct ScanCounters {
+    stamp_hits: std::sync::atomic::AtomicUsize,
+    hashed_bytes: std::sync::atomic::AtomicU64,
 }
 
 fn cache_entry_hash(entry: &str) -> &str {
@@ -238,9 +239,9 @@ fn scan_file(
     path: &Path,
     persisted: &Mutex<HashMap<String, String>>,
     persisted_dirty: &std::sync::atomic::AtomicBool,
+    counters: &ScanCounters,
 ) -> Result<Vec<(&'static str, &'static str, &'static str)>, String> {
-    let mut file = std::fs::File::open(path).map_err(|error| error.to_string())?;
-    let before = file.metadata().map_err(|error| error.to_string())?;
+    let before = std::fs::metadata(path).map_err(|error| error.to_string())?;
     if before.len() > MAX_JAR_BYTES { return Err("O arquivo excede o limite de 8 GiB da verificação.".into()); }
     let stamp = file_stamp(&before);
     let path_key = path.to_string_lossy().to_string();
@@ -257,6 +258,20 @@ fn scan_file(
                 .get(&path_key)
                 .cloned()
         });
+    #[cfg(unix)]
+    if let (Some(stamp), Some(previous)) = (&stamp, &previous_entry) {
+        if let Some(hash) = previous.strip_prefix(stamp.as_str()).and_then(|rest| rest.strip_prefix(':')) {
+            if hash.len() == 64 && !KNOWN_SHA256.contains(&hash) {
+                counters.stamp_hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                return Ok(Vec::new());
+            }
+        }
+    }
+    let mut file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    let before = file.metadata().map_err(|error| error.to_string())?;
+    if file_stamp(&before) != stamp {
+        return Err("O arquivo foi alterado durante a verificação. Tente novamente.".into());
+    }
     let mut sha256 = Sha256::new();
     let mut sha1 = Sha1::new();
     let mut chunk = [0u8; 64 * 1024];
@@ -276,6 +291,7 @@ fn scan_file(
     if before.len() != after_hash.len() || before.modified().ok() != after_hash.modified().ok() {
         return Err("O arquivo foi alterado durante a verificação. Tente novamente.".into());
     }
+    counters.hashed_bytes.fetch_add(hashed, std::sync::atomic::Ordering::Relaxed);
     let hash = format!("{:x}", sha256.finalize());
     let sha1 = format!("{:x}", sha1.finalize());
     if known_hash(&hash, &sha1) {
@@ -331,6 +347,7 @@ fn threat(path: &Path, severity: &str, threat_type: &str, description: String) -
 
 pub fn scan_mods_directory(mods_dir: &Path) -> ShieldScanResult {
     let start = std::time::Instant::now();
+    let counters = ScanCounters::default();
     let mut paths = Vec::new();
     let mut threats = Vec::new();
     match std::fs::read_dir(mods_dir) {
@@ -357,7 +374,7 @@ pub fn scan_mods_directory(mods_dir: &Path) -> ShieldScanResult {
             let handles = (0..workers).map(|_| scope.spawn(|| {
                 let mut findings = Vec::new();
                 while let Some(path) = paths.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                    findings.extend(match scan_file(path, &persisted, &persisted_dirty) {
+                    findings.extend(match scan_file(path, &persisted, &persisted_dirty, &counters) {
                     Ok(findings) => {
                         if !findings.is_empty() { cache_update(path, None); }
                         findings.into_iter().map(|(severity, kind, description)| threat(path, severity, kind, description.into())).collect::<Vec<_>>()
@@ -388,7 +405,9 @@ pub fn scan_mods_directory(mods_dir: &Path) -> ShieldScanResult {
         persisted_store(&persisted, persisted_path);
     }
     threats.sort_by(|first, second| first.file_path.cmp(&second.file_path).then_with(|| first.threat_type.cmp(&second.threat_type)));
-    ShieldScanResult { total_scanned: paths.len(), is_clean: threats.is_empty(), threats, scan_time_ms: start.elapsed().as_millis() as u64, purged: false, instance_name: None }
+    let result = ShieldScanResult { total_scanned: paths.len(), is_clean: threats.is_empty(), threats, scan_time_ms: start.elapsed().as_millis() as u64, purged: false, instance_name: None };
+    tracing::info!(target: "launch_timing", "[launch-timing] shield jars={} stamp_hits={} hashed_bytes={} threats={} ms={}", result.total_scanned, counters.stamp_hits.load(std::sync::atomic::Ordering::Relaxed), counters.hashed_bytes.load(std::sync::atomic::Ordering::Relaxed), result.threats.len(), result.scan_time_ms);
+    result
 }
 
 pub(crate) fn enforce_scan(result: &ShieldScanResult) -> AppResult<()> {

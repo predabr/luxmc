@@ -2,6 +2,7 @@
 	import { fade, scale } from "svelte/transition";
 	import { cubicOut } from "svelte/easing";
 	import { appState } from "$lib/stores/app.svelte";
+	import { runtimePlatform } from "$lib/stores/platform.svelte";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
 	import SettingsPage from "../../../routes/settings/+page.svelte";
 
@@ -40,7 +41,7 @@
 	>
 		<div
 			class="settings-floating-dialog relative h-[min(86vh,720px)] w-full max-w-[980px] overflow-hidden rounded-xl border border-border bg-bg-elevated shadow-elevated"
-			transition:scale={{ start: 0.985, duration: 120, easing: cubicOut }}
+			transition:scale={{ start: runtimePlatform.isLinux ? 1 : 0.985, duration: runtimePlatform.isLinux ? 90 : 120, easing: cubicOut }}
 		>
 			<SettingsPage modal={true} onClose={() => appState.closeSettings()} />
 		</div>

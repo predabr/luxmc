@@ -1,10 +1,10 @@
 <script lang="ts">
 import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation.svelte";
-	import { Download, Loader2, Check, PackagePlus, Heart, Info, RefreshCw, Plus, ExternalLink, Clock, Globe, Monitor, Server } from "lucide-svelte";
+	import { Download, Loader2, Check, PackagePlus, Heart, Info, RefreshCw, Plus, ExternalLink, Clock } from "lucide-svelte";
 	import LazyImage from "$lib/components/ui/LazyImage.svelte";
 	import { button } from "$lib/components/ui/button";
 	import SourceBadge from "./SourceBadge.svelte";
-	import LoaderLogo from "./LoaderLogo.svelte";
+	import CatalogTag from "./CatalogTag.svelte";
 	import type { ModSearchResultItem } from "$lib/api";
 	import { catalogReveal } from '$lib/actions/catalogReveal';
 	import { favorites } from '$lib/stores/favorites.svelte';
@@ -83,7 +83,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		return null;
 	});
 
-	const envIcon = $derived(item.clientSide && item.serverSide && envLabel === uiText("catalogFilters.environment.clientAndServer") ? Globe : envLabel === uiText("catalogFilters.environment.server") ? Server : Monitor);
+	const envKey = $derived(envLabel === uiText("catalogFilters.environment.clientAndServer") ? "both" : envLabel === uiText("catalogFilters.environment.server") ? "server" : "client");
 
 	const sourceUrl = $derived.by(() => {
 		if (!item.slug) return null;
@@ -128,13 +128,13 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	ondragend={onCatalogDragEnd}
     aria-label={item.title}
     data-solid-surface
-	class="catalog-card catalog-list-card group relative flex h-full items-start gap-4 overflow-hidden rounded-xl border border-border bg-bg-elevated px-4 {cardSize === 'compact' ? 'py-2.5' : 'py-3.5'} cursor-pointer transition-[border-color,transform] duration-150 hover:-translate-y-px hover:border-border-strong {interactive ? 'cursor-grab active:cursor-grabbing' : ''}"
+	class="catalog-card catalog-list-card group relative flex h-full items-start gap-5 overflow-hidden rounded-xl border border-border-strong bg-bg-elevated px-5 {cardSize === 'compact' ? 'py-3' : 'py-4'} cursor-pointer transition-[border-color,transform] duration-150 hover:-translate-y-px hover:border-border-strong {interactive ? 'cursor-grab active:cursor-grabbing' : ''}"
 	class:catalog-item-dragging={isDragging}
 	class:catalog-list-featured={featured}
 >
-	<div class="relative z-10 flex {cardSize === 'compact' ? 'h-16 w-16' : 'h-24 w-24'} shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-border bg-bg-subtle">
+	<div class="catalog-list-icon relative z-10 flex {cardSize === 'compact' ? 'h-[76px] w-[76px]' : 'h-[104px] w-[104px]'} shrink-0 self-center items-center justify-center overflow-hidden rounded-xl border border-border-strong bg-bg-subtle p-1">
 		{#if item.iconUrl}
-			<LazyImage src={item.iconUrl} alt={item.title} loading="eager" class="h-full w-full object-cover" fallback="/grass_block.png" />
+			<LazyImage src={item.iconUrl} alt={item.title} loading="eager" class="h-full w-full rounded-lg object-cover" fallback="/grass_block.png" />
 		{:else}
 			<PackagePlus class="h-7 w-7 text-brand-400" />
 		{/if}
@@ -142,7 +142,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 
 	<div class="relative z-10 min-w-0 flex-1">
 		<div class="flex min-w-0 items-center gap-2">
-			<h3 title={item.title} class="min-w-0 truncate text-base font-semibold tracking-tight text-fg">
+			<h3 title={item.title} class="min-w-0 truncate text-lg font-semibold tracking-tight text-fg">
 				<span>{item.title}</span>
 			</h3>
 			{#if item.author}<span class="shrink-0 truncate text-xs text-fg-muted">{uiText("catalogDesign.byAuthor", { author: item.author })}</span>{/if}
@@ -159,34 +159,33 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 				</button>
 			{/if}
 		</div>
-		<p class="mt-0.5 line-clamp-2 text-xs leading-relaxed text-fg-muted">{item.description}</p>
+		<p class="mt-1 line-clamp-2 min-h-10 text-[13px] leading-relaxed text-fg-muted">{item.description}</p>
 		{#if envLabel || loaders.length || tagCategories.length || latest}
-			<div class="mt-2.5 flex max-h-[24px] flex-wrap gap-1.5 overflow-hidden">
+			<div class="mt-2.5 flex h-[22px] flex-wrap gap-[5px] overflow-hidden">
 				{#if envLabel}
-					{@const EnvIcon = envIcon}
-					<span class="catalog-tag"><EnvIcon class="h-3 w-3 shrink-0" />{envLabel}</span>
+					<CatalogTag label={envLabel} category={envKey} tone="environment" />
 				{/if}
 				{#each tagCategories as category (category)}
-					<span class="catalog-tag">{tagLabel(category)}</span>
+					<CatalogTag label={tagLabel(category)} {category} />
 				{/each}
 				{#each loaders.slice(0, 1) as loader (loader)}
-					<span class="catalog-tag"><LoaderLogo {loader} size={12} />{LOADER_LABELS[loader.toLowerCase()] ?? loader}</span>
+					<CatalogTag label={LOADER_LABELS[loader.toLowerCase()] ?? loader} {loader} tone="loader" />
 				{/each}
 				{#if latest && !loaders.length}
-					<span class="catalog-tag">MC {latest}</span>
+					<CatalogTag label={`MC ${latest}`} tone="version" />
 				{/if}
 				{#if hiddenTagCount > 0}
-					<span class="catalog-tag" title={[...allTagCategories.slice(3), ...loaders.slice(1)].join(", ")}>+{hiddenTagCount}</span>
+					<CatalogTag label={`+${hiddenTagCount}`} tone="more" title={[...allTagCategories.slice(3), ...loaders.slice(1)].join(", ")} />
 				{/if}
 			</div>
 		{/if}
 	</div>
 
-	<div class="relative z-10 flex shrink-0 flex-col items-end justify-between gap-2 self-stretch">
+	<div class="relative z-10 flex min-w-[168px] shrink-0 flex-col items-end justify-between gap-2 self-stretch">
 		<div class="flex items-center gap-1.5">
 			<button
 				type="button"
-				class="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-95 text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-danger"
+				class="grid h-11 w-10 shrink-0 cursor-pointer place-items-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-95 text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-danger"
 				aria-pressed={isFavorite}
 				aria-label={isFavorite ? uiText("catalogDesign.unfavorite", { title: item.title }) : uiText("catalogDesign.favorite", { title: item.title })}
 				onclick={(e) => { e.stopPropagation(); favorites.toggle(item, contentType); }}
@@ -195,52 +194,48 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 			</button>
 			<button
 				type="button"
-				class="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-95 text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-fg"
+				class="grid h-11 w-10 shrink-0 cursor-pointer place-items-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-95 text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-fg"
 				onclick={(e) => { e.stopPropagation(); onOpenDetails(item); }}
 				aria-label={uiText("catalogDesign.details", { title: item.title })}
 			>
 				<Info class="h-4 w-4" />
 			</button>
 			{#if updateAvailable && isInstalled}
-				<button type="button" class="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-95 text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-fg" title={uiText("contentInstall.chooseAnotherTarget")} aria-label={uiText("contentInstall.chooseAnotherTarget")} onclick={(e) => { e.stopPropagation(); onInstall(item); }}>
+				<button type="button" class="grid h-11 w-10 shrink-0 cursor-pointer place-items-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-95 text-fg-muted transition-colors hover:bg-fg/[0.06] hover:text-fg" title={uiText("contentInstall.chooseAnotherTarget")} aria-label={uiText("contentInstall.chooseAnotherTarget")} onclick={(e) => { e.stopPropagation(); onInstall(item); }}>
 					<Plus class="h-4 w-4" />
 				</button>
 			{/if}
 			<button
 				type="button"
-				class={button({ variant: updateAvailable ? "primary" : isInstalled ? "secondary" : "brandOutline", size: "xl", class: "catalog-install relative z-10 shrink-0 px-6 text-[15px]" })}
+				class={button({ variant: updateAvailable ? "primary" : isInstalled ? "secondary" : "brandOutline", size: "lg", class: "catalog-install relative z-10 min-w-[128px] shrink-0 justify-center px-6 text-sm" })}
 				onclick={(e) => { e.stopPropagation(); updateAvailable ? onUpdate?.(item) : onInstall(item); }}
 				disabled={isInstalling || isUpdating}
 				aria-busy={isInstalling}
 				aria-label={`${updateAvailable ? uiText("contentInstall.update") : isInstalled ? uiText("contentInstall.chooseAnotherTarget") : uiText("mods.install")}: ${item.title}`}
 			>
-				{#if isInstalling || isUpdating}<Loader2 class="h-5 w-5 animate-spin" />{uiText("ui.f4200333ccfd750e")}{:else if updateAvailable}<RefreshCw class="h-5 w-5" />{uiText("contentInstall.update")}{:else if isInstalled}<Check class="h-5 w-5 text-success" />{uiText("contentInstall.chooseAnotherTarget")}{:else if isModpack}<Plus class="h-5 w-5" />{uiText("catalogDesign.installPack")}{:else}<Plus class="h-5 w-5" />{uiText("mods.install")}{/if}
+				{#if isInstalling || isUpdating}<Loader2 class="h-[18px] w-[18px] animate-spin" />{uiText("ui.f4200333ccfd750e")}{:else if updateAvailable}<RefreshCw class="h-[18px] w-[18px]" />{uiText("contentInstall.update")}{:else if isInstalled}<Check class="h-[18px] w-[18px] text-success" />{uiText("contentInstall.chooseAnotherTarget")}{:else if isModpack}<Plus class="h-[18px] w-[18px]" />{uiText("catalogDesign.installPack")}{:else}<Plus class="h-[18px] w-[18px]" />{uiText("mods.install")}{/if}
 			</button>
 		</div>
-		<div class="flex flex-col items-end gap-1 text-xs text-fg-muted">
-			<div class="flex items-center justify-end gap-3">
+		<div class="flex flex-col items-end gap-1.5">
+			<div class="flex items-center justify-end gap-4 text-[15px] font-semibold text-fg">
 				{#if item.downloads > 0}
-					<span class="inline-flex items-center gap-1 tabular-nums" title={uiText("mods.downloads")}><Download class="h-3.5 w-3.5" />{formatCount(item.downloads)}</span>
+					<span class="inline-flex items-center gap-1.5 tabular-nums" title={uiText("mods.downloads")}><Download class="h-[18px] w-[18px] text-fg-muted" />{formatCount(item.downloads)}</span>
 				{/if}
 				{#if item.followers != null}
-					<span class="inline-flex items-center gap-1 tabular-nums"><Heart class="h-3.5 w-3.5" />{formatFollowers(item.followers)}</span>
+					<span class="inline-flex items-center gap-1.5 tabular-nums"><Heart class="h-[18px] w-[18px] text-fg-muted" />{formatFollowers(item.followers)}</span>
 				{/if}
 			</div>
 			{#if updatedAgo}
-				<span class="inline-flex items-center gap-1" title={item.updatedAt ? new Date(item.updatedAt).toLocaleDateString(currentUiLocale()) : undefined}><Clock class="h-3.5 w-3.5" />{updatedAgo}</span>
+				<span class="inline-flex items-center gap-1.5 text-sm font-medium text-fg-muted" title={item.updatedAt ? new Date(item.updatedAt).toLocaleDateString(currentUiLocale()) : undefined}><Clock class="h-[18px] w-[18px]" />{updatedAgo}</span>
 			{/if}
 		</div>
 	</div>
 </div>
 
 <style>
-	.catalog-tag {
-		display: inline-flex; align-items: center; gap: 5px;
-		padding: 3px 9px; border: 1px solid rgb(var(--border)); border-radius: 999px;
-		background: rgb(var(--bg-subtle)); color: rgb(var(--fg-muted));
-		font-size: 11px; font-weight: 500; line-height: 1.35; white-space: nowrap;
-	}
-	.catalog-list-card { background-color: rgb(var(--bg-elevated)); backdrop-filter: none; }
+	.catalog-list-card { background-color: rgb(var(--bg-elevated)); backdrop-filter: none; box-shadow: none; }
+	.catalog-list-icon { box-sizing: border-box; }
+	.catalog-list-icon :global(img) { border-radius: 8px; }
 	:global(html.has-custom-wallpaper) .catalog-list-card { background-color: rgb(var(--bg-elevated)) !important; backdrop-filter: none !important; }
 	.catalog-list-card :global(.catalog-install.launcher-button--brand-outline) { background-color: color-mix(in srgb, rgb(var(--brand-500)) 12%, rgb(var(--bg-elevated))); }
 	.catalog-list-card :global(.catalog-install.launcher-button--brand-outline:hover) { background-color: color-mix(in srgb, rgb(var(--brand-500)) 20%, rgb(var(--bg-elevated))); }

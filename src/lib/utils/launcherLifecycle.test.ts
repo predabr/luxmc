@@ -25,9 +25,9 @@ afterEach(() => vi.useRealTimers());
 it('keeps the launcher visible until Minecraft has a visible window', async () => {
     mocks.status.mockResolvedValueOnce({ running: true, windowReady: false });
     const action = handlePostLaunchActions(42);
-    await vi.advanceTimersByTimeAsync(900);
+    await vi.advanceTimersByTimeAsync(299);
     expect(mocks.hide).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(1);
     await action;
     expect(mocks.hide).toHaveBeenCalledOnce();
     expect(mocks.status).toHaveBeenLastCalledWith(42, undefined);
