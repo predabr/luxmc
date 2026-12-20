@@ -4,7 +4,7 @@ export interface CatalogCacheStorage {
 	removeItem(key: string): void;
 }
 
-export interface CatalogCacheOptions {
+export interface CatalogCacheOptions<T = unknown> {
 	namespace: string;
 	freshMs: number;
 	staleMs: number;
@@ -71,7 +71,7 @@ function defaultStorage(): CatalogCacheStorage | null {
 }
 
 export class CatalogCache<T> {
-	private readonly options: Required<Omit<CatalogCacheOptions, "now" | "storage" | "shouldCache">>;
+	private readonly options: Required<Omit<CatalogCacheOptions<T>, "now" | "storage" | "shouldCache">>;
 	private readonly now: () => number;
 	private readonly storage: CatalogCacheStorage | null;
 	private readonly shouldCache: (value: T) => boolean;
@@ -81,7 +81,7 @@ export class CatalogCache<T> {
 	private epoch = 0;
 	private totalBytes = 0;
 
-	constructor(options: CatalogCacheOptions) {
+	constructor(options: CatalogCacheOptions<T>) {
 		this.options = {
 			maxAgeMs: options.staleMs,
 			persistMaxBytes: 0,
