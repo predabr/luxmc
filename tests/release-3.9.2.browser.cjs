@@ -29,7 +29,7 @@ const fs = require('node:fs');
         await search.fill('não existe');
         await page.getByText('Nenhuma skin encontrada. Tente outro nome.', { exact: true }).waitFor();
         await search.fill('');
-        assert.equal(await page.locator('.studio-skin-card').count(), 20);
+        assert.equal(await page.locator('.studio-skin-card').count(), 11);
         await page.getByRole('button', { name: 'Aproximar personagem', exact: true }).click();
         await page.getByRole('button', { name: 'Afastar personagem', exact: true }).click();
         assert.equal(await page.locator('.skin-preview-stage').evaluate(el => getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)'), true);
