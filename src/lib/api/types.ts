@@ -88,6 +88,7 @@ export interface ModFile {
 	filename: string;
 	size: number;
 	sha1: string;
+	sha256?: string;
 }
 
 export interface ModVersion {
@@ -478,4 +479,22 @@ export interface ModpackUpdateInfo {
 	source: string;
 	projectId: string | null;
 	versionId: string | null;
+}
+
+export interface InstalledPlugin {
+	projectId: string;
+	versionId: string;
+	fileName: string;
+	sha256: string;
+	source: string;
+	installedAt: string;
+}
+
+export interface PluginServerTarget {
+	id: string;
+	name: string;
+	mcVersion: string;
+	loader: string;
+	running: boolean;
+	installed: InstalledPlugin[];
 }

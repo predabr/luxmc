@@ -14,6 +14,12 @@ export function wormKeyframes(from: IndicatorRect, to: IndicatorRect): Keyframe[
     ];
 }
 
+export function wormDuration(from: IndicatorRect, to: IndicatorRect): number {
+    const distance = Math.hypot(to.x - from.x, to.y - from.y);
+    const sizeDelta = Math.abs(to.width - from.width) + Math.abs(to.height - from.height);
+    return Math.round(Math.min(360, Math.max(240, 240 + distance * 0.35 + sizeDelta * 0.2)));
+}
+
 export function wormMotionAllowed(): boolean {
     const root = document.documentElement;
     if (root.classList.contains("no-anim") || root.classList.contains("no-ui-motion")) return false;
@@ -31,8 +37,8 @@ export function flipWormIndicator(
     if (!element || !from || !wormMotionAllowed()) return null;
     if (from.x === to.x && from.y === to.y && from.width === to.width && from.height === to.height) return null;
     const animation = element.animate(wormKeyframes(from, to), {
-        duration: 320,
-        easing: "cubic-bezier(0.3, 1.25, 0.5, 1)"
+        duration: wormDuration(from, to),
+        easing: "cubic-bezier(0.3, 1.18, 0.42, 1)"
     });
     animation.onfinish = () => animation.cancel();
     return animation;

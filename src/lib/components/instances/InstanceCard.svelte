@@ -28,7 +28,6 @@
 	import { appState } from "$lib/stores/app.svelte";
 	import { modpackUpdates } from "$lib/stores/modpackUpdates.svelte";
 	import { instanceSetFavorite, stopGame } from "$lib/api";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { getIconSrc as defaultGetIconSrc } from "$lib/utils/icons";
 	import { resolveProfileBanner } from "$lib/utils/curatedBanners";
 	import { startTicker, stopTicker, tickerNow } from "$lib/stores/ticker.svelte";
@@ -103,7 +102,7 @@
 		profiles.toggleFavorite(profile.id);
 		instanceSetFavorite(profile.id, nextFav).catch((err) => {
 			profiles.toggleFavorite(profile.id);
-			toast(uiText("ui.350ccac3fb6c3c2b") + String(err), "error");
+			console.error(uiText("ui.350ccac3fb6c3c2b") + String(err));
 		});
 	}
 
@@ -253,7 +252,7 @@
 	{#if viewMode === "grid"}
 		<div class="relative grid aspect-[16/10] w-full shrink-0 place-items-center overflow-hidden rounded-[14px] border border-border bg-bg-subtle">
 			{#if bannerIsLogo || banner === resolvedIcon}
-				<span class="grid aspect-square h-[78%] max-w-[78%] place-items-center overflow-hidden rounded-lg border border-fg/10 bg-bg-elevated/40 shadow-soft">
+				<span class="instance-icon-frame grid aspect-square h-[78%] max-w-[78%] place-items-center overflow-hidden rounded-lg border bg-bg-elevated/40">
 					<img
 						src={banner}
 						alt=""
@@ -300,7 +299,7 @@
 			<div class="absolute bottom-2.5 right-2.5 z-10">{@render playButton(true)}</div>
 		</div>
 	{:else}
-		<div class="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl border border-border bg-bg-subtle p-1.5">
+		<div class="instance-icon-frame grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl border bg-bg-subtle p-1.5">
 			<img
 				src={resolvedIcon}
 				alt=""
@@ -477,7 +476,7 @@
 					appState.isGameRunning = false;
 					gamingStats.onGameExit();
 				} catch (e) {
-					toast(uiText("ui.f635cd0acfe6def9") + String(e), "error");
+					console.error(uiText("ui.f635cd0acfe6def9") + String(e));
 				} finally {
 					appState.isStopping = false;
 				}

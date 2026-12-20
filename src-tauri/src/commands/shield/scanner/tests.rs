@@ -241,3 +241,29 @@ fn unchanged_jar_is_served_from_stamp_cache_without_rehashing() {
     assert_eq!(counters.stamp_hits.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert_eq!(counters.hashed_bytes.load(std::sync::atomic::Ordering::Relaxed), 0);
 }
+
+#[test]
+fn benign_duplicate_entries_do_not_block_launch() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("crashassistant-like.jar");
+    let mut writer = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    for (name, bytes) in [("Example.class", b"benign first copy".as_slice()), ("Example.clasx", b"benign second copy, deflated and a bit longer".as_slice()), ("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\n".as_slice())] {
+        writer.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        writer.write_all(bytes).unwrap();
+    }
+    writer.finish().unwrap();
+    let mut bytes = std::fs::read(&path).unwrap();
+    let mut patched = Vec::with_capacity(bytes.len());
+    let mut rest = bytes.as_slice();
+    while let Some(position) = rest.windows(b"Example.clasx".len()).position(|window| window == b"Example.clasx") {
+        patched.extend_from_slice(&rest[..position]);
+        patched.extend_from_slice(b"Example.class");
+        rest = &rest[position + b"Example.clasx".len()..];
+    }
+    patched.extend_from_slice(rest);
+    bytes = patched;
+    std::fs::write(&path, bytes).unwrap();
+    let result = scan_mods_directory(root.path());
+    assert!(result.is_clean, "{:?}", result.threats.iter().map(|t| &t.description).collect::<Vec<_>>());
+    assert!(enforce_scan(&result).is_ok());
+}

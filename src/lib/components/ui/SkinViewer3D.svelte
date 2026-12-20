@@ -11,7 +11,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { getFullCapeDataUrl } from "$lib/utils/capeTextures";
 	import { loadTextureImage, normalizeCape, classifyTexture, textureCanvas, inferSkinModelType } from "$lib/utils/textureImage";
 
-	import { skinPreviewPixelRatio } from "$lib/utils/skinPreviewQuality";
+	import { skinLayerMaterialOptions, skinPreviewFrameRate, skinPreviewPixelRatio } from "$lib/utils/skinPreviewQuality";
 	import { createAnimationClock } from "$lib/utils/animationClock";
 	import { createCapeCloth } from "$lib/utils/capeCloth";
 	import { disposeObjectGraph, disposeRenderer } from "$lib/utils/threeDispose";
@@ -67,6 +67,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let lastPointerX = 0;
 	let lastPointerY = 0;
 	let dragRenderFrame = 0;
+	let animationLoopActive = false;
 	let pointerHovered = $state(false);
 	let awakeUntil = $state(0);
 	let sleepTimer: ReturnType<typeof setTimeout> | null = null;
@@ -225,10 +226,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		}
 	}
 
-	function applyTextureMaterial(objectRoot: SkinViewer["playerObject"]["skin"] | SkinViewer["playerObject"]["cape"]) {
+	function applyTextureMaterial(objectRoot: SkinViewer["playerObject"]["skin"] | SkinViewer["playerObject"]["cape"], kind: "skin" | "cape" = "skin") {
 		const texture = objectRoot.map as unknown as import("three").Texture | null;
 		if (!texture) return;
 		// NearestFilter (1003) keeps Minecraft pixel art razor sharp with zero bilinear blur.
+		// Mutate the materials skinview3d created instead of building new ones from the
+		// app-level "three" package: skinview3d bundles its own three version, and a
+		// material from the other copy breaks its renderer (preview unavailable).
 		(texture as unknown as { magFilter: number; minFilter: number }).magFilter = 1003;
 		(texture as unknown as { magFilter: number; minFilter: number }).minFilter = 1003;
 		texture.generateMipmaps = false;
@@ -238,26 +242,32 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		objectRoot.traverse(object => {
 			const mesh = object as unknown as import("three").Mesh;
 			if (!mesh.isMesh) return;
-			for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-				const skinMaterial = material as import("three").MeshStandardMaterial;
-				if (skinMaterial.type !== "MeshStandardMaterial" || skinMaterial.map !== texture) continue;
-				// Linux WebKitGTK renders MeshStandardMaterial black without emissiveMap;
-				// balanced emissiveMap + muted diffuse keeps colors true on both Linux and Windows.
-				skinMaterial.color.setRGB(0.22, 0.24, 0.28);
-				skinMaterial.emissive.setRGB(1, 1, 1);
-				skinMaterial.emissiveMap = texture;
-				skinMaterial.emissiveIntensity = 0.88;
-				skinMaterial.roughness = 0.92;
-				skinMaterial.metalness = 0.0;
-				skinMaterial.toneMapped = false;
-				if (skinMaterial.transparent) {
-					skinMaterial.alphaTest = 0.5;
-					skinMaterial.depthWrite = false;
-				} else {
-					skinMaterial.depthWrite = true;
+			const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+			let outerLayer = kind === "cape";
+			for (const material of materials) {
+				const isOuter = kind === "cape" || mesh.name === "outer";
+				outerLayer = outerLayer || isOuter;
+				const options = skinLayerMaterialOptions(isOuter, kind === "cape");
+				material.transparent = options.transparent;
+				material.alphaTest = options.alphaTest;
+				material.depthWrite = options.depthWrite;
+				material.depthTest = options.depthTest;
+				material.side = options.side;
+				material.toneMapped = false;
+				const standard = material as import("three").MeshStandardMaterial;
+				if (standard.type === "MeshStandardMaterial") {
+					standard.map = texture;
+					standard.color.setRGB(0.22, 0.24, 0.28);
+					standard.emissive.setRGB(1, 1, 1);
+					standard.emissiveMap = texture;
+					standard.emissiveIntensity = 0.88;
+					standard.roughness = 0.92;
+					standard.metalness = 0.0;
 				}
-				skinMaterial.needsUpdate = true;
+				material.needsUpdate = true;
 			}
+			mesh.renderOrder = kind === "cape" ? 2 : outerLayer ? 1 : 0;
+			mesh.frustumCulled = false;
 		});
 	}
 
@@ -291,9 +301,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				preserveDrawingBuffer: false,
 				pixelRatio: compact
 					? (appState.performanceMode ? 1 : Math.min(Math.max(dpr, 1), 1.5))
-					: isLinux && settings.value.skinPreviewQuality !== "high"
-						? Math.min(dpr, 1.25)
-						: skinPreviewPixelRatio(settings.value.skinPreviewQuality, dpr),
+					: skinPreviewPixelRatio(settings.value.skinPreviewQuality, dpr, isLinux),
 				enableControls: false
 			});
 			target.controls.dispose();
@@ -338,7 +346,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		lastPointerY = e.clientY;
 		if (Number.isFinite(dx)) viewer.playerWrapper.rotation.y += dx * 0.012;
 		if (Number.isFinite(dy)) viewer.playerObject.rotation.x = Math.max(-0.5, Math.min(0.5, viewer.playerObject.rotation.x + dy * 0.008));
-		if (!dragRenderFrame) {
+		if (!animationLoopActive && !dragRenderFrame) {
 			dragRenderFrame = requestAnimationFrame(() => {
 				dragRenderFrame = 0;
 				if (viewer && !unavailable) renderViewer(viewer);
@@ -363,7 +371,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		if (!e.ctrlKey && !e.metaKey) return;
         e.preventDefault();
 		viewer.zoom = Math.max(0.5, Math.min(2.2, viewer.zoom - e.deltaY * 0.0015));
-		renderViewer(viewer);
+		if (!animationLoopActive) renderViewer(viewer);
 	}
 
     $effect(() => {
@@ -375,9 +383,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         const limited = appState.performanceMode || appState.isLaunching || appState.isGameRunning;
         const ratio = compact
             ? (limited ? 1 : Math.min(Math.max(dpr, 1), 1.5))
-            : isLinux && quality !== "high"
-                ? Math.min(dpr, limited ? 1 : 1.25)
-                : Math.min(skinPreviewPixelRatio(quality, dpr), limited ? (interactive ? 1.5 : 1) : 2);
+            : Math.min(skinPreviewPixelRatio(quality, dpr, isLinux), limited ? (interactive ? 1.5 : 1) : 2);
         if (target.pixelRatio !== ratio) {
             target.pixelRatio = ratio;
             if (visible && foreground) renderViewer(target);
@@ -405,6 +411,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				async () => (selectedSlim ? "/alex.png" : "/steve.png")
 			];
 			let failure: unknown;
+			let renderFailure = false;
 			for (let index = 0; index < candidates.length; index++) {
 				try {
 					const url = await candidates[index]();
@@ -421,7 +428,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						target.playerObject.visible = true;
 						target.playerObject.skin.setOuterLayerVisible(true);
 						ready = renderViewer(target);
-						if (!ready) throw new Error(uiText("ui.4b64ead299549268"));
+						if (!ready) { renderFailure = true; throw new Error(uiText("ui.4b64ead299549268")); }
 						wakeCompact();
 						fallbackUsed = index > 0;
 					} finally {
@@ -441,13 +448,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				} catch (error) {
 					if (controller.signal.aborted) return;
 					failure = error;
+					if (renderFailure) break;
 				}
 			}
 			throw failure;
 		};
 
 		void load().catch(() => {
-			if (!controller.signal.aborted) {
+			if (!controller.signal.aborted && !unavailable) {
 				if (!lastTexture) ready = false;
 				textureError = true;
 			}
@@ -480,7 +488,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             await target.loadCape(normalizeCape(image), { backEquipment: "cape" });
             if (controller.signal.aborted || target.disposed) return;
             capeCloth = createCapeCloth(target.playerObject.cape.cape);
-            applyTextureMaterial(target.playerObject.cape);
+            applyTextureMaterial(target.playerObject.cape, "cape");
             renderViewer(target);
         };
         void load().catch(() => {
@@ -533,14 +541,18 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 		const limited =
 			appState.isLaunching || appState.isGameRunning || appState.performanceMode;
-		const fps =
-			compact && !interactive && !pointerHovered && animation !== "run"
-				? 15
-				: compact || limited || settings.value.skinPreviewFps === 30
-					? 30
-					: 60;
+		const fps = skinPreviewFrameRate({
+			linux: document.documentElement.classList.contains("platform-linux"),
+			compact,
+			interactive,
+			hovered: pointerHovered,
+			runningAnimation: animation === "run",
+			limited,
+			requestedFps: settings.value.skinPreviewFps
+		});
 		const clock = createAnimationClock(performance.now(), 0);
 		let lastRafNow = 0;
+		let pendingDelta = 0;
 
 		let capePitch = 0.18;
 		let capeRoll = 0.0;
@@ -551,10 +563,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			if (isLoadingSkin) {
 				clock.reset(now);
 				lastRafNow = now;
+				pendingDelta = 0;
 				if (target) lastWrapperRotY = target.playerWrapper.rotation.y;
 				return;
 			}
-			const delta = directDelta !== undefined ? directDelta : clock.take(now);
+			pendingDelta += directDelta !== undefined ? directDelta : clock.take(now);
+			const delta = pendingDelta;
+			pendingDelta = 0;
 			if (delta > 0) {
 				try {
 					if (animation === "fly") {
@@ -621,6 +636,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			}
 		};
 
+		animationLoopActive = true;
 		if (fps >= 60) {
 			let rafId = 0;
 			let stopped = false;
@@ -636,11 +652,16 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			rafId = requestAnimationFrame(step);
 			return () => {
 				stopped = true;
+				animationLoopActive = false;
 				cancelAnimationFrame(rafId);
 			};
 		}
 
-		return frameLoop(renderLoop, fps);
+		const stopFrameLoop = frameLoop(renderLoop, fps);
+		return () => {
+			animationLoopActive = false;
+			stopFrameLoop();
+		};
 	});
 
 	export function setAngle(deg: number) {

@@ -16,7 +16,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		ShieldAlert
 	} from "lucide-svelte";
 	import { keybindsList, keybindsUpdate, type KeybindEntry } from "$lib/api";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { playSound } from "$lib/utils/sound";
 
 	let {
@@ -52,7 +51,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			keybinds = res.keybinds;
 			totalConflicts = res.totalConflicts;
 		} catch (e) {
-			toast(uiText("ui.8cb70fab848dec17") + String(e), "error");
+			console.error(uiText("ui.8cb70fab848dec17") + String(e));
 		} finally {
 			isLoading = false;
 		}
@@ -115,7 +114,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			loadKeybinds();
 			onClose();
 		} catch (e) {
-			toast(uiText("ui.bc6e26732b5528a9") + String(e), "error");
+			console.error(uiText("ui.bc6e26732b5528a9") + String(e));
 		} finally {
 			isSaving = false;
 		}

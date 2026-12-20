@@ -2,8 +2,6 @@ import { pluginsApi, type PluginPermission, type PluginRecord, type PluginRegist
 
 const COMMUNITY_REGISTRIES = ["https://raw.githubusercontent.com/predabr/luxmc-community-plugins/main/registry.json"];
 
-type PluginToast = (message: string, kind?: "success" | "error" | "info") => void;
-
 export const covers = $state<Record<string, string>>({});
 
 class PluginsStore {
@@ -15,7 +13,6 @@ class PluginsStore {
 	scanning = $state(false);
 	error = $state<string | null>(null);
 	catalogUrl = $state<string | null>(null);
-	notify: PluginToast = () => {};
 
 	enabled = $derived(this.records.filter((record) => record.enabled && record.scan.clean));
 	blocked = $derived(this.records.filter((record) => !record.scan.clean));
@@ -78,16 +75,15 @@ class PluginsStore {
 
 	async install(plugin: RegistryPlugin) {
 		if (!plugin.downloadUrl) {
-			this.notify("Este plugin não informa um link de download.", "error");
+			console.error("Este plugin não informa um link de download.");
 			return;
 		}
 		await this.track(plugin.id, async () => {
 			try {
 				await pluginsApi.install(plugin.id, plugin.downloadUrl!, plugin.sha256 ?? null);
 				await this.refresh();
-				this.notify(`${plugin.name} instalado e aprovado pelo Shield.`, "success");
 			} catch (error) {
-				this.notify(`Shield recusou ${plugin.name}: ${String(error)}`, "error");
+				console.error(`Shield recusou ${plugin.name}: ${String(error)}`);
 			}
 		});
 	}
@@ -97,9 +93,8 @@ class PluginsStore {
 			try {
 				const record = await pluginsApi.install(url, url, null);
 				await this.refresh();
-				this.notify(`${record.manifest.name} instalado e aprovado pelo Shield.`, "success");
 			} catch (error) {
-				this.notify(`Shield recusou o plugin: ${String(error)}`, "error");
+				console.error(`Shield recusou o plugin: ${String(error)}`);
 			}
 		});
 	}
@@ -109,9 +104,8 @@ class PluginsStore {
 			try {
 				await pluginsApi.uninstall(id);
 				await this.refresh();
-				this.notify("Plugin removido.", "success");
 			} catch (error) {
-				this.notify(String(error), "error");
+				console.error(String(error));
 			}
 		});
 	}
@@ -123,7 +117,7 @@ class PluginsStore {
 				await this.refresh();
 			} catch (error) {
 				await this.refresh();
-				this.notify(String(error), "error");
+				console.error(String(error));
 			}
 		});
 	}
@@ -133,10 +127,9 @@ class PluginsStore {
 		try {
 			const record = await pluginsApi.create(payload);
 			await this.refresh();
-			this.notify(`${record.manifest.name} criado e aprovado pelo Shield.`, "success");
 			return record;
 		} catch (error) {
-			this.notify(String(error), "error");
+			console.error(String(error));
 			return null;
 		} finally {
 			this.busyId = null;
@@ -148,11 +141,10 @@ class PluginsStore {
 		try {
 			const record = await pluginsApi.updateSource(id, source);
 			await this.refresh();
-			this.notify("Codigo salvo e aprovado pelo Shield.", "success");
 			return record;
 		} catch (error) {
 			await this.refresh();
-			this.notify(String(error), "error");
+			console.error(String(error));
 			return null;
 		} finally {
 			this.busyId = null;
@@ -164,9 +156,8 @@ class PluginsStore {
 			await pluginsApi.setCover(id, path, premium);
 			await this.loadCovers();
 			await this.refresh();
-			this.notify("Capa atualizada.", "success");
 		} catch (error) {
-			this.notify(String(error), "error");
+			console.error(String(error));
 		}
 	}
 
@@ -176,7 +167,7 @@ class PluginsStore {
 			delete covers[id];
 			await this.refresh();
 		} catch (error) {
-			this.notify(String(error), "error");
+			console.error(String(error));
 		}
 	}
 
@@ -184,10 +175,9 @@ class PluginsStore {
 		try {
 			const published = await pluginsApi.publish(id);
 			await navigator.clipboard.writeText(published.entryJson).catch(() => {});
-			this.notify("Pacote gerado e entrada do catalogo copiada.", "success");
 			return published;
 		} catch (error) {
-			this.notify(String(error), "error");
+			console.error(String(error));
 			return null;
 		}
 	}
@@ -206,9 +196,8 @@ class PluginsStore {
 		this.scanning = true;
 		try {
 			this.records = await pluginsApi.rescan(null);
-			this.notify("Varredura concluída pelo Luxmc Shield.", "success");
 		} catch (error) {
-			this.notify(String(error), "error");
+			console.error(String(error));
 		} finally {
 			this.scanning = false;
 		}
@@ -219,7 +208,7 @@ class PluginsStore {
 			try {
 				this.records = await pluginsApi.rescan(id);
 			} catch (error) {
-				this.notify(String(error), "error");
+				console.error(String(error));
 			}
 		});
 	}
@@ -228,7 +217,7 @@ class PluginsStore {
 		try {
 			await pluginsApi.openFolder();
 		} catch (error) {
-			this.notify(String(error), "error");
+			console.error(String(error));
 		}
 	}
 }

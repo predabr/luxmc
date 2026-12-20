@@ -1,5 +1,6 @@
 <script lang="ts">
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
+import { startVisibleInterval } from "$lib/utils/visiblePolling";
     import { button as launcherButton } from "$lib/components/ui/button";
 	import { quintOut } from "svelte/easing";
 	import { onMount } from "svelte";
@@ -74,7 +75,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	} from "$lib/api";
 	import { handlePostLaunchActions } from "$lib/utils/launcherLifecycle";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { achievements } from "$lib/stores/achievements.svelte";
 	import { playSound } from "$lib/utils/sound";
 
@@ -86,7 +86,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	$effect(() => {
 		if (page.url.searchParams.get("new") === "true") {
 			showCreate = true;
-			void goto("/instances", { replace: true, reset: false });
+			void goto("/instances", { replaceState: true });
 		}
 	});
 	let showUniversalImport = $state(false);
@@ -100,20 +100,19 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	async function handleImportShareCode() {
 		const code = shareCodeInput.trim();
 		if (!code) {
-			toast(uiText("ui.199a854cf6c43a1f"), "warning");
+			console.warn(uiText("ui.199a854cf6c43a1f"));
 			return;
 		}
 		isImportingCode = true;
 		try {
 			const profile = await instanceImportShareCode(code);
-			toast(uiText("ui.fd91cd11f65f22fb", {arg0: (profile.name)}), "success");
 			showImportCode = false;
 			shareCodeInput = "";
 			achievements.unlock("share_code");
 			playSound("chime");
 			await profiles.refresh();
 		} catch (e) {
-			toast(uiText("ui.bd7b4afa8b3f0462") + String(e), "error");
+			console.error(uiText("ui.bd7b4afa8b3f0462") + String(e));
 		} finally {
 			isImportingCode = false;
 		}
@@ -307,11 +306,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		} catch {}
 		loadColors();
 		window.addEventListener("keydown", handleInstanceKeydown);
-        const refreshVersions = () => { if (!document.hidden) { ensureVersions(); } };
-        const updateTimer = setTimeout(refreshVersions,1500);
-        window.addEventListener("focus", refreshVersions);
-        const timer = setInterval(refreshVersions, 60000);
-        return () => { window.removeEventListener("keydown", handleInstanceKeydown); window.removeEventListener("focus", refreshVersions); clearInterval(timer); clearTimeout(updateTimer); };
+        const updateTimer = setTimeout(() => { if (!document.hidden) ensureVersions(); },1500);
+        const stopVersions = startVisibleInterval(() => ensureVersions(), 60000);
+        return () => { window.removeEventListener("keydown", handleInstanceKeydown); stopVersions(); clearTimeout(updateTimer); };
 	});
 
 	function ensureSystemSpecs() {
@@ -361,7 +358,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			versionsRequested = false;
 			versionsUpdatedAt = 0;
 			if (availableVersions.length === 0) {
-				toast(`Não foi possível carregar as versões do Minecraft: ${String(error)}`, "error");
+				console.error(`Não foi possível carregar as versões do Minecraft: ${String(error)}`);
 			}
 		} finally {
 			versionsLoading = false;
@@ -407,12 +404,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				const withoutMods =
 					message.includes("Nenhum mod de desempenho compatível") ||
 					message.includes("O pacote de otimização requer");
-				toast(
-					withoutMods
+				console.info(withoutMods
 						? uiText("ui.40614d4fd6779ff5", {arg0: (input.version), arg1: (input.loader)})
-						: uiText("ui.c523fdbb3da2b7ee", {arg0: (message)}),
-					withoutMods ? "info" : "error"
-				);
+						: uiText("ui.c523fdbb3da2b7ee", {arg0: (message)}));
 			}
 		}
 
@@ -511,13 +505,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					clientId: settings.value.discordClientId || undefined,
 					buttons: [
 						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
-						{ label: "Discord Oficial", url: "https://discord.gg/8EJyMWg59e" }
+						{ label: uiText("discordInvite.officialButton"), url: "https://discord.gg/8EJyMWg59e" }
 					]
 				}).catch(() => {});
 			}
             void handlePostLaunchActions(res.pid);
 		} catch (e) {
-			toast(uiText("ui.ca8c81cc4b1149af") + String(e), "error");
+			console.error(uiText("ui.ca8c81cc4b1149af") + String(e));
 		} finally {
 			appState.isLaunching = false;
 			appState.launchingProfileId = null;
@@ -588,11 +582,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				...(editingInstance.ramMb !== undefined ? { ramMb: editingInstance.ramMb } : {}),
 				jvmArgs: editJvmArgs
 			});
-			toast(uiText("ui.97db9771d03340dc"), "success");
 			editingInstance = null;
 		} catch (e) {
 			lastError = uiText("ui.5187b2d53dfa23cd") + String(e);
-			toast(t("instances.failedUpdate", { error: String(e) }), "error");
+			console.error(t("instances.failedUpdate", { error: String(e) }));
 		} finally {
 			editSaving = false;
 		}
@@ -608,7 +601,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			playSound("delete");
             return true;
 		} catch (e) {
-			toast(t("instances.failedDelete", { error: String(e) }), "error");
+			console.error(t("instances.failedDelete", { error: String(e) }));
             return false;
 		}
 	}
@@ -621,7 +614,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				profiles.remove(id);
 				count++;
 			} catch (e) {
-				toast(t("instances.failedDelete", { error: String(e) }), "error");
+				console.error(t("instances.failedDelete", { error: String(e) }));
 			}
 		}
 		selectedIds = new Set();
@@ -644,7 +637,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					updatedAt: new Date(p.updatedAt).getTime(),
 				});
 			} catch (e) {
-				toast(t("instances.failedDuplicate", { error: String(e) }), "error");
+				console.error(t("instances.failedDuplicate", { error: String(e) }));
 			}
 		}
 		selectedIds = new Set();
@@ -663,13 +656,13 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				updatedAt: new Date(p.updatedAt).getTime(),
 			});
 		} catch (e) {
-			toast(t("instances.failedDuplicate", { error: String(e) }), "error");
+			console.error(t("instances.failedDuplicate", { error: String(e) }));
 		}
 	}
 
 	async function openFolder(id: string) {
 		try { await instancesOpenFolder(id); } catch (e) {
-			toast(t("instances.failedOpenFolder", { error: String(e) }), "error");
+			console.error(t("instances.failedOpenFolder", { error: String(e) }));
 		}
 	}
 
@@ -677,7 +670,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		screenshotsId = id;
 		screenshotsLoading = true;
 		try { screenshots = await instancesScreenshots(id); } catch (e) {
-			toast(t("screenshots.loadFailed", { error: String(e) }), "error");
+			console.error(t("screenshots.loadFailed", { error: String(e) }));
 			screenshots = [];
 		} finally { screenshotsLoading = false; }
 	}
@@ -689,7 +682,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		healthChecking = true;
 		healthResult = null;
 		try { healthResult = await instanceHealthCheck(id); } catch (e) {
-			toast(t("instances.failedHealthCheck", { error: String(e) }), "error");
+			console.error(t("instances.failedHealthCheck", { error: String(e) }));
 			healthResult = { clientJar: false, natives: false, modsOk: false, issues: ["Health check failed: " + String(e)], offline: { ready: false, versionMetadata: false, clientJar: false, librariesCached: 0, librariesTotal: 0, assetIndex: false, assetsCached: 0, assetsTotal: 0, java: false, loaderProfile: false, loaderLibrariesCached: 0, loaderLibrariesTotal: 0 } };
 		} finally { healthChecking = false; }
 	}
@@ -701,7 +694,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		fileTreeLoading = true;
 		fileTreePath = null;
 		try { fileTree = await instanceFileTree(id); } catch (e) {
-			toast(t("instances.failedFileTree", { error: String(e) }), "error");
+			console.error(t("instances.failedFileTree", { error: String(e) }));
 			fileTree = [];
 		} finally { fileTreeLoading = false; }
 	}
@@ -711,7 +704,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		fileTreeLoading = true;
 		fileTreePath = subPath;
 		try { fileTree = await instanceFileTree(fileBrowserId, subPath ?? undefined); } catch (e) {
-			toast(t("instances.failedFileTree", { error: String(e) }), "error");
+			console.error(t("instances.failedFileTree", { error: String(e) }));
 			fileTree = [];
 		} finally { fileTreeLoading = false; }
 	}
@@ -732,10 +725,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		const notes = notesText || null;
 		try {
 			await instanceSetNotes(id, notes);
-			toast("Notas salvas!", "success");
 		} catch (e) {
 			profiles.update(id, { notes: previous });
-			toast(t("instances.failedSaveNotes", { error: String(e) }), "error");
+			console.error(t("instances.failedSaveNotes", { error: String(e) }));
 		} finally {
 			savingNotes = false;
 			notesId = null;
@@ -773,7 +765,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			);
 			const p = await instanceImportModpack(importFile, importName.trim(), importVersion, importLoader);
 			if (wasCancelled) {
-				toast(uiText("ui.e6c50b7bfe042bcf"), "info");
 			} else {
 				profiles.add({
 					id: p.id, name: p.name, icon: p.icon || "",
@@ -785,11 +776,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				profiles.activeId = p.id;
 				showImport = false; importFile = null; importName = "";
 				fireModpackSuccessConfetti();
-				toast(t("instances.createdSuccess"), "success");
 			}
 		} catch (e) {
-			if (wasCancelled || String(e).toLowerCase().includes("cancelad")) toast(uiText("ui.e6c50b7bfe042bcf"), "info");
-			else toast(t("instances.failedImportModpack", { error: String(e) }), "error");
+			if (wasCancelled || String(e).toLowerCase().includes("cancelad")) {}
+			else console.error(t("instances.failedImportModpack", { error: String(e) }));
 		}
 		finally { importing = false; importProgress = null; unlisten?.(); }
 	}
@@ -826,7 +816,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			);
 			const p = await instanceImportMrpack(importMrpackFile, importMrpackName.trim());
 			if (wasCancelled) {
-				toast(uiText("ui.e6c50b7bfe042bcf"), "info");
 			} else {
 				profiles.add({
 					id: p.id,
@@ -842,11 +831,10 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				profiles.activeId = p.id;
 				showImportMrpack = false; importMrpackFile = null; importMrpackName = "";
 				fireModpackSuccessConfetti();
-				toast(t("instances.createdSuccess"), "success");
 			}
 		} catch (e) {
-			if (wasCancelled || String(e).toLowerCase().includes("cancelad")) toast(uiText("ui.e6c50b7bfe042bcf"), "info");
-			else toast(t("instances.failedImportMrpack", { error: String(e) }), "error");
+			if (wasCancelled || String(e).toLowerCase().includes("cancelad")) {}
+			else console.error(t("instances.failedImportMrpack", { error: String(e) }));
 		}
 		finally { importingMrpack = false; importProgress = null; unlisten?.(); }
 	}
@@ -891,7 +879,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					onclick={() => {
 						const targetId = profiles.active?.id || profiles.list[0]?.id;
 						if (targetId) void openFolder(targetId);
-						else toast(uiText("ui.5c273c589e2cff6c"), "info");
 					}}
 				>
 					<FolderOpen class="h-[18px] w-[18px]" />

@@ -22,7 +22,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { account } from "$lib/stores/account.svelte";
 	import { activeSkinStore } from "$lib/stores/skin.svelte";
 	import { profiles } from "$lib/stores/profiles.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { playSound } from "$lib/utils/sound";
 	import Button from "$lib/components/ui/Button.svelte";
 	import MeshPanel from "$lib/components/friends/MeshPanel.svelte";
@@ -116,7 +115,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	async function handleJoin() {
 		const raw = joinInput.trim();
 		if (!raw) {
-			toast(uiText("ui.d0487a3761a7c7a3"), "error");
+			console.error(uiText("ui.d0487a3761a7c7a3"));
 			return;
 		}
 
@@ -127,7 +126,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			deepLinks.lan = invitation;
 			await goto("/hosting");
 		} catch (error) {
-			toast(uiText("ui.1b48018eeccbf815", {arg0: (String(error))}), "error");
+			console.error(uiText("ui.1b48018eeccbf815", {arg0: (String(error))}));
 		}
 	}
 </script>

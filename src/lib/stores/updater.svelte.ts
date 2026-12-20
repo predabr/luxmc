@@ -3,7 +3,6 @@ import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { appPerformUpdate, appUpdateEnvironment, type UpdateEnvironment } from "$lib/api/updater";
 import { settings } from "$lib/stores/settings.svelte";
-import { toast } from "$lib/stores/toasts.svelte";
 import { resolveUpdateAssetUrl, type UpdateAsset } from "$lib/utils/updaterAssets";
 import { isReleaseUpdate, RELEASE_REVISION, releaseIdentity } from "$lib/utils/updateVersion";
 
@@ -169,15 +168,13 @@ export const updaterStore = {
 			if (newer && (interactive || notifiedVersion !== `${latestVersion}:${latestRevision}`)) {
 				notifiedVersion = `${latestVersion}:${latestRevision}`;
 				showModal = true;
-				toast(uiText("ui.2bf47a3eca3c1022", {arg0: (latestVersion)}), "info");
 			} else if (interactive) {
-				toast(uiText("ui.4151f71b912ec932", {arg0: (currentVersion)}), "success");
 			}
 		} catch (e) {
 			verificationStatus = "failed";
 			console.error(uiText("ui.e633daa42e7b39f3"), e);
 			if (interactive) {
-				toast(uiText("ui.3f1636229e6f9733"), "error");
+				console.error(uiText("ui.3f1636229e6f9733"));
 			}
 		} finally {
 			isChecking = false;
@@ -256,7 +253,7 @@ export const updaterStore = {
 			updatePhase = "error";
 			updateError = String(err);
 			statusText = uiText("ui.e9dc4ad6f1bce299");
-			toast(uiText("ui.c201c6ea1e026d7a"), "warning");
+			console.warn(uiText("ui.c201c6ea1e026d7a"));
 		} finally {
 			isUpdating = false;
 			if (unlistenFn) {

@@ -11,7 +11,6 @@ import {
 } from "$lib/api/social";
 import { friendsState } from "$lib/stores/friends.svelte";
 import { account } from "$lib/stores/account.svelte";
-import { toast } from "$lib/stores/toasts.svelte";
 import { getMediaServerPort, getMediaServerToken, hideSharingIndicator, listCaptureSources, type CaptureSource } from "$lib/api/screenCapture";
 import { audioOutputDevices, setAudioOutputDevice } from "$lib/api/audio";
 import { createKrispPipeline, type NoiseSuppressionMode, type NoiseSuppressorHandle } from "$lib/utils/noiseSuppressor";
@@ -768,7 +767,7 @@ async function startNativeScreenAudioCapture(
 
 		const reader = res.body.getReader();
 		const frameBytes = channels * 2;
-		let leftover: Uint8Array = new Uint8Array(0);
+		let leftover: Uint8Array<ArrayBufferLike> = new Uint8Array(0);
 		let playCursor = 0;
 
 		void (async () => {
@@ -2202,7 +2201,7 @@ async function acquireMicrophone(forceReacquire = false): Promise<MediaStream | 
 			micPermissionDenied = false;
 			micError = "Não foi possível acessar o microfone. Verifique as permissões do sistema.";
 		}
-		toast(micError, "error");
+		console.error(micError);
 		console.warn("Luxmc voice mic error:", error);
 		return null;
 	}
@@ -2932,7 +2931,6 @@ async function handleSignalEvent(event: VoiceSignalEvent) {
 				});
 				hydrateParticipantProfile(event.senderId);
 				await sendSignal(event.senderId, "accept", { roomId: event.roomId });
-				toast(`Conectado à call com ${senderProf.displayName || event.senderName}!`, "success");
 			}
 			return;
 		}
@@ -2946,7 +2944,6 @@ async function handleSignalEvent(event: VoiceSignalEvent) {
 			receivedAt: Date.now()
 		};
 		startIncomingRingtone();
-		toast(`${senderProf.displayName || event.senderName} está chamando você para o chat de voz!`, "info");
 		return;
 	}
 
@@ -2955,7 +2952,6 @@ async function handleSignalEvent(event: VoiceSignalEvent) {
 	if (event.kind === "accept") {
 		const senderProf = extractSenderProfile(event);
 		const senderAvatar = senderProf.avatarUrl ?? event.senderAvatar;
-		toast(`${senderProf.displayName || event.senderName} entrou no chat de voz!`, "success");
 		const existingOthers = participants.filter((p) => p.id !== event.senderId && p.status !== "calling");
 		upsertParticipant({
 			id: event.senderId,
@@ -3025,13 +3021,11 @@ async function handleSignalEvent(event: VoiceSignalEvent) {
 	}
 
 	if (event.kind === "decline") {
-		toast(`${event.senderName} recusou o convite de voz.`, "info");
 		cleanupPeer(event.senderId);
 		return;
 	}
 
 	if (event.kind === "leave") {
-		toast(`${event.senderName} saiu do chat de voz.`, "info");
 		cleanupPeer(event.senderId);
 		return;
 	}
@@ -3361,7 +3355,7 @@ export const voiceChat = {
 		ensurePlaybackAudioContext();
 		ensureAudioUnlockListener();
 		if (!friendsState.me || !friendsState.accountId) {
-			toast("Aguarde a conexão com a rede social antes de chamar por voz.", "warning");
+			console.warn("Aguarde a conexão com a rede social antes de chamar por voz.");
 			return;
 		}
 		if (friend.id === selfId()) return;
@@ -3376,11 +3370,10 @@ export const voiceChat = {
 		}
 		const alreadyConnected = participants.some((p) => p.id === friend.id && p.status === "connected");
 		if (alreadyConnected) {
-			toast(`${friend.username} já está na call com você.`, "info");
 			return;
 		}
 		if (participants.length + 1 >= MAX_VOICE_PARTICIPANTS) {
-			toast(`A call atingiu o limite máximo de ${MAX_VOICE_PARTICIPANTS} jogadores.`, "warning");
+			console.warn(`A call atingiu o limite máximo de ${MAX_VOICE_PARTICIPANTS} jogadores.`);
 			return;
 		}
 		upsertParticipant({
@@ -3392,10 +3385,9 @@ export const voiceChat = {
 		try {
 			await sendSignal(friend.id, "invite", { roomId }, true);
 			playVoiceTone("outgoing");
-			toast(`Convite de voz enviado para ${friend.username}!`, "success");
 		} catch (error) {
 			cleanupPeer(friend.id);
-			toast(String(error), "error");
+			console.error(String(error));
 		}
 	},
 
@@ -3414,7 +3406,6 @@ export const voiceChat = {
 			status: "connecting"
 		});
 		await sendSignal(invite.senderId, "accept", { roomId: invite.roomId });
-		toast(`Conectado à call com ${invite.senderName}!`, "success");
 	},
 
 	async declineInvite() {
@@ -3457,7 +3448,7 @@ export const voiceChat = {
 		}
 		const stream = localAudioStream || rawMicStream;
 		if (!stream) {
-			toast("Microfone indisponível para teste.", "error");
+			console.error("Microfone indisponível para teste.");
 			return;
 		}
 		const ctx = ensurePlaybackAudioContext();
@@ -3474,7 +3465,7 @@ export const voiceChat = {
 			micTestActive = true;
 		} catch (err) {
 			stopMicTestInternal();
-			toast(`Não foi possível iniciar o teste de microfone: ${String(err)}`, "error");
+			console.error(`Não foi possível iniciar o teste de microfone: ${String(err)}`);
 		}
 	},
 
@@ -3601,7 +3592,6 @@ export const voiceChat = {
 				activeStreamStats = { ...activeStreamStats, sourceName: src.name };
 			}
 			if (src) {
-				toast(`Transmitindo agora: ${src.name}`, "info");
 			}
 		}
 	},
@@ -3818,7 +3808,7 @@ export const voiceChat = {
 						if (errName === "AbortError" || errName === "NotAllowedError" || errName === "PermissionDeniedError") {
 							if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
 								screenError = "Permissão de captura de tela recusada. Clique novamente em Compartilhar Tela para permitir.";
-								toast(screenError, "warning");
+								console.warn(screenError);
 							}
 							return;
 						}
@@ -3894,14 +3884,13 @@ export const voiceChat = {
 				const labelRes = screenSettings.resolution === "source" ? "Nativa" : screenSettings.resolution;
 				const fpsLabel = activeStreamStats?.fps || screenSettings.fps;
 				const audioTag = hasAudioTrack ? " · com áudio" : "";
-				toast(`Transmitindo tela (${labelRes} · ${fpsLabel} FPS${audioTag})!`, "success");
 				return;
 			} catch (error) {
 				const name = error instanceof DOMException ? error.name : "";
 				if (!isLinuxWebKit && (name === "AbortError" || name === "NotAllowedError" || name === "PermissionDeniedError")) {
 					if (name === "NotAllowedError" || name === "PermissionDeniedError") {
 						screenError = "Permissão de captura de tela recusada. Clique em Permitir quando o aviso aparecer.";
-						toast(screenError, "warning");
+						console.warn(screenError);
 					}
 					return;
 				}
@@ -4377,16 +4366,15 @@ export const voiceChat = {
 						? " · áudio do app"
 						: " · áudio do sistema"
 					: "";
-				toast(`Transmitindo ${sourceInfo?.name || "tela"} (${labelRes} · ${screenSettings.fps} FPS${audioSuffix})!`, "success");
 				return;
 			} catch (err) {
 				console.warn("Luxmc native screen capture fallback:", err);
 				screenError = "Não foi possível iniciar a captura de tela nativa. No Linux, instale ffmpeg ou grim/scrot para compartilhar tela caso o navegador interno bloqueie.";
-				toast(screenError, "error");
+				console.error(screenError);
 			}
 		} else {
 			screenError = "Nenhuma fonte de captura disponível. No Linux, instale ffmpeg ou grim para compartilhar sua tela.";
-			toast(screenError, "warning");
+			console.warn(screenError);
 		}
 	},
 

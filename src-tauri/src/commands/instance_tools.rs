@@ -734,6 +734,13 @@ pub async fn share_log_mclogs_core(
     if content.trim().is_empty() {
         return Err(AppError::InvalidInput("Log content cannot be empty".into()));
     }
+    let private_paths: Vec<String> = ["HOME", "USERPROFILE"]
+        .iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .filter(|value| !value.trim().is_empty())
+        .collect();
+    let paths: Vec<&str> = private_paths.iter().map(String::as_str).collect();
+    let content = crate::core::doctor::sanitize_crash_text(&content, &paths);
     let form = [("content", content.as_str())];
     let resp = http
         .post("https://api.mclo.gs/1/log")

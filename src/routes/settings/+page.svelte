@@ -49,7 +49,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { voiceChat } from "$lib/stores/voiceChat.svelte";
 	import { activeSkinStore } from "$lib/stores/skin.svelte";
 	import MicrosoftLogo from "$lib/components/ui/MicrosoftLogo.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { goto } from "$app/navigation";
 	import { open } from "@tauri-apps/plugin-dialog";
 	import { openUrl } from "@tauri-apps/plugin-opener";
@@ -190,7 +189,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             maxRamGb = memory.maxRamMb / 1024;
             settings.patch(memory);
             schedulePersist();
-        } catch (error) { toast(String(error), "error"); }
+        } catch (error) { console.error(String(error)); }
         finally { recommendingRam = false; }
     }
 
@@ -211,7 +210,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         const profile = profiles.active;
         if (!profile || savingCommands || appState.isGameRunning) return;
         savingCommands = true;
-        try { await profilesUpdate({ id: profile.id, preLaunchHook: preLaunchCmd.trim() || null, postExitHook: postExitCmd.trim() || null, useGamemode: runtimePlatform.isLinux && gameWrapper === "gamemoderun" }); profiles.update(profile.id, { preLaunchHook: preLaunchCmd.trim() || null, postExitHook: postExitCmd.trim() || null, useGamemode: runtimePlatform.isLinux && gameWrapper === "gamemoderun" });  } catch(error) { toast(String(error), "error"); } finally { savingCommands = false; }
+        try { await profilesUpdate({ id: profile.id, preLaunchHook: preLaunchCmd.trim() || null, postExitHook: postExitCmd.trim() || null, useGamemode: runtimePlatform.isLinux && gameWrapper === "gamemoderun" }); profiles.update(profile.id, { preLaunchHook: preLaunchCmd.trim() || null, postExitHook: postExitCmd.trim() || null, useGamemode: runtimePlatform.isLinux && gameWrapper === "gamemoderun" });  } catch(error) { console.error(String(error)); } finally { savingCommands = false; }
     }
 	let postExitCmd = $state("");
 	let gameWrapper = $state(settings.value.gamemode ? "gamemoderun" : "");
@@ -433,7 +432,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				saveJava();
 			}
 		} catch (e) {
-			toast(uiText("ui.74073fe81c568fb3") + String(e), "error");
+			console.error(uiText("ui.74073fe81c568fb3") + String(e));
 		}
 	}
 
@@ -509,9 +508,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			diagnosticResetTimer = setTimeout(() => {
 				diagnosticCopied = false;
 			}, 2500);
-			toast("Diagnóstico copiado! Cole no suporte ou Discord.", "success");
 		} catch (e) {
-			toast("Não foi possível copiar o diagnóstico: " + String(e), "error");
+			console.error("Não foi possível copiar o diagnóstico: " + String(e));
 		} finally {
 			copyingDiagnostic = false;
 		}
@@ -523,10 +521,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			for (const k of keys) localStorage.removeItem(k);
 			if (notify) {
 				await storageClearCache();
-				toast("Cache limpo com sucesso!", "success");
 			}
 		} catch (e) {
-			if (notify) toast(String(e), "error");
+			if (notify) console.error(String(e));
 		}
 	}
 
@@ -596,7 +593,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             storageActivity.measuredAt = Date.now();
 		} catch (e) {
             storageActivity.error = String(e);
-			toast(uiText("ui.ed80732875192710") + String(e), "error");
+			console.error(uiText("ui.ed80732875192710") + String(e));
 		} finally {
 			storageActivity.loading = false;
 		}
@@ -614,9 +611,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		try {
 			const freed = await storageClearLogs();
 			await loadStorageReport(true);
-			if (storageReport?.logsBytes) toast(uiText('refinement.cleanupPartial'),'warning');
+			if (storageReport?.logsBytes) console.warn(uiText('refinement.cleanupPartial'));
 		} catch (e) {
-			toast(uiText("ui.74755bfde4f77642") + String(e), "error");
+			console.error(uiText("ui.74755bfde4f77642") + String(e));
 		} finally { storageActivity.cleanup=null; }
 	}
 
@@ -627,10 +624,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			const freed = await storageClearCache();
 			await handleClearCache(false);
 			await loadStorageReport(true);
-			if (freed > 0) toast(`Cache limpo: ${formatBytes(freed)} liberados.`, "success");
-			if (storageReport?.cacheBytes) toast(uiText('refinement.cleanupPartial'),'warning');
+			if (storageReport?.cacheBytes) console.warn(uiText('refinement.cleanupPartial'));
 		} catch (e) {
-			toast(uiText("ui.7e5495197cd64b80") + String(e), "error");
+			console.error(uiText("ui.7e5495197cd64b80") + String(e));
 		} finally { storageActivity.cleanup=null; }
 	}
 
@@ -651,9 +647,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			if (res.databaseCompacted) parts.push("banco compactado");
 			const summary = parts.length > 0 ? `Otimização concluída: ${parts.join(" · ")}.` : "Armazenamento já está otimizado!";
 			lastOptimizeSummary = summary;
-			toast(summary, "success");
 		} catch (e) {
-			toast(String(e), "error");
+			console.error(String(e));
 		} finally {
 			storageActivity.cleanup = null;
 		}
@@ -663,7 +658,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		try {
 			await storageOpenPath(path);
 		} catch (e) {
-			toast(String(e), "error");
+			console.error(String(e));
 		}
 	}
 
@@ -675,7 +670,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			confirmingDeleteInstance = null;
 			await loadStorageReport(true);
 		} catch (e) {
-			toast(uiText("ui.66317b8a4bb467bc") + String(e), "error");
+			console.error(uiText("ui.66317b8a4bb467bc") + String(e));
 		} finally {
 			deletingInstanceId = null;
 		}
@@ -1828,7 +1823,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					<button
 						type="button"
 						disabled={!runtimePath}
-						onclick={() => appOpenDataDirectory().catch(error => toast(String(error), "error"))}
+						onclick={() => appOpenDataDirectory().catch(error => console.error(String(error)))}
 						class={launcherButton({ variant: "secondary", size: "md", class: "shrink-0" })}
 					>
 						{uiText("screenshots.openFolder")}

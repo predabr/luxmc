@@ -629,6 +629,7 @@ pub async fn get_mod_versions_page_with_loader(
                     filename: file_name,
                     size: file_length,
                     sha1: String::new(),
+                    sha256: String::new(),
                 }],
             }
         })
@@ -948,6 +949,7 @@ pub async fn get_mod_file_details(
                 filename,
                 size,
                 sha1,
+                sha256: String::new(),
             });
         }
     }

@@ -42,8 +42,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     function loadPublicProfile() {return import('$lib/components/friends/PublicProfileModal.svelte').then(module=>{publicProfileLoaded=true;return module;});}
     import ModpackUpdateStatus from "$lib/components/mods/ModpackUpdateStatus.svelte";
     import RoomPreparationStatus from "$lib/components/friends/RoomPreparationStatus.svelte";
-    import Toasts from "$lib/components/ui/Toasts.svelte";
-	import StatusBanner from "$lib/components/ui/StatusBanner.svelte";
 	import UpdateModal from "$lib/components/ui/UpdateModal.svelte";
 	import ErrorBoundary from "$lib/components/ui/ErrorBoundary.svelte";
 	import Cutscene from "$lib/components/visuals/Cutscene.svelte";
@@ -58,7 +56,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { listenOverlayToggle } from "$lib/api/events";
 	import { startSoundscape, stopSoundscape, destroyAudio } from "$lib/utils/sound";
 	import { bootstrapSettings, startAutoPersist } from "$lib/stores/persistence.svelte";
-	import { setToastInstance } from "$lib/stores/toasts.svelte";
 	import { settings } from "$lib/stores/settings.svelte";
 	import { account, saveCurrentAccount, loadCurrentAccount } from "$lib/stores/account.svelte";
 	import { cloudAccount } from "$lib/stores/cloudAccount.svelte";
@@ -98,7 +95,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         settings.value.shareCustomAvatar;
         untrack(() => { if (friendsState.me) void friendsState.refresh(); });
     });
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { gamingStats } from "$lib/stores/gamingStats.svelte";
 	import { activeSkinStore, type CapeType } from "$lib/stores/skin.svelte";
 	import { primeAvatar } from "$lib/utils/avatarCache";
@@ -261,7 +257,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			storing = true;
 			appState.performanceMode = true;
 			settings.patch({ performanceMode: true });
-			toast(uiText("perfGuard.activated"), "info");
 			stop();
 		};
 		const start = () => {
@@ -445,11 +440,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		shieldInfection = null;
 		import("$app/navigation").then(({ goto }) => goto("/mods")).catch(() => {});
 	}
-	let toastsInstance = $state<Toasts | null>(null);
-	$effect(() => {
-		setToastInstance(toastsInstance);
-		return () => setToastInstance(null);
-	});
+	let initError = $state("");
     const LUXMC_PRESENCE_IMAGE = "https://luxmc-official-3.sldz.shop/assets/logo.png?v=4.1.8";
 
     let latestDiscordActivity: Exclude<Parameters<typeof discordSetActivity>[0], string | undefined> | null = null;
@@ -553,7 +544,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			clearTimeout(initTimer);
 			initialized = true;
 			appState.devMode = init.devMode;
-			if (init.tokenWarning) toast(init.tokenWarning, "warning");
+			if (init.tokenWarning) console.warn(init.tokenWarning);
 			if (init.account) {
 				let savedSkinData: { hasCape?: boolean; capeType?: CapeType; customCapeUrl?: string } | null = null;
 				if (typeof window !== "undefined") {
@@ -697,7 +688,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			}
 		}).catch((e) => {
 			clearTimeout(initTimer);
-			toast(t("app.initFailed", { error: String(e) }), "error");
+			initError = t("app.initFailed", { error: String(e) });
+			console.error(initError);
 			initialized = true;
 		});
 
@@ -717,11 +709,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
                         showSplash = false;
                         appState.showCutscene = false;
                         await handleDeepLink(url);
-                    }).catch(error => { toast(uiText("ui.24db1db3ac8ca4f5", {arg0: (String(error))}), "error"); });
+                    }).catch(error => { console.error(uiText("ui.24db1db3ac8ca4f5", {arg0: (String(error))})); });
                 }
             });
             if (disposed) stop(); else unlistenDeepLinks = stop;
-        }).catch(error => { if (!disposed) toast(uiText("ui.8c50f378892f8d83", {arg0: (String(error))}), "error"); });
+        }).catch(error => { if (!disposed) console.error(uiText("ui.8c50f378892f8d83", {arg0: (String(error))})); });
 
 
 		const exitPromise = listenGameExit((event) => {
@@ -755,7 +747,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					crashDoctor.autoHealCrash(lastProfileId, event.errorMessage).then((healed) => {
 						if (!healed) {
 							const detail = event.errorMessage ? `\nMotivo: ${event.errorMessage}` : uiText("ui.06066dbe8f939774");
-							toast(uiText("ui.bea5464ab84bc224", {arg0: (event.code), arg1: (detail)}), "error");
+							console.error(uiText("ui.bea5464ab84bc224", {arg0: (event.code), arg1: (detail)}));
 
 							if (settings.value.openLogsOnCrash !== false && settings.value.showLogsOnLaunch !== "never") {
 								import("$app/navigation").then(({ goto }) => goto("/logs")).catch(() => {});
@@ -763,7 +755,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 						}
 					}).catch(() => {
 						const detail = event.errorMessage ? `\nMotivo: ${event.errorMessage}` : uiText("ui.06066dbe8f939774");
-						toast(uiText("ui.bea5464ab84bc224", {arg0: (event.code), arg1: (detail)}), "error");
+						console.error(uiText("ui.bea5464ab84bc224", {arg0: (event.code), arg1: (detail)}));
 
 						if (settings.value.openLogsOnCrash !== false && settings.value.showLogsOnLaunch !== "never") {
 							import("$app/navigation").then(({ goto }) => goto("/logs")).catch(() => {});
@@ -771,7 +763,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					});
 				} else {
 					const detail = event.errorMessage ? `\nMotivo: ${event.errorMessage}` : uiText("ui.06066dbe8f939774");
-					toast(uiText("ui.bea5464ab84bc224", {arg0: (event.code), arg1: (detail)}), "error");
+					console.error(uiText("ui.bea5464ab84bc224", {arg0: (event.code), arg1: (detail)}));
 
 					if (settings.value.openLogsOnCrash !== false && settings.value.showLogsOnLaunch !== "never") {
 						import("$app/navigation").then(({ goto }) => goto("/logs")).catch(() => {});
@@ -858,7 +850,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				startTime: gameStartTime || launcherStartTime,
 				buttons: [
 					{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
-					{ label: "Discord Oficial", url: "https://discord.gg/8EJyMWg59e" }
+					{ label: uiText("discordInvite.officialButton"), url: "https://discord.gg/8EJyMWg59e" }
 				]
 			}).catch(() => {});
 		});
@@ -902,9 +894,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			const names = threats.slice(0, 3).map((threat) => threat.fileName).join(", ");
 			const extra = threats.length > 3 ? ` +${threats.length - 3}` : "";
 			if (critical > 0) {
-				toast(uiText("ui.adac79731be368b6", {arg0: (critical), arg1: (names), arg2: (extra)}), "error");
+				console.error(uiText("ui.adac79731be368b6", {arg0: (critical), arg1: (names), arg2: (extra)}));
 			} else {
-				toast(uiText("ui.c2aef1d1f433ee72", {arg0: (threats.length), arg1: (names), arg2: (extra)}), "warning");
+				console.warn(uiText("ui.c2aef1d1f433ee72", {arg0: (threats.length), arg1: (names), arg2: (extra)}));
 			}
 		});
 		shieldPromise.then((unlisten) => {
@@ -983,8 +975,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					startTime: launcherStartTime,
 					inGame: false,
 					buttons: [
-						{ label: "Baixar Luxmc", url: "https://luxmc-official-3.sldz.shop" },
-						{ label: "Discord Oficial", url: "https://discord.gg/8EJyMWg59e" }
+						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
+						{ label: uiText("discordInvite.officialButton"), url: "https://discord.gg/8EJyMWg59e" }
 					]
 				}).catch(() => {});
 			}
@@ -1111,8 +1103,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				startTime: launcherStartTime,
 				inGame: false,
 				buttons: [
-					{ label: "Baixar Luxmc", url: "https://luxmc-official-3.sldz.shop" },
-					{ label: "Discord Oficial", url: "https://discord.gg/8EJyMWg59e" }
+					{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
+					{ label: uiText("discordInvite.officialButton"), url: "https://discord.gg/8EJyMWg59e" }
 				]
 			}).catch(() => {});
 		}, 300);
@@ -1143,7 +1135,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
                     const approved = await confirm(uiText("ui.4e6287c3236d699f"), { title: uiText("ui.70a97095ffaef2d3"), kind: "warning", okLabel: uiText("statusBanner.dismiss"), cancelLabel: uiText("common.cancel") });
                     if (approved && !disposed) await win.destroy();
                 } catch {
-                    toast(uiText("ui.f4c1d1717580b3b5"), "error");
+                    console.error(uiText("ui.f4c1d1717580b3b5"));
                 } finally { pending = false; }
             });
             if (disposed) stop(); else unlisten = stop;
@@ -1199,8 +1191,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 </script>
 
 <TitleBar />
-<Toasts bind:this={toastsInstance} />
-<StatusBanner />
 
 <ErrorBoundary>
 {#if showSplash || appState.showCutscene}
@@ -1250,6 +1240,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					{/if}
 				{/if}
 			</div>
+			{#if initError}<p role="alert" class="relative z-20 mx-6 mt-4 rounded-xl border border-danger/35 bg-danger/10 px-4 py-3 text-sm text-danger">{initError}</p>{/if}
+			{#if initError}<p role="alert" class="relative z-20 mx-6 mt-4 rounded-xl border border-danger/35 bg-danger/10 px-4 py-3 text-sm text-danger">{initError}</p>{/if}
 			<main use:scrollActivity data-scroll-root data-refined-ui={page.url.pathname !== '/skins'} class="lux-content-surface relative z-10 min-h-0 flex-1 overflow-x-hidden overflow-y-auto {page.url.pathname === "/" || page.url.pathname.startsWith("/instances/") ? "p-0" : "px-6 py-6"} custom-scrollbar custom-scrollbar-root">
 				{#key page.url.pathname}
 					<div use:pageMotion={page.url.pathname} data-page-route={page.url.pathname} class="[contain:layout_style] mx-auto {page.url.pathname === "/" || page.url.pathname.startsWith("/instances/") ? "" : "max-w-[1600px]"} min-h-full flex flex-col w-full">

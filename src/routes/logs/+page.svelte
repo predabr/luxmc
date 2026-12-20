@@ -6,7 +6,6 @@
 	import { listenGameExit, shareLogMclogs, type GameExitEvent } from "$lib/api";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
 	import { button as launcherButton } from "$lib/components/ui/button";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import VirtualList from "$lib/components/ui/VirtualList.svelte";
 
 	const { t } = useTranslation();
@@ -117,12 +116,12 @@
 			.map((e) => `[${e.timestamp.toLocaleTimeString()}] [${e.stream}] ${e.message}`)
 			.join("\n");
 		if (!text.trim()) {
-			toast(t("logs.noLogs") || uiText("ui.45d2aec74778700a"), "error");
+			console.error(t("logs.noLogs") || uiText("ui.45d2aec74778700a"));
 			return;
 		}
 		navigator.clipboard.writeText(text)
-			.then(() => toast(t("logs.copied"), "success"))
-			.catch((e) => toast(uiText("ui.135a395402e6e60f") + String(e), "error"));
+			.then(() => {})
+			.catch((e) => console.error(uiText("ui.135a395402e6e60f") + String(e)));
 	}
 
 	function exportLogs() {
@@ -143,16 +142,15 @@
 			.map((e) => `[${e.timestamp.toLocaleTimeString()}] [${e.stream}] ${e.message}`)
 			.join("\n");
 		if (!text.trim()) {
-			toast(uiText("ui.faf79cc06f684730"), "error");
+			console.error(uiText("ui.faf79cc06f684730"));
 			return;
 		}
 		isSharing = true;
 		try {
 			const url = await shareLogMclogs(text);
 			await navigator.clipboard.writeText(url);
-			toast(t("logs.mclogsShared", { url }), "success");
 		} catch (e) {
-			toast(uiText("ui.af7ed0f08fa536ca") + String(e), "error");
+			console.error(uiText("ui.af7ed0f08fa536ca") + String(e));
 		} finally {
 			isSharing = false;
 		}

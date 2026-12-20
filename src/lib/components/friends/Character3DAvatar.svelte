@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from "svelte";
+	import { startVisibleInterval } from "$lib/utils/visiblePolling";
 	import { renderCharacter3D, resolveRemotePlayerSkin } from "$lib/utils/character3dCache";
 	import SkinViewer3D from "$lib/components/ui/SkinViewer3D.svelte";
 	import Skin2DPreview from "$lib/components/ui/Skin2DPreview.svelte";
@@ -58,14 +59,14 @@
 			}
 		};
 		window.addEventListener("luxmc-skin-updated", onSkinUpdated);
-		const poll = setInterval(() => {
-			if (!document.hidden && username) {
+		const stopPoll = startVisibleInterval(() => {
+			if (username) {
 				skinRefreshNonce += 1;
 			}
 		}, 45000);
 		return () => {
 			window.removeEventListener("luxmc-skin-updated", onSkinUpdated);
-			clearInterval(poll);
+			stopPoll();
 		};
 	});
 

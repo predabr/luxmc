@@ -19,7 +19,6 @@
 	import { button as launcherButton } from "$lib/components/ui/button";
 	import { pluginsApi, type PluginPermission } from "$lib/api/plugins";
 	import { plugins } from "$lib/stores/plugins.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
 	import {
 		PLUGIN_TEMPLATE_HTML,
@@ -98,8 +97,7 @@
 			const data = event.data;
 			if (!data || data.source !== "luxmc-plugin") return;
 			if (event.source !== previewFrame?.contentWindow) return;
-			if (data.type === "toast") toast(`${name || "Plugin"}: ${data.payload}`, "info");
-			if (data.type === "error") toast(`${name || "Plugin"}: ${data.payload}`, "error");
+			if (data.type === "error") console.error(`${name || "Plugin"}: ${data.payload}`);
 			if (data.type === "storage:get") {
 				previewFrame?.contentWindow?.postMessage({ source: "luxmc-host", type: "storage:value", payload: { key: data.payload, value: null } }, "*");
 			}
@@ -114,7 +112,7 @@
 		try {
 			const record = plugins.records.find((entry) => entry.manifest.id === id) ?? (await pluginsApi.list()).find((entry) => entry.manifest.id === id);
 			if (!record) {
-				toast(t("plugins.unavailable"), "error");
+				console.error(t("plugins.unavailable"));
 				return;
 			}
 			pluginId = record.manifest.id;
@@ -126,7 +124,7 @@
 			dirty = false;
 			renderPreview();
 		} catch (error) {
-			toast(String(error), "error");
+			console.error(String(error));
 		} finally {
 			loading = false;
 		}

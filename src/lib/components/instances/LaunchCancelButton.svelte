@@ -3,7 +3,6 @@
     import { appState } from "$lib/stores/app.svelte";
     import { cancelLaunch } from "$lib/api/launch";
     import { button } from "$lib/components/ui/button";
-    import { toast } from "$lib/stores/toasts.svelte";
     import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
     let { expanded = true }: { expanded?: boolean } = $props();
@@ -20,7 +19,7 @@
             if (target !== appState.activeLaunchSessionId) return;
             if (accepted) appState.wasManuallyTerminated = true;
             else cancelling = false;
-        } catch (error) { cancelling = false; toast(String(error), "error"); }
+        } catch (error) { cancelling = false; console.error(String(error)); }
     }
 </script>
 

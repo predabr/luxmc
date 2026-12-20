@@ -6,14 +6,12 @@
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
 	import Character3DAvatar from "$lib/components/friends/Character3DAvatar.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 
 	function handleGlobalVoiceKeydown(event: KeyboardEvent) {
 		if (!voiceChat.active) return;
 		if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "m") {
 			event.preventDefault();
 			voiceChat.toggleMute();
-			toast(voiceChat.muted ? "Microfone mutado (Ctrl+Shift+M)" : "Microfone ativado (Ctrl+Shift+M)", "info");
 		}
 	}
 </script>

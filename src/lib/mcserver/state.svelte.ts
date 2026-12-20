@@ -16,6 +16,7 @@ import {
 } from '$lib/api/localServers';
 import { getSystemSpecs, networkThroughputSample, systemResourceSample } from '$lib/api/system';
 import { supportsMods } from './software';
+import { startVisibleInterval } from '$lib/utils/visiblePolling';
 
 const HISTORY = 60;
 
@@ -62,7 +63,7 @@ class ServerPlatform {
 
 	runningSince = $state<number | null>(null);
 
-	#timers: ReturnType<typeof setInterval>[] = [];
+	#timers: Array<() => void> = [];
 	#specsLoaded = false;
 	#telemetryBusy = false;
 
@@ -270,15 +271,15 @@ class ServerPlatform {
 		void this.refreshNetwork();
 		void this.loadSystemSpecs();
 		this.#timers = [
-			setInterval(() => void this.refreshServers(), 1500),
-			setInterval(() => void this.refreshServerTelemetry(), 2000),
-			setInterval(() => void this.refreshTelemetry(), 2500),
-			setInterval(() => void this.refreshNetwork(), 2000)
+			startVisibleInterval(() => void this.refreshServers(), 1500),
+			startVisibleInterval(() => void this.refreshServerTelemetry(), 2000),
+			startVisibleInterval(() => void this.refreshTelemetry(), 2500),
+			startVisibleInterval(() => void this.refreshNetwork(), 2000)
 		];
 	}
 
 	stopPolling(): void {
-		this.#timers.forEach((timer) => clearInterval(timer));
+		this.#timers.forEach((stop) => stop());
 		this.#timers = [];
 	}
 }

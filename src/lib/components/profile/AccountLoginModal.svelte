@@ -17,7 +17,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { activeSkinStore } from "$lib/stores/skin.svelte";
 	import MicrosoftLogo from "$lib/components/ui/MicrosoftLogo.svelte";
 	import { authLogin, type AuthAccount } from "$lib/api";
-	import { toast } from "$lib/stores/toasts.svelte";
 
 	let { 
 		isOpen = $bindable(false), 
@@ -72,7 +71,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		} catch (e) {
 			const detail = String(e).replace(/^(?:Error:\s*)?not found:\s*/i, "");
 			errorMsg = uiText("ui.62406a19962ea989") + detail;
-			toast(errorMsg, "error");
+			console.error(errorMsg);
 		} finally {
 			isLoggingIn = false;
 		}

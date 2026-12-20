@@ -23,7 +23,6 @@
 	import { convertFileSrc } from "@tauri-apps/api/core";
 	import { profiles } from "$lib/stores/profiles.svelte";
 	import { instancesScreenshots, screenshotDelete, screenshotsOpenFolder, profilesUpdate } from "$lib/api";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import type { PanzoomObject } from "@panzoom/panzoom";
 
 	type ScreenshotItem = {
@@ -69,7 +68,7 @@
 			screenshots = await instancesScreenshots(activeProfile.id);
 		} catch (e) {
 			screenshots = [];
-			toast(t("screenshots.loadFailed", { error: String(e) }), "error");
+			console.error(t("screenshots.loadFailed", { error: String(e) }));
 		} finally {
 			loading = false;
 		}
@@ -88,7 +87,7 @@
 		try {
 			await screenshotsOpenFolder(activeProfile.id);
 		} catch (e) {
-			toast(t("screenshots.openFolderFailed", { error: String(e) }), "error");
+			console.error(t("screenshots.openFolderFailed", { error: String(e) }));
 		}
 	}
 
@@ -212,7 +211,7 @@
 
 	async function useAsInstanceIcon(screenshot: ScreenshotItem) {
 		if (!activeProfile) {
-			toast(t("screenshots.selectInstanceFirst"), "error");
+			console.error(t("screenshots.selectInstanceFirst"));
 			return;
 		}
 		if (settingIconPath) return;
@@ -229,9 +228,8 @@
 				icon: iconValue
 			});
 			profiles.update(activeProfile.id, { icon: iconValue });
-			toast(t("screenshots.iconUpdated", { name: activeProfile.name }), "success");
 		} catch (e) {
-			toast(t("screenshots.iconUpdateFailed", { error: String(e) }), "error");
+			console.error(t("screenshots.iconUpdateFailed", { error: String(e) }));
 		} finally {
 			settingIconPath = null;
 		}
@@ -267,13 +265,11 @@
 			const blob = await res.blob();
 			const pngBlob = await blobToPng(blob);
 			await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
-			toast(t("screenshots.copiedPasteHint"), "success");
 		} catch (e) {
 			try {
 				await navigator.clipboard.writeText(screenshot.path);
-				toast(t("screenshots.pathCopied"), "info");
 			} catch {
-				toast(t("screenshots.copyFailed", { error: String(e) }), "error");
+				console.error(t("screenshots.copyFailed", { error: String(e) }));
 			}
 		}
 	}
@@ -305,7 +301,7 @@
 			showDeleteConfirm = false;
 			screenshotToDelete = null;
 		} catch (e) {
-			toast(t("screenshots.deleteFailed", { error: String(e) }), "error");
+			console.error(t("screenshots.deleteFailed", { error: String(e) }));
 		} finally {
 			deleting = false;
 		}
@@ -315,10 +311,9 @@
 		navigator.clipboard
 			.writeText(path)
 			.then(() => {
-				toast(t("screenshots.pathCopied"), "success");
 			})
 			.catch((e) => {
-				toast(uiText("ui.286d85cb232b3956") + String(e), "error");
+				console.error(uiText("ui.286d85cb232b3956") + String(e));
 			});
 	}
 </script>

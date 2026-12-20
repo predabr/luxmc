@@ -10,6 +10,7 @@ describe("contentSourceLabel", () => {
 		expect(contentSourceLabel("FTB")).toBe("Feed The Beast");
 		expect(contentSourceLabel("atlauncher")).toBe("ATLauncher");
 		expect(contentSourceLabel("technic")).toBe("Technic");
+		expect(contentSourceLabel("hangar")).toBe("Hangar by PaperMC");
 	});
 
 	it("only offers modpack-only providers for modpacks", () => {
@@ -18,6 +19,7 @@ describe("contentSourceLabel", () => {
 		]);
 		expect(providersForCatalogType("Mod").map((p) => p.id)).toEqual(["modrinth", "curseforge"]);
 		expect(providersForCatalogType("Shader").map((p) => p.id)).toEqual(["modrinth", "curseforge"]);
+		expect(providersForCatalogType("Plugin").map((p) => p.id)).toEqual(["hangar"]);
 	});
 
 	it("keeps every provider label in sync with the registry", () => {

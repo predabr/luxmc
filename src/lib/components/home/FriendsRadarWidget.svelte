@@ -18,7 +18,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		Sparkles
 	} from "lucide-svelte";
 	import { goto } from "$app/navigation";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { profiles } from "$lib/stores/profiles.svelte";
 	import { account } from "$lib/stores/account.svelte";
 	import { activeSkinStore } from "$lib/stores/skin.svelte";
@@ -68,7 +67,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				capeUrl: activeSkinStore.current.customCapeUrl || account.value?.capeUrl || null
 			});
 		} catch (e) {
-			toast(uiText("ui.ea9a9c9188e1f662") + String(e), "error");
+			console.error(uiText("ui.ea9a9c9188e1f662") + String(e));
 			throw e;
 		}
 	}
@@ -76,24 +75,22 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	async function handleQuickJoin(friend: FriendStatus) {
 		const targetProfile = profiles.active || profiles.list[0];
 		if (!targetProfile) {
-			toast(uiText("ui.6c4f3148d4036873"), "error");
+			console.error(uiText("ui.6c4f3148d4036873"));
 			return;
 		}
 
 		if (friend.serverAddress) {
-			toast(uiText("ui.060a298c5e2119c2", {arg0: (friend.serverAddress)}), "info");
 			try {
 				await launchWithTarget(targetProfile, friend.serverAddress, 25565);
 			} catch (e) {
-				toast(uiText("ui.eaf63d5aed7e674e", {arg0: (e)}), "error");
+				console.error(uiText("ui.eaf63d5aed7e674e", {arg0: (e)}));
 			}
 		} else if (friend.p2pCode) {
-			toast(uiText("ui.cfe07735c879d2ac", {arg0: (friend.name), arg1: (friend.p2pCode)}), "info");
 			try {
 				const target = parseJoinAddress(friend.p2pCode);
                 await launchWithTarget(targetProfile, target.host, target.port);
 			} catch (e) {
-				toast(uiText("ui.eaf63d5aed7e674e", {arg0: (e)}), "error");
+				console.error(uiText("ui.eaf63d5aed7e674e", {arg0: (e)}));
 			}
 		}
 	}
@@ -105,7 +102,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             if (!targetProfile) throw new Error(uiText("ui.533d82c485c89647"));
             await launchWithTarget(targetProfile, host, port);
             showDirectJoinModal = false;
-        } catch (error) { toast(String(error), "error"); }
+        } catch (error) { console.error(String(error)); }
     }
 
 	async function handleStartHost() {
@@ -113,12 +110,11 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		try {
 			hostResult = await upnpOpenPort(hostPort);
 			if (hostResult.success) {
-				toast(uiText("ui.8960ce11b29dc29d"), "success");
 			} else {
-				toast(hostResult.message, "error");
+				console.error(hostResult.message);
 			}
 		} catch (e) {
-			toast(uiText("ui.c221f5fe32e4605f", {arg0: (e)}), "error");
+			console.error(uiText("ui.c221f5fe32e4605f", {arg0: (e)}));
 		} finally {
 			isHosting = false;
 		}

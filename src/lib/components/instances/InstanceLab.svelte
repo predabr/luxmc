@@ -6,7 +6,6 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
     import Button from "$lib/components/ui/Button.svelte";
     import { appState } from "$lib/stores/app.svelte";
     import { profiles } from "$lib/stores/profiles.svelte";
-    import { toast } from "$lib/stores/toasts.svelte";
     import { listenGameTelemetry } from "$lib/api/events";
     import {
         instanceBenchmarkImport, instanceBenchmarksList,
@@ -41,7 +40,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
                 instanceIsolationStatus(profileId), instanceCapsulesList(profileId), instanceBenchmarksList(profileId)
             ]);
         } catch (error) {
-            toast(uiText("ui.5b54cfbf91e10c0c", {arg0: (String(error))}), "error");
+            console.error(uiText("ui.5b54cfbf91e10c0c", {arg0: (String(error))}));
         } finally {
             loading = false;
         }
@@ -67,7 +66,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
         try {
             isolation = await instanceIsolationStart(profileId);
         } catch (error) {
-            toast(uiText("ui.7eaed94a7d05193a", {arg0: (String(error))}), "error");
+            console.error(uiText("ui.7eaed94a7d05193a", {arg0: (String(error))}));
         } finally { busy = false; }
     }
 
@@ -77,7 +76,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
         try {
             isolation = await instanceIsolationReport(profileId, crashed);
         } catch (error) {
-            toast(uiText("ui.6fa1dbdcdf5cc032", {arg0: (String(error))}), "error");
+            console.error(uiText("ui.6fa1dbdcdf5cc032", {arg0: (String(error))}));
         } finally { busy = false; }
     }
 
@@ -87,7 +86,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
             await instanceIsolationRestore(profileId);
             isolation = null;
         } catch (error) {
-            toast(uiText("ui.63c8bc3070176d47", {arg0: (String(error))}), "error");
+            console.error(uiText("ui.63c8bc3070176d47", {arg0: (String(error))}));
         } finally { busy = false; }
     }
 
@@ -97,9 +96,8 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
             const created = await instanceCapsuleCreate(profileId, capsuleLabel);
             capsules = [created, ...capsules];
             capsuleLabel = "";
-            toast(uiText("ui.8d829330ffe4468f"), "success");
         } catch (error) {
-            toast(uiText("ui.bf2b120f84608395", {arg0: (String(error))}), "error");
+            console.error(uiText("ui.bf2b120f84608395", {arg0: (String(error))}));
         } finally { busy = false; }
     }
 
@@ -110,9 +108,8 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
             const previous = await instanceCapsuleRestore(profileId, filename);
             capsules = [previous, ...capsules];
             await profiles.refresh();
-            toast(uiText("ui.5c7d2620facc7cb3"), "success");
         } catch (error) {
-            toast(uiText("ui.fe7c349cfdd0b11d", {arg0: (String(error))}), "error");
+            console.error(uiText("ui.fe7c349cfdd0b11d", {arg0: (String(error))}));
         } finally { busy = false; }
     }
 
@@ -125,7 +122,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
             benchmarks = [result, ...benchmarks];
             benchmarkLabel = "";
         } catch (error) {
-            toast(uiText("ui.9182cb93125f5cf6", {arg0: (String(error))}), "error");
+            console.error(uiText("ui.9182cb93125f5cf6", {arg0: (String(error))}));
         } finally { busy = false; }
     }
 </script>

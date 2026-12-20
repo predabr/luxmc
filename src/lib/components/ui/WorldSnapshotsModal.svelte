@@ -23,7 +23,6 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		instanceWorldSnapshotDelete 
 	} from "$lib/api/instances";
 	import type { WorldSnapshotInfo } from "$lib/api/types";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import Button from "./Button.svelte";
 
 	type Props = {
@@ -68,9 +67,8 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 			const snap = await instanceWorldSnapshotCreate(profileId, folderName, newLabel.trim() || undefined);
 			snapshots = [snap, ...snapshots];
 			newLabel = "";
-			toast(uiText("ui.1f27d349af739371"), "success");
 		} catch (e) {
-			toast(uiText("ui.0f740ddf0c82093f") + String(e), "error");
+			console.error(uiText("ui.0f740ddf0c82093f") + String(e));
 		} finally {
 			creating = false;
 		}
@@ -83,11 +81,10 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		restoringId = filename;
 		try {
 			await instanceWorldSnapshotRestore(profileId, folderName, filename);
-			toast(uiText("ui.32f8e6cb2c0962d2"), "success");
 			onRestored?.();
 			onClose();
 		} catch (e) {
-			toast(uiText("ui.bcf51d72622863de") + String(e), "error");
+			console.error(uiText("ui.bcf51d72622863de") + String(e));
 		} finally {
 			restoringId = null;
 		}
@@ -98,7 +95,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 			await instanceWorldSnapshotDelete(profileId, folderName, filename);
 			snapshots = snapshots.filter(s => s.filename !== filename);
 		} catch (e) {
-			toast(uiText("ui.56583931a7978e59") + String(e), "error");
+			console.error(uiText("ui.56583931a7978e59") + String(e));
 		}
 	}
 

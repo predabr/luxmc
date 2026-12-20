@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from "svelte";
+	import { startVisibleInterval } from "$lib/utils/visiblePolling";
 	import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import {
 		Activity,
@@ -259,15 +260,15 @@
 		};
 
 		sync();
-		const timer = setInterval(sync, 350);
-		const netTimer = setInterval(() => {
-			if (active && !document.hidden) void sampleNetwork();
+		const stopSync = startVisibleInterval(sync, 350);
+		const stopNet = startVisibleInterval(() => {
+			if (active) void sampleNetwork();
 		}, 650);
 
 		return () => {
 			disposed = true;
-			clearInterval(timer);
-			clearInterval(netTimer);
+			stopSync();
+			stopNet();
 		};
 	});
 </script>

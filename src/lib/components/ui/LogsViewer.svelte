@@ -4,7 +4,6 @@
 	import { onMount } from "svelte";
 	import { launchLogsList, launchLogsGet, launchLogsSearch, launchLogsClear, type LaunchLogSummary, type LaunchLogLine } from "$lib/api";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 
 	const { t } = useTranslation();
 
@@ -31,9 +30,8 @@
 		const text = lines.map((l) => `[${l.ts.substring(11, 19)}] [${l.level}] ${l.message}`).join("\n");
 		try {
 			await navigator.clipboard.writeText(text);
-			toast("Log copiado para a área de transferência!", "success");
 		} catch (e) {
-			toast(String(e), "error");
+			console.error(String(e));
 		}
 	}
 
@@ -50,9 +48,8 @@
 			a.click();
 			document.body.removeChild(a);
 			URL.revokeObjectURL(url);
-			toast("Log exportado!", "success");
 		} catch (e) {
-			toast(String(e), "error");
+			console.error(String(e));
 		}
 	}
 

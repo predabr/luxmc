@@ -274,7 +274,7 @@ pub async fn pack_file(state:&crate::state::AppState,reference:&PackReference) -
         let url=file.download_url.clone().ok_or_else(|| AppError::InvalidInput("O autor restringiu o download automático deste arquivo".into()))?;
         (url,format!("room-{id}.zip"),file.size,file.sha1)
     };
-    Ok(crate::core::mods::ModFile {url,filename:name,size:size.unwrap_or(0),sha1:sha1.unwrap_or_default()})
+    Ok(crate::core::mods::ModFile {url,filename:name,size:size.unwrap_or(0),sha1:sha1.unwrap_or_default(),sha256:String::new()})
 }
 
 #[tauri::command]

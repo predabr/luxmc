@@ -16,7 +16,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { api } from "$lib/api/client";
     import { chooseImportDirectory } from '$lib/api/importer';
 	import { profiles } from "$lib/stores/profiles.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import Modal from "$lib/components/ui/Modal.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 
@@ -72,7 +71,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         if (choosing) return;
         choosing = true;
         try { manual = await chooseImportDirectory(); }
-        catch (cause) { toast(String(cause), 'error'); }
+        catch (cause) { console.error(String(cause)); }
         finally { choosing = false; }
     }
     let exportProfileId = $state("");
@@ -81,8 +80,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     async function generateCode() {
         if (!exportProfileId || exporting) return;
         exporting = true; exportCode = "";
-        try { exportCode = await instanceExportShareCode(exportProfileId); await navigator.clipboard.writeText(exportCode); toast(uiText("ui.d77fa15de787fb41"), "success"); }
-        catch (error) { toast(String(error), "error"); }
+        try { exportCode = await instanceExportShareCode(exportProfileId); await navigator.clipboard.writeText(exportCode); }
+        catch (error) { console.error(String(error)); }
         finally { exporting = false; }
     }
 
@@ -91,7 +90,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		try {
 			detected = await api.invoke<ExternalInstance[]>("importer_detect_launchers");
 		} catch (e) {
-			toast(uiText("ui.88f8071333396051", {arg0: (e)}), "error");
+			console.error(uiText("ui.88f8071333396051", {arg0: (e)}));
 		} finally {
 			loading = false;
 		}
@@ -108,7 +107,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	async function handleImport(inst: ExternalInstance) {
         if (!inst.mcVersion.trim()) { manual = {...inst}; return; }
 		importingPath = inst.path;
-		toast(uiText("ui.c17c0c7d49498ad3", {arg0: (inst.name), arg1: (inst.launcher)}), "info");
 
 		try {
 			const res = await api.invoke<ImportResult>("importer_execute_import", {
@@ -121,13 +119,12 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			});
 
 			if (res.success) {
-				toast(res.message, "success");
 				rememberImportedSource(inst.path);
 				lastImported = res.name || inst.name;
 				await profiles.refresh();
 			}
 		} catch (e) {
-			toast(uiText("ui.08ecb8adbe4e3173", {arg0: (e)}), "error");
+			console.error(uiText("ui.08ecb8adbe4e3173", {arg0: (e)}));
 		} finally {
 			importingPath = null;
 		}

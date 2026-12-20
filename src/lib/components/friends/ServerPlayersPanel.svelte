@@ -3,13 +3,14 @@
     import MinecraftAvatar from '$lib/components/ui/MinecraftAvatar.svelte';
     import { translateUi as t } from '$lib/i18n/useTranslation.svelte';
     import { button } from './serverButton';
+    import { startVisiblePolling } from '$lib/utils/visiblePolling';
     import { moderateServer, serverManage, type ServerPlayer, type LocalServerState } from '$lib/api/localServers';
     let { id, serverState, pro }: { id: string; serverState: LocalServerState | null; pro: boolean } = $props();
     let history = $state<ServerPlayer[]>([]); let banned = $state<{ name: string; uuid: string }[]>([]); let name = $state(''); let action = $state('whitelist add'); let busy = $state(false); let error = $state(''); let sent = $state(false); let confirm = $state(''); let disposed = false;
     const players = $derived(serverState?.players ?? history);
     let allowed = $state<{ name: string; uuid: string }[]>([]); let operators = $state<{ name: string; uuid: string }[]>([]);
     async function load() { const next = await serverManage<{ players: ServerPlayer[]; banned: { name: string; uuid: string }[]; whitelist: { name: string; uuid: string }[]; operators: { name: string; uuid: string }[] }>({ action: 'players', id }); if (!disposed) { history = next.players; banned = next.banned; allowed = next.whitelist || []; operators = next.operators || []; } }
-    onMount(() => { let timer: ReturnType<typeof setTimeout>; async function poll() { if (!busy) { try { await load(); } catch (cause) { if (!disposed) error = String(cause); } } if (!disposed) timer = setTimeout(poll, document.hidden ? 6000 : 2500); } void poll(); return () => { disposed = true; clearTimeout(timer); }; });
+    onMount(() => { const stopPolling = startVisiblePolling(async () => { if (!busy) { try { await load(); } catch (cause) { if (!disposed) error = String(cause); } } }, 2500); return () => { disposed = true; stopPolling(); }; });
     async function moderate(command: string, player: string) { if (busy) return; busy = true; error = ''; sent = false; try { await moderateServer(id, command, player, '', [...players, ...banned, ...allowed, ...operators].find(entry => entry.name.toLowerCase() === player.toLowerCase())?.uuid); if (!disposed) { sent = true; confirm = ''; await load(); } } catch (cause) { if (!disposed) error = String(cause); } finally { if (!disposed) busy = false; } }
 </script>
 

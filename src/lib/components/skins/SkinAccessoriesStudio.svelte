@@ -13,7 +13,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	} from "lucide-svelte";
 	import { activeSkinStore } from "$lib/stores/skin.svelte";
 	import { skinsSave, type SaveSkinPayload } from "$lib/api";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { playSound } from "$lib/utils/sound";
 
 	let { onSkinUpdated }: { onSkinUpdated?: () => void } = $props();
@@ -82,7 +81,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	async function applyAccessory(acc: Accessory) {
 		const currentUrl = activeSkinStore.current.skinUrl;
 		if (!currentUrl) {
-			toast(uiText("ui.bc37930964fd3cf7"), "warning");
+			console.warn(uiText("ui.bc37930964fd3cf7"));
 			return;
 		}
 
@@ -270,10 +269,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 			selectedAccessory = acc.id;
 			playSound("click");
-			toast(uiText("ui.e8c6cc9a613dde94", {arg0: (acc.name)}), "success");
 			if (onSkinUpdated) onSkinUpdated();
 		} catch (e) {
-			toast(uiText("ui.b158baa36ff30377") + String(e), "error");
+			console.error(uiText("ui.b158baa36ff30377") + String(e));
 		} finally {
 			isApplying = false;
 		}

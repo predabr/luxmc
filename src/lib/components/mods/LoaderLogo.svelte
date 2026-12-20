@@ -24,7 +24,7 @@
 		class="loader-logo"
 		style="width: {size}px; height: {size}px;"
 	/>
-{:else if key === "paper" || key === "purpur" || key === "spigot" || key === "bukkit"}
+{:else if key === "paper" || key === "velocity" || key === "waterfall" || key === "purpur" || key === "spigot" || key === "bukkit"}
 	<svg
 		viewBox="0 0 24 24"
 		width={size}

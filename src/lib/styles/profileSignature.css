@@ -283,3 +283,260 @@ body.motion-paused .profile-signature *::before,
 body.motion-paused .profile-signature *::after {
 	animation-play-state: paused !important;
 }
+
+.profile-signature {
+	--profile-accent-deep: color-mix(in oklab, var(--profile-accent), rgb(var(--bg-overlay)) 42%);
+	--profile-accent-soft: color-mix(in srgb, var(--profile-accent), transparent 78%);
+	--profile-gold-line: linear-gradient(100deg, transparent, color-mix(in srgb, var(--profile-accent), white 42%) 42%, var(--profile-accent-2) 58%, transparent);
+}
+.profile-signature [data-profile-name] {
+	background: linear-gradient(96deg, color-mix(in srgb, var(--profile-accent), white 34%), var(--profile-accent) 46%, var(--profile-accent-2));
+	-webkit-background-clip: text;
+	background-clip: text;
+	color: transparent;
+	filter: drop-shadow(0 0 12px color-mix(in srgb, var(--profile-accent), transparent 62%));
+}
+.profile-signature [data-profile-banner]::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	pointer-events: none;
+	background:
+		linear-gradient(180deg, rgb(var(--fg) / 0.07), transparent 34%, rgb(var(--bg-overlay) / 0.34)),
+		repeating-linear-gradient(115deg, transparent 0 26px, rgb(var(--fg) / 0.018) 26px 27px);
+}
+.profile-signature [data-profile-avatar] {
+	box-shadow: 0 10px 28px rgb(var(--bg-overlay) / 0.55), inset 0 1px 0 rgb(var(--fg) / 0.16);
+}
+.profile-signature[data-profile-frame="halo"] [data-profile-avatar]::after {
+	border-color: transparent;
+	background: linear-gradient(145deg, color-mix(in srgb, var(--profile-accent), white 52%), var(--profile-accent) 42%, var(--profile-accent-deep) 72%, color-mix(in srgb, var(--profile-accent-2), white 28%));
+	-webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+	-webkit-mask-composite: xor;
+	mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+	mask-composite: exclude;
+	padding: 2.5px;
+}
+.profile-signature[data-profile-frame="double"] [data-profile-avatar]::after {
+	background: linear-gradient(150deg, color-mix(in srgb, var(--profile-accent), white 38%), var(--profile-accent-deep) 58%, var(--profile-accent-2));
+	-webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+	-webkit-mask-composite: xor;
+	mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+	mask-composite: exclude;
+	padding: 2px;
+}
+.profile-signature[data-profile-frame="orbit"] [data-profile-avatar]::after {
+	animation-duration: 6s;
+	filter: drop-shadow(0 0 14px color-mix(in srgb, var(--profile-accent), transparent 22%)) drop-shadow(0 0 4px color-mix(in srgb, var(--profile-accent-2), transparent 30%));
+}
+.profile-signature[data-profile-frame-detail="prism"] [data-profile-avatar]::after {
+	background: conic-gradient(from 210deg, var(--profile-accent-deep), var(--profile-accent), color-mix(in srgb, var(--profile-accent), white 62%), var(--profile-accent-2), rgb(var(--amethyst-400)), var(--profile-accent), var(--profile-accent-deep));
+	background-size: auto;
+	animation: lux-profile-orbit 7s linear infinite;
+	filter: drop-shadow(0 0 16px color-mix(in srgb, var(--profile-accent), transparent 26%));
+}
+.profile-signature[data-profile-effect="shimmer"] [data-profile-banner]::after {
+	opacity: 0.62;
+	mix-blend-mode: screen;
+}
+.profile-signature[data-profile-effect="pulse"] [data-profile-avatar]::before {
+	background:
+		radial-gradient(circle, transparent 52%, color-mix(in srgb, var(--profile-accent), transparent 58%) 68%, transparent 76%),
+		radial-gradient(circle, color-mix(in srgb, var(--profile-accent), transparent 72%), transparent 70%);
+}
+.profile-signature[data-profile-ambient-effect="aurora"] [data-profile-avatar]::before {
+	background:
+		radial-gradient(ellipse at 18% 12%, color-mix(in srgb, var(--profile-accent), transparent 18%), transparent 60%),
+		radial-gradient(ellipse at 84% 88%, color-mix(in srgb, var(--profile-accent-2), transparent 18%), transparent 62%),
+		radial-gradient(ellipse at 70% 8%, rgb(var(--success) / 0.34), transparent 56%);
+	filter: blur(10px) saturate(1.25);
+}
+.profile-signature[data-profile-ambient-effect="beacon"] [data-profile-avatar]::before {
+	background: conic-gradient(from 0deg, transparent 0 62%, color-mix(in srgb, var(--profile-accent), transparent 42%) 78%, transparent 92%);
+	-webkit-mask: radial-gradient(circle, transparent 56%, #000 58%, #000 72%, transparent 76%);
+	mask: radial-gradient(circle, transparent 56%, #000 58%, #000 72%, transparent 76%);
+	animation: lux-profile-orbit 4.8s linear infinite, lux-profile-beacon 3.2s ease-in-out infinite;
+}
+/* Clean premium pass: geometry never rotates or deforms; only light moves. */
+@property --lux-frame-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+@keyframes lux-frame-angle { to { --lux-frame-angle: 360deg; } }
+@keyframes lux-soft-breathe { 0%,100% { opacity: .45; } 50% { opacity: .8; } }
+.profile-signature {
+	--profile-frame-a: color-mix(in oklab, var(--profile-accent), rgb(var(--brand-400)) 55%);
+	--profile-frame-b: color-mix(in oklab, var(--profile-accent-2), rgb(var(--brand-300)) 65%);
+}
+.profile-signature [data-profile-banner]::before {
+	background: linear-gradient(180deg, rgb(var(--fg) / 0.05), transparent 36%, rgb(var(--bg-overlay) / 0.3));
+}
+.profile-signature [data-profile-name] { filter: drop-shadow(0 0 8px color-mix(in srgb, var(--profile-accent), transparent 76%)); }
+.profile-signature[data-profile-frame="halo"] [data-profile-avatar]::after,
+.profile-signature[data-profile-frame="double"] [data-profile-avatar]::after {
+	inset: -3px; border-radius: 18px; padding: 2px;
+	background: linear-gradient(145deg, color-mix(in srgb, var(--profile-frame-a), white 38%), var(--profile-frame-a) 48%, color-mix(in srgb, var(--profile-frame-b), rgb(var(--bg-overlay)) 30%));
+	box-shadow: 0 0 12px color-mix(in srgb, var(--profile-frame-a), transparent 62%);
+	animation: lux-soft-breathe 4.5s ease-in-out infinite;
+}
+.profile-signature[data-profile-frame="orbit"] [data-profile-avatar]::after,
+.profile-signature[data-profile-frame-detail="prism"] [data-profile-avatar]::after {
+	inset: -3px; border-radius: 18px; padding: 2px; transform: none;
+	background: conic-gradient(from var(--lux-frame-angle), var(--profile-frame-a), color-mix(in srgb, var(--profile-frame-a), white 42%) 18%, color-mix(in srgb, var(--profile-frame-b), transparent 28%) 42%, var(--profile-frame-b) 62%, color-mix(in srgb, var(--profile-frame-a), transparent 35%) 82%, var(--profile-frame-a));
+	filter: drop-shadow(0 0 7px color-mix(in srgb, var(--profile-frame-a), transparent 58%));
+	animation: lux-frame-angle 9s linear infinite;
+}
+.profile-signature[data-profile-effect="pulse"] [data-profile-avatar]::before,
+.profile-signature[data-profile-ambient-effect="aurora"] [data-profile-avatar]::before,
+.profile-signature[data-profile-ambient-effect="beacon"] [data-profile-avatar]::before {
+	inset: -7px; border-radius: 20px; transform: none; filter: blur(6px);
+	background: radial-gradient(ellipse at 30% 20%, color-mix(in srgb, var(--profile-frame-a), transparent 62%), transparent 66%), radial-gradient(ellipse at 78% 86%, color-mix(in srgb, var(--profile-frame-b), transparent 68%), transparent 68%);
+	border: 0; box-shadow: none; -webkit-mask: none; mask: none;
+	animation: lux-soft-breathe 5s ease-in-out infinite;
+}
+.profile-signature[data-profile-ambient-effect="aurora"] [data-profile-banner]::after {
+	background: radial-gradient(ellipse 70% 80% at 20% 10%, color-mix(in srgb, var(--profile-frame-a), transparent 72%), transparent 72%), radial-gradient(ellipse 65% 80% at 85% 90%, color-mix(in srgb, var(--profile-frame-b), transparent 74%), transparent 72%);
+	opacity: .55; animation: lux-soft-breathe 7s ease-in-out infinite;
+}
+.profile-signature[data-profile-effect="shimmer"] [data-profile-banner]::after { opacity: .22; mix-blend-mode: normal; }
+
+
+/* Centered composition + distinct signature options.
+   Geometry stays put; each option differs by silhouette, not just hue. */
+.profile-signature[data-profile-accent="brand"] { --profile-accent: rgb(var(--brand-400)); --profile-accent-2: rgb(var(--amethyst-400)); --profile-glow-x: 16%; }
+.profile-signature[data-profile-accent="ocean"] { --profile-accent: rgb(var(--info)); --profile-accent-2: rgb(var(--brand-300)); --profile-glow-x: 84%; }
+.profile-signature[data-profile-accent="mint"] { --profile-accent: rgb(var(--success)); --profile-accent-2: rgb(var(--info)); --profile-glow-x: 50%; }
+.profile-signature[data-profile-accent="sunset"] { --profile-accent: rgb(var(--warning)); --profile-accent-2: rgb(var(--danger)); --profile-glow-x: 24%; }
+.profile-signature[data-profile-accent="rose"] { --profile-accent: color-mix(in oklab, rgb(var(--danger)), white 18%); --profile-accent-2: rgb(var(--warning)); --profile-glow-x: 72%; }
+.profile-signature[data-profile-accent="lilac"] { --profile-accent: rgb(var(--amethyst-400)); --profile-accent-2: rgb(var(--info)); --profile-glow-x: 38%; }
+.profile-signature [data-profile-banner] {
+	background:
+		radial-gradient(ellipse 75% 90% at var(--profile-glow-x, 16%) 0%, color-mix(in srgb, var(--profile-accent), transparent 42%), transparent 68%),
+		radial-gradient(ellipse 65% 85% at calc(100% - var(--profile-glow-x, 16%)) 100%, color-mix(in srgb, var(--profile-accent-2), transparent 52%), transparent 72%),
+		rgb(var(--bg-subtle));
+}
+
+/* Frames: halo = one soft glowing ring; double = two crisp static lines;
+   orbit = a single bright arc travelling the ring; prism = full faceted ring. */
+.profile-signature[data-profile-frame="none"] [data-profile-avatar]::after { opacity: 0; }
+.profile-signature[data-profile-frame="halo"] [data-profile-avatar]::after {
+	opacity: 1; inset: -4px; border-radius: 19px; padding: 2px; border: 0;
+	background: linear-gradient(150deg, color-mix(in srgb, var(--profile-accent), white 55%), var(--profile-accent) 55%, color-mix(in srgb, var(--profile-accent-2), white 20%));
+	box-shadow: 0 0 18px color-mix(in srgb, var(--profile-accent), transparent 38%), 0 0 38px color-mix(in srgb, var(--profile-accent-2), transparent 62%);
+	animation: lux-soft-breathe 3.8s ease-in-out infinite;
+}
+.profile-signature[data-profile-frame="double"] [data-profile-avatar]::after {
+	opacity: 1; inset: -6px; border-radius: 20px; padding: 0; border: 2px solid var(--profile-accent);
+	background: none;
+	box-shadow: inset 0 0 0 3px rgb(var(--bg-elevated)), inset 0 0 0 5px var(--profile-accent-2);
+	filter: none; animation: none;
+}
+.profile-signature[data-profile-frame="orbit"] [data-profile-avatar]::after {
+	opacity: 1; inset: -5px; border-radius: 20px; padding: 2.5px; border: 0; transform: none;
+	background: conic-gradient(from var(--lux-frame-angle), transparent 0deg, transparent 235deg, color-mix(in srgb, var(--profile-accent), white 45%) 300deg, var(--profile-accent) 335deg, transparent 360deg);
+	filter: drop-shadow(0 0 8px color-mix(in srgb, var(--profile-accent), transparent 35%));
+	animation: lux-frame-angle 4.5s linear infinite;
+}
+.profile-signature[data-profile-frame-detail="prism"] [data-profile-avatar]::after {
+	opacity: 1; inset: -4px; border-radius: 19px; padding: 3px; border: 0; transform: none;
+	background: conic-gradient(from var(--lux-frame-angle), var(--profile-accent), color-mix(in srgb, var(--profile-accent), white 60%) 16%, var(--profile-accent-2) 34%, rgb(var(--amethyst-400)) 52%, color-mix(in srgb, var(--profile-accent-2), white 45%) 68%, var(--profile-accent) 86%, var(--profile-accent));
+	filter: drop-shadow(0 0 10px color-mix(in srgb, var(--profile-accent), transparent 45%));
+	animation: lux-frame-angle 11s linear infinite;
+}
+
+/* Effects: shimmer sweeps the banner; pulse sends one ring out from the avatar. */
+.profile-signature[data-profile-effect="shimmer"] [data-profile-banner]::after {
+	opacity: 0.5; mix-blend-mode: screen;
+	background: linear-gradient(112deg, transparent 34%, color-mix(in srgb, var(--profile-accent), white 55%) 49%, color-mix(in srgb, var(--profile-accent-2), transparent 30%) 55%, transparent 68%);
+	animation: lux-profile-shimmer 4.2s ease-in-out infinite;
+}
+.profile-signature[data-profile-effect="pulse"] [data-profile-avatar]::before {
+	opacity: 1; inset: -6px; border-radius: 20px; filter: none; background: none;
+	border: 2px solid color-mix(in srgb, var(--profile-accent), transparent 15%);
+	box-shadow: none; -webkit-mask: none; mask: none;
+	animation: lux-profile-pulse-ring 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+@keyframes lux-profile-pulse-ring {
+	0% { opacity: 0.9; transform: scale(1); }
+	70% { opacity: 0; transform: scale(1.22); }
+	100% { opacity: 0; transform: scale(1.22); }
+}
+
+/* Ambient: aurora = blurred two-colour cloud; beacon = steady double halo rings. */
+.profile-signature[data-profile-ambient-effect="aurora"] [data-profile-avatar]::before {
+	opacity: 0.95; inset: -12px; border-radius: 24px; border: 0; box-shadow: none;
+	-webkit-mask: none; mask: none; filter: blur(9px) saturate(1.3);
+	background:
+		radial-gradient(ellipse at 18% 14%, color-mix(in srgb, var(--profile-accent), transparent 12%), transparent 62%),
+		radial-gradient(ellipse at 84% 86%, color-mix(in srgb, var(--profile-accent-2), transparent 12%), transparent 64%);
+	animation: lux-profile-aurora-drift 6s ease-in-out infinite;
+}
+@keyframes lux-profile-aurora-drift {
+	0%, 100% { opacity: 0.7; transform: translate(-2px, 1px) scale(1); }
+	50% { opacity: 1; transform: translate(2px, -2px) scale(1.05); }
+}
+.profile-signature[data-profile-ambient-effect="aurora"] [data-profile-banner]::after {
+	opacity: 0.8; animation: lux-soft-breathe 7s ease-in-out infinite;
+	background:
+		radial-gradient(ellipse 70% 85% at 18% 8%, color-mix(in srgb, var(--profile-accent), transparent 48%), transparent 72%),
+		radial-gradient(ellipse 65% 85% at 86% 92%, color-mix(in srgb, var(--profile-accent-2), transparent 48%), transparent 72%);
+}
+.profile-signature[data-profile-ambient-effect="beacon"] [data-profile-avatar]::before {
+	opacity: 1; inset: -6px; border-radius: 20px; filter: none; background: none;
+	border: 1.5px solid color-mix(in srgb, var(--profile-accent), transparent 25%);
+	box-shadow:
+		0 0 0 5px color-mix(in srgb, var(--profile-accent), transparent 82%),
+		0 0 0 11px color-mix(in srgb, var(--profile-accent-2), transparent 90%),
+		0 0 24px color-mix(in srgb, var(--profile-accent), transparent 55%);
+	-webkit-mask: none; mask: none;
+	animation: lux-soft-breathe 3.4s ease-in-out infinite;
+}
+
+/* Centered composition: avatar, name, handle, status and tags all centred,
+   in the editor previews, own profile and public profile alike. */
+.profile-signature[data-profile-layout="centered"] [data-profile-heading] {
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	text-align: center;
+	width: 100%;
+}
+.profile-signature[data-profile-layout="centered"] [data-profile-heading] > * {
+	align-items: center;
+	text-align: center;
+	margin-left: auto;
+	margin-right: auto;
+}
+.profile-signature[data-profile-layout="centered"] [data-profile-heading] > div {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+}
+.profile-signature[data-profile-layout="centered"] [data-profile-heading] .flex {
+	justify-content: center;
+}
+.profile-signature[data-profile-layout="centered"] [data-profile-avatar] {
+	margin-left: auto;
+	margin-right: auto;
+}
+.profile-signature[data-profile-layout="centered"] [data-profile-name],
+.profile-signature[data-profile-layout="centered"] [data-profile-status],
+.profile-signature[data-profile-layout="centered"] [data-profile-skeleton] {
+	margin-left: auto;
+	margin-right: auto;
+	text-align: center;
+}
+.profile-signature[data-profile-layout="centered"] [data-profile-tags] {
+	display: flex;
+	justify-content: center;
+	width: 100%;
+}
+.profile-signature[data-profile-layout="centered"] [data-profile-tags] > * {
+	justify-content: center;
+	margin-left: auto;
+	margin-right: auto;
+}
+.profile-signature[data-profile-layout="centered"] [data-profile-preview] {
+	text-align: center;
+}
+.profile-signature[data-profile-layout="centered"] [data-profile-preview] [data-profile-status] {
+	display: block;
+}

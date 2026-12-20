@@ -5,7 +5,6 @@ import { profiles } from './profiles.svelte';
 import { appState } from './app.svelte';
 import { modpackInstallation } from './modpackInstallation.svelte';
 import { contentActivity } from './contentActivity.svelte';
-import { toast } from './toasts.svelte';
 import { translateUi as t } from '$lib/i18n/useTranslation.svelte';
 
 type Entry = { info: ModpackUpdateInfo | null; diff: ModpackVersionDiff | null; checking: boolean; checkedAt: number; revision: number };
@@ -63,7 +62,7 @@ async function check(profileId: string, force = false): Promise<void> {
 
 async function apply(profileId: string, versionId: string, source: string, projectId: string, version = ''): Promise<void> {
     if (task?.busy || modpackInstallation.state.busy || appState.isGameRunning || appState.isLaunching) {
-        toast(t('studio.installBusy'), 'warning');
+        console.warn(t('studio.installBusy'));
         throw new Error(t('studio.installBusy'));
     }
     const entry = entryFor(profileId);
@@ -87,7 +86,7 @@ async function apply(profileId: string, versionId: string, source: string, proje
         operation.complete = true;
         operation.percent = 100;
         operation.text = t('ui.d438a4bceadd94fb');
-        await profiles.refresh().catch(error => toast(String(error), 'warning'));
+        await profiles.refresh().catch(error => console.warn(String(error)));
     } catch (error) {
         operation.error = String(error);
         operation.text = t('downloadsDesign.failed');

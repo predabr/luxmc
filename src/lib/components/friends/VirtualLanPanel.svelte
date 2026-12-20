@@ -9,6 +9,7 @@
 	import { profiles } from "$lib/stores/profiles.svelte";
 	import { appState } from "$lib/stores/app.svelte";
 	import { joinWorld } from "$lib/utils/directJoin";
+	import { startVisiblePolling } from "$lib/utils/visiblePolling";
 
 	import { deepLinks } from "$lib/stores/deepLinks.svelte";
 	import { parseDeepLink } from "$lib/utils/deepLink";
@@ -44,17 +45,15 @@
 	);
 	const percentage = $derived(status?.preparation?.totalBytes ? Math.min(100, Math.round(status.preparation.downloadedBytes / status.preparation.totalBytes * 100)) : null);
 	let disposed = false;
-	let timer: ReturnType<typeof setTimeout>;
 	$effect(() => { if (deepLinks.lan) { invitation = deepLinks.lan; deepLinks.lan = null; } });
 
 	onMount(() => {
 		async function refresh() {
 			try { const next = await virtualLanStatus(); if (!disposed) status = next; if (next.active) { const found = await virtualLanWorlds(); if (!disposed && found) worlds = found; } }
 			catch (error) { if (!disposed) failure = String(error); }
-			if (!disposed) timer = setTimeout(refresh, document.hidden ? 10000 : busy ? 750 : 3000);
 		}
-		void refresh();
-		return () => { disposed = true; clearTimeout(timer); };
+		const stopPolling = startVisiblePolling(refresh, () => busy ? 750 : 3000);
+		return () => { disposed = true; stopPolling(); };
 	});
 	async function run(action: () => Promise<void>) {
 		if (busy) return;

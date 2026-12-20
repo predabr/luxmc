@@ -1,7 +1,6 @@
 <script lang="ts">
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { button as launcherButton } from "$lib/components/ui/button";
-    import { toast } from "$lib/stores/toasts.svelte";
     import { openPortal } from "$lib/api/deepLinks";
 	import { Sun, Moon, Globe, Gauge, Zap, ExternalLink, Sparkles } from "lucide-svelte";
 	import { account } from "$lib/stores/account.svelte";
@@ -79,7 +78,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 		<button
 			type="button"
-			onclick={() => { void openPortal().catch(error => toast(String(error), "error")); }}
+			onclick={() => { void openPortal().catch(error => console.error(String(error))); }}
 			class={launcherButton({ variant: "secondary", size: "sm", class: "flex items-center gap-1.5" })}
 			title={uiText("ui.701927621c7b7dbf")}
 		>

@@ -138,7 +138,6 @@ struct Inspection {
     entries: usize,
     webhook: bool,
     suspicious_name: bool,
-    duplicate_names: bool,
     fractureiser: bool,
     skyrage: bool,
     known_malware: bool,
@@ -187,31 +186,114 @@ fn inspect_archive<R: Read + Seek>(mut archive: zip::ZipArchive<R>, evidence: &m
             evidence.skyrage |= contains(&bytes, b"skyrage.de") || contains(&bytes, b"95.214.27.172") || contains(&bytes, b"vmd-gnu") || contains(&bytes, b"microsoft-vm-core") || contains(&bytes, b"MicrosoftEdgeUpdateTaskMachineVM") || contains(&bytes, b"MicrosoftEdgeUpdateTaskMachineCore");
         }
     }
-    // zip 9 mantem uma entrada por nome: com nome duplicado, a entrada
-    // anterior fica inacessivel e nao da para garantir o scan completo.
-    // O 9.0.5 nao expoe isso, entao conta os headers do diretorio
-    // central e compara com o numero de nomes distintos.
+    // zip 9 mantem uma entrada por nome, mas jars legitimos (assinatura,
+    // multi-release, shade) repetem nomes. Em vez de bloquear, inspeciona
+    // todas as ocorrencias pelo diretorio central: duplicado benigno
+    // passa, indicador escondido numa ocorrencia continua critico.
     let distinct = archive.len();
     let directory_start = archive.central_directory_start();
     let mut reader = archive.into_inner();
-    evidence.duplicate_names |= count_central_headers(&mut reader, directory_start, distinct + 1) > distinct;
-    Ok(())
+    inspect_duplicate_entries(&mut reader, directory_start, distinct, evidence, depth)
 }
 
-/// Conta headers do diretorio central (PK\x01\x02) a partir de `start`,
-/// parando em `limit`. Retorna `usize::MAX` se nao conseguir ler.
-fn count_central_headers<R: Read + Seek>(reader: &mut R, start: u64, limit: usize) -> usize {
-    if reader.seek(std::io::SeekFrom::Start(start)).is_err() { return usize::MAX; }
-    let mut count = 0usize;
-    while count < limit {
+struct CentralEntry {
+    name: String,
+    method: u16,
+    compressed: u64,
+    uncompressed: u64,
+    offset: u64,
+}
+
+fn inspect_duplicate_entries<R: Read + Seek>(reader: &mut R, start: u64, distinct: usize, evidence: &mut Inspection, depth: usize) -> Result<(), String> {
+    reader.seek(std::io::SeekFrom::Start(start)).map_err(|error| error.to_string())?;
+    let mut headers: Vec<CentralEntry> = Vec::new();
+    loop {
         let mut header = [0u8; 46];
         if reader.read_exact(&mut header).is_err() { break; }
         if &header[..4] != b"PK\x01\x02" { break; }
-        let variable = [28, 30, 32].iter().map(|offset| u64::from(u16::from_le_bytes([header[*offset], header[*offset + 1]]))).sum::<u64>();
-        if reader.seek(std::io::SeekFrom::Current(variable as i64)).is_err() { return usize::MAX; }
-        count += 1;
+        let read_u16 = |offset: usize| u16::from_le_bytes([header[offset], header[offset + 1]]);
+        let read_u32 = |offset: usize| u32::from_le_bytes([header[offset], header[offset + 1], header[offset + 2], header[offset + 3]]);
+        let method = read_u16(10);
+        let mut compressed = u64::from(read_u32(20));
+        let mut uncompressed = u64::from(read_u32(24));
+        let name_len = usize::from(read_u16(28));
+        let extra_len = usize::from(read_u16(30));
+        let comment_len = i64::from(read_u16(32));
+        let mut offset = u64::from(read_u32(42));
+        let mut name = vec![0u8; name_len];
+        reader.read_exact(&mut name).map_err(|error| error.to_string())?;
+        let mut extra = vec![0u8; extra_len];
+        reader.read_exact(&mut extra).map_err(|error| error.to_string())?;
+        reader.seek(std::io::SeekFrom::Current(comment_len)).map_err(|error| error.to_string())?;
+        if compressed == 0xffff_ffff || uncompressed == 0xffff_ffff || offset == 0xffff_ffff {
+            let mut cursor = 0usize;
+            while cursor + 4 <= extra.len() {
+                let id = u16::from_le_bytes([extra[cursor], extra[cursor + 1]]);
+                let size = usize::from(u16::from_le_bytes([extra[cursor + 2], extra[cursor + 3]]));
+                let body = &extra[cursor + 4..(cursor + 4 + size).min(extra.len())];
+                if id == 0x0001 {
+                    let mut at = 0usize;
+                    let mut take = |slot: &mut u64| {
+                        if *slot == 0xffff_ffff && at + 8 <= body.len() {
+                            *slot = u64::from_le_bytes(body[at..at + 8].try_into().unwrap());
+                            at += 8;
+                        }
+                    };
+                    take(&mut uncompressed);
+                    take(&mut compressed);
+                    take(&mut offset);
+                }
+                cursor += 4 + size;
+            }
+        }
+        headers.push(CentralEntry { name: String::from_utf8_lossy(&name).into_owned(), method, compressed, uncompressed, offset });
+        if headers.len() > MAX_ENTRIES { return Err("O arquivo excede o limite de entradas da verificação.".into()); }
     }
-    count
+    if headers.len() <= distinct { return Ok(()); }
+    evidence.entries = evidence.entries.saturating_add(headers.len() - distinct);
+    if evidence.entries > MAX_ENTRIES { return Err("O arquivo excede o limite de entradas da verificação.".into()); }
+    let mut scanned: u64 = 0;
+    for entry in &headers {
+        let name = entry.name.to_ascii_lowercase();
+        evidence.suspicious_name |= name.rsplit('/').next() == Some("l10.class") || name.ends_with("/updater.jar") || name == "updater.jar" || name.ends_with("/libwebgl64.jar") || name == "libwebgl64.jar" || name == "lib.jar" || name.contains("skyrage");
+        let nested = name.ends_with(".jar");
+        if !nested && !name.ends_with(".class") { continue; }
+        if nested && depth >= MAX_NESTED_DEPTH { return Err("Uma biblioteca interna excede a profundidade segura da verificação.".into()); }
+        let maximum = if nested { MAX_NESTED_JAR_BYTES } else { MAX_CLASS_BYTES };
+        if entry.uncompressed > maximum || entry.compressed > maximum + 1024 * 1024 {
+            return Err(if nested { "Uma biblioteca interna excede o limite seguro da verificação." } else { "O bytecode excede o limite seguro da verificação." }.into());
+        }
+        scanned = scanned.saturating_add(entry.uncompressed);
+        if scanned > MAX_SCAN_BYTES { return Err("O conteúdo descompactado excede o limite seguro da verificação.".into()); }
+        reader.seek(std::io::SeekFrom::Start(entry.offset)).map_err(|error| error.to_string())?;
+        let mut local = [0u8; 30];
+        reader.read_exact(&mut local).map_err(|error| error.to_string())?;
+        if &local[..4] != b"PK\x03\x04" { return Err("O JAR contém uma entrada duplicada ilegível; a verificação não conseguiu inspecionar todas elas.".into()); }
+        let skip = i64::from(u16::from_le_bytes([local[26], local[27]])) + i64::from(u16::from_le_bytes([local[28], local[29]]));
+        reader.seek(std::io::SeekFrom::Current(skip)).map_err(|error| error.to_string())?;
+        let mut packed = vec![0u8; entry.compressed as usize];
+        reader.read_exact(&mut packed).map_err(|error| error.to_string())?;
+        let mut bytes = Vec::new();
+        match entry.method {
+            0 => bytes = packed,
+            8 => { flate2::read::DeflateDecoder::new(packed.as_slice()).take(maximum + 1).read_to_end(&mut bytes).map_err(|error| error.to_string())?; }
+            _ => return Err("O JAR usa um método de compressão que a verificação não consegue inspecionar.".into()),
+        }
+        if bytes.len() as u64 != entry.uncompressed { return Err("O JAR contém uma entrada duplicada inconsistente; a verificação não conseguiu inspecionar todas elas.".into()); }
+        if nested {
+            let sha256 = format!("{:x}", Sha256::digest(&bytes));
+            let sha1 = format!("{:x}", Sha1::digest(&bytes));
+            evidence.known_malware |= known_hash(&sha256, &sha1);
+            let embedded = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|error| format!("Biblioteca interna inválida ({name}): {error}"))?;
+            inspect_archive(embedded, evidence, depth + 1)?;
+        } else {
+            evidence.webhook |= hardcoded_discord_webhook(&bytes);
+            evidence.fractureiser |= (contains(&bytes, b"85.217.144.130") || contains(&bytes, b"107.189.3.101") || contains(&bytes, b"files-8ie.pages.dev")) && (contains(&bytes, b"java/net/URLClassLoader") || contains(&bytes, b"java.net.URLClassLoader"));
+            evidence.fractureiser |= contains(&bytes, b"dev/neko/nekoclient") || contains(&bytes, b"dev/neko/nekoinjector") || (contains(&bytes, b"neko.run") && contains(&bytes, b"dev/neko"));
+            evidence.skyrage |= contains(&bytes, b"skyrage.de") || contains(&bytes, b"95.214.27.172") || contains(&bytes, b"vmd-gnu") || contains(&bytes, b"microsoft-vm-core") || contains(&bytes, b"MicrosoftEdgeUpdateTaskMachineVM") || contains(&bytes, b"MicrosoftEdgeUpdateTaskMachineCore");
+        }
+    }
+    Ok(())
 }
 
 fn file_stamp(meta: &std::fs::Metadata) -> Option<String> {
@@ -322,7 +404,6 @@ fn scan_file(
     if evidence.known_malware { findings.push(("critical", "Malware conhecido", "Uma biblioteca interna corresponde a um hash malicioso documentado.")); }
     if evidence.fractureiser { findings.push(("critical", "Indicadores de Fractureiser", "O bytecode combina indicadores documentados de carregamento remoto do Fractureiser.")); }
     if evidence.skyrage { findings.push(("critical", "Indicadores de SkyRage", "O bytecode contém indicadores documentados do malware SkyRage: C&C skyrage.de, roubo de credenciais ou persistência vmd-gnu.")); }
-    if evidence.duplicate_names { findings.push(("critical", "Estrutura duplicada", "O JAR contém entradas com o mesmo nome; a verificação não consegue inspecionar todas elas, e uma entrada pode esconder outra. Baixe o mod de novo da fonte oficial.")); }
     if evidence.suspicious_name { findings.push(("warning", "Estrutura suspeita", "O JAR contém L10.class, updater.jar, lib.jar ou libWebGL64.jar, nomes usados pelo SkyRage. O nome isolado não comprova malware; confira a origem do mod.")); }
     if evidence.webhook { findings.push(("warning", "Webhook Discord embutido", "O bytecode embute uma URL completa de webhook do Discord (id e token), capaz de enviar dados para um canal externo. Mods de integração normalmente pedem essa URL na configuração, em vez de trazê-la no código.")); }
     if findings.is_empty() {

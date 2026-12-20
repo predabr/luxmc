@@ -298,9 +298,9 @@
 <style>
 	.cutscene {
 		background:
-			radial-gradient(ellipse 84% 46% at 50% -6%, rgb(255 224 166 / 0.24) 0%, rgb(var(--brand-400) / 0.14) 36%, transparent 72%),
-			radial-gradient(ellipse 58% 42% at 50% 42%, rgb(var(--brand-500) / 0.14) 0%, transparent 66%),
-			linear-gradient(180deg, #0c101b 0%, #090c14 52%, #06080d 100%);
+			radial-gradient(ellipse 84% 46% at 50% -6%, rgb(255 224 166 / 0.09) 0%, rgb(var(--brand-400) / 0.05) 36%, transparent 72%),
+			radial-gradient(ellipse 58% 42% at 50% 42%, rgb(var(--brand-500) / 0.05) 0%, transparent 66%),
+			linear-gradient(180deg, #080a0f 0%, #07090d 52%, #05070a 100%);
 		contain: strict;
 	}
 
@@ -314,9 +314,9 @@
 		pointer-events: none;
 		background: radial-gradient(
 			ellipse at 50% 24%,
-			rgb(255 243 214 / 0.34) 0%,
-			rgb(var(--brand-300) / 0.22) 26%,
-			rgb(var(--brand-500) / 0.08) 54%,
+			rgb(255 243 214 / 0.13) 0%,
+			rgb(var(--brand-300) / 0.08) 26%,
+			rgb(var(--brand-500) / 0.03) 54%,
 			transparent 76%
 		);
 		animation: csCrownPulse 6.5s ease-in-out infinite alternate;
@@ -332,8 +332,8 @@
 		opacity: 0;
 		transform: translate3d(0, -14px, 0);
 		transition: opacity 620ms cubic-bezier(0.16, 1, 0.3, 1), transform 700ms cubic-bezier(0.16, 1, 0.3, 1);
-		-webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.95) 0%, rgb(0 0 0 / 0.85) 52%, transparent 96%);
-		mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.95) 0%, rgb(0 0 0 / 0.85) 52%, transparent 96%);
+		-webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.55) 0%, rgb(0 0 0 / 0.38) 52%, transparent 92%);
+		mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.55) 0%, rgb(0 0 0 / 0.38) 52%, transparent 92%);
 	}
 	.cs-rays-stage.is-revealed {
 		opacity: 1;
@@ -350,11 +350,11 @@
 		background: linear-gradient(
 			90deg,
 			transparent 0%,
-			rgb(var(--brand-400) / 0.04) 18%,
-			rgb(255 236 196 / 0.16) 46%,
-			rgb(255 248 228 / 0.22) 50%,
-			rgb(255 236 196 / 0.16) 54%,
-			rgb(var(--brand-400) / 0.04) 82%,
+			rgb(var(--brand-400) / 0.015) 18%,
+			rgb(255 236 196 / 0.06) 46%,
+			rgb(255 248 228 / 0.09) 50%,
+			rgb(255 236 196 / 0.06) 54%,
+			rgb(var(--brand-400) / 0.015) 82%,
 			transparent 100%
 		);
 	}
@@ -362,41 +362,41 @@
 	.cs-ray-1 {
 		left: 8%;
 		width: 14vw;
-		opacity: 0.72;
+		opacity: 0.34;
 		animation: csRayDriftA 8.5s ease-in-out infinite alternate;
 	}
 	.cs-ray-2 {
 		left: 22%;
 		width: 22vw;
-		opacity: 0.92;
+		opacity: 0.42;
 		animation: csRayDriftB 10.2s ease-in-out infinite alternate;
 	}
 	.cs-ray-3 {
 		left: 39%;
 		width: 18vw;
-		opacity: 1;
+		opacity: 0.46;
 		animation: csRayDriftC 7.8s ease-in-out infinite alternate;
 	}
 	.cs-ray-4 {
 		left: 52%;
 		width: 24vw;
-		opacity: 0.88;
+		opacity: 0.4;
 		animation: csRayDriftD 9.4s ease-in-out infinite alternate;
 	}
 	.cs-ray-5 {
 		left: 69%;
 		width: 15vw;
-		opacity: 0.7;
+		opacity: 0.32;
 		animation: csRayDriftE 11s ease-in-out infinite alternate;
 	}
 	.cs-ray-6 {
 		left: 31%;
 		width: 10vw;
-		opacity: 0.82;
+		opacity: 0.36;
 		background: linear-gradient(
 			90deg,
 			transparent 0%,
-			rgb(255 245 220 / 0.24) 50%,
+			rgb(255 245 220 / 0.09) 50%,
 			transparent 100%
 		);
 		animation: csRayDriftC 6.8s ease-in-out infinite alternate-reverse;
@@ -412,8 +412,8 @@
 	.cs-mote {
 		position: absolute;
 		border-radius: 9999px;
-		background: rgb(255 244 214 / 0.75);
-		box-shadow: 0 0 8px rgb(var(--brand-300) / 0.55);
+		background: rgb(255 244 214 / 0.32);
+		box-shadow: 0 0 6px rgb(var(--brand-300) / 0.22);
 		will-change: transform, opacity;
 	}
 	.cs-mote-1 { left: 26%; top: 22%; width: 3px; height: 3px; animation: csMoteFloat 5.2s ease-in-out infinite alternate; }
@@ -426,33 +426,33 @@
 	.cs-mote-8 { left: 49%; top: 28%; width: 2px; height: 2px; animation: csMoteFloat 4.6s ease-in-out 0.9s infinite alternate-reverse; }
 
 	@keyframes csCrownPulse {
-		0%   { opacity: 0.78; transform: translate3d(-50%, 0, 0) scale(0.98); }
-		100% { opacity: 1;    transform: translate3d(-50%, 6px, 0) scale(1.04); }
+		0%   { opacity: 0.35; transform: translate3d(-50%, 0, 0) scale(0.98); }
+		100% { opacity: 0.45;    transform: translate3d(-50%, 6px, 0) scale(1.04); }
 	}
 	@keyframes csRayDriftA {
-		0%   { transform: rotate(-16deg) translate3d(-14px, 0, 0); opacity: 0.52; }
-		100% { transform: rotate(-11deg) translate3d(14px, 0, 0);  opacity: 0.84; }
+		0%   { transform: rotate(-16deg) translate3d(-14px, 0, 0); opacity: 0.23; }
+		100% { transform: rotate(-11deg) translate3d(14px, 0, 0);  opacity: 0.38; }
 	}
 	@keyframes csRayDriftB {
-		0%   { transform: rotate(-9deg) translate3d(-10px, 0, 0); opacity: 0.72; }
-		100% { transform: rotate(-4deg) translate3d(16px, 0, 0);  opacity: 0.98; }
+		0%   { transform: rotate(-9deg) translate3d(-10px, 0, 0); opacity: 0.32; }
+		100% { transform: rotate(-4deg) translate3d(16px, 0, 0);  opacity: 0.44; }
 	}
 	@keyframes csRayDriftC {
-		0%   { transform: rotate(-3deg) translate3d(-12px, 0, 0); opacity: 0.82; }
-		100% { transform: rotate(3deg) translate3d(12px, 0, 0);   opacity: 1; }
+		0%   { transform: rotate(-3deg) translate3d(-12px, 0, 0); opacity: 0.37; }
+		100% { transform: rotate(3deg) translate3d(12px, 0, 0);   opacity: 0.45; }
 	}
 	@keyframes csRayDriftD {
-		0%   { transform: rotate(5deg) translate3d(12px, 0, 0);  opacity: 0.7; }
-		100% { transform: rotate(10deg) translate3d(-14px, 0, 0); opacity: 0.94; }
+		0%   { transform: rotate(5deg) translate3d(12px, 0, 0);  opacity: 0.32; }
+		100% { transform: rotate(10deg) translate3d(-14px, 0, 0); opacity: 0.42; }
 	}
 	@keyframes csRayDriftE {
-		0%   { transform: rotate(12deg) translate3d(10px, 0, 0);  opacity: 0.48; }
-		100% { transform: rotate(17deg) translate3d(-12px, 0, 0); opacity: 0.78; }
+		0%   { transform: rotate(12deg) translate3d(10px, 0, 0);  opacity: 0.22; }
+		100% { transform: rotate(17deg) translate3d(-12px, 0, 0); opacity: 0.35; }
 	}
 	@keyframes csMoteFloat {
-		0%   { transform: translate3d(-8px, -10px, 0); opacity: 0.25; }
-		50%  { opacity: 0.85; }
-		100% { transform: translate3d(10px, 14px, 0);  opacity: 0.35; }
+		0%   { transform: translate3d(-8px, -10px, 0); opacity: 0.11; }
+		50%  { opacity: 0.38; }
+		100% { transform: translate3d(10px, 14px, 0);  opacity: 0.16; }
 	}
 
 	.cutscene-emblem {
@@ -462,11 +462,11 @@
 		width: 9.75rem;
 		height: 9.75rem;
 		border-radius: 2.25rem;
-		border: 1px solid rgb(255 242 214 / 0.2);
-		background: linear-gradient(160deg, rgb(255 248 232 / 0.11), rgb(255 255 255 / 0.025));
+		border: 1px solid rgb(255 242 214 / 0.1);
+		background: linear-gradient(160deg, rgb(255 248 232 / 0.05), rgb(255 255 255 / 0.012));
 		box-shadow:
-			0 24px 52px -12px rgb(0 0 0 / 0.65),
-			inset 0 1px 0 rgb(255 244 218 / 0.28);
+			0 24px 52px -12px rgb(0 0 0 / 0.42),
+			inset 0 1px 0 rgb(255 244 218 / 0.14);
 		padding: 1.35rem;
 		transform: translateZ(0);
 	}
@@ -476,7 +476,7 @@
 		inset: -22%;
 		border-radius: 9999px;
 		pointer-events: none;
-		background: radial-gradient(circle, rgb(var(--brand-300) / 0.22) 0%, transparent 66%);
+		background: radial-gradient(circle, rgb(var(--brand-300) / 0.09) 0%, transparent 66%);
 		z-index: -1;
 	}
 
@@ -506,8 +506,8 @@
 		margin-top: 1.1rem;
 		padding: 0.38rem 1rem 0.38rem 0.42rem;
 		border-radius: 9999px;
-		border: 1px solid rgb(255 242 214 / 0.14);
-		background: rgb(15 18 26 / 0.65);
+		border: 1px solid rgb(255 242 214 / 0.08);
+		background: rgb(15 18 26 / 0.38);
 	}
 
 	.cutscene-avatar {

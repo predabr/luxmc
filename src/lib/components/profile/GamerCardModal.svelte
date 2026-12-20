@@ -20,7 +20,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { profiles } from "$lib/stores/profiles.svelte";
 	import { gamingStats } from "$lib/stores/gamingStats.svelte";
 	import { achievements, ACHIEVEMENTS_LIST } from "$lib/stores/achievements.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { playSound } from "$lib/utils/sound";
 
 	let { isOpen = $bindable(false), onClose }: { isOpen: boolean; onClose: () => void } = $props();
@@ -176,7 +175,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
             playSound("click");
             setTimeout(() => copied = false, 2500);
         } catch {
-            toast(uiText("ui.6f18281b59f3d6ce"), "warning");
+            console.warn(uiText("ui.6f18281b59f3d6ce"));
         }
     }
 
@@ -187,7 +186,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		a.download = `luxmc_card_${username.toLowerCase()}.png`;
 		a.click();
 		playSound("click");
-		toast(uiText("ui.89b744ea9ffeecaf"), "success");
 	}
 </script>
 

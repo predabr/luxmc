@@ -62,7 +62,7 @@ mod tests {
     #[test]
     fn server_entrypoints_keep_loader_family_and_game_version_pinned() {
         let config = super::super::tests::fixture_config();
-        for kind in ["fabric", "quilt", "forge", "neoforge"] {
+        for kind in ["fabric", "quilt", "forge", "neoforge", "paper"] {
             let loader = ServerLoader {
                 kind: kind.into(),
                 version: "fixture-version".into(),
@@ -154,7 +154,7 @@ impl Default for ServerLoader {
 
 impl ServerLoader {
     pub(crate) fn validate(&self) -> AppResult<()> {
-        if !["vanilla", "fabric", "quilt", "forge", "neoforge"].contains(&self.kind.as_str())
+        if !["vanilla", "fabric", "quilt", "forge", "neoforge", "paper"].contains(&self.kind.as_str())
             || (self.kind != "vanilla" && self.version.is_empty())
             || self.version.len() > 96
             || !self
@@ -207,6 +207,7 @@ fn launch_candidates(config: &LocalServerConfig, loader: &ServerLoader) -> Vec<V
             "@libraries/net/neoforged/neoforge/{}/{platform}",
             loader.version
         )]],
+        "paper" => vec![vec!["-jar".into(), "paper-server.jar".into()]],
         _ => Vec::new(),
     }
 }
@@ -278,15 +279,14 @@ impl LocalServerManager {
         id: &str,
         kind: &str,
     ) -> AppResult<Vec<crate::core::loaders::LoaderVersion>> {
-        if !["fabric", "quilt", "forge", "neoforge"].contains(&kind) {
+        if !["fabric", "quilt", "forge", "neoforge", "paper"].contains(&kind) {
             return Err(invalid("Loader de servidor não suportado."));
         }
-        crate::core::loaders::fetch_loader_versions(
-            &self.http,
-            kind,
-            &self.config(id).await?.mc_version,
-        )
-        .await
+        let mc_version = self.config(id).await?.mc_version;
+        if kind == "paper" {
+            return self.paper_versions(&mc_version).await;
+        }
+        crate::core::loaders::fetch_loader_versions(&self.http, kind, &mc_version).await
     }
 
     pub async fn set_loader(&self, id: &str, loader: ServerLoader) -> AppResult<ServerLoader> {
@@ -343,6 +343,8 @@ impl LocalServerManager {
                         | "maven.quiltmc.org"
                         | "maven.minecraftforge.net"
                         | "maven.neoforged.net"
+                        | "fill.papermc.io"
+                        | "fill-data.papermc.io"
                 )
             )
         {
@@ -376,6 +378,82 @@ impl LocalServerManager {
             bytes.extend_from_slice(&chunk);
         }
         Ok(bytes)
+    }
+
+    async fn paper_builds(&self, mc_version: &str) -> AppResult<Vec<serde_json::Value>> {
+        if mc_version.is_empty()
+            || mc_version.len() > 32
+            || !mc_version.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+        {
+            return Err(invalid("Versão do Minecraft inválida para Paper."));
+        }
+        let bytes = self
+            .official_bytes(
+                &format!("https://fill.papermc.io/v3/projects/paper/versions/{mc_version}/builds"),
+                8 * 1024 * 1024,
+            )
+            .await?;
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    async fn paper_versions(
+        &self,
+        mc_version: &str,
+    ) -> AppResult<Vec<crate::core::loaders::LoaderVersion>> {
+        Ok(self
+            .paper_builds(mc_version)
+            .await?
+            .iter()
+            .filter(|build| build.get("channel").and_then(|value| value.as_str()) == Some("STABLE"))
+            .filter_map(|build| build.get("id").and_then(|value| value.as_u64()))
+            .map(|id| crate::core::loaders::LoaderVersion {
+                id: id.to_string(),
+                stable: true,
+            })
+            .collect())
+    }
+
+    async fn prepare_paper(
+        &self,
+        config: &LocalServerConfig,
+        directory: &Path,
+        loader: &ServerLoader,
+        runtime: &Arc<Runtime>,
+    ) -> AppResult<Vec<String>> {
+        runtime.log("luxmc", &format!("Preparando servidor Paper build {} com o download oficial. Nenhum script importado será executado.", loader.version));
+        let builds = self.paper_builds(&config.mc_version).await?;
+        let build = builds
+            .iter()
+            .find(|build| {
+                build.get("id").and_then(|value| value.as_u64()).map(|id| id.to_string()).as_deref()
+                    == Some(loader.version.as_str())
+                    && build.get("channel").and_then(|value| value.as_str()) == Some("STABLE")
+            })
+            .ok_or_else(|| invalid("O PaperMC não confirmou esta build estável para o Minecraft selecionado."))?;
+        let download = build
+            .pointer("/downloads/server:default")
+            .ok_or_else(|| invalid("Build Paper sem download oficial."))?;
+        let url = download.get("url").and_then(|value| value.as_str()).ok_or_else(|| invalid("Build Paper sem URL."))?;
+        let hash = download.pointer("/checksums/sha256").and_then(|value| value.as_str()).unwrap_or_default();
+        if hash.len() != 64 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(invalid("Build Paper sem SHA-256 oficial válido."));
+        }
+        let bytes = self.official_bytes(url, 160 * 1024 * 1024).await?;
+        if !valid_installer_hash(&bytes, hash) {
+            return Err(invalid("O Paper não passou na verificação de integridade."));
+        }
+        let launch = vec!["-jar".into(), "paper-server.jar".into()];
+        crate::core::mods::pack_download::atomic_write(&directory.join("paper-server.jar"), &bytes).await?;
+        crate::core::mods::pack_download::atomic_write(
+            &directory.join("luxmc-loader-ready.json"),
+            &serde_json::to_vec(&Installed {
+                loader: loader.clone(),
+                arguments: launch.clone(),
+                files: vec![("paper-server.jar".into(), format!("{:x}", sha2::Sha256::digest(&bytes)))],
+            })?,
+        )
+        .await?;
+        Ok(launch)
     }
 
     pub(super) async fn prepare_loader(
@@ -424,6 +502,9 @@ impl LocalServerManager {
                 }
                 return Ok(installed.arguments);
             }
+        }
+        if loader.kind == "paper" {
+            return self.prepare_paper(config, directory, &loader, runtime).await;
         }
         runtime.log("luxmc", &format!("Preparando servidor {} {} com o instalador oficial. Nenhum script importado será executado.", loader.kind, loader.version));
         let (url, hash, installer_arguments, launch) = match loader.kind.as_str() {

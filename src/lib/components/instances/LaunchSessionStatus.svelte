@@ -10,10 +10,10 @@
     import { listenDownloadProgress } from "$lib/api/events";
     import { button } from "$lib/components/ui/button";
     import LaunchCancelButton from "$lib/components/instances/LaunchCancelButton.svelte";
-    import { toast } from "$lib/stores/toasts.svelte";
     import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { launchTiming, launchStageProgress, LAUNCH_STAGE_LABEL_KEYS } from "$lib/utils/launchTiming";
     import { scheduleLaunchPrewarm } from "$lib/utils/launchPrewarm";
+    import { startVisibleInterval } from "$lib/utils/visiblePolling";
 
     let session = $state<LaunchSession | null>(null);
     let now = $state(Date.now());
@@ -32,8 +32,7 @@
     $effect(() => {
         if (!showProgress) return;
         now = Date.now();
-        const timer = setInterval(() => { now = Date.now(); }, 500);
-        return () => clearInterval(timer);
+        return startVisibleInterval(() => { now = Date.now(); }, 500);
     });
 
     function receive(value: LaunchSession | null, restored = false) {
@@ -92,17 +91,17 @@
             appState.launchDownloadPercent = percent;
             appState.launchStatusText = `${uiText(downloadLabelKeys[progress.phase] || "ui.29e59575e38eaf03")} · ${Math.round(percent)}%`;
         }).then(value => { if (disposed) value(); else unlistenDownload = value; }).catch(() => {});
-        const timer = setInterval(() => {
-            if (opening && !document.hidden) void refresh();
+        const stopRefresh = startVisibleInterval(() => {
+            if (opening) void refresh();
         }, 10000);
-        return () => { disposed = true; clearInterval(timer); unlisten?.(); unlistenDownload?.(); cancelPrewarm(); };
+        return () => { disposed = true; stopRefresh(); unlisten?.(); unlistenDownload?.(); cancelPrewarm(); };
     });
 
     async function copy() {
         const error = sanitizeLaunchDiagnostic(appState.lastLaunchError || session?.error || "");
         const diagnostic = session ? { ...session, error } : { error };
         try { await navigator.clipboard.writeText(JSON.stringify(diagnostic, null, 2));  }
-        catch { toast("Não foi possível copiar o diagnóstico.", "error"); }
+        catch { console.error("Não foi possível copiar o diagnóstico."); }
     }
 </script>
 

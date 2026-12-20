@@ -1,6 +1,7 @@
 <script lang="ts">
 	import AccountBadges from "$lib/components/ui/AccountBadges.svelte";
 	import { pageMotion } from "$lib/actions/pageMotion";
+	import { startVisiblePolling } from "$lib/utils/visiblePolling";
 	import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import MeshPanel from "$lib/components/friends/MeshPanel.svelte";
 	import Character3DAvatar from "$lib/components/friends/Character3DAvatar.svelte";
@@ -39,7 +40,6 @@
 		Ban,
 		PhoneCall
 	} from "lucide-svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { account } from "$lib/stores/account.svelte";
 	import { activeSkinStore } from "$lib/stores/skin.svelte";
 	import { friendsState } from "$lib/stores/friends.svelte";
@@ -116,9 +116,8 @@
 		} else if (tabParam === "pending" || tabParam === "p2p" || tabParam === "blocked" || tabParam === "community" || tabParam === "online") {
 			activeTab = tabParam;
 		}
-		let scanTimer: ReturnType<typeof setTimeout>;
 		const scanLan = async () => {
-			if (activeTab === "p2p" && !document.hidden) {
+			if (activeTab === "p2p") {
 				try {
 					const worlds = await p2pScanLanWorlds();
 					if (!disposed) lanWorldCount = worlds.length;
@@ -126,14 +125,13 @@
 					if (!disposed) lanWorldCount = 0;
 				}
 			}
-			if (!disposed) scanTimer = setTimeout(scanLan, 15000);
 		};
 		if (friendsState.me) void friendsState.refresh();
 		void p2pScanLanWorlds().then((w) => { if (!disposed) lanWorldCount = w.length; }).catch(() => {});
-		scanTimer = setTimeout(scanLan, 15000);
+		const stopScan = startVisiblePolling(scanLan, 15000, { immediate: false });
 		return () => {
 			disposed = true;
-			clearTimeout(scanTimer);
+			stopScan();
 		};
 	});
 
@@ -262,9 +260,8 @@
 			communityMembers = communityMembers.map((m) =>
 				m.id === member.id ? { ...m, relationship: "pending_out" } : m
 			);
-			toast(uiText("socialUi.inviteSentTo", { name: member.username }), "success");
 		} catch (error) {
-			toast(String(error), "error");
+			console.error(String(error));
 		} finally {
 			working = false;
 		}
@@ -278,9 +275,8 @@
 			communityMembers = communityMembers.map((m) =>
 				m.id === member.id ? { ...m, relationship: "friend" } : m
 			);
-			toast(uiText("socialUi.nowYourFriend", { name: member.username }), "success");
 		} catch (error) {
-			toast(String(error), "error");
+			console.error(String(error));
 		} finally {
 			working = false;
 		}
@@ -386,7 +382,7 @@
 			null
 	);
 	const selfSlim = $derived(
-		activeSkinStore.current.type === "alex" || account.value?.skinVariant?.toLowerCase() === "slim"
+		account.value?.skinVariant ? account.value.skinVariant.toLowerCase() === "slim" : activeSkinStore.current.type === "alex"
 	);
 	const selfBanner = $derived(friendsState.ownProfile?.banner || "");
 	const friendCode = $derived(
@@ -441,9 +437,8 @@
 				profileStyle: own?.profileStyle ? { ...own.profileStyle } : { ...defaultProfileStyle }
 			});
 			await Promise.allSettled([friendsState.refreshProfile(), friendsState.refresh()]);
-			toast(uiText("socialUi.statusUpdated"), "success");
 		} catch (error) {
-			toast(String(error), "error");
+			console.error(String(error));
 		} finally {
 			savingStatus = false;
 			editingStatus = false;
@@ -456,7 +451,7 @@
 		try {
 			await action();
 		} catch (error) {
-			toast(String(error), "error");
+			console.error(String(error));
 		} finally {
 			working = false;
 		}
@@ -483,7 +478,6 @@
 
 			if (target) {
 				await friendsState.action("invite", target.id);
-				toast(uiText("socialUi.inviteSentTo", { name: target.username }), "success");
 			} else {
 				throw new Error(uiText("ui.d7433f454fe54e8a"));
 			}
@@ -512,7 +506,6 @@
 					localStorage.setItem("luxmc_blocked_users_v1", JSON.stringify(blockedIds));
 				} catch {}
 			}
-			toast(uiText("socialUi.userBlocked", { name: friend.username }), "info");
 		});
 	}
 	function unblockUser(entry: { id: string; username: string }) {
@@ -522,7 +515,6 @@
 			try {
 				localStorage.setItem("luxmc_blocked_users_v1", JSON.stringify(blockedIds));
 			} catch {}
-			toast(uiText("socialUi.userUnblocked", { name: entry.username }), "success");
 		});
 	}
 	function joinFriend(friend: Friend) {
@@ -565,12 +557,11 @@
 		try {
 			await navigator.clipboard.writeText(friendCode);
 			copiedCode = true;
-			toast(uiText("ui.31b0fc0e4eaf096e"), "success");
 			setTimeout(() => {
 				copiedCode = false;
 			}, 2200);
 		} catch (error) {
-			toast(String(error), "error");
+			console.error(String(error));
 		}
 	}
 

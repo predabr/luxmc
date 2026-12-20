@@ -22,7 +22,6 @@
 		instanceConfigWrite
 	} from "$lib/api/instances";
 	import type { InstanceMinecraftOptions } from "$lib/api/types";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { focusTrap } from "$lib/utils/focusTrap";
 	import Button from "./Button.svelte";
 	import CodeEditor from "./CodeEditor.svelte";
@@ -81,7 +80,7 @@
 			const cfg = await instanceConfigRead(profileId, path);
 			rawContent = cfg.content;
 		} catch (e) {
-			toast("Não foi possível abrir " + path + ": " + String(e), "error");
+			console.error("Não foi possível abrir " + path + ": " + String(e));
 		}
 	}
 
@@ -117,7 +116,7 @@
 			await instanceOptionsSet(profileId, options);
 			onClose();
 		} catch (e) {
-			toast(uiText("ui.3e3076893c80075e") + String(e), "error");
+			console.error(uiText("ui.3e3076893c80075e") + String(e));
 		} finally {
 			saving = false;
 		}
@@ -129,7 +128,7 @@
 			await instanceConfigWrite(profileId, rawFilePath, rawContent);
 			await loadOptions();
 		} catch (e) {
-			toast(uiText("ui.18e5596b3983ad06") + String(e), "error");
+			console.error(uiText("ui.18e5596b3983ad06") + String(e));
 		} finally {
 			saving = false;
 		}

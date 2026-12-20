@@ -1,5 +1,6 @@
 <script lang="ts">
     import { contentImage } from '$lib/actions/contentImage';
+    import { startVisibleInterval } from '$lib/utils/visiblePolling';
     import { instanceContentEntries } from '$lib/utils/instanceContent';
     import { hydrateContentIcons, rememberContentIcons, subscribeContentIcons, warmContentImages } from '$lib/utils/contentPrefetch';
     import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
@@ -103,7 +104,6 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 	import { activeSkinStore } from "$lib/stores/skin.svelte";
 	import { getFullCapeDataUrl } from "$lib/utils/capeTextures";
 	import { gamingStats } from "$lib/stores/gamingStats.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { appState } from "$lib/stores/app.svelte";
 	import { resolveProfileBanner } from "$lib/utils/curatedBanners";
 	import { open, save, confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
@@ -255,7 +255,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
             instanceModView = instanceModViews.includes(saved as InstanceModView) ? saved as InstanceModView : "list";
             modViewStorageFailedFor = "";
         } catch {
-            toast(uiText("ui.1a50574dacc105fc"), "warning");
+            console.warn(uiText("ui.1a50574dacc105fc"));
             instanceModView = "list";
             modViewStorageFailedFor = id;
         }
@@ -268,7 +268,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
         try {
             localStorage.setItem(`luxmc:instance-mod-view:${id}`, view);
         } catch {
-            toast(uiText("ui.1a50574dacc105fc"), "warning");
+            console.warn(uiText("ui.1a50574dacc105fc"));
             modViewStorageFailedFor = id;
         }
     });
@@ -297,7 +297,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
         const approved = await confirmDialog(uiText("ui.3e8cdb2fdd295340", {arg0: (profile.name)}), { title: uiText("ui.79ef883cba2c401e"), kind: "warning", okLabel: uiText("screenshots.deleteBtn"), cancelLabel: uiText("common.cancel") });
         if (!approved) return;
         await profilesDelete(profile.id); profiles.remove(profile.id); await goto("/instances"); }
-        catch (error) { toast(uiText("ui.28ba246943f0d64d", {arg0: (String(error))}), "error"); }
+        catch (error) { console.error(uiText("ui.28ba246943f0d64d", {arg0: (String(error))})); }
         finally { deletingInstance = false; }
     }
 
@@ -316,10 +316,9 @@ import { shieldThreatText } from "$lib/utils/shieldText";
                 createdAt: new Date(p.createdAt).getTime(),
                 updatedAt: new Date(p.updatedAt).getTime(),
             });
-            toast(uiText("instances.createdSuccess"), "success");
             await goto(`/instances/${p.id}`);
         } catch (e) {
-            toast(uiText("instances.failedDuplicate", { error: String(e) }), "error");
+            console.error(uiText("instances.failedDuplicate", { error: String(e) }));
         } finally { duplicatingInstance = false; }
     }
 
@@ -335,7 +334,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
             await profilesUpdate({ id: profile.id, icon });
             profiles.update(profile.id, { icon });
         } catch (e) {
-            toast(uiText("ui.30db10065a2fd909") + String(e), "error");
+            console.error(uiText("ui.30db10065a2fd909") + String(e));
         } finally { savingInstanceIcon = false; }
     }
     async function handleUploadInstanceIcon() {
@@ -347,7 +346,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
             });
             if (file && typeof file === "string") await saveInstanceIcon(convertFileSrc(file));
         } catch (e) {
-            toast(uiText("ui.30db10065a2fd909") + String(e), "error");
+            console.error(uiText("ui.30db10065a2fd909") + String(e));
         }
     }
     function handleRandomizeInstanceIcon() {
@@ -405,7 +404,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 	async function detectJava() {
 		scanningJava = true;
 		try { javaRuntimes = (await javaScan()).runtimes.filter(runtime => runtime.installed); }
-		catch (error) { toast(String(error), "error"); }
+		catch (error) { console.error(String(error)); }
 		finally { scanningJava = false; }
 	}
 	function applyJvmPreset(preset: "automatic" | "g1gc") {
@@ -553,12 +552,12 @@ import { shieldThreatText } from "$lib/utils/shieldText";
         if (savingInstanceSettings) return;
         const profile = activeProfile;
 		if (profile) {
-			if (instanceMinRamMb > instanceRamMb || instanceRamMb > systemRamMb) { toast(uiText("ui.064548a1a2e44056"), "error"); return; }
+			if (instanceMinRamMb > instanceRamMb || instanceRamMb > systemRamMb) { console.error(uiText("ui.064548a1a2e44056")); return; }
 
 			const bannerValue = instanceBanner.trim();
             const bannerChanged = bannerValue !== (profile.banner || "").trim();
 			if (bannerChanged && bannerValue && !isSafeBannerUrl(bannerValue)) {
-				toast(uiText("ui.78acfb25f932a189"), "error");
+				console.error(uiText("ui.78acfb25f932a189"));
 				return;
 			}
 
@@ -609,9 +608,8 @@ import { shieldThreatText } from "$lib/utils/shieldText";
                     postExitHook: changes.postExitHook || null
                 });
                 if (bannerChanged) profiles.setBanner(profile.id, bannerValue);
-                toast("Configurações da instância salvas!", "success");
 			} catch (e) {
-				toast(uiText("ui.6900afcd83738036") + String(e), "error");
+				console.error(uiText("ui.6900afcd83738036") + String(e));
 				return;
 			} finally { savingInstanceSettings = false; }
 		}
@@ -647,11 +645,9 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		if (!activeProfile) return;
 		isRepairing = true;
 		try {
-			toast(uiText("ui.5691b2f0233aec20"), "info");
 			await instanceRepair(activeProfile.id);
-			toast(uiText("ui.bf6fa5ceff7715e1"), "success");
 		} catch (e) {
-			toast(uiText("ui.2da9423a63e2c0d8") + String(e), "error");
+			console.error(uiText("ui.2da9423a63e2c0d8") + String(e));
 		} finally {
 			isRepairing = false;
 		}
@@ -661,14 +657,12 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		if (!activeProfile || isRepairingAll) return;
 		isRepairingAll = true;
 		try {
-			toast(uiText("ui.9862d364182d7ac8"), "info");
 			const outcome = await doctorRepairAll(activeProfile.id);
 			const detail = outcome.repairedMods > 0 ? ` ${outcome.repairedMods} mod(s) recuperado(s).` : "";
-			toast(uiText("ui.2564886d38d3a6f2", {arg0: (detail)}), "success");
-			for (const warning of outcome.warnings) toast(warning, "info");
+			for (const warning of outcome.warnings) console.warn(warning);
 			await refreshAllData();
 		} catch (e) {
-			toast(uiText("ui.85465570a78c6a06") + String(e), "error");
+			console.error(uiText("ui.85465570a78c6a06") + String(e));
 		} finally {
 			isRepairingAll = false;
 		}
@@ -687,11 +681,9 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 				isBackingUp = false;
 				return;
 			}
-			toast(uiText("ui.dff69f0e92b7de31"), "info");
 			await instanceBackupSaves(activeProfile.id, path);
-			toast(uiText("ui.bd713228121fc570", {arg0: (path)}), "success");
 		} catch (e) {
-			toast(uiText("ui.b75153e767c784f6") + String(e), "error");
+			console.error(uiText("ui.b75153e767c784f6") + String(e));
 		} finally {
 			isBackingUp = false;
 		}
@@ -710,11 +702,9 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 				isExporting = false;
 				return;
 			}
-			toast(uiText("ui.13cf2456c0828d9b"), "info");
 			await instanceExportZip(activeProfile.id, path);
-			toast(uiText("ui.927050bd0e44fcd7", {arg0: (path)}), "success");
 		} catch (e) {
-			toast(uiText("ui.4028f2f1323faf44") + String(e), "error");
+			console.error(uiText("ui.4028f2f1323faf44") + String(e));
 		} finally {
 			isExporting = false;
 		}
@@ -736,9 +726,8 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			}
 			achievements.unlock("share_code");
 			playSound("chime");
-			toast(uiText("ui.a0e0eb21133c533e", {arg0: (code)}), "success");
 		} catch (e) {
-			toast(uiText("ui.5c2df8114e58e959") + String(e), "error");
+			console.error(uiText("ui.5c2df8114e58e959") + String(e));
 		} finally {
 			isGeneratingShareCode = false;
 		}
@@ -758,7 +747,6 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		if (!instanceId || isCheckingUpdates) return;
 		const id = instanceId;
 		isCheckingUpdates = true;
-		if (!silent) toast(uiText("ui.b007b33cf6aea8c4"), "info");
 		try {
 			const updates = await modsCheckUpdates(id);
 			if (!instanceAlive || id !== instanceId) return;
@@ -767,15 +755,13 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			availableModUpdates = updates || [];
 			const fresh = availableModUpdates.filter(update => !previous.has(update.projectId));
 			if (silent) {
-				if (fresh.length) { playSound("chime"); toast(uiText("ui.c535dc1fd400aa4d", {arg0: (fresh.length)}), "info"); }
+				if (fresh.length) { playSound("chime"); }
 			} else if (availableModUpdates.length === 0) {
-				toast(uiText("ui.ec926c5c381f50e2"), "success");
 			} else {
 				playSound("chime");
-				toast(uiText("ui.c535dc1fd400aa4d", {arg0: (availableModUpdates.length)}), "info");
 			}
 		} catch (e) {
-			if (!silent) toast(uiText("ui.bf3e6e55e38be20f") + String(e), "error");
+			if (!silent) console.error(uiText("ui.bf3e6e55e38be20f") + String(e));
 		} finally {
 			isCheckingUpdates = false;
 		}
@@ -816,15 +802,9 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			duplicateModGroups = [];
 			showDuplicateDetails = false;
 			playSound("achievement");
-			toast(
-				removed.length > 0
-					? `${removed.length} mod(s) duplicado(s) antigo(s) removido(s) com segurança (backup salvo em .luxmc/removed-duplicates).`
-					: "Nenhum mod duplicado encontrado.",
-				"success"
-			);
 			await refreshAllData();
 		} catch (err) {
-			toast("Falha ao limpar mods duplicados: " + String(err), "error");
+			console.error("Falha ao limpar mods duplicados: " + String(err));
 		} finally {
 			isResolvingDuplicates = false;
 		}
@@ -856,11 +836,10 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		try {
 			const restored = await modsRollbackRestore(instanceId);
 			modRollbackInfo = null;
-			toast(`Rollback concluído: ${restored} mods restaurados.`, "success");
 			playSound("achievement");
 			await refreshAllData();
 		} catch (err) {
-			toast("Falha ao reverter mods: " + String(err), "error");
+			console.error("Falha ao reverter mods: " + String(err));
 		} finally {
 			isRestoringRollback = false;
 		}
@@ -870,7 +849,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		if (!instanceId || availableModUpdates.length === 0 || isUpdatingAllMods) return;
 		const id = instanceId;
 		const toUpdate = availableModUpdates.filter(update => !isUpdateFrozen(update));
-		if (!toUpdate.length) { toast(uiText("ui.3c4b5076f892bd3c"), "info"); return; }
+		if (!toUpdate.length) { return; }
 		isUpdatingAllMods = true;
 		updateBatchTotal = toUpdate.length;
 		updateBatchDone = 0;
@@ -879,7 +858,6 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		try {
 			modRollbackInfo = await modsRollbackSnapshot(id);
 		} catch {}
-		toast(`Snapshot salvo · Atualizando ${toUpdate.length} mods em 3 threads...`, "info");
 		let count = 0;
 		let cursor = 0;
 		const concurrency = Math.min(3, toUpdate.length);
@@ -911,25 +889,23 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		if (count > 0) {
 			playSound("achievement");
 			const suffix = updateBatchFailed > 0 ? ` (${updateBatchFailed} falharam)` : "";
-			toast(`${uiText("ui.680c180aa27692cc", {arg0: (count)})}${suffix}`, "success");
 			await refreshAllData();
 		} else {
-			toast(uiText("ui.a316761ebd86ecb9"), "warning");
+			console.warn(uiText("ui.a316761ebd86ecb9"));
 		}
 	}
 
 	async function handleUpdateSingleMod(update: ModUpdateItem) {
 		if (!instanceId || updatingModProjects.includes(update.projectId) || isUpdatingAllMods) return;
-		if (isUpdateFrozen(update)) { toast(uiText("ui.2bc9659ccd079dda"), "info"); return; }
+		if (isUpdateFrozen(update)) { return; }
 		updatingModProjects = [...updatingModProjects, update.projectId];
 		try {
-			toast(`Atualizando ${update.projectName || update.projectTitle || 'mod'}...`, "info");
 			await modsUpdate(update.projectId, update.latestVersionId, instanceId);
 			playSound("chime");
 			availableModUpdates = availableModUpdates.filter(x => x.projectId !== update.projectId);
 			await refreshAllData();
 		} catch (e) {
-			toast(uiText("ui.f7262db82ed3f50a") + String(e), "error");
+			console.error(uiText("ui.f7262db82ed3f50a") + String(e));
 		} finally {
 			updatingModProjects = updatingModProjects.filter(id => id !== update.projectId);
 		}
@@ -941,17 +917,14 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		if (!instanceId) return;
 		isRepairingModpack = true;
 		try {
-			toast(uiText("ui.aa1e8e9534687c4d"), "info");
 			const count = await instanceRepairModpack(instanceId);
 			if (count > 0) {
-				toast(`Modpack reparado! ${count} mod(s) baixado(s).`, "success");
 				playSound("achievement");
 				await refreshAllData();
 			} else {
-				toast(uiText("ui.7e4c450d953a94b7"), "success");
 			}
 		} catch (e) {
-			toast(uiText("ui.35c425e04f2b57c8") + String(e), "error");
+			console.error(uiText("ui.35c425e04f2b57c8") + String(e));
 		} finally {
 			isRepairingModpack = false;
 		}
@@ -971,7 +944,6 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			const res = await upnpOpenPort(customHostPort);
 			upnpResult = res;
 			if (res.success) {
-				toast(uiText("ui.8960ce11b29dc29d"), "success");
 			}
 		} catch (e) {
 			console.warn("UPnP automatic opening failed:", e);
@@ -986,7 +958,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			showHostModal = true;
 			attemptUpnpOpen();
 		} catch (e) {
-			toast(uiText("ui.b41df1ca12481eb2") + String(e), "error");
+			console.error(uiText("ui.b41df1ca12481eb2") + String(e));
 		}
 	}
 
@@ -994,9 +966,8 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		try {
 			hostLinkInfo = await p2pGetHostLink(customHostPort);
 			await attemptUpnpOpen();
-			toast(uiText("ui.8da72df805e1a937") + customHostPort, "success");
 		} catch (e) {
-			toast(uiText("ui.63825fe75c4da989") + String(e), "error");
+			console.error(uiText("ui.63825fe75c4da989") + String(e));
 		}
 	}
 
@@ -1052,13 +1023,11 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 				new ClipboardItem({ "image/png": pngBlob })
 			]);
 			playSound("chime");
-			toast("Captura de tela copiada para a área de transferência!", "success");
 		} catch {
 			try {
 				await navigator.clipboard.writeText(shot.path);
-				toast("Caminho da captura copiado!", "info");
 			} catch (e) {
-				toast(String(e), "error");
+				console.error(String(e));
 			}
 		}
 	}
@@ -1083,12 +1052,6 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 					screenshotsList = latest;
 					if (newlyCaptured.length > 0 && (appState.isGameRunning || prevPaths.size > 0)) {
 						playSound("chime");
-						toast(
-							newlyCaptured.length === 1
-								? `Nova captura de tela (F2): ${newlyCaptured[0].name}`
-								: `${newlyCaptured.length} novas capturas de tela detectadas!`,
-							"success"
-						);
 					}
 				}
 			} catch {
@@ -1096,10 +1059,10 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 				polling = false;
 			}
 		};
-		const timer = setInterval(() => void syncScreenshots(), 1800);
+		const stopScreenshots = startVisibleInterval(() => void syncScreenshots(), 1800);
 		return () => {
 			active = false;
-			clearInterval(timer);
+			stopScreenshots();
 		};
 	});
 
@@ -1162,12 +1125,9 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			const criticalThreats = shieldResult.threats.filter((threat) => threat.severity === "critical");
 			const warningThreats = shieldResult.threats.filter((threat) => threat.severity !== "critical");
 			if (criticalThreats.length > 0) {
-				toast(uiText("shield.criticalToast", { count: criticalThreats.length }), "error");
 			} else if (warningThreats.length > 0) {
-				toast(uiText("shield.warningToast", { count: warningThreats.length }), "info");
 			}
 		} catch {
-			// Silent scan: do not show error toast when clean or idle
 		} finally {
 			isScanningShield = false;
 		}
@@ -1208,7 +1168,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
             if (!instanceAlive || id !== instanceId) return;
             selectedModNames = [];
             await loadSection('mods', true);
-            if (failed) toast(uiText("ui.b610fee7d4ca3c7e", {arg0: (failed)}), 'error');
+            if (failed) console.error(uiText("ui.b610fee7d4ca3c7e", {arg0: (failed)}));
         } finally { isChangingMods = false; }
     }
 
@@ -1246,7 +1206,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			frozenModNames = [...frozenModNames, name];
 		}
 		try { localStorage.setItem(`luxmc:frozen-mods:${instanceId}`, JSON.stringify(frozenModNames)); }
-		catch { toast(uiText("ui.1a50574dacc105fc"), "warning"); }
+		catch { console.warn(uiText("ui.1a50574dacc105fc")); }
 	}
 
 	function isUpdateFrozen(update: ModUpdateItem) {
@@ -1258,9 +1218,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		const url = `https://modrinth.com/mods?q=${encodeURIComponent(parseModMeta(mod.name).title)}`;
 		if (navigator.clipboard) {
 			navigator.clipboard.writeText(url).then(() => {
-				toast("Link do mod copiado!", "success");
 			}).catch(() => {
-				toast(`Mod: ${raw}`, "info");
 			});
 		}
 	}
@@ -1272,7 +1230,6 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 	}
 
 	async function handleSyncMod(_mod: FileTreeEntry) {
-		toast("Sincronizando mod...", "info");
 		await refreshAllData();
 	}
 
@@ -1532,7 +1489,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
             }
             if (current()) loadedSections.add(key);
         })().catch(error => {
-            if (generation === dataGeneration) toast(uiText("ui.24951c37dc7ac3cd") + String(error), "error");
+            if (generation === dataGeneration) console.error(uiText("ui.24951c37dc7ac3cd") + String(error));
         }).finally(() => {
             const refresh = sectionRequests.get(key) === request && sectionRefreshes.delete(key);
             if (sectionRequests.get(key) === request) sectionRequests.delete(key);
@@ -1633,7 +1590,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			if (!instanceAlive || id !== instanceId) return;
 			await loadSection("mods", true);
 		} catch (e) {
-			toast(uiText("ui.602701edd10dcc87") + String(e), "error");
+			console.error(uiText("ui.602701edd10dcc87") + String(e));
 		} finally { isChangingMods = false; }
 	}
 
@@ -1644,7 +1601,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			await loadSection("mods", true);
 			void profiles.refresh();
 		} catch (e) {
-			toast(uiText("ui.882c8bee40eaf46f") + String(e), "error");
+			console.error(uiText("ui.882c8bee40eaf46f") + String(e));
 		}
 	}
 
@@ -1669,10 +1626,9 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 				}
 			}
 			await refreshAllData();
-			if (added) toast(uiText("ui.130c4ba5e16f85ca", {arg0: (added)}), "success");
-			if (failed.length) toast(uiText("ui.a10afc7c4031c1c0", {arg0: (failed.length), arg1: (failed.slice(0, 2).join("; "))}), "error");
+			if (failed.length) console.error(uiText("ui.a10afc7c4031c1c0", {arg0: (failed.length), arg1: (failed.slice(0, 2).join("; "))}));
 		} catch (e) {
-			toast(uiText("ui.6de32492351b3bfe") + String(e), "error");
+			console.error(uiText("ui.6de32492351b3bfe") + String(e));
 		}
 	}
 
@@ -1680,7 +1636,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		try {
 			await instanceModsOpenFolder(instanceId);
 		} catch (e) {
-			toast(uiText("ui.251b9aac7e9713f4") + String(e), "error");
+			console.error(uiText("ui.251b9aac7e9713f4") + String(e));
 		}
 	}
 
@@ -1732,7 +1688,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		const files = Array.from(e.dataTransfer?.files ?? []);
 		const jars = files.filter((f) => f.name.toLowerCase().endsWith(".jar"));
 		if (!jars.length) {
-			toast(uiText("ui.43da397ce0b54e88"), "error");
+			console.error(uiText("ui.43da397ce0b54e88"));
 			return;
 		}
 
@@ -1767,8 +1723,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 				}
 			}
 			await refreshAllData();
-			if (added) toast(uiText("ui.130c4ba5e16f85ca", {arg0: (added)}), "success");
-			if (failed.length) toast(uiText("ui.a10afc7c4031c1c0", {arg0: (failed.length), arg1: (failed.slice(0, 2).join("; "))}), "error");
+			if (failed.length) console.error(uiText("ui.a10afc7c4031c1c0", {arg0: (failed.length), arg1: (failed.slice(0, 2).join("; "))}));
 		} finally {
 			isImportingDrop = false;
 		}
@@ -1804,7 +1759,6 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			await navigateToFolder(file.name);
 		} else {
 			if (file.size > 300000) {
-				toast(uiText("ui.21f8ab933ab2229b", {arg0: (Math.round(file.size / 1024))}), "info");
 				return;
 			}
 			const isText = /\.(txt|json|properties|toml|log|cfg|mcmeta|yaml|yml|ini|csv|md|sh|lock|json5)$/i.test(file.name);
@@ -1813,10 +1767,9 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 					const content = await instanceFileRead(instanceId, file.path);
 					activeEditorFile = { path: file.path, name: file.name, content };
 				} catch (e) {
-					toast(uiText("ui.536cc065f204a1c1") + String(e), "error");
+					console.error(uiText("ui.536cc065f204a1c1") + String(e));
 				}
 			} else {
-				toast(uiText("ui.e3785c74af0bd42f", {arg0: (Math.round(file.size / 1024))}), "info");
 			}
 		}
 	}
@@ -1826,9 +1779,8 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		isSavingEditor = true;
 		try {
 			await instanceFileWrite(instanceId, activeEditorFile.path, activeEditorFile.content);
-			toast("Arquivo salvo com sucesso!", "success");
 		} catch (e) {
-			toast(uiText("ui.18e5596b3983ad06") + String(e), "error");
+			console.error(uiText("ui.18e5596b3983ad06") + String(e));
 		} finally {
 			isSavingEditor = false;
 		}
@@ -1867,17 +1819,15 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 				await instanceFileDelete(instanceId, item.target);
 				playSound("delete");
 				fileTree = await instanceFileTree(instanceId, fileSubPath || undefined).catch(() => []);
-				toast("Arquivo excluído.", "success");
 			} else {
 				await instanceWorldDelete(instanceId, item.target);
 				playSound("delete");
 				worldsList = worldsList.filter((w) => w.folderName !== item.target);
-				toast("Mundo excluído.", "success");
 			}
 			pendingDeleteConfirm = null;
 		} catch (e) {
 			const prefix = item.kind === "file" ? uiText("ui.f1e8ee7a5d4f9972") : uiText("ui.6cea4ae536ae622b");
-			toast(prefix + String(e), "error");
+			console.error(prefix + String(e));
 		} finally {
 			confirmingDeleteBusy = false;
 		}
@@ -1902,13 +1852,11 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			if (!filePath) return;
 
 			isImportingWorld = true;
-			toast(uiText("ui.dfdec63dbc7386d1"), "info");
 			const imported = await instanceWorldImport(instanceId, filePath);
 			playSound("achievement");
-			toast(uiText("ui.33f1b4853e2883a1", {arg0: (imported.name)}), "success");
 			worldsList = await instanceWorldsList(instanceId);
 		} catch (e) {
-			toast(uiText("ui.3df571bd0d6c5ef9") + String(e), "error");
+			console.error(uiText("ui.3df571bd0d6c5ef9") + String(e));
 		} finally {
 			isImportingWorld = false;
 		}
@@ -1927,13 +1875,11 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			if (!folderPath) return;
 
 			isImportingWorld = true;
-			toast(uiText("ui.3a897767fb77dda4"), "info");
 			const imported = await instanceWorldImport(instanceId, folderPath);
 			playSound("achievement");
-			toast(uiText("ui.33f1b4853e2883a1", {arg0: (imported.name)}), "success");
 			worldsList = await instanceWorldsList(instanceId);
 		} catch (e) {
-			toast(uiText("ui.3df571bd0d6c5ef9") + String(e), "error");
+			console.error(uiText("ui.3df571bd0d6c5ef9") + String(e));
 		} finally {
 			isImportingWorld = false;
 		}
@@ -1947,10 +1893,9 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 				pendingLaunchConflicts = res;
 				showModConflictModal = true;
 			} else {
-				toast(uiText("ui.102a8ab0170c6104"), "success");
 			}
 		} catch (e) {
-			toast(uiText("ui.3f8f4932b9580466") + String(e), "error");
+			console.error(uiText("ui.3f8f4932b9580466") + String(e));
 		}
 	}
 
@@ -1972,7 +1917,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		const match = address.trim().match(/^(\[[0-9a-f:]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::(\d{1,5}))?$/i);
 		const port = match?.[2] ? Number(match[2]) : 25565;
 		if (!match || !match[1] || port < 1 || port > 65535) {
-			toast("Informe um endereço de servidor válido, por exemplo: mc.exemplo.net:25565.", "error");
+			console.error("Informe um endereço de servidor válido, por exemplo: mc.exemplo.net:25565.");
 			return;
 		}
 		const host = match[1];
@@ -2041,29 +1986,31 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 					appState.launchingProfileId = targetProfileId;
 					appState.isLaunching = true;
 					appState.launchStatusText = uiText("ui.b6d484d52a57df94");
-					toast(uiText("ui.5d2502a90ec845c1"), "info");
 					try {
 						const outcome = await doctorRepairAll(targetProfileId);
-						for (const warning of outcome.warnings) toast(warning, "warning");
+						for (const warning of outcome.warnings) console.warn(warning);
 					} catch (repairError) {
 						console.error("Auto repair failed:", repairError);
-						toast(uiText("ui.793b29f6f9f9c6e2") + String(repairError), "error");
+						appState.lastLaunchError = uiText("ui.793b29f6f9f9c6e2") + String(repairError);
+						console.error(appState.lastLaunchError);
 						stopLaunchFeedback();
 						return;
 					}
 					readiness = await doctorInstanceReadiness(targetProfileId);
 					if (!readiness.ready) {
-						toast(readiness.blockers[0] || uiText("ui.0a6aaa8e4cd3261f"), "error");
+						appState.lastLaunchError = readiness.blockers[0] || uiText("ui.0a6aaa8e4cd3261f");
+						console.error(appState.lastLaunchError);
 						stopLaunchFeedback();
 						return;
 					}
 				}
 				if (!readiness.ready && !readiness.preparationRequired) {
-					toast(uiText("ui.bb62da2d79a47c08", {arg0: (readiness.blockers[0] || uiText("ui.9e8298233a54f645"))}), "error");
+					appState.lastLaunchError = uiText("ui.bb62da2d79a47c08", {arg0: (readiness.blockers[0] || uiText("ui.9e8298233a54f645"))});
+					console.error(appState.lastLaunchError);
 					stopLaunchFeedback();
 					return;
 				}
-				for (const warning of readiness.warnings) toast(warning, "info");
+				for (const warning of readiness.warnings) console.warn(warning);
 				const conflicts = readiness.conflicts;
 				if (conflicts.hasConflicts) {
 					pendingLaunchConflicts = conflicts;
@@ -2072,7 +2019,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 					return;
 				}
 			} catch (e) {
-				toast(String(e), "error");
+				console.error(String(e));
 				stopLaunchFeedback();
 				return;
 			}
@@ -2148,7 +2095,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 					clientId: settings.value.discordClientId || undefined,
 					buttons: [
 						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
-						{ label: "Discord Oficial", url: "https://discord.gg/8EJyMWg59e" }
+						{ label: uiText("discordInvite.officialButton"), url: "https://discord.gg/8EJyMWg59e" }
 					]
 				}).catch(() => {});
 			}
@@ -2166,7 +2113,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
             void handlePostLaunchActions(result.pid);
 		} catch (e) {
 			console.error("Launch error:", e);
-			toast(uiText("ui.ea9a9c9188e1f662") + String(e), "error");
+			console.error(uiText("ui.ea9a9c9188e1f662") + String(e));
 			appState.launchStatusText = "";
 			appState.isGameRunning = false;
 		} finally {
@@ -2186,7 +2133,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		} catch (e) {
 			appState.isGameRunning = false;
 			gamingStats.onGameExit();
-			toast(uiText("ui.f635cd0acfe6def9") + String(e), "error");
+			console.error(uiText("ui.f635cd0acfe6def9") + String(e));
 		} finally {
 			appState.isStopping = false;
 		}
@@ -2205,10 +2152,9 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			for (const p of paths) {
 				await instancePackAdd(instanceId, packType, p, packType === "datapacks" ? datapackWorld : undefined);
 			}
-			toast(uiText("ui.fd5be19f7f80fe28", {arg0: (paths.length), arg1: (label.toLowerCase())}), "success");
 			await refreshAllData();
 		} catch (e) {
-			toast(uiText("ui.9723ec0453e0c16f") + String(e), "error");
+			console.error(uiText("ui.9723ec0453e0c16f") + String(e));
 		}
 	}
 
@@ -2218,7 +2164,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			playSound("delete");
 			await refreshAllData();
 		} catch (e) {
-			toast(uiText("ui.22fc4b84ee52a446") + String(e), "error");
+			console.error(uiText("ui.22fc4b84ee52a446") + String(e));
 		}
 	}
 
@@ -2226,7 +2172,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		try {
 			await instancePackOpenFolder(instanceId, packType, packType === "datapacks" ? datapackWorld : undefined);
 		} catch (e) {
-			toast(uiText("ui.b9f5a23e16422403") + String(e), "error");
+			console.error(uiText("ui.b9f5a23e16422403") + String(e));
 		}
 	}
 
@@ -2236,7 +2182,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 			playSound("delete");
 			screenshotsList = screenshotsList.filter(s => s.path !== path);
 		} catch (e) {
-			toast(uiText("ui.2132eacd3690c6de") + String(e), "error");
+			console.error(uiText("ui.2132eacd3690c6de") + String(e));
 		}
 	}
 
@@ -2250,7 +2196,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		try {
 			await instancesOpenFolder(instanceId);
 		} catch (e) {
-			toast(uiText("ui.b9f5a23e16422403") + String(e), "error");
+			console.error(uiText("ui.b9f5a23e16422403") + String(e));
 		}
 	}
 
@@ -2259,7 +2205,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		try {
 			await screenshotsOpenFolder(instanceId);
 		} catch (e) {
-			toast(uiText("ui.4a03c8f6feb5584d") + String(e), "error");
+			console.error(uiText("ui.4a03c8f6feb5584d") + String(e));
 		}
 	}
 </script>

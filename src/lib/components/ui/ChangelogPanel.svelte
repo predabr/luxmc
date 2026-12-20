@@ -3,7 +3,6 @@
 	import { changelogGet, type ChangelogEntry } from "$lib/api";
 	import { Sparkles } from "lucide-svelte";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
-	import { toast } from "$lib/stores/toasts.svelte";
 
 	const { t } = useTranslation();
 
@@ -14,7 +13,7 @@
 		try {
 			entries = await changelogGet();
 		} catch (e) {
-			toast(t("changelog.failed", { error: String(e) }), "error");
+			console.error(t("changelog.failed", { error: String(e) }));
 		} finally {
 			loading = false;
 		}

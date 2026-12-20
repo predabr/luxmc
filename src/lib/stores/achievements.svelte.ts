@@ -1,6 +1,5 @@
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 import { fireAchievementConfetti } from "$lib/utils/confetti";
-import { toast } from "$lib/stores/toasts.svelte";
 import { playSound } from "$lib/utils/sound";
 
 export interface Achievement {
@@ -73,7 +72,6 @@ function createAchievementsStore() {
 		playSound("achievement");
 		fireAchievementConfetti();
 
-		toast(`🏆 Conquista Desbloqueada: ${ach.title}!`, "success");
 	}
 
 	return {

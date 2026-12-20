@@ -4,6 +4,7 @@ import type {
 	ModSearchResultItem,
 	ModVersion,
 	ModProjectDetails,
+	PluginServerTarget,
 } from "./types";
 
 const searchCache = new CatalogCache<ModSearchResultItem[]>({
@@ -266,4 +267,8 @@ export async function modsRollbackRestore(profileId: string): Promise<number> {
 
 export async function modsResolveIcons(profileId: string): Promise<number> {
 	return api.invoke("mods_resolve_icons", { profileId });
+}
+
+export async function modsPluginServers(): Promise<PluginServerTarget[]> {
+	return api.invoke("mods_plugin_servers");
 }

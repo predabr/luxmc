@@ -7,7 +7,6 @@ export const PLUGIN_TEMPLATE_JS = `// Plugin Luxmc — JavaScript puro, roda iso
 //
 //   Luxmc.ui.mount(html)   -> desenha o HTML do teu painel
 //   Luxmc.ui.append(html)  -> adiciona mais HTML no fim
-//   Luxmc.ui.toast(msg)    -> mostra um aviso do launcher
 //   Luxmc.storage.get(k)   -> Promise<string | null>
 //   Luxmc.storage.set(k,v) -> salva um dado do plugin (64 KB)
 //   Luxmc.plugin           -> { id, name, version, author, permissions }
@@ -27,7 +26,6 @@ async function render() {
 	document.getElementById("botao")?.addEventListener("click", () => {
 		const agora = new Date().toLocaleTimeString();
 		Luxmc.storage.set("aberto", agora);
-		Luxmc.ui.toast("Funcionou! " + agora);
 	});
 }
 
@@ -75,7 +73,7 @@ export function buildSandboxDocument(manifest: SandboxManifest, script: string) 
 		"const pending = new Map();",
 		"window.Luxmc = {",
 		"  plugin: meta,",
-		'  ui: { mount(html){ root.innerHTML = String(html ?? ""); }, append(html){ root.insertAdjacentHTML("beforeend", String(html ?? "")); }, toast(message){ send("toast", String(message)); }, resize(){ send("resize", { height: document.documentElement.scrollHeight }); } },',
+		'  ui: { mount(html){ root.innerHTML = String(html ?? ""); }, append(html){ root.insertAdjacentHTML("beforeend", String(html ?? "")); }, toast(){}, resize(){ send("resize", { height: document.documentElement.scrollHeight }); } },',
 		'  storage: { get(key){ return new Promise((resolve) => { pending.set(String(key), resolve); send("storage:get", String(key)); }); }, set(key, value){ send("storage:set", { key: String(key), value: String(value) }); return Promise.resolve(true); } },',
 		'  navigate(route){ send("navigate", String(route)); },',
 		'  log(...args){ send("log", args.map(String).join(" ")); }',

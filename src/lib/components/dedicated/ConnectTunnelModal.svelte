@@ -3,7 +3,6 @@
 	import { resolveDedicatedTunnel, type DedicatedTunnelServer } from '$lib/api/luxTunnels';
 	import { joinTunnel, type TunnelStatus } from '$lib/api/tunnel';
 	import { account } from '$lib/stores/account.svelte';
-	import { toast } from '$lib/stores/toasts.svelte';
 	import { button } from '$lib/components/ui/button';
 	import { translateUi as uiText } from '$lib/i18n/useTranslation.svelte';
 
@@ -29,7 +28,6 @@
 			const status = await joinTunnel(resolved.inviteCode);
 			connectedServer = resolved.server;
 			tunnel = status;
-			toast(uiText('dedicatedHosting.toastTunnelConnected', { name: resolved.server.name }), 'success');
 		} catch (err) {
 			error = err instanceof Error ? err.message : uiText('dedicatedHosting.errConnect');
 		} finally {
@@ -40,7 +38,6 @@
 	function copyLocal() {
 		if (!tunnel?.localAddress) return;
 		void navigator.clipboard.writeText(tunnel.localAddress);
-		toast(uiText('dedicatedHosting.toastLocalCopied'), 'success');
 	}
 </script>
 

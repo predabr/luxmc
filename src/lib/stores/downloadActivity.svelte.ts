@@ -1,5 +1,6 @@
 import { listen, listenDownloadProgress, type DownloadProgress } from "$lib/api";
 import { transferComplete } from "$lib/utils/installProgress";
+import { startVisibleInterval } from "$lib/utils/visiblePolling";
 import { isTrackableDownload, isTrackableDownloadName } from "$lib/utils/downloadActivityFilter";
 
 export type DownloadKind =
@@ -300,7 +301,7 @@ export const downloadActivity = {
 		void listen<ModpackProgressPayload>("modpack-progress", (ev) => {
 			handleModpackEvent(ev.payload);
 		}).catch(() => {});
-		setInterval(decayLiveRates, 500);
+		startVisibleInterval(decayLiveRates, 500);
 	},
 	get current(): DownloadProgress | null {
 		return current;

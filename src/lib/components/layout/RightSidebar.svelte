@@ -27,7 +27,6 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	import { onMount } from "svelte";
     import { newsState } from "$lib/stores/news.svelte";
     onMount(() => { void newsState.load(); });
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { settings } from "$lib/stores/settings.svelte";
 	import { profiles } from "$lib/stores/profiles.svelte";
 	import { account } from "$lib/stores/account.svelte";
@@ -62,15 +61,15 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 
 	function addFriend() { void goto("/friends?tab=add"); }
 	async function removeFriend(id: string, _name: string) {
-		try { await friendsState.action("remove", id); } catch (error) { toast(String(error), "error"); }
+		try { await friendsState.action("remove", id); } catch (error) { console.error(String(error)); }
 	}
 	async function acceptFriend(friend: Friend) {
-		try { await friendsState.action("accept", friend.id); } catch (error) { toast(String(error), "error"); }
+		try { await friendsState.action("accept", friend.id); } catch (error) { console.error(String(error)); }
 	}
 	function declineFriend(friend: Friend) { return removeFriend(friend.id, friend.username); }
 	async function joinFriend(friend: Friend) {
 		const target = friend.serverIp?.includes(":") ? friend.serverIp : `${friend.serverIp}:${friend.serverPort || 25565}`;
-		try { await joinWorld(target, friend); } catch (error) { toast(String(error), "error"); }
+		try { await joinWorld(target, friend); } catch (error) { console.error(String(error)); }
 	}
 	function getFriendGameName(friend: Friend): string {
 		const activity = friend.activity?.trim();
@@ -105,18 +104,15 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 
 		if (match) {
 			profiles.activeId = match.id;
-			toast(uiText("rightSidebar.launchingWithFriend", { instance: match.name, friend: friendName }), "info");
 			void goto(`/instances/${match.id}?autoplay=1`);
 			return;
 		}
 
 		if (gameName) {
-			toast(uiText("rightSidebar.searchingGameCatalog", { game: gameName }), "info");
 			void goto(`/mods?q=${encodeURIComponent(gameName)}&search=${encodeURIComponent(gameName)}`);
 			return;
 		}
 
-		toast(uiText("rightSidebar.searchingModpacksCatalog"), "info");
 		void goto("/mods");
 	}
 	const filteredFriends = $derived(

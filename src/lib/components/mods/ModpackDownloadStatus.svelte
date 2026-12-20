@@ -9,6 +9,7 @@
     import SnakeProgress from '$lib/components/downloads/SnakeProgress.svelte';
     import { button } from "$lib/components/ui/button";
     import { onMount } from 'svelte';
+    import { startVisibleInterval } from '$lib/utils/visiblePolling';
 
     let transferPercent = $state(-1);
     const task = $derived(modpackInstallation.state);
@@ -42,8 +43,7 @@
     $effect(() => {
         if (!task.busy) return;
         now = Date.now();
-        const timer = setInterval(() => now = Date.now(), 1000);
-        return () => clearInterval(timer);
+        return startVisibleInterval(() => now = Date.now(), 1000);
     });
 </script>
 

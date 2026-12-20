@@ -1,0 +1,12 @@
+{
+  "note": "Official provider logos, embedded locally for catalog source identification. Trademarks belong to their owners.",
+  "fetched": "2026-12-20",
+  "logos": {
+    "modrinth.svg": "https://cdn.simpleicons.org/modrinth (official Modrinth mark, brand green)",
+    "curseforge.svg": "https://cdn.simpleicons.org/curseforge (official CurseForge mark, brand orange #F16436)",
+    "ftb.png": "https://feed-the-beast.com/fav/android-icon-192x192.png (trimmed, squared, resized to 96px)",
+    "atlauncher.svg": "https://atlauncher.com/assets/images/logo.svg",
+    "technic.png": "https://raw.githubusercontent.com/TechnicPack/LauncherV3/HEAD/src/main/resources/icon.png",
+    "hangar.svg": "https://hangar.papermc.io/_nuxt/hangar-logo.DNKyJEtq.svg"
+  }
+}

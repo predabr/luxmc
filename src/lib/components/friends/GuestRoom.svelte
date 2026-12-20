@@ -8,7 +8,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import { profiles } from "$lib/stores/profiles.svelte";
     import { appState } from "$lib/stores/app.svelte";
     import { joinWorld } from "$lib/utils/directJoin";
-    import { toast } from "$lib/stores/toasts.svelte";
 
     let { room }: { room: TunnelStatus } = $props();
     let profileId = $state(profiles.active?.id || profiles.list[0]?.id || "");
@@ -40,7 +39,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         if (busy) return;
         busy = true;
         try { await action(); }
-        catch (cause) { error = String(cause); toast(error, "error"); }
+        catch (cause) { error = String(cause); console.error(error); }
         finally { busy = false; }
     }
 

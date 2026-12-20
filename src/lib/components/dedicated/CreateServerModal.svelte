@@ -2,7 +2,6 @@
 	import { X, Loader2, Server } from 'lucide-svelte';
 	import { createLocalServer, serverManage, type LocalServerConfig } from '$lib/api/localServers';
 	import { versionsList, fetchVersionsDirect, loadersVersions } from '$lib/api/launch';
-	import { toast } from '$lib/stores/toasts.svelte';
 	import { button } from '$lib/components/ui/button';
 	import { translateUi as uiText } from '$lib/i18n/useTranslation.svelte';
 	import LoaderLogo from '$lib/components/mods/LoaderLogo.svelte';
@@ -21,7 +20,8 @@
 		{ id: 'fabric', label: 'Fabric', desc: uiText('dedicatedHosting.loaderFabricDesc') },
 		{ id: 'neoforge', label: 'NeoForge', desc: uiText('dedicatedHosting.loaderNeoforgeDesc') },
 		{ id: 'forge', label: 'Forge', desc: uiText('dedicatedHosting.loaderForgeDesc') },
-		{ id: 'quilt', label: 'Quilt', desc: uiText('dedicatedHosting.loaderQuiltDesc') }
+		{ id: 'quilt', label: 'Quilt', desc: uiText('dedicatedHosting.loaderQuiltDesc') },
+		{ id: 'paper', label: 'Paper', desc: uiText('dedicatedHosting.loaderPaperDesc') }
 	]);
 
 	let name = $state(uiText('dedicatedHosting.defaultServerName'));
@@ -118,12 +118,12 @@
 				try {
 					let chosen = loaderVersion;
 					if (!chosen) {
-						const versions = await serverManage<string[]>({
+						const versions = await serverManage<Array<string | { id: string }>>({
 							action: 'loader_versions',
 							id: created.id,
 							kind: loader
 						});
-						chosen = versions?.[0] || '';
+						const first = versions?.[0]; chosen = typeof first === 'string' ? first : first?.id || '';
 					}
 					if (chosen) {
 						await serverManage({
@@ -133,19 +133,15 @@
 						});
 					}
 				} catch (loaderErr) {
-					toast(
-						loaderErr instanceof Error
+					console.error(loaderErr instanceof Error
 							? uiText('dedicatedHosting.toastLoaderFailed', { message: loaderErr.message })
-							: uiText('dedicatedHosting.toastLoaderLater'),
-						'error'
-					);
+							: uiText('dedicatedHosting.toastLoaderLater'));
 				}
 			}
-			toast(uiText('dedicatedHosting.toastCreated', { name: created.name }), 'success');
 			onCreated(created, loader);
 			onClose();
 		} catch (err) {
-			toast(err instanceof Error ? err.message : uiText('dedicatedHosting.errCreate'), 'error');
+			console.error(err instanceof Error ? err.message : uiText('dedicatedHosting.errCreate'));
 		} finally {
 			creating = false;
 		}
@@ -192,7 +188,7 @@
 
 				<div class="space-y-2">
 					<span class="text-sm font-semibold text-fg">{uiText('dedicatedHosting.loaderCore')}</span>
-					<div class="grid grid-cols-2 gap-2 sm:grid-cols-5">
+					<div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
 						{#each LOADERS as item (item.id)}
 							<button
 								type="button"

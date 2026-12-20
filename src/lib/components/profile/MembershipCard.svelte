@@ -8,7 +8,6 @@
 	import { openMembershipPortal } from "$lib/api/membership";
 	import { formatPlanPrice } from "$lib/utils/planPricing";
 	import { button } from "$lib/components/ui/button";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { Sparkles, ExternalLink, Plus, Trash2, Star, Palette, Crown } from "lucide-svelte";
 
 	let { hideOwnerPortal = false }: { hideOwnerPortal?: boolean } = $props();
@@ -38,7 +37,7 @@
 		try {
 			await action();
 		} catch (cause) {
-			toast(String(cause), "error");
+			console.error(String(cause));
 		}
 	}
 

@@ -7,7 +7,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     import type { EnvCheckResult, JavaScanResult } from "$lib/api/types";
     import { profiles } from "$lib/stores/profiles.svelte";
     import { focusTrap } from "$lib/utils/focusTrap";
-    import { toast } from "$lib/stores/toasts.svelte";
     import { button } from "$lib/components/ui/button";
     import { X, RefreshCw, ClipboardCopy, Monitor, ShieldCheck } from "lucide-svelte";
 
@@ -63,7 +62,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
     async function copyReport() {
         try { await navigator.clipboard.writeText(report);  }
-        catch { toast(uiText("ui.f88678a3b0b84003"), "error"); }
+        catch { console.error(uiText("ui.f88678a3b0b84003")); }
     }
 </script>
 

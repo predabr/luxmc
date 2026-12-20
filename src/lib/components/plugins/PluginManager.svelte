@@ -26,7 +26,6 @@
 	import { plugins, covers } from "$lib/stores/plugins.svelte";
 	import { membershipState } from "$lib/stores/membership.svelte";
 	import { open as openDialog } from "@tauri-apps/plugin-dialog";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
 
 	let { showHeader = true, catalogOnly = false }: { showHeader?: boolean; catalogOnly?: boolean } = $props();
@@ -36,7 +35,6 @@
 	let showManual = $state(false);
 
 	onMount(() => {
-		plugins.notify = (message, kind) => toast(message, kind ?? "info");
 		void plugins.init();
 	});
 
@@ -50,7 +48,6 @@
 
 	async function pickCover(id: string) {
 		if (!premium) {
-			toast(t("plugins.coverPremium"), "info");
 			return;
 		}
 		const path = await openDialog({ multiple: false, filters: [{ name: t("plugins.cover"), extensions: ["png", "jpg", "jpeg", "gif", "webp"] }] }).catch(() => null);

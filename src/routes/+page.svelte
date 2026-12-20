@@ -1,5 +1,6 @@
 <script lang="ts">
 import { membershipState } from '$lib/stores/membership.svelte';
+import { startVisibleInterval } from "$lib/utils/visiblePolling";
 import { isAnimatedImage, isGifFile } from '$lib/utils/animatedImage';
 import { planPrompt } from '$lib/stores/planPrompt.svelte';
 import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
@@ -65,7 +66,6 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { gamingStats } from "$lib/stores/gamingStats.svelte";
 	import { getFullCapeDataUrl } from "$lib/utils/capeTextures";
 	import { createSkinAvatar } from "$lib/utils/textureImage";
-	import { toast } from "$lib/stores/toasts.svelte";
 	import { playClick, playSuccess } from "$lib/utils/sounds";
 	import {
 		authDevLogin,
@@ -164,18 +164,18 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         folderImageBusy = true;
         try {
             if (await isGifFile(file) && !membershipState.paid) {
-                if (!membershipState.ready || membershipState.error) { toast(uiText('planPrompt.checkPlan'), 'warning'); void membershipState.refresh(); return; }
+                if (!membershipState.ready || membershipState.error) { console.warn(uiText('planPrompt.checkPlan')); void membershipState.refresh(); return; }
                 planPrompt.open(uiText('planPrompt.folderGif')); return;
             }
             const image = await prepareFolderImage(file);
             try { folderImages = saveFolderImage(folderImages, folder, image); }
-            catch { toast(uiText('library.imageStorageError'), 'error'); return; }
-        } catch (error) { toast(uiText(error instanceof Error && error.message === 'limit' ? 'library.imageLimit' : 'library.imageInvalid'), 'error'); }
+            catch { console.error(uiText('library.imageStorageError')); return; }
+        } catch (error) { console.error(uiText(error instanceof Error && error.message === 'limit' ? 'library.imageLimit' : 'library.imageInvalid')); }
         finally { folderImageBusy = false; }
     }
     function removeFolderImage(name: string) {
         try { folderImages = saveFolderImage(folderImages, name, null);  }
-        catch { toast(uiText('library.imageStorageError'), 'error'); }
+        catch { console.error(uiText('library.imageStorageError')); }
     }
 	let showNewGroupPrompt = $state(false);
 	let newGroupName = $state("");
@@ -190,7 +190,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         if (movingProfile || !profiles.list.some(profile => profile.id === profileId) || (group !== '' && !libraryGroups.includes(group))) return;
         movingProfile = profileId;
         try { await profilesUpdate({id: profileId, instanceGroup: group}); profiles.update(profileId, {group}); }
-        catch (cause) { toast(String(cause), 'error'); }
+        catch (cause) { console.error(String(cause)); }
         finally { movingProfile = null; groupHover = null; }
     }
     function dropIntoGroup(event: DragEvent, group: string) {
@@ -240,10 +240,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			activeContextMenuId = null;
 		};
 		window.addEventListener("click", handleClickOutside);
-		const refreshVersions = () => { if (!document.hidden) void loadVersions(); };
-        const timer = setInterval(refreshVersions, 60000);
-        window.addEventListener("focus", refreshVersions);
-        return () => { window.removeEventListener("click", handleClickOutside); window.removeEventListener("focus", refreshVersions); clearInterval(timer); };
+		const stopVersions = startVisibleInterval(() => void loadVersions(), 60000);
+        return () => { window.removeEventListener("click", handleClickOutside); stopVersions(); };
 	});
 
 	async function loadVersions() {
@@ -284,7 +282,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			}
 			await startMsLogin();
 		} catch (e) {
-			toast(String(e), "error");
+			console.error(String(e));
 		} finally {
 			isLoggingInMicrosoft = false;
 		}
@@ -341,7 +339,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			playSuccess();
 			account.value = newAcc;
 		} catch (e) {
-			toast(uiText("ui.03393fa87c1c9fd7") + String(e), "error");
+			console.error(uiText("ui.03393fa87c1c9fd7") + String(e));
 		} finally {
 			isLoggingInMicrosoft = false;
 		}
@@ -350,7 +348,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	async function saveAndLoginWithClientId() {
 		const val = msClientIdInput.trim();
 		if (!val) {
-			toast(uiText("ui.45642234f6e7ced3"), "error");
+			console.error(uiText("ui.45642234f6e7ced3"));
 			return;
 		}
 		isSavingClientId = true;
@@ -359,7 +357,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			showMsClientIdModal = false;
 			await startMsLogin();
 		} catch (e) {
-			toast(uiText("ui.7fa73e80e61671ca") + String(e), "error");
+			console.error(uiText("ui.7fa73e80e61671ca") + String(e));
 		} finally {
 			isSavingClientId = false;
 		}
@@ -381,7 +379,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			playSuccess();
 			account.value = newAcc;
 		} catch (e) {
-			toast(uiText("ui.d4d9fa06ecf42be8") + String(e), "error");
+			console.error(uiText("ui.d4d9fa06ecf42be8") + String(e));
 		} finally {
 			isLoggingIn = false;
 		}
@@ -453,14 +451,14 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					clientId: settings.value.discordClientId || undefined,
 					buttons: [
 						{ label: uiText("ui.4c8757fab2a21345"), url: "https://luxmc-official-3.sldz.shop" },
-						{ label: "Discord Oficial", url: "https://discord.gg/8EJyMWg59e" }
+						{ label: uiText("discordInvite.officialButton"), url: "https://discord.gg/8EJyMWg59e" }
 					]
 				}).catch(() => {});
 			}
 
             void handlePostLaunchActions(result.pid);
 		} catch (e) {
-			toast(uiText("ui.5a696268f07e8812") + String(e), "error");
+			console.error(uiText("ui.5a696268f07e8812") + String(e));
 		} finally {
 			appState.isLaunching = false;
 			appState.launchingProfileId = null;
@@ -478,7 +476,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		} catch (e) {
 			appState.isGameRunning = false;
 			gamingStats.onGameExit();
-			toast(uiText("ui.f635cd0acfe6def9") + String(e), "error");
+			console.error(uiText("ui.f635cd0acfe6def9") + String(e));
 		} finally {
 			appState.isStopping = false;
 		}
@@ -538,7 +536,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 			showCreateModal = false;
 		} catch (e) {
-			toast(uiText("ui.e9e569706d7fbe7a") + String(e), "error");
+			console.error(uiText("ui.e9e569706d7fbe7a") + String(e));
 		}
 	}
 
@@ -808,7 +806,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					{#if activeContextMenuId === menuId}
 						<div role="menu" class="home-menu-in lux-floating-menu absolute bottom-full right-0 z-40 mb-2 w-56 rounded-xl border border-border bg-bg-elevated p-1.5 shadow-elevated">
 							<button type="button" role="menuitem" class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium text-fg-muted transition-colors duration-150 hover:bg-bg-subtle hover:text-fg" onclick={() => { activeContextMenuId = null; void goto(`/instances/${inst.id}`); }}><Package class="h-4 w-4 shrink-0" />{uiText("instances.openInstance")}</button>
-							<button type="button" role="menuitem" class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium text-fg-muted transition-colors duration-150 hover:bg-bg-subtle hover:text-fg" onclick={() => { activeContextMenuId = null; void instancesOpenFolder(inst.id).catch(error => toast(String(error), "error")); }}><FolderOpen class="h-4 w-4 shrink-0" />{uiText("screenshots.openFolderBtn")}</button>
+							<button type="button" role="menuitem" class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium text-fg-muted transition-colors duration-150 hover:bg-bg-subtle hover:text-fg" onclick={() => { activeContextMenuId = null; void instancesOpenFolder(inst.id).catch(error => console.error(String(error))); }}><FolderOpen class="h-4 w-4 shrink-0" />{uiText("screenshots.openFolderBtn")}</button>
 							<button type="button" role="menuitem" class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium text-fg-muted transition-colors duration-150 hover:bg-bg-subtle hover:text-fg" onclick={() => { activeContextMenuId = null; void toggleHomeFavorite(inst); }}><Star class="h-4 w-4 shrink-0 {inst.favorite ? 'fill-warning text-warning' : ''}" />{inst.favorite ? uiText("library.removeFavorite") : uiText("library.addFavorite")}</button>
 							<div class="mx-2 my-1.5 h-px bg-border" aria-hidden="true"></div>
 							<button type="button" role="menuitem" class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium text-danger transition-colors duration-150 hover:bg-danger/10" onclick={() => { activeContextMenuId = null; deletingInstance = inst; deletingInstanceError = ''; }}><Trash2 class="h-4 w-4 shrink-0" />{uiText("library.deleteInstanceTitle")}</button>
@@ -830,7 +828,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								{@const jumpMeta = `${jumpProfile.loader} · ${jumpProfile.mcVersion} · ${jumpProfile.lastPlayed ? lastSeenLabel(new Date(jumpProfile.lastPlayed).toISOString()) : uiText("library.neverPlayed")}`}
 								<div class="home-card-in flex min-w-0 items-center gap-4 rounded-2xl border border-dashed border-brand-500/30 bg-transparent p-4 transition-[border-color,background-color,transform] duration-200 ease-out hover:border-brand-500/60 hover:bg-brand-500/[0.04] active:scale-[0.995] motion-reduce:transform-none" style="animation-delay: {jumpIndex * 45}ms">
 									<button type="button" class="home-jump-open flex min-w-0 flex-1 cursor-pointer items-center gap-4 rounded-xl bg-transparent p-0 text-left shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70" onclick={() => void goto(`/instances/${jumpProfile.id}`)} aria-label={uiText("library.openInstance", {name: jumpProfile.name})}>
-										<span class="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl border border-border bg-bg-subtle p-1">
+										<span class="instance-icon-frame grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl border bg-bg-subtle p-1">
 											<img src={jumpIcon} alt="" loading="eager" decoding="async" class="h-full w-full rounded-[10px] object-cover" onload={event => { const img = event.currentTarget as HTMLImageElement; if (img.naturalWidth > 0 && img.naturalWidth <= 128 && img.naturalHeight <= 128) img.classList.add("instance-icon-pixel"); }} onerror={event => { const img = event.currentTarget as HTMLImageElement; img.src = "/grass_block.png"; img.classList.add("instance-icon-pixel"); }} />
 										</span>
 										<span class="min-w-0">
@@ -1021,7 +1019,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								onkeydown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); void goto(`/instances/${inst.id}`); } }}
 							>
 								<div class="relative grid aspect-[4/3] w-full shrink-0 place-items-center overflow-hidden rounded-xl border border-border {cardIconSrc !== '/grass_block.png' ? 'bg-bg-subtle' : tileCol.bg}">
-									<span class="grid aspect-square h-[76%] max-w-[76%] place-items-center overflow-hidden rounded-lg border border-fg/10 bg-bg-elevated/40 shadow-soft">
+									<span class="instance-icon-frame grid aspect-square h-[76%] max-w-[76%] place-items-center overflow-hidden rounded-lg border bg-bg-elevated/40">
 										<img loading="lazy" decoding="async"
 											src={cardIconSrc}
 											alt=""
