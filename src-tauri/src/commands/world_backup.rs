@@ -186,18 +186,18 @@ fn unchanged_since(scan: &[WorldFile], manifest: &BackupManifest) -> bool {
         })
 }
 
-fn file_options(path: &str) -> zip::write::FileOptions {
+fn file_options(path: &str) -> zip::write::SimpleFileOptions {
     let extension = path.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
     let already_compressed = matches!(
         extension.as_str(),
         "mca" | "mcc" | "dat" | "dat_old" | "nbt" | "png" | "jpg" | "jpeg" | "webp" | "zip" | "jar" | "gz" | "ogg" | "mp3"
     );
     if already_compressed {
-        zip::write::FileOptions::default()
+        zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Stored)
             .large_file(true)
     } else {
-        zip::write::FileOptions::default()
+        zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated)
             .compression_level(Some(1))
             .large_file(true)
@@ -443,7 +443,7 @@ fn add_folder_to_zip(
     zip: &mut zip::ZipWriter<std::fs::File>,
     dir: &Path,
     prefix: &str,
-    _options: zip::write::FileOptions,
+    _options: zip::write::SimpleFileOptions,
 ) -> AppResult<()> {
     for file in scan_world(dir)? {
         let zip_path = if prefix.is_empty() { file.path.clone() } else { format!("{prefix}/{}", file.path) };
@@ -634,8 +634,8 @@ fn extract_backup(source: &std::path::Path, staging: &std::path::Path) -> AppRes
             if file.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000) { return Err(AppError::InvalidInput("Link simbólico no backup".into())); }
             total = total.saturating_add(file.size());
             if total > 32 * 1024 * 1024 * 1024 { return Err(AppError::InvalidInput("Backup descompactado acima de 32 GiB".into())); }
-            if file.name() == MANIFEST_NAME { continue; }
-            let target = crate::core::mods::pack_download::destination(staging,file.name())?;
+            if file.name().unwrap_or_default() == MANIFEST_NAME { continue; }
+            let target = crate::core::mods::pack_download::destination(staging,&file.name().unwrap_or_default())?;
             if file.is_dir() { std::fs::create_dir_all(target)?; }
             else { if let Some(parent) = target.parent() { std::fs::create_dir_all(parent)?; } std::io::copy(&mut file,&mut std::fs::File::create(target)?)?; }
         }
@@ -726,9 +726,9 @@ mod tests {
         std::fs::create_dir_all(world.join("region")).unwrap();std::fs::create_dir_all(&staging).unwrap();
         std::fs::write(world.join("level.dat"),b"world metadata").unwrap();std::fs::write(world.join("region/r.0.0.mca"),b"world data").unwrap();
         let archive=root.join("backup.zip");let mut writer=zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
-        super::add_folder_to_zip(&mut writer,&world,"",zip::write::FileOptions::default()).unwrap();writer.finish().unwrap();
+        super::add_folder_to_zip(&mut writer,&world,"",zip::write::SimpleFileOptions::default()).unwrap();writer.finish().unwrap();
         super::extract_backup(&archive,&staging).unwrap();assert_eq!(std::fs::read(staging.join("region/r.0.0.mca")).unwrap(),b"world data");assert_eq!(std::fs::read(world.join("level.dat")).unwrap(),b"world metadata");
-        let attack=root.join("attack.zip");let mut writer=zip::ZipWriter::new(std::fs::File::create(&attack).unwrap());writer.start_file("../escape.txt",zip::write::FileOptions::default()).unwrap();writer.write_all(b"escape").unwrap();writer.finish().unwrap();
+        let attack=root.join("attack.zip");let mut writer=zip::ZipWriter::new(std::fs::File::create(&attack).unwrap());writer.start_file("../escape.txt",zip::write::SimpleFileOptions::default()).unwrap();writer.write_all(b"escape").unwrap();writer.finish().unwrap();
         assert!(super::extract_backup(&attack,&staging).is_err());assert!(!root.join("escape.txt").exists());std::fs::remove_dir_all(root).unwrap();
     }
     fn fixture_world() -> (std::path::PathBuf, std::path::PathBuf) {

@@ -286,7 +286,7 @@ fn extract_installer_maven_files(installer_bytes: &[u8], libraries_dir: &Path) -
 
     for i in 0..archive.len() {
         if let Ok(mut file) = archive.by_index(i) {
-            let name = file.name().to_string();
+            let name = file.name().unwrap_or_default().to_string();
             if let Some(rel) = name.strip_prefix("maven/") {
                 if rel.is_empty() || file.is_dir() {
                     continue;
@@ -843,7 +843,7 @@ mod tests {
         use std::io::Write;
         let root = tempfile::tempdir().unwrap();
         let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        archive.start_file("maven/example/library.jar", zip::write::FileOptions::default()).unwrap();
+        archive.start_file("maven/example/library.jar", zip::write::SimpleFileOptions::default()).unwrap();
         archive.write_all(b"correct-library").unwrap();
         let bytes = archive.finish().unwrap().into_inner();
         super::extract_installer_maven_files(&bytes, root.path()).unwrap();

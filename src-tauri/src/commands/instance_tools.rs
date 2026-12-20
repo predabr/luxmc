@@ -207,7 +207,7 @@ pub async fn instance_export_zip(
     tokio::task::spawn_blocking(move || -> AppResult<String> {
         let file = std::fs::File::create(&outputPath)?;
         let mut zip = zip::ZipWriter::new(file);
-        let options = zip::write::FileOptions::default()
+        let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated)
             .unix_permissions(0o644);
 
@@ -541,7 +541,7 @@ pub async fn instance_backup_saves(
     tokio::task::spawn_blocking(move || -> AppResult<String> {
         let file = std::fs::File::create(&outputPath)?;
         let mut zip = zip::ZipWriter::new(file);
-        let options = zip::write::FileOptions::default()
+        let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated)
             .unix_permissions(0o644);
 
@@ -588,7 +588,7 @@ pub async fn instance_restore_saves(
         let mut extracted_size = 0u64;
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i)?;
-            let raw_name = entry.name().replace('\\', "/");
+            let raw_name = entry.name().unwrap_or_default().replace('\\', "/");
             extracted_size = extracted_size.saturating_add(entry.size());
             if entry.size() > 1024 * 1024 * 1024 || extracted_size > 8 * 1024 * 1024 * 1024 || entry.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000) {
                 return Err(AppError::InvalidInput("Arquivo de backup inseguro ou grande demais".into()));

@@ -99,7 +99,7 @@ mod tests {
     #[test]
     fn installer_java_is_detected_without_executing_the_jar() {
         let mut jar = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        let options = zip::write::FileOptions::default();
+        let options = zip::write::SimpleFileOptions::default();
         jar.start_file("fixture/Main.class", options).unwrap();
         jar.write_all(&[0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 61])
             .unwrap();
@@ -227,9 +227,9 @@ fn installer_java(bytes: &[u8]) -> AppResult<u32> {
     let mut required = 8u32;
     for index in 0..archive.len() {
         let mut file = archive.by_index(index)?;
-        if !file.name().ends_with(".class")
-            || file.name().ends_with("module-info.class")
-            || file.name().starts_with("META-INF/versions/")
+        if !file.name().unwrap_or_default().ends_with(".class")
+            || file.name().unwrap_or_default().ends_with("module-info.class")
+            || file.name().unwrap_or_default().starts_with("META-INF/versions/")
         {
             continue;
         }
