@@ -767,7 +767,7 @@ async function startNativeScreenAudioCapture(
 
 		const reader = res.body.getReader();
 		const frameBytes = channels * 2;
-		let leftover = new Uint8Array(0);
+		let leftover: Uint8Array<ArrayBufferLike> = new Uint8Array(0);
 		let playCursor = 0;
 
 		void (async () => {
@@ -1514,7 +1514,7 @@ function ensureAudioUnlockListener() {
 const remoteAudioElements = new Map<string, HTMLAudioElement>();
 const remoteSourceNodes = new Map<string, MediaStreamAudioSourceNode>();
 const remoteGainNodes = new Map<string, GainNode>();
-const remoteAnalysers = new Map<string, { analyser: AnalyserNode; data: Uint8Array }>();
+const remoteAnalysers = new Map<string, { analyser: AnalyserNode; data: Uint8Array<ArrayBuffer> }>();
 const relayVoiceLastFrameAt = new Map<string, number>();
 const relayScreenLastFrameAt = new Map<string, number>();
 const remoteSinkProbes = new Map<string, ReturnType<typeof setTimeout>[]>();
@@ -1595,7 +1595,7 @@ function startRemoteSinkWatchdog(
 	remoteSinkProbes.set(trackKey, [setTimeout(tick, 350)]);
 }
 let localSourceNode: MediaStreamAudioSourceNode | null = null;
-let localAnalyser: { analyser: AnalyserNode; data: Uint8Array } | null = null;
+let localAnalyser: { analyser: AnalyserNode; data: Uint8Array<ArrayBuffer> } | null = null;
 let broadcastChannel: BroadcastChannel | null = null;
 
 function selfId(): string {
