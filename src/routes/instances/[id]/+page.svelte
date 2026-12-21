@@ -8,6 +8,7 @@
     import ModpackVersions from "$lib/components/instances/ModpackVersions.svelte";
 	import { runtimePlatform } from "$lib/stores/platform.svelte";
 import { shieldThreatText } from "$lib/utils/shieldText";
+import { cssDropPosition, dropSignature, isDuplicateDrop, isPointInRect, jarDropPaths } from "$lib/utils/nativeDrop";
 	import { pageMotion } from "$lib/actions/pageMotion";
     import { loadersVersions } from '$lib/api/launch';
     import { button as launcherButton } from "$lib/components/ui/button";
@@ -241,6 +242,9 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 	let modsDragOver = $state(false);
 	let isImportingDrop = $state(false);
 	let modsDragDepth = 0;
+	let modsDropZone = $state<HTMLElement | null>(null);
+	let lastModDrop: { signature: string; at: number } | null = null;
+	let nativeModsDragHasJars = false;
 	let searchQuery = $state("");
     type InstanceModView = "list" | "cards" | "circles" | "triangles";
     const instanceModViews: InstanceModView[] = ["list", "cards", "circles", "triangles"];
@@ -1632,6 +1636,75 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 		});
 	}
 
+	function claimModDrop(names: string[]): boolean {
+		const signature = dropSignature(names);
+		const now = Date.now();
+		if (isDuplicateDrop(lastModDrop, signature, now)) return false;
+		lastModDrop = { signature, at: now };
+		return true;
+	}
+
+	async function handleNativeModsDrop(paths: string[]) {
+		const jars = jarDropPaths(paths);
+		if (!jars.length || isImportingDrop || !claimModDrop(jars)) return;
+		isImportingDrop = true;
+		const failed: string[] = [];
+		try {
+			for (const path of jars) {
+				try {
+					await instanceModAdd(instanceId, path);
+				} catch (error) {
+					console.error("native drop import failed:", path, error);
+					failed.push(`${path.split(/[\\/]/).pop()}: ${String(error)}`);
+				}
+			}
+			await refreshAllData();
+			if (failed.length) console.error(uiText("ui.a10afc7c4031c1c0", {arg0: (failed.length), arg1: (failed.slice(0, 2).join("; "))}));
+		} finally {
+			isImportingDrop = false;
+		}
+	}
+
+	onMount(() => {
+		let unlisten: (() => void) | null = null;
+		let disposed = false;
+		const inModsDropZone = (position: { x: number; y: number }) => {
+			if (mainTab !== "conteudo" || subTab !== "mods" || isImportingDrop || !modsDropZone) return false;
+			if (document.querySelector(".lux-modal-backdrop")) return false;
+			const point = cssDropPosition(position, runtimePlatform.isWindows, window.devicePixelRatio);
+			return isPointInRect(point, modsDropZone.getBoundingClientRect());
+		};
+		void import("@tauri-apps/api/webview")
+			.then(({ getCurrentWebview }) =>
+				getCurrentWebview().onDragDropEvent((event) => {
+					const payload = event.payload;
+					if (payload.type === "enter") {
+						nativeModsDragHasJars = jarDropPaths(payload.paths).length > 0;
+						modsDragOver = nativeModsDragHasJars && inModsDropZone(payload.position);
+					} else if (payload.type === "over") {
+						modsDragOver = nativeModsDragHasJars && inModsDropZone(payload.position);
+					} else if (payload.type === "leave") {
+						nativeModsDragHasJars = false;
+						modsDragOver = false;
+					} else if (payload.type === "drop") {
+						const accept = jarDropPaths(payload.paths).length > 0 && inModsDropZone(payload.position);
+						nativeModsDragHasJars = false;
+						modsDragOver = false;
+						if (accept) void handleNativeModsDrop(payload.paths);
+					}
+				})
+			)
+			.then((stop) => {
+				if (disposed) stop();
+				else unlisten = stop;
+			})
+			.catch(() => {});
+		return () => {
+			disposed = true;
+			unlisten?.();
+		};
+	});
+
 	async function handleModsDrop(e: DragEvent) {
 		e.preventDefault();
 		modsDragDepth = 0;
@@ -1640,6 +1713,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 
 		const files = Array.from(e.dataTransfer?.files ?? []);
 		const jars = files.filter((f) => f.name.toLowerCase().endsWith(".jar"));
+		if (jars.length && !claimModDrop(jars.map((file) => file.name))) return;
 		if (!jars.length) {
 			console.error(uiText("ui.43da397ce0b54e88"));
 			return;
@@ -2226,6 +2300,7 @@ import { shieldThreatText } from "$lib/utils/shieldText";
 
 		<div use:pageMotion={subTab} id="instance-conteudo" role="tabpanel" aria-labelledby={`instance-content-tab-${subTab}`} class="instance-overview-section">
 			<div
+				bind:this={modsDropZone}
 				class="relative flex flex-col gap-4"
 				in:fade={{ easing: quintOut, duration: 220 }}
 				role="group"

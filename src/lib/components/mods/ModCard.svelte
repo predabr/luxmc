@@ -45,6 +45,7 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 	import { untrack } from 'svelte';
 	import { catalogGallery, latestMinecraftVersion } from '$lib/utils/catalogGallery';
 	import { favorites } from '$lib/stores/favorites.svelte';
+	import { pointerDrag } from '$lib/actions/pointerDrag';
 
 	let {
 		item,
@@ -60,6 +61,8 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		onUpdate,
 		interactive = false,
 		isDragging = false,
+		isDropTarget = false,
+		catalogItemId,
 		onCatalogDragStart,
 		onCatalogDragOver,
 		onCatalogDrop,
@@ -79,9 +82,11 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		onUpdate?: (item: ModSearchResultItem) => void;
 		interactive?: boolean;
 		isDragging?: boolean;
-		onCatalogDragStart?: (event: DragEvent) => void;
-		onCatalogDragOver?: (event: DragEvent) => void;
-		onCatalogDrop?: (event: DragEvent) => void;
+		isDropTarget?: boolean;
+		catalogItemId?: string;
+		onCatalogDragStart?: () => void;
+		onCatalogDragOver?: (targetId: string | null) => void;
+		onCatalogDrop?: (targetId: string | null) => void;
 		onCatalogDragEnd?: () => void;
 		onCatalogReorderKeydown?: (event: KeyboardEvent) => void;
 	} = $props();
@@ -214,14 +219,11 @@ import { translateUi as uiText, currentUiLocale } from "$lib/i18n/useTranslation
 		if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpenDetails(item); }
 		onCatalogReorderKeydown?.(e);
 	}}
-	draggable={interactive}
-	ondragstart={onCatalogDragStart}
-	ondragover={onCatalogDragOver}
-	ondrop={onCatalogDrop}
-	ondragend={onCatalogDragEnd}
+	data-catalog-item-id={catalogItemId}
+	use:pointerDrag={{ enabled: interactive, targetSelector: '[data-catalog-item-id]', onStart: () => onCatalogDragStart?.(), onOver: (target) => onCatalogDragOver?.(target?.dataset.catalogItemId ?? null), onDrop: (target) => onCatalogDrop?.(target?.dataset.catalogItemId ?? null), onEnd: () => onCatalogDragEnd?.() }}
 	aria-label={item.title}
 	data-solid-surface
-	class="catalog-card catalog-card--{presentation} catalog-size--{cardSize} group relative h-full flex flex-col overflow-hidden rounded-lg border border-border bg-bg-elevated cursor-pointer transition-colors duration-150 hover:border-border-strong {interactive ? 'cursor-grab active:cursor-grabbing' : ''}"
+	class="catalog-card catalog-card--{presentation} catalog-size--{cardSize} group relative h-full flex flex-col overflow-hidden rounded-lg border border-border bg-bg-elevated cursor-pointer transition-colors duration-150 hover:border-border-strong {interactive ? 'cursor-grab active:cursor-grabbing' : ''} {isDropTarget ? 'ring-2 ring-brand-400/70' : ''}"
 	class:catalog-item-dragging={isDragging}
 >
 	<div class="catalog-cover-wrap shrink-0"><div class="catalog-cover relative h-56 bg-bg-subtle overflow-hidden">

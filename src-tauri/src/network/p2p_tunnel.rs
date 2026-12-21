@@ -27,6 +27,11 @@ const PRO_ROOM_CAPACITY: usize = 20;
 const PLUS_LAN_CAPACITY: usize = 5;
 const PRO_LAN_CAPACITY: usize = 10;
 const ROOM_SNAPSHOT_LIMIT: usize = u16::MAX as usize;
+const GAME_STREAM_WINDOW: u32 = 1024 * 1024;
+const GAME_CONNECTION_WINDOW: u32 = 4 * 1024 * 1024;
+const GAME_SEND_WINDOW: u64 = 2 * 1024 * 1024;
+const GAME_PUMP_BUFFER: usize = 64 * 1024;
+const LOCAL_TCP_BUFFER: usize = 128 * 1024;
 static ACTIVE_CAPACITY: AtomicUsize = AtomicUsize::new(ROOM_CAPACITY);
 static CLIENT_KEY: LazyLock<iroh::SecretKey> = LazyLock::new(iroh::SecretKey::generate);
 const PREFIX: &str = "luxmc-world:";
@@ -271,13 +276,14 @@ impl TunnelSession {
 fn build_transport_config() -> iroh::endpoint::QuicTransportConfig {
     let mut transport = iroh::endpoint::QuicTransportConfig::builder()
         .keep_alive_interval(Duration::from_millis(1000))
-        .initial_rtt(Duration::from_millis(15))
+        .initial_rtt(Duration::from_millis(60))
         .max_concurrent_bidi_streams(128u32.into())
-        .stream_receive_window((4 * 1024 * 1024u32).into())
-        .receive_window((16 * 1024 * 1024u32).into())
-        .send_window(8 * 1024 * 1024)
-        .datagram_receive_buffer_size(Some(2 * 1024 * 1024))
-        .send_fairness(false);
+        .stream_receive_window(GAME_STREAM_WINDOW.into())
+        .receive_window(GAME_CONNECTION_WINDOW.into())
+        .send_window(GAME_SEND_WINDOW)
+        .datagram_receive_buffer_size(Some(512 * 1024))
+        .congestion_controller_factory(std::sync::Arc::new(noq_proto::congestion::Bbr3Config::default()))
+        .send_fairness(true);
     if let Ok(idle) = Duration::from_secs(120).try_into() {
         transport = transport.max_idle_timeout(Some(idle));
     }
@@ -313,12 +319,17 @@ fn spawn_upnp_udp_mapping(port: u16) {
 }
 
 async fn endpoint() -> AppResult<Endpoint> {
-    let ep = Endpoint::builder(presets::N0)
+    endpoint_with_key(None).await
+}
+
+async fn endpoint_with_key(secret_key: Option<iroh::SecretKey>) -> AppResult<Endpoint> {
+    let mut builder = Endpoint::builder(presets::N0)
         .transport_config(build_transport_config())
-        .alpns(vec![ALPN.to_vec()])
-        .bind()
-        .await
-        .map_err(failure)?;
+        .alpns(vec![ALPN.to_vec()]);
+    if let Some(secret_key) = secret_key {
+        builder = builder.secret_key(secret_key);
+    }
+    let ep = builder.bind().await.map_err(failure)?;
     for sock in ep.bound_sockets() {
         if sock.is_ipv4() {
             spawn_upnp_udp_mapping(sock.port());
@@ -334,7 +345,7 @@ where
     W: tokio::io::AsyncWrite + Unpin,
 {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let mut buf = vec![0u8; 16 * 1024];
+    let mut buf = vec![0u8; GAME_PUMP_BUFFER];
     loop {
         let n = reader.read(&mut buf).await?;
         if n == 0 {
@@ -353,8 +364,8 @@ async fn bridge(
 ) -> AppResult<()> {
     tcp.set_nodelay(true)?;
     let sock = socket2::SockRef::from(&tcp);
-    let _ = sock.set_recv_buffer_size(512 * 1024);
-    let _ = sock.set_send_buffer_size(512 * 1024);
+    let _ = sock.set_recv_buffer_size(LOCAL_TCP_BUFFER);
+    let _ = sock.set_send_buffer_size(LOCAL_TCP_BUFFER);
     let _ = sock.set_keepalive(true);
     let _ = send.set_priority(10);
     let (tcp_read, tcp_write) = tcp.into_split();
@@ -864,13 +875,7 @@ pub async fn join_world(invitation: String, identity: Option<RoomIdentity>) -> A
         let linked = url::Url::parse(input).ok().filter(|url| url.scheme() == "luxmc" && url.host_str() == Some("join") && url.path() == "/world").and_then(|url| url.query_pairs().find(|(key,_)| key == "invitation").map(|(_,value)| value.into_owned()));
         let code = linked.as_deref().unwrap_or(input).to_uppercase();
         let resolved_invite = if crate::core::share_codes::is_short_code(&code) { crate::core::share_codes::resolve(&code, "room").await? } else { invitation };
-        let ep = Endpoint::builder(presets::N0)
-            .secret_key(CLIENT_KEY.clone())
-            .transport_config(build_transport_config())
-            .alpns(vec![ALPN.to_vec()])
-            .bind()
-            .await
-            .map_err(failure)?;
+        let ep = endpoint_with_key(Some(CLIENT_KEY.clone())).await?;
         start_client_as(parse_invitation(&resolved_invite)?, ep, identity.unwrap_or_default()).await
     };
     let session = tokio::select! {
@@ -944,6 +949,11 @@ pub async fn stop_session() -> AppResult<()> {
     if let Some(path) = room_appearance_path() { let _ = tokio::fs::remove_file(path).await; }
     Ok(())
 }
+fn summarize_paths(paths: &[(bool, u64)]) -> Option<(&'static str, u64)> {
+    let ping = paths.iter().map(|(_, rtt)| *rtt).max()?;
+    Some((if paths.iter().any(|(relay, _)| *relay) { "Relay criptografado" } else { "Direto P2P" }, ping))
+}
+
 #[tauri::command]
 pub async fn tunnel_status() -> AppResult<Option<TunnelStatus>> {
     let mut state = SESSION.lock().await;
@@ -956,7 +966,7 @@ pub async fn tunnel_status() -> AppResult<Option<TunnelStatus>> {
         }
     }
     let room_state = if let Some(session) = state.as_ref() {
-        if let Some(room) = &session.room { let room = room.lock().await; Some((room.snapshot().members, room.locked, room.world_ready, room.worlds.values().cloned().collect::<Vec<_>>())) } else { None }
+        if let Some(room) = &session.room { let room = room.lock().await; let paths: Vec<(bool, u64)> = room.connections.values().filter_map(|connection| connection.paths().iter().find(|path| path.is_selected()).map(|path| (path.is_relay(), path.rtt().as_millis() as u64))).collect(); Some((room.snapshot().members, room.locked, room.world_ready, room.worlds.values().cloned().collect::<Vec<_>>(), paths)) } else { None }
     } else { None };
     let client_state = if let Some(session) = state.as_ref() {
         if let Some(room) = &session.client_room { Some(room.lock().await.clone()) } else { None }
@@ -967,7 +977,7 @@ pub async fn tunnel_status() -> AppResult<Option<TunnelStatus>> {
         if let Some(room) = &client_state { s.hosted_server = room.hosted_server.clone(); }
         if let Some(code) = &session.public_code { s.invitation = Some(code.clone()); }
         if let Some(room) = &client_state { s.members = room.members.clone(); s.room_code = (!room.room_code.is_empty()).then(|| room.room_code.clone()); s.max_players = room.max_players; ACTIVE_CAPACITY.store(room.max_players, Ordering::Release); s.room_locked = room.room_locked; s.world_ready = room.world_ready; }
-        if let Some((members, locked, ready, worlds)) = &room_state { s.members=members.clone(); s.room_locked = *locked; s.world_ready = *ready; s.worlds = worlds.clone(); }
+        if let Some((members, locked, ready, worlds, paths)) = &room_state { s.members=members.clone(); s.room_locked = *locked; s.world_ready = *ready; s.worlds = worlds.clone(); if let Some((transport, ping)) = summarize_paths(paths) { s.transport = transport.into(); s.ping_ms = Some(ping); } }
         if let Some(room) = &client_state { s.worlds = room.worlds.clone(); }
         for world in &mut s.worlds { world.local_address = addresses.get(&world.owner_id).cloned().or_else(|| s.members.iter().any(|member| member.id == world.owner_id && member.is_host).then(|| s.local_address.clone()).flatten()); }
         if let Some(connection) = &session.connection {
@@ -980,12 +990,9 @@ pub async fn tunnel_status() -> AppResult<Option<TunnelStatus>> {
                 .into();
             }
         }
-        s.ping_ms = session.connection.as_ref().and_then(|c| {
-            c.paths()
-                .iter()
-                .find(|p| p.is_selected())
-                .map(|p| p.rtt().as_millis() as u64)
-        });
+        if let Some(ping) = session.connection.as_ref().and_then(|c| c.paths().iter().find(|p| p.is_selected()).map(|p| p.rtt().as_millis() as u64)) {
+            s.ping_ms = Some(ping);
+        }
         for member in &mut s.members {coordination::normalize(&mut member.preparation,&s.worlds);}
         s
     }))
@@ -1382,6 +1389,24 @@ mod tests {
         stop_session().await.unwrap();
         assert!(tunnel_status().await.unwrap().is_none());
         echo.abort();
+    }
+
+    #[test]
+    fn game_windows_bound_queueing_without_capping_a_relay_path() {
+        let queue_ms_at_10_mbps = GAME_STREAM_WINDOW as u64 * 8 * 1000 / 10_000_000;
+        assert!(queue_ms_at_10_mbps <= 900, "stream window queues {queue_ms_at_10_mbps}ms at 10Mbps");
+        let relay_ceiling_mbps = GAME_STREAM_WINDOW as u64 * 8 / 150_000;
+        assert!(relay_ceiling_mbps >= 40, "stream window caps a 150ms relay at {relay_ceiling_mbps}Mbps");
+        assert!(GAME_SEND_WINDOW <= 2 * GAME_STREAM_WINDOW as u64);
+        assert!(LOCAL_TCP_BUFFER <= 128 * 1024);
+        assert!(GAME_PUMP_BUFFER >= 64 * 1024);
+    }
+
+    #[test]
+    fn host_status_reports_worst_guest_path() {
+        assert_eq!(summarize_paths(&[]), None);
+        assert_eq!(summarize_paths(&[(false, 24), (false, 41)]), Some(("Direto P2P", 41)));
+        assert_eq!(summarize_paths(&[(false, 24), (true, 173)]), Some(("Relay criptografado", 173)));
     }
 
     #[test]

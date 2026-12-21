@@ -6,13 +6,15 @@
 	import { profileBenefits } from "$lib/utils/profileStyle";
 	import { isOwnerRole } from "$lib/utils/owner";
 	import { openMembershipPortal } from "$lib/api/membership";
-	import { formatPlanPrice } from "$lib/utils/planPricing";
+	import { formatPlanPrice, type BillingPeriod } from "$lib/utils/planPricing";
+	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
 	import { button } from "$lib/components/ui/button";
 	import { Sparkles, ExternalLink, Plus, Trash2, Star, Palette, Crown } from "lucide-svelte";
 
 	let { hideOwnerPortal = false }: { hideOwnerPortal?: boolean } = $props();
 
 	let opening = $state(false);
+	let billingPeriod = $state<BillingPeriod>("monthly");
 	let name = $state("");
 	const isOwner = $derived(
 		isOwnerRole(
@@ -45,7 +47,7 @@
 		if (!account.value || opening || (owner && !(isOwner && canManage))) return;
 		opening = true;
 		try {
-			await run(() => openMembershipPortal(account.value!.id, owner));
+			await run(() => openMembershipPortal(account.value!.id, owner, billingPeriod));
 		} finally {
 			opening = false;
 		}
@@ -112,10 +114,19 @@
 					: uiText("refinement.freePlan")}
 		</p>
 		{#if !isOwner}
+			<SegmentedControl
+				options={[
+					{ value: "monthly", label: uiText("membershipPanel.periodMonthly") },
+					{ value: "annual", label: uiText("membershipPanel.periodAnnual") }
+				]}
+				value={billingPeriod}
+				onChange={(value) => (billingPeriod = value as BillingPeriod)}
+				ariaLabel={uiText("membershipPanel.periodLabel")}
+			/>
 			<p class="text-[11px] font-medium text-fg-muted">
-				{uiText("membershipPanel.prices", {
-					plus: formatPlanPrice("plus", currentUiLocale()),
-					pro: formatPlanPrice("pro", currentUiLocale())
+				{uiText(billingPeriod === "annual" ? "membershipPanel.pricesAnnual" : "membershipPanel.prices", {
+					plus: formatPlanPrice("plus", currentUiLocale(), billingPeriod),
+					pro: formatPlanPrice("pro", currentUiLocale(), billingPeriod)
 				})}
 			</p>
 		{/if}

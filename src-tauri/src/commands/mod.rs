@@ -29,6 +29,7 @@ pub mod skins;
 pub mod storage;
 pub mod system;
 pub mod teamwork_preview;
+pub mod telemetry;
 pub mod updater;
 mod updater_download;
 pub mod versions;

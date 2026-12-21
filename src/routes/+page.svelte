@@ -86,6 +86,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { lastSeenLabel } from "$lib/utils/lastSeen";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
 	import { openUrl } from "@tauri-apps/plugin-opener";
+import { pointerDrag } from "$lib/actions/pointerDrag";
 
 	const { t } = useTranslation();
 
@@ -180,6 +181,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	let showNewGroupPrompt = $state(false);
 	let newGroupName = $state("");
     let groupHover = $state<string | null>(null);
+    let draggedProfile = $state<string | null>(null);
     let movingProfile = $state<string | null>(null);
     const libraryGroups = $derived(customGroups);
     const visibleFolders = $derived(selectedGroup === null ? libraryGroups.filter(name => !searchQuery || name.toLowerCase().includes(searchQuery.toLowerCase())) : []);
@@ -193,10 +195,15 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
         catch (cause) { console.error(String(cause)); }
         finally { movingProfile = null; groupHover = null; }
     }
-    function dropIntoGroup(event: DragEvent, group: string) {
-        event.preventDefault();
-        const id = event.dataTransfer?.getData('application/x-luxmc-instance');
-        if (id) void moveToGroup(id, group);
+    function instancePointerDrag(inst: Profile) {
+        return {
+            enabled: !movingProfile,
+            targetSelector: '[data-library-folder], [data-library-back]',
+            onStart: () => { draggedProfile = inst.id; },
+            onOver: (target: HTMLElement | null) => { groupHover = target?.dataset.libraryFolder ?? null; },
+            onDrop: (target: HTMLElement | null) => { if (target) void moveToGroup(inst.id, target.dataset.libraryFolder ?? ''); },
+            onEnd: () => { draggedProfile = null; groupHover = null; }
+        };
     }
 
 	const tilePalette = $derived([
@@ -917,9 +924,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
                 <input bind:this={folderImageInput} data-folder-image-input type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" tabindex="-1" onchange={uploadFolderImage} />
                 {#if selectedGroup !== null}
                     <div class="flex flex-wrap items-center gap-2" aria-label={uiText('library.folderPath')}>
-                        <button type="button" data-library-back class={launcherButton({variant:'secondary',size:'lg'})}
-                            ondragover={event => { if (event.dataTransfer?.types.includes('application/x-luxmc-instance')) { event.preventDefault(); event.dataTransfer.dropEffect='move'; } }}
-                            ondrop={event => dropIntoGroup(event,'')} onclick={() => selectedGroup=null}><ArrowLeft class="h-4 w-4" />{uiText('library.title')}</button>
+                        <button type="button" data-library-back class={launcherButton({variant:'secondary',size:'lg',class: draggedProfile ? 'border-brand-400/70 ring-1 ring-brand-400/40' : ''})}
+                            onclick={() => selectedGroup=null}><ArrowLeft class="h-4 w-4" />{uiText('library.title')}</button>
                         <ChevronRight class="h-4 w-4 text-fg-subtle" /><span class="truncate text-sm font-semibold text-fg">{selectedGroup}</span>
                         <button type="button" class={launcherButton({variant:'ghostDanger',size:'icon',class:'ml-auto h-10 w-10'})} aria-label={uiText('library.deleteFolder', {name: selectedGroup})} onclick={() => { deletingFolder = selectedGroup || ''; deletingFolderError = ''; }}><Trash2 class="h-4 w-4" /></button>
                     </div>
@@ -979,8 +985,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
                                 <div animate:flip={{ duration: 220, easing: quintOut }} out:fade={{ duration: 160 }} style="animation-delay: {Math.min(folderIndex, 11) * 35}ms" class="home-card-in group relative flex flex-col rounded-[14px] border border-border bg-bg-elevated p-2 transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-border-strong hover:shadow-soft active:scale-[0.99] motion-reduce:transform-none {groupHover === folder ? 'border-brand-400/70 ring-1 ring-brand-400/40' : ''}">
                                 <button type="button" data-library-folder={folder} aria-label={uiText('library.openFolder', {name:folder})}
                                     class="block w-full flex-1 cursor-pointer text-left disabled:cursor-default"
-                                    disabled={!!movingProfile} ondragover={event => { if (event.dataTransfer?.types.includes('application/x-luxmc-instance')) { event.preventDefault(); groupHover=folder; event.dataTransfer.dropEffect='move'; } }}
-                                    ondragleave={() => groupHover=null} ondrop={event => dropIntoGroup(event,folder)} onclick={() => selectedGroup=folder}>
+                                    disabled={!!movingProfile} onclick={() => selectedGroup=folder}>
                                     <span class="relative block aspect-square w-full overflow-hidden rounded-[10px] bg-bg-subtle">
                                         <span class="relative grid h-full w-full place-items-center">
                                         <FolderOpen class="h-11 w-11 text-fg-subtle" strokeWidth={1.4} />
@@ -1009,10 +1014,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 								role="button"
 								tabindex="0"
 								aria-label={uiText("library.openInstance", {name: inst.name})}
-								draggable={!movingProfile}
-                                ondragstart={event => { if (event.dataTransfer) { event.dataTransfer.setData('application/x-luxmc-instance',inst.id); event.dataTransfer.effectAllowed='move'; } }}
-                                ondragend={() => groupHover=null}
-                                animate:flip={{ duration: 220, easing: quintOut }} out:fade={{ duration: 160 }} style="animation-delay: {Math.min(instIndex, 11) * 35}ms" class="home-card-in group relative flex cursor-pointer flex-col rounded-[14px] border border-border bg-bg-elevated p-2 text-left transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-border-strong hover:shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 focus-within:z-30 active:scale-[0.99] motion-reduce:transform-none"
+								use:pointerDrag={instancePointerDrag(inst)}
+                                animate:flip={{ duration: 220, easing: quintOut }} out:fade={{ duration: 160 }} style="animation-delay: {Math.min(instIndex, 11) * 35}ms" class="home-card-in group relative flex cursor-pointer flex-col rounded-[14px] border border-border bg-bg-elevated p-2 text-left transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-border-strong hover:shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 focus-within:z-30 active:scale-[0.99] motion-reduce:transform-none {draggedProfile === inst.id ? 'opacity-45' : ''}"
 								onpointerenter={() => preloadRoute(`/instances/${inst.id}`)}
 								onpointerdown={event => { if (!(event.target instanceof Element && event.target.closest('button,a,input,select,textarea'))) preloadRoute(`/instances/${inst.id}`, true); }}
 								onclick={event => { if (event.target instanceof Element && event.target.closest("button,select,label,input,a")) return; void goto(`/instances/${inst.id}`); }}

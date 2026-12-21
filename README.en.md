@@ -1,13 +1,13 @@
 <div align="center">
   <img src="static/logo.png" alt="LuxMC Launcher" width="84" />
-  <h1>LuxMC Launcher <code>v4.3.2</code></h1>
+  <h1>LuxMC Launcher <code>v4.3.3</code></h1>
   <p><a href="README.md">Português</a> | <strong>English</strong> | <a href="README.es.md">Español</a></p>
 </div>
 
 Free, open-source Minecraft launcher for **Windows, Linux, and macOS**, built with **Rust + Tauri 2** and **Svelte 5 + TypeScript**.
 
 - **Official website:** https://luxmc-official-3.sldz.shop
-- **Downloads (v4.3.2):** https://github.com/predabr/luxmc/releases/latest
+- **Downloads (v4.3.3):** https://github.com/predabr/luxmc/releases/latest
 - **Official Discord:** https://discord.gg/8EJyMWg59e
 - **Security:** [SECURITY.md](SECURITY.md)
 - **License:** [Luxmc License 2.0 — source-available, noncommercial use](LICENSE)

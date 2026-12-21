@@ -1,15 +1,16 @@
 <script lang="ts">
 	import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
-	import { Play, X, Copy, Check, BookmarkPlus, PackagePlus, Server, Star } from "lucide-svelte";
+	import { Play, X, Copy, Info, Check, BookmarkPlus, PackagePlus, Server, Star } from "lucide-svelte";
 	import { button } from "$lib/components/ui/button";
 	import { focusTrap } from "$lib/utils/focusTrap";
 	import { portal } from "$lib/actions/portal";
 	import { profiles } from "$lib/stores/profiles.svelte";
+	import { account } from "$lib/stores/account.svelte";
 	import { modpackUpdates } from "$lib/stores/modpackUpdates.svelte";
 	import { serverAdd } from "$lib/api/servers";
 	import { parseJoinAddress } from "$lib/utils/joinAddress";
 	import type { PublicServer } from "$lib/api/catalogServers";
-	import { compatibleInstances, rankInstances, type ServerPlayContext } from "./serverPlayChoice";
+	import { compatibleInstances, needsMicrosoftAccountNotice, rankInstances, type ServerPlayContext } from "./serverPlayChoice";
 
 	let { server, favorite = false, lastInstanceId = null, onClose, onJoin, onInstallAndPlay, onToggleFavorite }: {
 		server: PublicServer;
@@ -38,6 +39,7 @@
 		lastInstanceId,
 		modpackProjectByProfile: new Map(profiles.list.map((profile) => [profile.id, modpackUpdates.forProfile(profile.id)?.info?.projectId ?? null]))
 	});
+	const showOfflineNotice = $derived(needsMicrosoftAccountNotice(server, account.value));
 	const orderedCompatible = $derived(rankInstances(server, compatibleInstances(server, profiles.list, playContext), playContext));
 	function instanceBadge(profileId: string, mcVersion: string): string | null {
 		if (profileId === lastInstanceId) return uiText("catalogServers.library.badgeLastUsed");
@@ -99,6 +101,12 @@
 		</div>
 
 		<div class="mt-6 space-y-4">
+			{#if showOfflineNotice}
+				<div role="note" class="flex items-start gap-2.5 rounded-xl border border-brand-500/30 bg-brand-500/10 px-3.5 py-3 text-[13px] leading-relaxed text-fg-muted">
+					<Info class="mt-0.5 h-4 w-4 shrink-0 text-brand-400" />
+					<p>{uiText("catalogServers.offlineAccountNotice")}</p>
+				</div>
+			{/if}
 			{#if orderedCompatible.length}
 				<p class="text-sm leading-relaxed text-fg-muted">
 					{isModpack ? uiText("catalogServers.alreadyInstalled") : uiText("catalogServers.chooseInstance")}

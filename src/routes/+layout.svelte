@@ -24,6 +24,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { pageMotion } from "$lib/actions/pageMotion";
 	import { resolveWallpaperImageUrl } from "$lib/utils/wallpaperSource";
 	import VideoWallpaper from "$lib/components/visuals/VideoWallpaper.svelte";
+	import SeasonalAmbience from "$lib/components/visuals/SeasonalAmbience.svelte";
+	import { resolveSeasonalTheme } from "$lib/utils/seasonalTheme";
     import ShaderScenery from "$lib/components/visuals/ShaderScenery.svelte";
 	import "../app.css";
 	import { listenDeepLinks } from "$lib/api/deepLinks";
@@ -1145,6 +1147,15 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
     });
 
 
+	let seasonalNow = $state(Date.now());
+	$effect(() => {
+		if (settings.value.seasonalThemeMode !== "auto") return;
+		seasonalNow = Date.now();
+		const timer = setInterval(() => { seasonalNow = Date.now(); }, 15 * 60 * 1000);
+		return () => clearInterval(timer);
+	});
+	const activeSeason = $derived(resolveSeasonalTheme(settings.value.seasonalThemeMode ?? "off", new Date(seasonalNow)));
+
 	const isLinuxPlatform = $derived(
 		runtimePlatform.isLinux || (typeof navigator !== "undefined" && /linux/i.test(navigator.userAgent || ""))
 	);
@@ -1239,6 +1250,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 					{#if settings.value.liveWallpaper === true}
 						<LiveWallpaper />
 					{/if}
+				{/if}
+				{#if activeSeason && !appState.performanceMode && !appState.isLaunching && !appState.isGameRunning}
+					<SeasonalAmbience season={activeSeason} veilOnly={themeStore.background === "custom" && Boolean(themeStore.customWallpaperUrl) && themeStore.customWallpaperType === "video"} />
 				{/if}
 			</div>
 			{#if initError}<p role="alert" class="relative z-20 mx-6 mt-4 rounded-xl border border-danger/35 bg-danger/10 px-4 py-3 text-sm text-danger">{initError}</p>{/if}

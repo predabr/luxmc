@@ -37,6 +37,47 @@ pub struct ForgeLibrary {
     pub url: Option<String>,
     #[serde(default, rename = "clientreq")]
     pub clientreq: Option<bool>,
+    #[serde(default)]
+    pub natives: Option<std::collections::HashMap<String, String>>,
+    #[serde(default)]
+    pub rules: Option<Vec<ForgeRule>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ForgeRule {
+    pub action: String,
+    pub os: Option<ForgeRuleOs>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ForgeRuleOs {
+    pub name: Option<String>,
+    pub version: Option<String>,
+}
+
+fn current_os_name() -> &'static str {
+    if cfg!(target_os = "windows") { "windows" } else if cfg!(target_os = "macos") { "osx" } else { "linux" }
+}
+
+fn forge_library_applies(lib: &ForgeLibrary, os: &str) -> bool {
+    if lib.clientreq == Some(false) { return false; }
+    if let Some(rules) = &lib.rules {
+        let mut allowed = false;
+        for rule in rules {
+            let matches = match &rule.os {
+                None => true,
+                Some(rule_os) => {
+                    let name_matches = rule_os.name.as_deref().map_or(true, |name| name == os);
+                    let version_matches = rule_os.version.is_none();
+                    name_matches && version_matches
+                }
+            };
+            if matches { allowed = rule.action == "allow"; }
+        }
+        if !allowed { return false; }
+    }
+    let has_artifact = lib.downloads.as_ref().and_then(|d| d.artifact.as_ref()).is_some();
+    !(lib.natives.is_some() && !has_artifact)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -569,13 +610,13 @@ pub async fn prepare_forge(
     let mut downloads = Vec::new();
 
     for lib in &version_data.libraries {
-        if lib.clientreq == Some(false) {
+        if !forge_library_applies(lib, current_os_name()) {
             continue;
         }
 
         let legacy_self_forge = lib.downloads.is_none()
-            && (lib.name == format!("net.minecraftforge:forge:{}", full_version)
-                || lib.name.starts_with("net.minecraftforge:forge:"));
+            && (lib.name.starts_with("net.minecraftforge:forge:")
+                || lib.name.starts_with("net.minecraftforge:minecraftforge:"));
 
         let (mut rel_path_str, primary_url) = if let Some(ref d) = lib.downloads {
             if let Some(ref art) = d.artifact {
@@ -882,6 +923,22 @@ mod tests {
         std::fs::write(&file, b"damaged-library").unwrap();
         super::extract_installer_maven_files(&bytes, root.path()).unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"correct-library");
+    }
+
+    #[test]
+    fn legacy_natives_only_and_osx_only_libraries_are_skipped() {
+        let json = r#"{"id":"1.6.4-Forge9.11.1.965","mainClass":"net.minecraft.launchwrapper.Launch","libraries":[
+            {"name":"net.java.jinput:jinput-platform:2.0.5","natives":{"windows":"natives-windows","linux":"natives-linux","osx":"natives-osx"}},
+            {"name":"org.lwjgl.lwjgl:lwjgl-platform:2.9.0","natives":{"windows":"natives-windows"}},
+            {"name":"org.lwjgl.lwjgl:lwjgl:2.9.1-nightly-20130708-debug3","rules":[{"action":"allow","os":{"name":"osx","version":"^10\\.5\\.\\d$"}}]},
+            {"name":"net.java.jinput:jinput:2.0.5"},
+            {"name":"net.minecraftforge:minecraftforge:9.11.1.965","url":"https://maven.minecraftforge.net/"}
+        ]}"#;
+        let data: super::ForgeVersionJson = serde_json::from_str(json).unwrap();
+        for os in ["windows", "linux", "osx"] {
+            let kept: Vec<&str> = data.libraries.iter().filter(|lib| super::forge_library_applies(lib, os)).map(|lib| lib.name.as_str()).collect();
+            assert_eq!(kept, ["net.java.jinput:jinput:2.0.5", "net.minecraftforge:minecraftforge:9.11.1.965"], "{os}");
+        }
     }
 
     #[test]

@@ -43,7 +43,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { settings, type AppSettings } from "$lib/stores/settings.svelte";
 	import { appState } from "$lib/stores/app.svelte";
 	import { updaterStore } from "$lib/stores/updater.svelte";
-	import { setLocale, schedulePersist } from "$lib/stores/persistence.svelte";
+	import { setLocale, schedulePersist, persistNow } from "$lib/stores/persistence.svelte";
 	import { account } from "$lib/stores/account.svelte";
 	import { friendsState } from "$lib/stores/friends.svelte";
 	import { voiceChat } from "$lib/stores/voiceChat.svelte";
@@ -217,7 +217,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 
 	let streamerMode = $state(settings.value.streamerMode ?? false);
 	let hideDiscordDetails = $state(settings.value.hideDiscordDetails ?? false);
-	let anonymousTelemetry = $state(settings.value.anonymousTelemetry ?? true);
+	let anonymousTelemetry = $state(settings.value.telemetryOptIn ?? false);
 
 	let runtimePath = $state("");
 
@@ -239,7 +239,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		gamemode: settings.value.gamemode,
 		streamerMode: settings.value.streamerMode,
 		hideDiscordDetails: settings.value.hideDiscordDetails,
-		anonymousTelemetry: settings.value.anonymousTelemetry
+		anonymousTelemetry: settings.value.telemetryOptIn
 	};
 
 	$effect(() => {
@@ -307,9 +307,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 			syncedSettings.hideDiscordDetails = current.hideDiscordDetails;
 			hideDiscordDetails = current.hideDiscordDetails ?? false;
 		}
-		if (current.anonymousTelemetry !== syncedSettings.anonymousTelemetry) {
-			syncedSettings.anonymousTelemetry = current.anonymousTelemetry;
-			anonymousTelemetry = current.anonymousTelemetry ?? true;
+		if (current.telemetryOptIn !== syncedSettings.anonymousTelemetry) {
+			syncedSettings.anonymousTelemetry = current.telemetryOptIn;
+			anonymousTelemetry = current.telemetryOptIn ?? false;
 		}
 	});
 
@@ -399,9 +399,9 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		settings.patch({
 			streamerMode,
 			hideDiscordDetails,
-			anonymousTelemetry,
+			telemetryOptIn: anonymousTelemetry,
 		});
-		schedulePersist();
+		void persistNow();
 	}
 
 	function handleLangChange(lang: "pt-BR" | "en" | "es") {
