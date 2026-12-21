@@ -86,7 +86,7 @@ import { startVisibleInterval } from "$lib/utils/visiblePolling";
 	$effect(() => {
 		if (page.url.searchParams.get("new") === "true") {
 			showCreate = true;
-			void goto("/instances", { replaceState: true, noScroll: true });
+			void goto("/instances", { replaceState: true });
 		}
 	});
 	let showUniversalImport = $state(false);
