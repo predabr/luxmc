@@ -66,6 +66,10 @@ const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
 	{ urls: "stun:global.stun.twilio.com:3478" }
 ];
 
+const UNSAFE_PEER_IDS = new Set(["__proto__", "constructor", "prototype"]);
+function isSafePeerId(peerId: unknown): peerId is string {
+	return typeof peerId === "string" && peerId.length > 0 && peerId.length <= 128 && !UNSAFE_PEER_IDS.has(peerId);
+}
 function isLinuxWebKitEnv(): boolean {
 	return (
 		typeof navigator !== "undefined" &&
@@ -352,6 +356,7 @@ function clearLocalScreenFrame() {
 }
 
 function setRemoteScreenFrame(peerId: string, blob: Blob) {
+	if (!isSafePeerId(peerId)) return;
 	const nextUrl = URL.createObjectURL(blob);
 	const prev = remoteScreenFrameUrls[peerId];
 	remoteScreenFrameUrls = { ...remoteScreenFrameUrls, [peerId]: nextUrl };
@@ -359,6 +364,7 @@ function setRemoteScreenFrame(peerId: string, blob: Blob) {
 }
 
 function clearRemoteScreenFrame(peerId: string) {
+	if (!isSafePeerId(peerId)) return;
 	const prev = remoteScreenFrameUrls[peerId];
 	if (prev) {
 		revokeUrlNow(prev);
@@ -812,6 +818,7 @@ function effectiveScreenAudioGain(peerId: string): number {
 }
 
 function playRelayScreenAudio(peerId: string, pcmBytes: Uint8Array) {
+	if (!isSafePeerId(peerId)) return;
 	const linuxWebKit = isLinuxWebKitEnv();
 	peerReceivingRelayScreenAudio.add(peerId);
 	if (!remoteScreenHasAudio[peerId]) {
@@ -1030,6 +1037,7 @@ function handleRelayScreenFrame(peerId: string, jpegBytes: Uint8Array) {
 				bmp.close();
 				return;
 			}
+			if (!isSafePeerId(peerId)) { bmp.close(); return; }
 			let entry = relayRemoteCanvases.get(peerId);
 			if (!entry) {
 				const canvas = document.createElement("canvas");
@@ -1374,7 +1382,7 @@ async function connectVoiceRelay() {
 						peerReceivingRelayScreenAudio.delete(msg.userId);
 						peerReceivingRelayVoiceAudio.delete(msg.userId);
 						relayRemoteCanvases.delete(msg.userId);
-					} else if (msg.type === "screen_stop" && msg.from) {
+					} else if (msg.type === "screen_stop" && msg.from && isSafePeerId(msg.from)) {
 						relayRemoteCanvases.delete(msg.from);
 						relayScreenAudioCursor.delete(msg.from);
 						peerReceivingRelayScreenAudio.delete(msg.from);
@@ -2465,6 +2473,7 @@ function schedulePeerIceRestart(
 }
 
 function cleanupPeer(peerId: string) {
+	if (!isSafePeerId(peerId)) return;
 	peersNeedingRelay.delete(peerId);
 	clearPeerWatchdog(peerId);
 	peerIceRestarts.delete(peerId);
@@ -2677,7 +2686,7 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 			audio.srcObject = trackStream;
 			audio.muted = deafened || (isScreenAudio && Boolean(screenAudioMuted[peerId])) || muteForRelayDup;
 			audio.volume = desiredGain;
-			if (isScreenAudio) {
+			if (isScreenAudio && isSafePeerId(peerId)) {
 				remoteScreenHasAudio = { ...remoteScreenHasAudio, [peerId]: true };
 			}
 			audio.oncanplay = () => {
@@ -2787,7 +2796,7 @@ function createPeerConnection(peerId: string, peerName: string, peerAvatar: stri
 					remoteGainNodes.delete(trackKey);
 				}
 			};
-		} else if (event.track.kind === "video") {
+		} else if (event.track.kind === "video" && isSafePeerId(peerId)) {
 			// Request minimum playout/jitter buffer latency for 60-120 FPS screen shares
 			try {
 				const recv = event.receiver as RTCRtpReceiver & {
@@ -3237,6 +3246,7 @@ export const voiceChat = {
 	get screenAudioVolumes() { return screenAudioVolumes; },
 	get screenAudioMuted() { return screenAudioMuted; },
 	setScreenAudioVolume(peerId: string, volume: number) {
+		if (!isSafePeerId(peerId)) return;
 		const clamped = Math.max(0, Math.min(200, Math.round(volume)));
 		screenAudioVolumes = { ...screenAudioVolumes, [peerId]: clamped };
 		if (clamped > 0 && screenAudioMuted[peerId]) {
@@ -3254,6 +3264,7 @@ export const voiceChat = {
 		if (relayGain) relayGain.gain.value = gain;
 	},
 	toggleScreenAudioMute(peerId: string) {
+		if (!isSafePeerId(peerId)) return;
 		const nextMuted = !screenAudioMuted[peerId];
 		screenAudioMuted = { ...screenAudioMuted, [peerId]: nextMuted };
 		const gain = effectiveScreenAudioGain(peerId);
