@@ -1,4 +1,5 @@
 import { detectBrowserLocale } from "$lib/i18n/locale";
+import type { SeasonalThemeMode } from "$lib/utils/seasonalTheme";
 
 export type ThemeName = "default-dark" | "default-light" | "oled" | "system";
 export type AccentTheme = "gold" | "cyan" | "emerald" | "rose" | "violet" | "orange" | "blue" | "purple";
@@ -38,7 +39,7 @@ export interface AppSettings {
 	discordRpc?: boolean;
     discordClientId?: string;
 	hideDiscordDetails?: boolean;
-	anonymousTelemetry?: boolean;
+	telemetryOptIn?: boolean;
 	performanceMode?: boolean;
 	wallpaperFps?: 15 | 24 | 30 | 60;
 	wallpaperWidth?: 960 | 1280 | 1920;
@@ -85,6 +86,7 @@ export interface AppSettings {
 	openLogsOnCrash?: boolean;
 	uiSoundsEnabled?: boolean;
 	animatedNativeWallpaper?: boolean;
+	seasonalThemeMode?: SeasonalThemeMode;
 }
 
 const defaults: AppSettings = {
@@ -109,6 +111,7 @@ const defaults: AppSettings = {
     sfxVolume: 0.5,
 	activeProfileId: null,
 	pauseWallpaperOnBlur: true,
+	telemetryOptIn: false,
 	autoCheckUpdates: true,
     closeToTray: true,
 	liveWallpaper: false,
@@ -127,6 +130,7 @@ const defaults: AppSettings = {
 	openLogsOnCrash: true,
 	uiSoundsEnabled: false,
 	animatedNativeWallpaper: true,
+	seasonalThemeMode: "off",
 };
 
 let onSettingsChanged: (() => void) | null = null;

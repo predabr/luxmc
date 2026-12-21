@@ -1286,6 +1286,7 @@ pub async fn run() {
             commands::settings::settings_get,
             commands::settings::settings_set,
             commands::settings::settings_set_concurrent_downloads,
+            commands::telemetry::telemetry_report,
             commands::auth::auth_begin,
             commands::auth::auth_complete,
             commands::auth::auth_login,

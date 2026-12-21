@@ -2,6 +2,7 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 import { javaInstall } from "$lib/api/java";
 import { getSystemSpecs } from "$lib/api/system";
 import { crashDoctorDiagnose, type CrashDiagnosis } from "$lib/api/doctor";
+import { reportTelemetry } from "$lib/api/telemetry";
 import { profilesGet, profilesUpdate, instanceModToggle, instanceFileTree } from "$lib/api/instances";
 import { playSound } from "$lib/utils/sound";
 
@@ -101,6 +102,7 @@ function createCrashDoctorStore() {
 		try {
 			const d = await crashDoctorDiagnose(profileId, logContent);
 			if (!d.hasError) return false;
+			void reportTelemetry("game_crashed", d.category);
 			diagnosis = d;
 			currentProfileId = profileId;
 			if (d.recommendedAction && d.recommendedAction !== "increase_ram" && d.recommendedAction !== "reduce_ram") {

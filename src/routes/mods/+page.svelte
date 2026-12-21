@@ -244,6 +244,7 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 	let excludedCategories = $state<string[]>([]);
 	let interactiveOrder = $state<string[]>([]);
 	let draggedCatalogItemId = $state<string | null>(null);
+	let catalogDropTargetId = $state<string | null>(null);
 
     let resultsWidth = $state(0);
     const resultColumns = $derived(viewShape === "row" ? 1 : viewMode === "large"
@@ -491,21 +492,14 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 		interactiveOrder = reordered.map(catalogItemId);
 	}
 
-	function startCatalogItemDrag(event: DragEvent, itemId: string) {
+	function startCatalogItemDrag(itemId: string) {
 		if (viewMode !== "interactive") return;
 		draggedCatalogItemId = itemId;
-		if (event.dataTransfer) {
-			event.dataTransfer.effectAllowed = "move";
-			event.dataTransfer.setData("text/plain", itemId);
-		}
 	}
 
-	function dropCatalogItem(event: DragEvent, targetId: string) {
-		if (viewMode !== "interactive") return;
-		event.preventDefault();
-		const itemId = event.dataTransfer?.getData("text/plain") || draggedCatalogItemId;
-		if (itemId) reorderCatalogItem(itemId, targetId);
-		draggedCatalogItemId = null;
+	function dropCatalogItem(itemId: string, targetId: string | null) {
+		if (viewMode !== "interactive" || !targetId) return;
+		reorderCatalogItem(itemId, targetId);
 	}
 
 	function handleCatalogItemKeydown(event: KeyboardEvent, itemId: string) {
@@ -1497,10 +1491,12 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 									onUpdate={(entry) => void applyCatalogUpdate(entry)}
                                     interactive={viewMode === "interactive"}
                                     isDragging={draggedCatalogItemId === id}
-                                    onCatalogDragStart={(event) => startCatalogItemDrag(event, id)}
-                                    onCatalogDragOver={(event) => { if (viewMode === "interactive") event.preventDefault(); }}
-                                    onCatalogDrop={(event) => dropCatalogItem(event, id)}
-                                    onCatalogDragEnd={() => draggedCatalogItemId = null}
+                                    isDropTarget={catalogDropTargetId === id && draggedCatalogItemId !== id}
+                                    catalogItemId={id}
+                                    onCatalogDragStart={() => startCatalogItemDrag(id)}
+                                    onCatalogDragOver={(targetId) => catalogDropTargetId = targetId}
+                                    onCatalogDrop={(targetId) => dropCatalogItem(id, targetId)}
+                                    onCatalogDragEnd={() => { draggedCatalogItemId = null; catalogDropTargetId = null; }}
                                     onCatalogReorderKeydown={(event) => handleCatalogItemKeydown(event, id)}
                                 />
                             {:else}
@@ -1518,10 +1514,12 @@ import { catalogTypeState, setCatalogType } from '$lib/stores/catalogType.svelte
 									onUpdate={(entry) => void applyCatalogUpdate(entry)}
                                     interactive={viewMode === "interactive"}
                                     isDragging={draggedCatalogItemId === id}
-                                    onCatalogDragStart={(event) => startCatalogItemDrag(event, id)}
-                                    onCatalogDragOver={(event) => { if (viewMode === "interactive") event.preventDefault(); }}
-                                    onCatalogDrop={(event) => dropCatalogItem(event, id)}
-                                    onCatalogDragEnd={() => draggedCatalogItemId = null}
+                                    isDropTarget={catalogDropTargetId === id && draggedCatalogItemId !== id}
+                                    catalogItemId={id}
+                                    onCatalogDragStart={() => startCatalogItemDrag(id)}
+                                    onCatalogDragOver={(targetId) => catalogDropTargetId = targetId}
+                                    onCatalogDrop={(targetId) => dropCatalogItem(id, targetId)}
+                                    onCatalogDragEnd={() => { draggedCatalogItemId = null; catalogDropTargetId = null; }}
                                     onCatalogReorderKeydown={(event) => handleCatalogItemKeydown(event, id)}
                                 />
                             {/if}

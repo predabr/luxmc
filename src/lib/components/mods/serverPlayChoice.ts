@@ -72,3 +72,20 @@ export function obviousInstance(
 	}
 	return null;
 }
+
+export interface ServerAccountLike {
+	id: string;
+	minecraftToken?: string | null;
+}
+
+function isLanAddress(address: string): boolean {
+	const host = address.trim().toLowerCase().replace(/^\[|\].*$/g, "").split(":")[0];
+	return host === "localhost" || host.endsWith(".local") || /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+}
+
+export function needsMicrosoftAccountNotice(server: PublicServer, account: ServerAccountLike | null): boolean {
+	if (server.categories.includes("offline-mode") || isLanAddress(server.address)) return false;
+	if (!account) return true;
+	const token = account.minecraftToken ?? "";
+	return !token || token.startsWith("luxmc-") || account.id.startsWith("offline_") || account.id.startsWith("offline-") || account.id.startsWith("luxmc:");
+}

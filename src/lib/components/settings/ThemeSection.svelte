@@ -12,6 +12,8 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 	import { startSoundscape, stopSoundscape, setSoundscapeVolume } from "$lib/utils/sound";
 	import { open } from "@tauri-apps/plugin-dialog";
 	import { useTranslation } from "$lib/i18n/useTranslation.svelte";
+	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
+	import { SEASONAL_THEMES, SEASONAL_THEME_IDS, resolveSeasonalTheme, isSeasonalThemeMode, type SeasonalThemeId, type SeasonalThemeMode } from "$lib/utils/seasonalTheme";
 
 	type Props = {
 		onSave?: () => void;
@@ -169,6 +171,33 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 		settings.patch({ soundscapeVolume: vol });
 		schedulePersist();
 		setSoundscapeVolume(vol);
+	}
+
+	const seasonalMode = $derived(isSeasonalThemeMode(settings.value.seasonalThemeMode) ? settings.value.seasonalThemeMode : "off");
+	const seasonalSegment = $derived(seasonalMode === "off" ? "off" : seasonalMode === "auto" ? "auto" : "manual");
+	const autoSeason = $derived(resolveSeasonalTheme("auto"));
+
+	function getSeasonName(id: SeasonalThemeId): string {
+		if (id === "christmas") return t("settings.appearanceOptions.seasonalChristmas");
+		if (id === "new-year") return t("settings.appearanceOptions.seasonalNewYear");
+		if (id === "easter") return t("settings.appearanceOptions.seasonalEaster");
+		if (id === "junina") return t("settings.appearanceOptions.seasonalJunina");
+		return t("settings.appearanceOptions.seasonalHalloween");
+	}
+
+	function selectSeasonalSegment(value: string) {
+		const next: SeasonalThemeMode = value === "manual" ? (autoSeason ?? "christmas") : value === "auto" ? "auto" : "off";
+		if (next === seasonalMode) return;
+		settings.patch({ seasonalThemeMode: next });
+		schedulePersist();
+		onSave?.();
+	}
+
+	function selectSeason(id: SeasonalThemeId) {
+		if (id === seasonalMode) return;
+		settings.patch({ seasonalThemeMode: id });
+		schedulePersist();
+		onSave?.();
 	}
 
 	function toggleBlur() {
@@ -396,6 +425,50 @@ import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
 				</button>
 			{/each}
 		</div>
+	</div>
+
+	<div>
+		<div class="mb-2.5">
+			<h3 class="text-[13.5px] font-semibold tracking-[-0.01em] text-fg">{t("settings.appearanceOptions.seasonalTitle")}</h3>
+			<p class="mt-0.5 text-[12.5px] leading-relaxed text-fg-muted">{t("settings.appearanceOptions.seasonalDesc")}</p>
+		</div>
+		<SegmentedControl
+			value={seasonalSegment}
+			ariaLabel={t("settings.appearanceOptions.seasonalTitle")}
+			options={[
+				{ value: "off", label: t("settings.appearanceOptions.seasonalOff") },
+				{ value: "auto", label: t("settings.appearanceOptions.seasonalAuto") },
+				{ value: "manual", label: t("settings.appearanceOptions.seasonalManual") }
+			]}
+			onChange={selectSeasonalSegment}
+		/>
+		{#if seasonalMode === "auto"}
+			<p class="mt-2.5 text-[12.5px] text-fg-muted" role="status">
+				{autoSeason ? t("settings.appearanceOptions.seasonalAutoActive", { season: getSeasonName(autoSeason) }) : t("settings.appearanceOptions.seasonalAutoNone")}
+			</p>
+		{:else if seasonalSegment === "manual"}
+			<p class="mt-2.5 text-[12.5px] text-fg-muted">{t("settings.appearanceOptions.seasonalManualHint")}</p>
+			<div class="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label={t("settings.appearanceOptions.seasonalTitle")}>
+				{#each SEASONAL_THEME_IDS as id (id)}
+					{@const selected = seasonalMode === id}
+					<button
+						type="button"
+						role="radio"
+						aria-checked={selected}
+						onclick={() => selectSeason(id)}
+						class="flex h-[42px] cursor-pointer items-center gap-2.5 rounded-[11px] border px-3 transition-[color,background-color,border-color,transform] duration-140 active:scale-[0.985] {selected
+							? 'border-brand-400/70 bg-brand-500/[0.16] text-fg ring-1 ring-brand-400/40'
+							: 'border-fg/[0.08] bg-bg-subtle/45 text-fg-muted hover:border-fg/[0.18] hover:bg-bg-subtle/75 hover:text-fg'}"
+					>
+						<span class="h-5 w-8 shrink-0 rounded-md border border-fg/10" style="background: {SEASONAL_THEMES[id].preview};"></span>
+						<span class="min-w-0 flex-1 truncate text-left text-[13px] font-semibold">{getSeasonName(id)}</span>
+						{#if selected}
+							<Check class="h-4 w-4 shrink-0 text-brand-300" strokeWidth={2.6} />
+						{/if}
+					</button>
+				{/each}
+			</div>
+		{/if}
 	</div>
 
 	<!-- Efeitos & Otimizações Visuais -->

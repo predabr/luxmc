@@ -4,6 +4,7 @@ import { api } from "./client";
 import { appState } from "$lib/stores/app.svelte";
 import { downloadActivity } from "$lib/stores/downloadActivity.svelte";
 import { launchTiming } from "$lib/utils/launchTiming";
+import { categorizeLaunchError, reportTelemetry } from "./telemetry";
 
 export function sanitizeLaunchDiagnostic(value: unknown): string {
     return String(value).replace(/(?:authorization[\s:="']+(?:bearer\s+)?|bearer\s+|(?:access[_-]?token|refresh[_-]?token|session[_-]?id|password)[\s:="']+)[^\s"',;]+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/gi, "[redacted]").slice(0, 4096);
@@ -32,11 +33,13 @@ export async function launchGame(request: {
     try {
         result = await api.invoke<{ pid: number; sessionId?: string }>("launch_game", { request: { ...request, sessionId } });
     } catch (error) {
+        void reportTelemetry("launch_failed", categorizeLaunchError(error));
         launchTiming.markStage("failed");
         appState.lastLaunchError = sanitizeLaunchDiagnostic(error);
         throw new Error(appState.lastLaunchError);
     }
     if (revision !== appState.gameSessionRevision || result.pid <= 0) {
+        void reportTelemetry("launch_failed", "unknown");
         launchTiming.markStage("failed");
         appState.lastLaunchError = "O Minecraft encerrou durante o início. Consulte os logs da instância.";
         throw new Error("O Minecraft encerrou durante o início. Consulte os logs da instância.");

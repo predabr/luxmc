@@ -3,6 +3,7 @@ import type { PublicServer } from "$lib/api/catalogServers";
 import {
 	compatibleInstances,
 	obviousInstance,
+	needsMicrosoftAccountNotice,
 	rankInstances,
 	type ServerInstanceCandidate,
 	type ServerPlayContext
@@ -103,5 +104,22 @@ describe("rankInstances", () => {
 		const candidates = compatibleInstances(server(), profiles, context());
 		const ranked = rankInstances(server(), candidates, context({ activeId: "b", lastInstanceId: "c" }));
 		expect(ranked.map((profile) => profile.id)).toEqual(["c", "b", "a"]);
+	});
+});
+
+describe("needsMicrosoftAccountNotice", () => {
+	const offline = { id: "offline_1", minecraftToken: "" };
+	const microsoft = { id: "ms-1", minecraftToken: "x".repeat(120) };
+	it("warns offline account on a regular public server", () => {
+		expect(needsMicrosoftAccountNotice(server(), offline)).toBe(true);
+		expect(needsMicrosoftAccountNotice(server(), null)).toBe(true);
+	});
+	it("does not warn Microsoft account", () => {
+		expect(needsMicrosoftAccountNotice(server(), microsoft)).toBe(false);
+	});
+	it("does not warn on offline-mode or LAN servers", () => {
+		expect(needsMicrosoftAccountNotice(server({ categories: ["offline-mode"] }), offline)).toBe(false);
+		expect(needsMicrosoftAccountNotice(server({ address: "192.168.0.10:25565" }), offline)).toBe(false);
+		expect(needsMicrosoftAccountNotice(server({ address: "localhost" }), offline)).toBe(false);
 	});
 });

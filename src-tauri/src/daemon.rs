@@ -1048,6 +1048,11 @@ async fn dispatch_command(
             crate::commands::settings::settings_set(val).await.map_err(|e| e.to_string())?;
             Ok(Value::Bool(true))
         },
+        "telemetry_report" => {
+            let event = args.get("event").and_then(|v| v.as_str()).unwrap_or("");
+            let category = args.get("category").and_then(|v| v.as_str()).unwrap_or("");
+            Ok(Value::Bool(crate::commands::telemetry::telemetry_report_core(event, category).await))
+        },
         "settings_set_concurrent_downloads" => {
             let value = args.get("value").and_then(|v| v.as_u64()).unwrap_or(24) as u32;
             crate::commands::settings::settings_set_concurrent_downloads(value)
