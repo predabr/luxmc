@@ -25,6 +25,13 @@
 		type ScreenBitratePreset,
 		type ScreenQualityPreset
 	} from "$lib/stores/voiceChat.svelte";
+	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
+	import LuxSwitch from "$lib/components/ui/LuxSwitch.svelte";
+	import {
+		competitiveScreenFps,
+		estimateRefreshRateHz,
+		fpsOptionsForRefresh
+	} from "$lib/utils/screenShareQuality";
 	import { focusTrap } from "$lib/utils/focusTrap";
 	import { portal } from "$lib/actions/portal";
 	import { translateUi as uiText } from "$lib/i18n/useTranslation.svelte";
@@ -38,12 +45,35 @@
 	let sourceTab = $state<"all" | "window" | "monitor">("all");
 	let showAdvanced = $state(false);
 	let starting = $state(false);
+	let refreshHz = $state<number | null>(null);
 
 	$effect(() => {
 		if (open) {
 			void voiceChat.refreshCaptureSources();
 		}
 	});
+
+	$effect(() => {
+		if (!open) return;
+		let raf = 0;
+		const deltas: number[] = [];
+		let last = performance.now();
+		const startedAt = last;
+		const tick = (now: number) => {
+			deltas.push(now - last);
+			last = now;
+			if (deltas.length >= 45 || now - startedAt > 900) {
+				const hz = estimateRefreshRateHz(deltas.slice(1));
+				if (hz) refreshHz = hz;
+				return;
+			}
+			raf = requestAnimationFrame(tick);
+		};
+		raf = requestAnimationFrame(tick);
+		return () => cancelAnimationFrame(raf);
+	});
+
+	const competitiveFps = $derived<ScreenFps>(competitiveScreenFps(refreshHz));
 
 	const filteredSources = $derived.by(() => {
 		if (sourceTab === "all") return voiceChat.captureSources;
@@ -69,7 +99,7 @@
 		{
 			id: "ultra_120",
 			title: uiText("socialUi.screenPresetCompetitive"),
-			spec: "720p · 120 FPS",
+			spec: `720p · ${competitiveFps} FPS`,
 			desc: uiText("socialUi.screenPresetCompetitiveDesc"),
 			icon: Zap
 		},
@@ -103,12 +133,34 @@
 		{ value: "source", label: uiText("socialUi.screenNative") }
 	]);
 
-	const fpsPills: Array<{ value: ScreenFps; label: string }> = [
-		{ value: 120, label: "120 FPS" },
-		{ value: 60, label: "60 FPS" },
-		{ value: 30, label: "30 FPS" },
-		{ value: 15, label: "15 FPS" }
-	];
+	const fpsPills = $derived<Array<{ value: string; label: string }>>(
+		[...fpsOptionsForRefresh(refreshHz, voiceChat.screenSettings.fps)]
+			.reverse()
+			.map((fps) => ({ value: String(fps), label: fps === refreshHz ? `${fps} Hz` : `${fps} FPS` }))
+	);
+
+	const sourceTabOptions = $derived([
+		{ value: "all", label: `${uiText("socialUi.screenTabAll")} ${voiceChat.captureSources.length}` },
+		{ value: "window", label: `${uiText("socialUi.screenTabWindows")} ${windowCount}` },
+		{ value: "monitor", label: `${uiText("socialUi.screenTabMonitors")} ${monitorCount}` }
+	]);
+
+	const resolutionOptions = $derived(
+		resolutionPills.map((opt) => ({ value: opt.value, label: opt.label }))
+	);
+
+	function applyPreset(id: Exclude<ScreenQualityPreset, "custom">) {
+		if (id === "ultra_120") {
+			void voiceChat.updateScreenSettings({
+				fps: competitiveFps,
+				resolution: "720p",
+				bitrate: "auto",
+				contentHint: "motion"
+			});
+		} else {
+			void voiceChat.applyScreenPreset(id);
+		}
+	}
 
 	const bitratePills = $derived<Array<{ value: ScreenBitratePreset; label: string }>>([
 		{ value: "auto", label: uiText("socialUi.screenAuto") },
@@ -194,7 +246,7 @@
 						type="button"
 						onclick={() => void voiceChat.refreshCaptureSources()}
 						disabled={voiceChat.loadingSources}
-						class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-fg/12 bg-bg-subtle/80 px-3 text-xs font-semibold text-fg-muted transition-colors hover:border-brand-400/45 hover:text-fg disabled:opacity-50"
+						class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-fg/12 bg-bg-subtle/80 px-3.5 text-[13px] font-semibold text-fg-muted transition-colors hover:border-brand-400/45 hover:text-fg disabled:opacity-50"
 					>
 						<RefreshCw class="h-3.5 w-3.5 {voiceChat.loadingSources ? 'animate-spin' : ''}" />
 						{uiText("socialUi.screenRefresh")}
@@ -202,7 +254,7 @@
 					<button
 						type="button"
 						onclick={() => (open = false)}
-						class="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-fg/10 bg-bg-subtle/60 text-fg-muted transition-colors hover:border-fg/25 hover:text-fg"
+						class="grid h-9 w-9 cursor-pointer place-items-center rounded-lg border border-fg/10 bg-bg-subtle/60 text-fg-muted transition-colors hover:border-fg/25 hover:text-fg"
 						aria-label={uiText("socialUi.screenClose")}
 					>
 						<X class="h-4 w-4" />
@@ -215,41 +267,17 @@
 				<!-- Left Column: Source Stage -->
 				<div class="flex min-h-0 flex-col bg-bg-canvas/45">
 					<div class="flex shrink-0 items-center justify-between gap-2 border-b border-fg/[0.06] px-5 py-3">
-						<div class="inline-flex rounded-lg border border-fg/10 bg-bg-subtle/80 p-0.5">
-							<button
-								type="button"
-								onclick={() => (sourceTab = "all")}
-								class="cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors {sourceTab === 'all'
-									? 'bg-brand-500 text-brand-foreground shadow-xs'
-									: 'text-fg-muted hover:text-fg'}"
-							>
-								{uiText("socialUi.screenTabAll")}
-								<span class="ml-1 tabular-nums opacity-75">{voiceChat.captureSources.length}</span>
-							</button>
-							<button
-								type="button"
-								onclick={() => (sourceTab = "window")}
-								class="cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors {sourceTab === 'window'
-									? 'bg-brand-500 text-brand-foreground shadow-xs'
-									: 'text-fg-muted hover:text-fg'}"
-							>
-								{uiText("socialUi.screenTabWindows")}
-								<span class="ml-1 tabular-nums opacity-75">{windowCount}</span>
-							</button>
-							<button
-								type="button"
-								onclick={() => (sourceTab = "monitor")}
-								class="cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors {sourceTab === 'monitor'
-									? 'bg-brand-500 text-brand-foreground shadow-xs'
-									: 'text-fg-muted hover:text-fg'}"
-							>
-								{uiText("socialUi.screenTabMonitors")}
-								<span class="ml-1 tabular-nums opacity-75">{monitorCount}</span>
-							</button>
+						<div class="w-[400px] max-w-full">
+							<SegmentedControl
+								options={sourceTabOptions}
+								value={sourceTab}
+								ariaLabel={uiText("socialUi.screenModalTitle")}
+								onChange={(value) => (sourceTab = value as typeof sourceTab)}
+							/>
 						</div>
 
 						<span class="hidden text-[11px] text-fg-subtle sm:inline">
-							Clique duplo para iniciar
+							{uiText("socialUi.screenDoubleClickHint")}
 						</span>
 					</div>
 
@@ -291,7 +319,7 @@
 													<Monitor class="h-3 w-3 text-brand-300" />
 													{uiText("socialUi.screenKindMonitor")}
 												{:else if game}
-													<Gamepad2 class="h-3 w-3 text-success" />
+													<Gamepad2 class="h-3 w-3 text-brand-300" />
 													{uiText("socialUi.screenKindGame")}
 												{:else}
 													<AppWindow class="h-3 w-3 text-info" />
@@ -362,9 +390,9 @@
 								{@const isActive = activePreset === preset.id}
 								<button
 									type="button"
-									onclick={() => void voiceChat.applyScreenPreset(preset.id)}
+									onclick={() => applyPreset(preset.id)}
 									class="flex cursor-pointer flex-col gap-2 rounded-xl border p-3 text-left transition-all {isActive
-										? 'border-brand-400 bg-brand-500/15 shadow-xs'
+										? 'border-brand-400 bg-brand-500/[0.14] shadow-xs ring-1 ring-brand-400/35'
 										: 'border-fg/10 bg-bg-subtle/70 hover:border-fg/25 hover:bg-bg-subtle'}"
 								>
 									<div class="flex items-center gap-2">
@@ -386,46 +414,41 @@
 					<div class="space-y-3 rounded-xl border border-fg/10 bg-bg-subtle/55 p-3.5">
 						<div class="space-y-1.5">
 							<span class="block text-xs font-semibold text-fg-muted">{uiText("socialUi.screenResolution")}</span>
-							<div class="grid grid-cols-4 gap-1 rounded-lg border border-fg/10 bg-bg/65 p-1">
-								{#each resolutionPills as opt (opt.value)}
-									<button
-										type="button"
-										onclick={() => void voiceChat.updateScreenSettings({ resolution: opt.value })}
-										class="cursor-pointer rounded-md py-1.5 text-center text-xs font-semibold transition-colors {voiceChat.screenSettings.resolution === opt.value
-											? 'bg-brand-500 text-brand-foreground shadow-xs'
-											: 'text-fg-muted hover:text-fg'}"
-									>
-										{opt.label}
-									</button>
-								{/each}
-							</div>
+							<SegmentedControl
+								options={resolutionOptions}
+								value={voiceChat.screenSettings.resolution}
+								ariaLabel={uiText("socialUi.screenResolution")}
+								onChange={(value) =>
+									void voiceChat.updateScreenSettings({ resolution: value as ScreenResolution })}
+							/>
 						</div>
 
 						<div class="space-y-1.5">
-							<span class="block text-xs font-semibold text-fg-muted">{uiText("socialUi.screenFrames")}</span>
-							<div class="grid grid-cols-4 gap-1 rounded-lg border border-fg/10 bg-bg/65 p-1">
-								{#each fpsPills as opt (opt.value)}
-									<button
-										type="button"
-										onclick={() => void voiceChat.updateScreenSettings({ fps: opt.value })}
-										class="cursor-pointer rounded-md py-1.5 text-center text-xs font-semibold tabular-nums transition-colors {voiceChat.screenSettings.fps === opt.value
-											? 'bg-brand-500 text-brand-foreground shadow-xs'
-											: 'text-fg-muted hover:text-fg'}"
-									>
-										{opt.label}
-									</button>
-								{/each}
+							<div class="flex items-center justify-between gap-2">
+								<span class="text-xs font-semibold text-fg-muted">{uiText("socialUi.screenFrames")}</span>
+								{#if refreshHz}
+									<span class="font-mono text-[11px] font-semibold tabular-nums text-brand-300">
+										{uiText("socialUi.screenMonitorHz", { hz: refreshHz })}
+									</span>
+								{/if}
 							</div>
+							<SegmentedControl
+								options={fpsPills}
+								value={String(voiceChat.screenSettings.fps)}
+								ariaLabel={uiText("socialUi.screenFrames")}
+								onChange={(value) =>
+									void voiceChat.updateScreenSettings({ fps: Number(value) as ScreenFps })}
+							/>
 						</div>
 					</div>
 
 					<!-- Dedicated Audio Capture Row (clean standalone role="switch" pill) -->
 					<div class="flex items-center justify-between gap-3 rounded-xl border p-3.5 transition-colors {voiceChat.screenSettings.includeAudio
-						? 'border-success/35 bg-success/[0.08]'
+						? 'border-brand-400/35 bg-brand-500/[0.08]'
 						: 'border-fg/10 bg-bg-subtle/55'}">
 						<div class="flex min-w-0 items-center gap-3">
 							<span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg {voiceChat.screenSettings.includeAudio
-								? 'bg-success/20 text-success'
+								? 'bg-brand-500/20 text-brand-300'
 								: 'bg-bg/70 text-fg-muted'}">
 								{#if voiceChat.screenSettings.includeAudio}
 									<Volume2 class="h-4 w-4" />
@@ -437,22 +460,16 @@
 								<p class="text-xs font-bold text-fg">{uiText("socialUi.systemAudio")}</p>
 								<p class="truncate text-[11px] text-fg-muted">
 									{selectedSource?.kind === "window"
-										? "Captura isolada do app (sem eco da call)"
-										: "Transmite o som do jogo e do sistema em estéreo"}
+										? uiText("socialUi.screenAudioWindowDesc")
+										: uiText("socialUi.screenAudioSystemDesc")}
 								</p>
 							</div>
 						</div>
 
-						<button
-							type="button"
-							role="switch"
-							aria-checked={voiceChat.screenSettings.includeAudio}
-							aria-label={uiText("socialUi.systemAudio")}
-							onclick={() => void voiceChat.updateScreenSettings({ includeAudio: !voiceChat.screenSettings.includeAudio })}
-							class="relative shrink-0 cursor-pointer"
-						>
-							<span></span>
-						</button>
+						<LuxSwitch
+							checked={voiceChat.screenSettings.includeAudio}
+							onchange={(value) => void voiceChat.updateScreenSettings({ includeAudio: value })}
+						/>
 					</div>
 
 					<!-- Collapsible Advanced Encoder Controls -->
@@ -478,7 +495,7 @@
 											<button
 												type="button"
 												onclick={() => void voiceChat.updateScreenSettings({ bitrate: opt.value })}
-												class="cursor-pointer rounded-lg border px-2 py-1.5 text-center text-[11px] font-semibold transition-colors {voiceChat.screenSettings.bitrate === opt.value
+												class="cursor-pointer rounded-lg border px-2 py-2 text-center text-xs font-semibold transition-colors {voiceChat.screenSettings.bitrate === opt.value
 													? 'border-brand-400 bg-brand-500/20 text-brand-200'
 													: 'border-fg/10 bg-bg/60 text-fg-muted hover:text-fg'}"
 											>
@@ -494,7 +511,7 @@
 										<button
 											type="button"
 											onclick={() => void voiceChat.updateScreenSettings({ contentHint: "motion" })}
-											class="cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors {voiceChat.screenSettings.contentHint === 'motion'
+											class="cursor-pointer rounded-lg border px-2.5 py-2 text-[13px] font-semibold transition-colors {voiceChat.screenSettings.contentHint === 'motion'
 												? 'border-brand-400 bg-brand-500/20 text-brand-200'
 												: 'border-fg/10 bg-bg/60 text-fg-muted hover:text-fg'}"
 										>
@@ -503,7 +520,7 @@
 										<button
 											type="button"
 											onclick={() => void voiceChat.updateScreenSettings({ contentHint: "detail" })}
-											class="cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors {voiceChat.screenSettings.contentHint === 'detail'
+											class="cursor-pointer rounded-lg border px-2.5 py-2 text-[13px] font-semibold transition-colors {voiceChat.screenSettings.contentHint === 'detail'
 												? 'border-brand-400 bg-brand-500/20 text-brand-200'
 												: 'border-fg/10 bg-bg/60 text-fg-muted hover:text-fg'}"
 										>
@@ -527,13 +544,13 @@
 							{voiceChat.screenSettings.resolution === "source" ? uiText("socialUi.screenNative") : voiceChat.screenSettings.resolution} · {voiceChat.screenSettings.fps} FPS
 						</span>
 						{#if voiceChat.screenSettings.includeAudio}
-							<span class="hidden shrink-0 items-center gap-1 rounded-md border border-success/30 bg-success/10 px-2 py-0.5 text-[11px] font-semibold text-success sm:inline-flex">
+							<span class="hidden shrink-0 items-center gap-1 rounded-md border border-brand-400/30 bg-brand-500/10 px-2 py-0.5 text-[11px] font-semibold text-brand-300 sm:inline-flex">
 								<Volume2 class="h-3 w-3" />
-								Áudio
+								{uiText("socialUi.screenAudioShort")}
 							</span>
 						{/if}
 						{#if voiceChat.screenSharing && voiceChat.activeStreamStats?.fps}
-							<span class="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-success">
+							<span class="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-brand-300">
 								({uiText("socialUi.screenRealFps", { fps: voiceChat.activeStreamStats.fps })})
 							</span>
 						{/if}
@@ -552,7 +569,7 @@
 								voiceChat.stopScreenShare();
 								open = false;
 							}}
-							class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-danger/35 bg-danger/15 px-3.5 text-xs font-semibold text-danger transition-colors hover:bg-danger/25"
+							class="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-danger/35 bg-danger/15 px-4 text-[13px] font-semibold text-danger transition-colors hover:bg-danger/25"
 						>
 							<MonitorOff class="h-3.5 w-3.5" />
 							{uiText("socialUi.screenStop")}
@@ -561,7 +578,7 @@
 					<button
 						type="button"
 						onclick={() => (open = false)}
-						class="inline-flex h-9 cursor-pointer items-center rounded-lg border border-fg/12 bg-bg-subtle/80 px-4 text-xs font-semibold text-fg-muted transition-colors hover:text-fg"
+						class="inline-flex h-10 cursor-pointer items-center rounded-lg border border-fg/12 bg-bg-subtle/80 px-5 text-[13px] font-semibold text-fg-muted transition-colors hover:text-fg"
 					>
 						{voiceChat.screenSharing ? uiText("socialUi.screenClose") : uiText("socialUi.screenCancel")}
 					</button>
@@ -570,7 +587,7 @@
 						disabled={starting || (!selectedSource && !supportsBrowserDisplayMedia)}
 						onclick={() => void startOrApply()}
 						data-solid-cta
-						class="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-brand-500 px-5 text-xs font-bold text-brand-foreground shadow-soft transition-colors hover:bg-brand-400 disabled:opacity-45"
+						class="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-brand-500 px-6 text-[13px] font-bold text-brand-foreground shadow-soft transition-colors hover:bg-brand-400 disabled:opacity-45"
 					>
 						<MonitorUp class="h-4 w-4" />
 						{voiceChat.screenSharing ? uiText("socialUi.screenApply") : uiText("socialUi.screenStart")}

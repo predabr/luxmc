@@ -98,10 +98,22 @@ describe("httpRelayCoveredByP2p", () => {
 });
 
 describe("resolveRemoteAudioSink", () => {
-	it("mutes the WebRTC sinks while relay PCM is live", () => {
+	it("promotes proven P2P Opus over live relay PCM", () => {
 		expect(
 			resolveRemoteAudioSink({ relayLive: true, sinkPhase: "webaudio", deafened: false, desiredGain: 1 })
+		).toEqual({ mode: "webaudio", elementMuted: true, gain: 1 });
+	});
+
+	it("keeps relay as fallback while the P2P sink is unproven", () => {
+		expect(
+			resolveRemoteAudioSink({ relayLive: true, sinkPhase: "element", deafened: false, desiredGain: 1 })
 		).toEqual({ mode: "relay", elementMuted: true, gain: 0 });
+	});
+
+	it("probes the P2P sink at half gain during trial", () => {
+		expect(
+			resolveRemoteAudioSink({ relayLive: true, sinkPhase: "trial", deafened: false, desiredGain: 1 })
+		).toEqual({ mode: "webaudio", elementMuted: true, gain: 0.5 });
 	});
 
 	it("restores the WebAudio gain when relay stops instead of staying muted forever", () => {

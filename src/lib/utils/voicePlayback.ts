@@ -94,11 +94,14 @@ export function resolveRemoteAudioSink(state: RemoteAudioSinkState): RemoteAudio
 	if (state.deafened || state.screenMuted || state.desiredGain <= 0) {
 		return { mode: "muted", elementMuted: true, gain: 0 };
 	}
+	if (state.sinkPhase === "webaudio") {
+		return { mode: "webaudio", elementMuted: true, gain: state.desiredGain };
+	}
+	if (state.sinkPhase === "trial") {
+		return { mode: "webaudio", elementMuted: true, gain: state.desiredGain * 0.5 };
+	}
 	if (state.relayLive) {
 		return { mode: "relay", elementMuted: true, gain: 0 };
-	}
-	if (state.sinkPhase === "trial" || state.sinkPhase === "webaudio") {
-		return { mode: "webaudio", elementMuted: true, gain: state.desiredGain };
 	}
 	return { mode: "element", elementMuted: false, gain: 0 };
 }

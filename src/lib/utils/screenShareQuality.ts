@@ -1,6 +1,33 @@
 export type ScreenShareResolution = "720p" | "1080p" | "1440p" | "source";
 export type ScreenShareBitratePreset = "auto" | "1500" | "3500" | "6000" | "10000";
 export type ScreenShareContentHint = "motion" | "detail";
+export const SCREEN_FPS_OPTIONS = [15, 30, 60, 120, 144, 165, 240] as const;
+export type ScreenShareFps = (typeof SCREEN_FPS_OPTIONS)[number];
+export const SCREEN_MAX_FPS = 240;
+const KNOWN_REFRESH_RATES = [30, 50, 60, 75, 90, 100, 120, 144, 165, 180, 200, 240];
+
+export function estimateRefreshRateHz(frameDeltasMs: readonly number[]): number | null {
+	const deltas = frameDeltasMs.filter((d) => Number.isFinite(d) && d >= 1 && d <= 100).sort((a, b) => a - b);
+	if (deltas.length < 8) return null;
+	const mid = Math.floor(deltas.length / 2);
+	const median = deltas.length % 2 ? deltas[mid] : (deltas[mid - 1] + deltas[mid]) / 2;
+	const rawHz = 1000 / median;
+	const snapped = KNOWN_REFRESH_RATES.find((rate) => Math.abs(rate - rawHz) / rate <= 0.06);
+	return Math.min(SCREEN_MAX_FPS, snapped ?? Math.round(rawHz));
+}
+
+export function fpsOptionsForRefresh(refreshHz: number | null, currentFps: number): ScreenShareFps[] {
+	const cap = refreshHz && refreshHz > 0 ? Math.min(SCREEN_MAX_FPS, refreshHz) : SCREEN_MAX_FPS;
+	const options = SCREEN_FPS_OPTIONS.filter((fps) => fps <= cap || fps === currentFps);
+	return options.length ? [...options] : [SCREEN_FPS_OPTIONS[0]];
+}
+
+export function competitiveScreenFps(refreshHz: number | null): ScreenShareFps {
+	if (!refreshHz || refreshHz <= 0) return 120;
+	const cap = Math.min(SCREEN_MAX_FPS, refreshHz);
+	const atOrBelow = [...SCREEN_FPS_OPTIONS].reverse().find((fps) => fps <= cap);
+	return Math.max(120, atOrBelow ?? 120) as ScreenShareFps;
+}
 
 export interface ScreenShareQualitySettings {
 	fps: number;
@@ -17,7 +44,7 @@ const AUTO_BASE_BITRATE: Record<ScreenShareResolution, number> = {
 };
 
 export function screenAutoBitrate(resolution: ScreenShareResolution, fps: number): number {
-	const factor = fps >= 120 ? 1.6 : fps >= 60 ? 1.25 : fps >= 30 ? 1.0 : 0.6;
+	const factor = fps >= 240 ? 2.6 : fps >= 165 ? 2.05 : fps >= 144 ? 1.85 : fps >= 120 ? 1.6 : fps >= 60 ? 1.25 : fps >= 30 ? 1.0 : 0.6;
 	return Math.round(AUTO_BASE_BITRATE[resolution] * factor);
 }
 
@@ -68,7 +95,7 @@ export function effectiveNativeCapture(
 	return {
 		w: Math.max(2, Math.round(dims.w * scale)),
 		h: Math.max(2, Math.round(dims.h * scale)),
-		fps: Math.min(fps, 30)
+		fps: Math.min(fps, 60)
 	};
 }
 
@@ -118,7 +145,7 @@ export class RelayScreenPacer {
 	}
 
 	noteSent(nowMs: number, frameBytes: number): void {
-		const minIntervalMs = 1000 / 30;
+		const minIntervalMs = 1000 / 60;
 		const byteIntervalMs = (frameBytes * 8 * 1000) / this.budgetBps;
 		this.nextAllowedAtMs = nowMs + Math.max(minIntervalMs, byteIntervalMs);
 	}
