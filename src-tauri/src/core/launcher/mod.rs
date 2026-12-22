@@ -2640,7 +2640,7 @@ mod tests {
             launcher
                 .downloader
                 .assets_dir()
-                .join("virtual/legacy")
+                .join("virtual").join("legacy")
                 .to_string_lossy()
         );
         assert_eq!(
