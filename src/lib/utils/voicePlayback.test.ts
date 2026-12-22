@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+	advanceRemoteAudioSink,
 	httpRelayCoveredByP2p,
+	initialRemoteAudioSinkMachine,
 	resolveRemoteAudioSink,
 	shouldRelayVoiceAudio
 } from "./voicePlayback";
@@ -147,3 +149,20 @@ describe("resolveRemoteAudioSink", () => {
 	});
 });
 
+
+describe("advanceRemoteAudioSink", () => {
+	it("promotes element to trial on input-audible even when post-gain probe is silent", () => {
+		let m = initialRemoteAudioSinkMachine();
+		m = advanceRemoteAudioSink(m, false, true);
+		expect(m.phase).toBe("element");
+		m = advanceRemoteAudioSink(m, false, true);
+		expect(m.phase).toBe("trial");
+		m = advanceRemoteAudioSink(m, true, true);
+		expect(m.phase).toBe("webaudio");
+	});
+	it("falls back from trial when input is audible but probe stays silent", () => {
+		const trial = { phase: "trial" as const, audibleProbes: 0, silentProbes: 0, trialCooldownProbes: 0 };
+		expect(advanceRemoteAudioSink(trial, false, true).phase).toBe("element");
+		expect(advanceRemoteAudioSink(trial, false, false).phase).toBe("trial");
+	});
+});

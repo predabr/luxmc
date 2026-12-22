@@ -17,7 +17,7 @@ export function estimateRefreshRateHz(frameDeltasMs: readonly number[]): number 
 }
 
 export function fpsOptionsForRefresh(refreshHz: number | null, currentFps: number): ScreenShareFps[] {
-	const cap = refreshHz && refreshHz > 0 ? Math.min(SCREEN_MAX_FPS, refreshHz) : SCREEN_MAX_FPS;
+	const cap = refreshHz && refreshHz > 0 ? Math.min(SCREEN_MAX_FPS, Math.max(120, refreshHz)) : SCREEN_MAX_FPS;
 	const options = SCREEN_FPS_OPTIONS.filter((fps) => fps <= cap || fps === currentFps);
 	return options.length ? [...options] : [SCREEN_FPS_OPTIONS[0]];
 }

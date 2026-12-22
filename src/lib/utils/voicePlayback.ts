@@ -66,7 +66,7 @@ export function advanceRemoteAudioSink(
 			? { phase: "element", audibleProbes: 0, silentProbes: 0, trialCooldownProbes: 5 }
 			: { ...machine, silentProbes };
 	}
-	if (!probeAudible) return { ...machine, audibleProbes: 0 };
+	if (!inputAudible) return { ...machine, audibleProbes: 0 };
 	if (machine.trialCooldownProbes > 0) {
 		return { ...machine, audibleProbes: 0, trialCooldownProbes: machine.trialCooldownProbes - 1 };
 	}

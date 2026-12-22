@@ -329,7 +329,7 @@ async fn serve_single_screen_frame(socket: &mut tokio::net::TcpStream, msg: &str
         } else if let Some(val) = param.strip_prefix("h=") {
             if let Ok(parsed) = val.parse::<u32>() { h = parsed; }
         } else if let Some(val) = param.strip_prefix("fps=") {
-            if let Ok(parsed) = val.parse::<u32>() { fps = parsed.clamp(4, 120); }
+            if let Ok(parsed) = val.parse::<u32>() { fps = parsed.clamp(4, 240); }
         } else if let Some(val) = param.strip_prefix("q=") {
             if let Ok(parsed) = val.parse::<u8>() { quality = parsed.clamp(40, 92); }
         } else if let Some(val) = param.strip_prefix("seq=") {
@@ -443,7 +443,7 @@ async fn handle_screen_mjpeg_request(mut socket: tokio::net::TcpStream, msg: &st
         } else if let Some(val) = param.strip_prefix("h=") {
             if let Ok(parsed) = val.parse::<u32>() { h = parsed; }
         } else if let Some(val) = param.strip_prefix("fps=") {
-            if let Ok(parsed) = val.parse::<u32>() { fps = parsed.clamp(4, 120); }
+            if let Ok(parsed) = val.parse::<u32>() { fps = parsed.clamp(4, 240); }
         } else if let Some(val) = param.strip_prefix("q=") {
             if let Ok(parsed) = val.parse::<u8>() { _quality = parsed.clamp(40, 92); }
         }
@@ -537,7 +537,7 @@ async fn handle_screen_stream_request(mut socket: tokio::net::TcpStream, msg: &s
         } else if let Some(val) = param.strip_prefix("h=") {
             if let Ok(parsed) = val.parse::<u32>() { h = parsed; }
         } else if let Some(val) = param.strip_prefix("fps=") {
-            if let Ok(parsed) = val.parse::<u32>() { fps = parsed.clamp(4, 120); }
+            if let Ok(parsed) = val.parse::<u32>() { fps = parsed.clamp(4, 240); }
         } else if let Some(val) = param.strip_prefix("q=") {
             if let Ok(parsed) = val.parse::<u8>() { quality = parsed.clamp(40, 92); }
         }

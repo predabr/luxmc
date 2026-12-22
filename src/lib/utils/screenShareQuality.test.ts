@@ -129,10 +129,10 @@ describe("display refresh rate", () => {
 	});
 
 	it("filters fps options by the monitor, keeping the current selection visible", () => {
-		expect(fpsOptionsForRefresh(60, 60)).toEqual([15, 30, 60]);
+		expect(fpsOptionsForRefresh(60, 60)).toEqual([15, 30, 60, 120]);
 		expect(fpsOptionsForRefresh(144, 60)).toEqual([15, 30, 60, 120, 144]);
 		expect(fpsOptionsForRefresh(240, 60)).toEqual([15, 30, 60, 120, 144, 165, 240]);
-		expect(fpsOptionsForRefresh(60, 240)).toEqual([15, 30, 60, 240]);
+		expect(fpsOptionsForRefresh(60, 240)).toEqual([15, 30, 60, 120, 240]);
 		expect(fpsOptionsForRefresh(null, 60)).toEqual([15, 30, 60, 120, 144, 165, 240]);
 	});
 
