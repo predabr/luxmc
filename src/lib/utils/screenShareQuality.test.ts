@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+	competitiveScreenFps,
 	effectiveNativeCapture,
+	estimateRefreshRateHz,
+	fpsOptionsForRefresh,
 	RelayScreenPacer,
 	resolveScreenSenderBitrate,
 	screenAutoBitrate,
@@ -21,6 +24,14 @@ describe("screen share sender bitrate", () => {
 		expect(screenAutoBitrate("1080p", 60)).toBe(5_625_000);
 		expect(screenAutoBitrate("720p", 60)).toBe(3_500_000);
 		expect(screenAutoBitrate("1080p", 30)).toBe(4_500_000);
+	});
+
+	it("scales auto bitrate for 144/165/240 fps", () => {
+		expect(screenAutoBitrate("720p", 120)).toBe(4_480_000);
+		expect(screenAutoBitrate("720p", 144)).toBe(5_180_000);
+		expect(screenAutoBitrate("720p", 165)).toBe(5_740_000);
+		expect(screenAutoBitrate("720p", 240)).toBe(7_280_000);
+		expect(screenAutoBitrate("1080p", 240)).toBe(11_700_000);
 	});
 
 	it("splits a total upload budget across mesh peers instead of multiplying it", () => {
@@ -44,13 +55,13 @@ describe("screen share sender bitrate", () => {
 });
 
 describe("effective native capture", () => {
-	it("caps capture at 720p30 when only relay viewers are watching", () => {
+	it("caps capture at 720p60 when only relay viewers are watching", () => {
 		expect(
-			effectiveNativeCapture({ w: 1920, h: 1080 }, 60, {
+			effectiveNativeCapture({ w: 1920, h: 1080 }, 240, {
 				hasP2pPeer: false,
 				hasRelayOnlyPeer: true
 			})
-		).toEqual({ w: 1280, h: 720, fps: 30 });
+		).toEqual({ w: 1280, h: 720, fps: 60 });
 	});
 
 	it("keeps full settings when a P2P peer is connected", () => {
@@ -73,6 +84,14 @@ describe("relay screen pacer", () => {
 		expect(pacer.shouldSend(200, 120_000, 0)).toBe(true);
 	});
 
+	it("allows small frames at up to 60 fps through the relay pacer", () => {
+		const pacer = new RelayScreenPacer();
+		expect(pacer.shouldSend(0, 10_000, 0)).toBe(true);
+		pacer.noteSent(0, 10_000);
+		expect(pacer.shouldSend(16, 10_000, 0)).toBe(false);
+		expect(pacer.shouldSend(17, 10_000, 0)).toBe(true);
+	});
+
 	it("rejects frames above the relay size cap", () => {
 		const pacer = new RelayScreenPacer();
 		expect(pacer.shouldSend(0, 245_001, 0)).toBe(false);
@@ -89,5 +108,40 @@ describe("relay screen pacer", () => {
 		expect(pacer.currentBudgetBps).toBe(1_800_000);
 		expect(pacer.shouldSend(5000, 60_000, 0)).toBe(true);
 		expect(pacer.currentBudgetBps).toBe(2_070_000);
+	});
+});
+
+describe("display refresh rate", () => {
+	const deltas = (hz: number, count = 40) => Array.from({ length: count }, () => 1000 / hz);
+
+	it("estimates and snaps common refresh rates from frame deltas", () => {
+		expect(estimateRefreshRateHz(deltas(60))).toBe(60);
+		expect(estimateRefreshRateHz(deltas(144))).toBe(144);
+		expect(estimateRefreshRateHz(deltas(165))).toBe(165);
+		expect(estimateRefreshRateHz(deltas(240))).toBe(240);
+	});
+
+	it("caps detection at 240 Hz and ignores outliers and short samples", () => {
+		expect(estimateRefreshRateHz(deltas(360))).toBe(240);
+		expect(estimateRefreshRateHz([...deltas(144, 39), 500, 0])).toBe(144);
+		expect(estimateRefreshRateHz(deltas(144, 5))).toBeNull();
+		expect(estimateRefreshRateHz([])).toBeNull();
+	});
+
+	it("filters fps options by the monitor, keeping the current selection visible", () => {
+		expect(fpsOptionsForRefresh(60, 60)).toEqual([15, 30, 60, 120]);
+		expect(fpsOptionsForRefresh(144, 60)).toEqual([15, 30, 60, 120, 144]);
+		expect(fpsOptionsForRefresh(240, 60)).toEqual([15, 30, 60, 120, 144, 165, 240]);
+		expect(fpsOptionsForRefresh(60, 240)).toEqual([15, 30, 60, 120, 240]);
+		expect(fpsOptionsForRefresh(null, 60)).toEqual([15, 30, 60, 120, 144, 165, 240]);
+	});
+
+	it("picks the competitive fps from the monitor refresh", () => {
+		expect(competitiveScreenFps(240)).toBe(240);
+		expect(competitiveScreenFps(165)).toBe(165);
+		expect(competitiveScreenFps(144)).toBe(144);
+		expect(competitiveScreenFps(120)).toBe(120);
+		expect(competitiveScreenFps(60)).toBe(60);
+		expect(competitiveScreenFps(null)).toBe(120);
 	});
 });

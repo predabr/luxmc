@@ -1,10 +1,11 @@
 import type { NoiseSuppressionMode } from "$lib/utils/noiseSuppressor";
+import type { ScreenShareFps } from "$lib/utils/screenShareQuality";
 
 export type { NoiseSuppressionMode };
 
 export const MAX_VOICE_PARTICIPANTS = 10;
 
-export type ScreenFps = 15 | 30 | 60 | 120;
+export type ScreenFps = ScreenShareFps;
 export type ScreenResolution = "720p" | "1080p" | "1440p" | "source";
 export type ScreenBitratePreset = "auto" | "1500" | "3500" | "6000" | "10000";
 export type ScreenContentHint = "motion" | "detail";
@@ -64,7 +65,7 @@ export const RESOLUTION_MAP: Record<Exclude<ScreenResolution, "source">, { width
 };
 
 export function detectScreenPreset(settings: ScreenShareSettings): ScreenQualityPreset {
-	if (settings.fps === 120 && settings.resolution === "720p" && settings.bitrate === "auto" && settings.contentHint === "motion") {
+	if (settings.fps >= 120 && settings.resolution === "720p" && settings.bitrate === "auto" && settings.contentHint === "motion") {
 		return "ultra_120";
 	}
 	if (settings.fps === 60 && settings.resolution === "720p" && settings.bitrate === "auto" && settings.contentHint === "motion") {

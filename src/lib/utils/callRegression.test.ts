@@ -26,7 +26,7 @@ describe("remote audio sink machine", () => {
 		machine = advanceRemoteAudioSink(machine, true);
 		expect(machine.phase).toBe("trial");
 		expect(resolveRemoteAudioSink({ relayLive: false, sinkPhase: machine.phase, deafened: false, desiredGain: 1 }))
-			.toEqual({ mode: "webaudio", elementMuted: true, gain: 1 });
+			.toEqual({ mode: "webaudio", elementMuted: true, gain: 0.5 });
 		machine = advanceRemoteAudioSink(machine, true);
 		expect(machine.phase).toBe("webaudio");
 	});

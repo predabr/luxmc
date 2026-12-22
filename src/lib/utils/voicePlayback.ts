@@ -66,7 +66,7 @@ export function advanceRemoteAudioSink(
 			? { phase: "element", audibleProbes: 0, silentProbes: 0, trialCooldownProbes: 5 }
 			: { ...machine, silentProbes };
 	}
-	if (!probeAudible) return { ...machine, audibleProbes: 0 };
+	if (!inputAudible) return { ...machine, audibleProbes: 0 };
 	if (machine.trialCooldownProbes > 0) {
 		return { ...machine, audibleProbes: 0, trialCooldownProbes: machine.trialCooldownProbes - 1 };
 	}
@@ -94,11 +94,14 @@ export function resolveRemoteAudioSink(state: RemoteAudioSinkState): RemoteAudio
 	if (state.deafened || state.screenMuted || state.desiredGain <= 0) {
 		return { mode: "muted", elementMuted: true, gain: 0 };
 	}
+	if (state.sinkPhase === "webaudio") {
+		return { mode: "webaudio", elementMuted: true, gain: state.desiredGain };
+	}
+	if (state.sinkPhase === "trial") {
+		return { mode: "webaudio", elementMuted: true, gain: state.desiredGain * 0.5 };
+	}
 	if (state.relayLive) {
 		return { mode: "relay", elementMuted: true, gain: 0 };
-	}
-	if (state.sinkPhase === "trial" || state.sinkPhase === "webaudio") {
-		return { mode: "webaudio", elementMuted: true, gain: state.desiredGain };
 	}
 	return { mode: "element", elementMuted: false, gain: 0 };
 }

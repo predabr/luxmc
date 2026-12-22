@@ -718,7 +718,7 @@ pub(crate) mod linux {
             (false, true) => pfps,
             (false, false) => tfps,
         }
-        .clamp(4, 120);
+        .clamp(4, 240);
         if stream_recent || !preview_recent {
             (tw, th, fps, quality)
         } else {
@@ -1119,12 +1119,12 @@ pub(crate) mod linux {
             if preview {
                 guard.preview_w = max_w;
                 guard.preview_h = max_h;
-                guard.preview_fps = target_fps.clamp(4, 120);
+                guard.preview_fps = target_fps.clamp(4, 240);
                 guard.last_preview_requested = Instant::now();
             } else {
                 guard.target_w = max_w;
                 guard.target_h = max_h;
-                guard.target_fps = target_fps.clamp(4, 120);
+                guard.target_fps = target_fps.clamp(4, 240);
                 guard.target_quality = quality.clamp(40, 92);
                 guard.last_stream_requested = Instant::now();
             }
@@ -1725,7 +1725,7 @@ pub(crate) mod linux {
     ) -> Result<(Arc<Vec<u8>>, &'static str, &'static str, bool, u64, u16), String> {
         ensure_live_worker(source_id, max_w, max_h, target_fps, quality, preview);
         let shared = live_stream();
-        let wait_budget = Duration::from_millis((1000 / target_fps.clamp(4, 120) as u64).clamp(8, 35));
+        let wait_budget = Duration::from_millis((1000 / target_fps.clamp(4, 240) as u64).clamp(4, 35));
         let cached = {
             let mut guard = shared.0.lock().unwrap();
             if guard.worker_running && (guard.bytes.is_empty() || (last_seq > 0 && guard.seq == last_seq)) {
