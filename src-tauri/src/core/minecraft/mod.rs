@@ -171,7 +171,7 @@ impl VersionDetail {
             "--gameDir".into(),
             "${game_directory}".into(),
             "--assetsDir".into(),
-            "${assets_directory}".into(),
+            "${game_assets}".into(),
             "--version".into(),
             self.id.clone(),
         ]

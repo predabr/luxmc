@@ -2630,7 +2630,7 @@ import { cssDropPosition, dropSignature, isDuplicateDrop, isPointInRect, jarDrop
 													src={mod.icon}
 													alt={displayName}
 													loading="eager"
-													class="relative z-10 block h-full w-full rounded-[inherit] object-cover"
+													class="relative z-10 block h-full w-full rounded-[inherit] bg-bg-subtle object-contain"
 												/>
 											{/if}
 										</div>

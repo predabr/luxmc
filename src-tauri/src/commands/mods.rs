@@ -56,7 +56,7 @@ pub(crate) fn content_icon_key(path: &std::path::Path, metadata: &std::fs::Metad
     let artwork_metadata = if metadata.is_dir() { std::fs::metadata(path.join("pack.png")).ok() } else { None };
     let metadata = artwork_metadata.as_ref().unwrap_or(metadata);
     let modified = metadata.modified().ok().and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map(|time| time.as_nanos()).unwrap_or(0);
-    format!("content:v3:{}:{}:{}", path.to_string_lossy(), metadata.len(), modified)
+    format!("content:v4:{}:{}:{}", path.to_string_lossy(), metadata.len(), modified)
 }
 
 async fn cache_content_icon(pool: &sqlx::SqlitePool, path: &std::path::Path, icon: Option<&str>) {
@@ -2221,113 +2221,301 @@ fn metadata_icon_path(value: &serde_json::Value) -> Option<String> {
     Some(normalized.trim_start_matches('/').trim_start_matches("./").to_owned())
 }
 
+fn normalize_declared_icon_path(raw: &str) -> Option<String> {
+    let clean = raw.trim().trim_matches('"').trim_matches('\'').trim();
+    if clean.is_empty() || clean.contains("://") {
+        return None;
+    }
+    let normalized = clean.replace('\\', "/");
+    let mut parts: Vec<&str> = Vec::new();
+    for part in normalized.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => return None,
+            _ => parts.push(part),
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("/"))
+    }
+}
+
+fn strip_json_trailing_commas(content: &str) -> String {
+    let mut out = String::with_capacity(content.len());
+    let mut chars = content.chars().peekable();
+    let mut in_string = false;
+    let mut escaped = false;
+    while let Some(ch) = chars.next() {
+        if in_string {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        if ch == '"' {
+            in_string = true;
+            out.push(ch);
+            continue;
+        }
+        if ch == ',' {
+            let mut lookahead = chars.clone();
+            let next = loop {
+                match lookahead.next() {
+                    Some(c) if c.is_whitespace() => continue,
+                    other => break other,
+                }
+            };
+            if matches!(next, Some(']') | Some('}')) {
+                continue;
+            }
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn mcmod_entries(content: &str) -> Vec<(Option<String>, Option<String>)> {
+    let content = content.trim_start_matches('\u{feff}');
+    let parsed = serde_json::from_str::<serde_json::Value>(content)
+        .or_else(|_| serde_json::from_str::<serde_json::Value>(&strip_json_trailing_commas(content)));
+    if let Ok(json) = parsed {
+        let items: Vec<&serde_json::Value> = if let Some(arr) = json.as_array() {
+            arr.iter().collect()
+        } else if let Some(arr) = json.get("modList").and_then(|l| l.as_array()) {
+            arr.iter().collect()
+        } else {
+            vec![&json]
+        };
+        let entries: Vec<(Option<String>, Option<String>)> = items
+            .into_iter()
+            .map(|obj| {
+                let id = obj
+                    .get("modid")
+                    .or_else(|| obj.get("modId"))
+                    .and_then(|i| i.as_str())
+                    .map(|i| i.trim().to_string())
+                    .filter(|i| !i.is_empty());
+                let logo = obj
+                    .get("logoFile")
+                    .and_then(|l| l.as_str())
+                    .and_then(normalize_declared_icon_path);
+                (id, logo)
+            })
+            .collect();
+        if !entries.is_empty() {
+            return entries;
+        }
+    }
+    let mut entries: Vec<(Option<String>, Option<String>)> = Vec::new();
+    let mut current: (Option<String>, Option<String>) = (None, None);
+    let mut rest = content;
+    loop {
+        let id_at = rest.find("\"modid\"").or_else(|| rest.find("\"modId\""));
+        let logo_at = rest.find("\"logoFile\"");
+        let (at, is_logo) = match (id_at, logo_at) {
+            (Some(i), Some(l)) if l < i => (l, true),
+            (Some(i), _) => (i, false),
+            (None, Some(l)) => (l, true),
+            (None, None) => break,
+        };
+        let after = &rest[at..];
+        let Some(colon) = after.find(':') else { break };
+        let value_part = after[colon + 1..].trim_start();
+        let Some(quoted) = value_part.strip_prefix('"') else {
+            rest = &after[colon + 1..];
+            continue;
+        };
+        let Some(end) = quoted.find('"') else { break };
+        let value = &quoted[..end];
+        if is_logo {
+            current.1 = normalize_declared_icon_path(value);
+        } else {
+            if current.0.is_some() || current.1.is_some() {
+                entries.push(std::mem::take(&mut current));
+            }
+            current.0 = Some(value.trim().to_string()).filter(|v| !v.is_empty());
+        }
+        rest = &quoted[end + 1..];
+    }
+    if current.0.is_some() || current.1.is_some() {
+        entries.push(current);
+    }
+    entries
+}
+
+fn declared_mod_icon_data_url(bytes: &[u8]) -> Option<String> {
+    use base64::Engine;
+    use image::GenericImageView;
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(32 * 1024 * 1024);
+    reader.limits(limits);
+    let source = reader.decode().ok()?;
+    let (width, height) = source.dimensions();
+    if width < 8 || height < 8 || width.max(height) > width.min(height) * 8 {
+        return None;
+    }
+    let icon = source.thumbnail(128, 128);
+    let mut output = std::io::Cursor::new(Vec::new());
+    icon.write_to(&mut output, image::ImageFormat::Png).ok()?;
+    if output.get_ref().len() > 24_000 {
+        output = std::io::Cursor::new(Vec::new());
+        source.thumbnail(64, 64).write_to(&mut output, image::ImageFormat::Png).ok()?;
+    }
+    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(output.into_inner())))
+}
+
 fn read_mod_icon_from_jar(jar_path: &std::path::Path) -> Option<String> {
     use std::io::Read;
     let file = std::fs::File::open(jar_path).ok()?;
     let mut archive = zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
 
-    let mut icon_path: Option<String> = None;
-    let mut mod_id: Option<String> = None;
+    let mut declared: Vec<String> = Vec::new();
+    let mut mod_ids: Vec<String> = Vec::new();
+    let mut push_id = |id: Option<String>, mod_ids: &mut Vec<String>| {
+        if let Some(id) = id.map(|i| i.trim().to_string()).filter(|i| !i.is_empty()) {
+            if !mod_ids.iter().any(|known| known.eq_ignore_ascii_case(&id)) {
+                mod_ids.push(id);
+            }
+        }
+    };
+    let mut push_declared = |path: Option<String>, declared: &mut Vec<String>| {
+        if let Some(path) = path.and_then(|p| normalize_declared_icon_path(&p)) {
+            if !declared.iter().any(|known| known.eq_ignore_ascii_case(&path)) {
+                declared.push(path);
+            }
+        }
+    };
 
     if let Ok(mut entry) = archive.by_name("fabric.mod.json") {
         if let Ok(json) = serde_json::from_reader::<_, serde_json::Value>(std::io::Read::take(&mut entry, 4 * 1024 * 1024)) {
-            if let Some(id) = json.get("id").and_then(|i| i.as_str()) {
-                mod_id = Some(id.trim().to_string());
-            }
-            icon_path = json.get("icon").and_then(metadata_icon_path);
+            push_id(json.get("id").and_then(|i| i.as_str()).map(str::to_owned), &mut mod_ids);
+            push_declared(json.get("icon").and_then(metadata_icon_path), &mut declared);
         }
     }
 
-    if icon_path.is_none() {
-        if let Ok(mut entry) = archive.by_name("quilt.mod.json") {
-            if let Ok(json) = serde_json::from_reader::<_, serde_json::Value>(std::io::Read::take(&mut entry, 4 * 1024 * 1024)) {
-                if let Some(id) = json.pointer("/quilt_loader/id").and_then(|i| i.as_str()) {
-                    mod_id = Some(id.trim().to_string());
-                }
-                icon_path = json.pointer("/quilt_loader/metadata/icon").and_then(metadata_icon_path);
-            }
+    if let Ok(mut entry) = archive.by_name("quilt.mod.json") {
+        if let Ok(json) = serde_json::from_reader::<_, serde_json::Value>(std::io::Read::take(&mut entry, 4 * 1024 * 1024)) {
+            push_id(json.pointer("/quilt_loader/id").and_then(|i| i.as_str()).map(str::to_owned), &mut mod_ids);
+            push_declared(json.pointer("/quilt_loader/metadata/icon").and_then(metadata_icon_path), &mut declared);
         }
     }
 
-    if icon_path.is_none() || mod_id.is_none() {
-        for toml_name in &["META-INF/neoforge.mods.toml", "META-INF/mods.toml"] {
-            if let Ok(mut entry) = archive.by_name(toml_name) {
-                use std::io::Read;
-                let mut content = String::new();
-                if entry.by_ref().take(1024 * 1024).read_to_string(&mut content).is_ok() {
-                    if let Ok(document) = toml::from_str::<toml::Value>(&content) {
-                        let info = document.get("mods").and_then(toml::Value::as_array).and_then(|mods| mods.first()).unwrap_or(&document);
-                        if mod_id.is_none() { mod_id = info.get("modId").or_else(|| info.get("mod_id")).and_then(toml::Value::as_str).map(str::to_owned); }
-                        if icon_path.is_none() { icon_path = info.get("logoFile").or_else(|| document.get("logoFile")).and_then(toml::Value::as_str).map(|path| path.trim_start_matches('/').replace('\\', "/")); }
-                    }
-                }
-            }
-            if icon_path.is_some() && mod_id.is_some() {
-                break;
-            }
-        }
-    }
-
-    if icon_path.is_none() {
-        if let Ok(mut entry) = archive.by_name("mcmod.info") {
-            use std::io::Read;
+    for toml_name in &["META-INF/neoforge.mods.toml", "META-INF/mods.toml"] {
+        if let Ok(mut entry) = archive.by_name(toml_name) {
             let mut content = String::new();
             if entry.by_ref().take(1024 * 1024).read_to_string(&mut content).is_ok() {
-                if let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) {
-                    let first = if let Some(arr) = json.as_array() {
-                        arr.first()
-                    } else if let Some(arr) = json.get("modList").and_then(|l| l.as_array()) {
-                        arr.first()
-                    } else {
-                        Some(&json)
-                    };
-                    if let Some(obj) = first {
-                        if let Some(id) = obj.get("modid").and_then(|i| i.as_str()) {
-                            mod_id = Some(id.trim().to_string());
+                if let Ok(document) = toml::from_str::<toml::Value>(&content) {
+                    if let Some(mods) = document.get("mods").and_then(toml::Value::as_array) {
+                        for info in mods {
+                            push_id(info.get("modId").or_else(|| info.get("mod_id")).and_then(toml::Value::as_str).map(str::to_owned), &mut mod_ids);
+                            push_declared(info.get("logoFile").and_then(toml::Value::as_str).map(str::to_owned), &mut declared);
                         }
-                        if let Some(lf) = obj.get("logoFile").and_then(|l| l.as_str()) {
-                            let clean = lf.trim().trim_matches('"').trim_matches('\'').trim();
-                            if !clean.is_empty() {
-                                icon_path = Some(clean.trim_start_matches('/').to_string());
-                            }
-                        }
+                    }
+                    push_declared(document.get("logoFile").and_then(toml::Value::as_str).map(str::to_owned), &mut declared);
+                }
+            }
+        }
+    }
+
+    if let Ok(mut entry) = archive.by_name("mcmod.info") {
+        let mut content = String::new();
+        if entry.by_ref().take(1024 * 1024).read_to_string(&mut content).is_ok() {
+            for (id, logo) in mcmod_entries(&content) {
+                push_id(id, &mut mod_ids);
+                push_declared(logo, &mut declared);
+            }
+        }
+    }
+
+    let entry_names: Vec<String> = archive.file_names().map(str::to_owned).collect();
+    let resolve = |candidate: &str| -> Option<String> {
+        entry_names
+            .iter()
+            .find(|name| name.eq_ignore_ascii_case(candidate))
+            .cloned()
+    };
+
+    let mut declared_candidates: Vec<String> = Vec::new();
+    for path in &declared {
+        declared_candidates.push(path.clone());
+        for mid in &mod_ids {
+            declared_candidates.push(format!("assets/{}/{}", mid, path));
+            declared_candidates.push(format!("assets/{}/textures/{}", mid, path));
+            declared_candidates.push(format!("assets/{}/textures/gui/{}", mid, path));
+        }
+        if let Some(base) = path.rsplit('/').next() {
+            for mid in &mod_ids {
+                let prefix = format!("assets/{}/", mid).to_lowercase();
+                let mut matches = entry_names.iter().filter(|name| {
+                    let lower = name.to_lowercase();
+                    lower.starts_with(&prefix)
+                        && lower.rsplit('/').next() == Some(&base.to_lowercase())
+                });
+                if let Some(only) = matches.next() {
+                    if matches.next().is_none() {
+                        declared_candidates.push(only.clone());
                     }
                 }
             }
         }
     }
 
-    let mut candidate_paths: Vec<String> = Vec::new();
-    if let Some(ref p) = icon_path {
-        candidate_paths.push(p.clone());
-        if let Some(ref mid) = mod_id {
-            candidate_paths.push(format!("assets/{}/{}", mid, p));
-            candidate_paths.push(format!("assets/{}/textures/{}", mid, p));
-            candidate_paths.push(format!("assets/{}/textures/gui/{}", mid, p));
+    let mut guessed_candidates: Vec<String> = Vec::new();
+    for mid in &mod_ids {
+        for suffix in [
+            "icon.png",
+            "logo.png",
+            "textures/icon.png",
+            "textures/logo.png",
+            "textures/gui/icon.png",
+            "textures/gui/logo.png",
+            "gui/icon.png",
+            "gui/logo.png",
+        ] {
+            guessed_candidates.push(format!("assets/{}/{}", mid, suffix));
         }
     }
-    if let Some(ref mid) = mod_id {
-        candidate_paths.push(format!("assets/{}/icon.png", mid));
-        candidate_paths.push(format!("assets/{}/logo.png", mid));
-        candidate_paths.push(format!("assets/{}/textures/icon.png", mid));
-        candidate_paths.push(format!("assets/{}/textures/logo.png", mid));
-        candidate_paths.push(format!("assets/{}/textures/gui/icon.png", mid));
+    guessed_candidates.push("icon.png".into());
+    guessed_candidates.push("logo.png".into());
+    if !jar_path.file_name().is_some_and(|name| name.to_string_lossy().contains(".jar")) {
+        guessed_candidates.push("pack.png".into());
     }
-    candidate_paths.push("icon.png".into());
-    candidate_paths.push("logo.png".into());
-    if !jar_path.file_name().is_some_and(|name| name.to_string_lossy().contains(".jar")) { candidate_paths.push("pack.png".into()); }
 
-    for candidate in &candidate_paths {
-        if let Ok(mut entry) = archive.by_name(candidate) {
-            if entry.size() > 0 && entry.size() < 2_000_000 {
-                let mut buf = Vec::new();
-                if entry.by_ref().take(2_000_000).read_to_end(&mut buf).is_ok() && !buf.is_empty() {
-                    if let Some(icon) = mod_icon_data_url(&buf) { return Some(icon); }
+    for (candidates, is_declared) in [(declared_candidates, true), (guessed_candidates, false)] {
+        let mut seen: Vec<String> = Vec::new();
+        for candidate in &candidates {
+            let Some(actual) = resolve(candidate) else { continue };
+            if seen.iter().any(|name| name.eq_ignore_ascii_case(&actual)) {
+                continue;
+            }
+            seen.push(actual.clone());
+            if let Ok(mut entry) = archive.by_name(&actual) {
+                if entry.size() > 0 && entry.size() < 8_000_000 {
+                    let mut buf = Vec::new();
+                    if entry.by_ref().take(8_000_000).read_to_end(&mut buf).is_ok() && !buf.is_empty() {
+                        let icon = if is_declared {
+                            declared_mod_icon_data_url(&buf)
+                        } else {
+                            mod_icon_data_url(&buf)
+                        };
+                        if let Some(icon) = icon {
+                            return Some(icon);
+                        }
+                    }
                 }
             }
         }
     }
-
 
     None
 }
@@ -2768,7 +2956,7 @@ mod download_cancellation_tests {
         assert!(extract_mod_icon_from_jar(&path).is_none());
         let file = std::fs::File::create(&path).unwrap();
         let mut archive = zip::ZipWriter::new(file);
-        archive.start_file("icon.png", zip::write::SimpleFileOptions::default()).unwrap();
+        archive.start_file("icon.png", zip::write::FileOptions::default()).unwrap();
         let mut png = std::io::Cursor::new(Vec::new());
         image::DynamicImage::new_rgba8(64, 64).write_to(&mut png, image::ImageFormat::Png).unwrap();
         std::io::Write::write_all(&mut archive, &png.into_inner()).unwrap();
@@ -2788,9 +2976,9 @@ mod download_cancellation_tests {
         image::DynamicImage::new_rgba8(16,16).write_to(&mut bytes,image::ImageFormat::Png).unwrap();
         let png = bytes.into_inner();
         let mut archive = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-        archive.start_file("assets/dependency/logo.png",zip::write::SimpleFileOptions::default()).unwrap();
+        archive.start_file("assets/dependency/logo.png",zip::write::FileOptions::default()).unwrap();
         std::io::Write::write_all(&mut archive,&png).unwrap();
-        archive.start_file("pack.png",zip::write::SimpleFileOptions::default()).unwrap();
+        archive.start_file("pack.png",zip::write::FileOptions::default()).unwrap();
         std::io::Write::write_all(&mut archive,&png).unwrap();
         archive.finish().unwrap();
         assert!(extract_mod_icon_from_jar(&path).is_none());
@@ -2811,7 +2999,7 @@ mod download_cancellation_tests {
         assert!(extract_mod_icon_from_jar(&root).unwrap().starts_with("data:image/png;base64,"));
         let archive_path = root.join("resources.zip");
         let mut archive = zip::ZipWriter::new(std::fs::File::create(&archive_path).unwrap());
-        archive.start_file("pack.png", zip::write::SimpleFileOptions::default()).unwrap();
+        archive.start_file("pack.png", zip::write::FileOptions::default()).unwrap();
         std::io::Write::write_all(&mut archive, &bytes).unwrap();
         archive.finish().unwrap();
         let original = std::fs::read(&archive_path).unwrap();
@@ -2824,6 +3012,42 @@ mod download_cancellation_tests {
         std::fs::remove_file(&archive_path).unwrap();
         std::fs::remove_file(root.join("pack.png")).unwrap();
         std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn legacy_mcmod_logo_file_is_extracted_despite_windows_path_case_and_banner_shape() {
+        let path = std::env::temp_dir().join(format!("luxmc-legacy-icon-{}.jar", uuid::Uuid::new_v4()));
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgba8(256, 64).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let mut archive = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        archive.start_file("mcmod.info", zip::write::FileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut archive, br#"[{"modid":"codechickencore","name":"CodeChickenCore","logoFile":"assets\\CodeChickenCore\\textures\\gui\\logo.png",}]"#).unwrap();
+        archive.start_file("assets/codechickencore/textures/gui/Logo.PNG", zip::write::FileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut archive, &png.into_inner()).unwrap();
+        archive.finish().unwrap();
+        assert!(extract_mod_icon_from_jar(&path).unwrap().starts_with("data:image/png;base64,"));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn legacy_mcmod_entries_after_the_first_and_empty_logo_file_still_resolve() {
+        assert_eq!(
+            mcmod_entries(r#"{"modListVersion":2,"modList":[{"modid":"core","logoFile":""},{"modid":"nei","logoFile":"./assets/nei/logo.png"}]}"#),
+            vec![(Some("core".into()), None), (Some("nei".into()), Some("assets/nei/logo.png".into()))]
+        );
+        assert_eq!(normalize_declared_icon_path("../secret.png"), None);
+        assert_eq!(normalize_declared_icon_path("https://example.test/logo.png"), None);
+        let path = std::env::temp_dir().join(format!("luxmc-legacy-empty-logo-{}.jar", uuid::Uuid::new_v4()));
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgba8(128, 128).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let mut archive = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        archive.start_file("mcmod.info", zip::write::FileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut archive, br#"[{"modid":"NotEnoughItems","name":"NotEnoughItems","logoFile":""}]"#).unwrap();
+        archive.start_file("assets/notenoughitems/textures/gui/logo.png", zip::write::FileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut archive, &png.into_inner()).unwrap();
+        archive.finish().unwrap();
+        assert!(extract_mod_icon_from_jar(&path).is_some());
+        std::fs::remove_file(path).unwrap();
     }
 
     #[tokio::test]

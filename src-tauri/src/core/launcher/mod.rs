@@ -34,6 +34,36 @@ fn append_game_option_if_missing(args: &mut Vec<String>, option: &str, value: St
     }
 }
 
+fn strip_duplicate_legacy_java_fixer(args: Vec<String>, game_dir: &std::path::Path) -> Vec<String> {
+    const FIXER_TWEAKER: &str = "net.minecraftforge.lex.legacyjavafixer.LegacyJavaFixer";
+    let pack_has_fixer = [game_dir.join("mods"), game_dir.join("mods/1.6.4")]
+        .iter()
+        .any(|dir| {
+            std::fs::read_dir(dir).is_ok_and(|entries| {
+                entries.flatten().any(|entry| {
+                    let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                    name.contains("legacyjavafixer") && name.ends_with(".jar")
+                })
+            })
+        });
+    if !pack_has_fixer {
+        return args;
+    }
+    let mut result = Vec::with_capacity(args.len());
+    let mut index = 0;
+    while index < args.len() {
+        if args[index] == "--tweakClass"
+            && args.get(index + 1).is_some_and(|value| value == FIXER_TWEAKER)
+        {
+            index += 2;
+            continue;
+        }
+        result.push(args[index].clone());
+        index += 1;
+    }
+    result
+}
+
 fn dedupe_game_options(args: Vec<String>) -> Vec<String> {
     const VALUE_OPTIONS: &[&str] = &[
         "--username",
@@ -837,7 +867,7 @@ impl GameLauncher {
         let mods_scan = scan_mods(game_dir);
         let jvm_args = self.build_jvm_args_with_scan(detail, &classpath, &natives_dir, game_dir, &java_path, profile, &extra_jvm_args, &mods_scan)?;
 
-        let mut game_args = extra_game_args;
+        let mut game_args = strip_duplicate_legacy_java_fixer(extra_game_args, game_dir);
         game_args.extend(self.build_game_args(
             detail,
             username,
@@ -2408,6 +2438,16 @@ impl GameLauncher {
             .as_ref()
             .map(|ai| ai.id.as_str())
             .unwrap_or("legacy");
+        let game_assets_dir = if matches!(asset_index_id, "legacy" | "pre-1.6")
+            || detail
+                .minecraft_arguments
+                .as_deref()
+                .is_some_and(|args| args.contains("${game_assets}"))
+        {
+            assets_dir.join("virtual").join(asset_index_id)
+        } else {
+            assets_dir.clone()
+        };
 
         let game_args_raw = detail.effective_game_args();
 
@@ -2425,7 +2465,7 @@ impl GameLauncher {
                 .replace("${game_directory}", &game_dir.to_string_lossy())
                 .replace("${assets_directory}", &assets_dir.to_string_lossy())
                 .replace("${assets_root}", &assets_dir.to_string_lossy())
-                .replace("${game_assets}", &assets_dir.to_string_lossy())
+                .replace("${game_assets}", &game_assets_dir.to_string_lossy())
                 .replace("${asset_index}", asset_index_id)
                 .replace("${assets_index_name}", asset_index_id)
                 .replace("${clientid}", DEV_CLIENT_ID)
@@ -2446,7 +2486,7 @@ impl GameLauncher {
                 ("--username", username.to_owned()),
                 ("--version", detail.id.clone()),
                 ("--gameDir", game_dir.to_string_lossy().into_owned()),
-                ("--assetsDir", assets_dir.to_string_lossy().into_owned()),
+                ("--assetsDir", game_assets_dir.to_string_lossy().into_owned()),
                 ("--assetIndex", asset_index_id.to_owned()),
                 ("--uuid", uuid.to_owned()),
                 ("--accessToken", access_token.to_owned()),
@@ -2520,6 +2560,28 @@ async fn ensure_flite_library(natives_dir: &PathBuf) -> AppResult<bool> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn legacy_java_fixer_tweaker_is_not_duplicated_when_pack_ships_it() {
+        let root = tempfile::tempdir().unwrap();
+        let args = vec![
+            "--tweakClass".to_owned(),
+            "cpw.mods.fml.common.launcher.FMLTweaker".to_owned(),
+            "--tweakClass".to_owned(),
+            "net.minecraftforge.lex.legacyjavafixer.LegacyJavaFixer".to_owned(),
+        ];
+        assert_eq!(super::strip_duplicate_legacy_java_fixer(args.clone(), root.path()), args);
+        let mods = root.path().join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        std::fs::write(mods.join("legacyjavafixer-1.0.jar"), b"fixture").unwrap();
+        assert_eq!(
+            super::strip_duplicate_legacy_java_fixer(args, root.path()),
+            vec![
+                "--tweakClass".to_owned(),
+                "cpw.mods.fml.common.launcher.FMLTweaker".to_owned()
+            ]
+        );
+    }
+
+    #[test]
     fn legacy_vanilla_arguments_keep_game_directory_unique_across_loader_merge() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().to_path_buf();
@@ -2575,7 +2637,11 @@ mod tests {
         assert_eq!(combined_args[game_dir_index + 1], path.to_string_lossy());
         assert_eq!(
             combined_args[assets_dir_index + 1],
-            launcher.downloader.assets_dir().to_string_lossy()
+            launcher
+                .downloader
+                .assets_dir()
+                .join("virtual/legacy")
+                .to_string_lossy()
         );
         assert_eq!(
             combined_args
