@@ -2437,7 +2437,7 @@ fn read_mod_icon_from_jar(jar_path: &std::path::Path) -> Option<String> {
         }
     }
 
-    let entry_names: Vec<String> = archive.file_names().map(str::to_owned).collect();
+    let entry_names: Vec<String> = archive.file_names().filter_map(|name| name.ok()).map(|name| name.into_owned()).collect();
     let resolve = |candidate: &str| -> Option<String> {
         entry_names
             .iter()
@@ -2956,7 +2956,7 @@ mod download_cancellation_tests {
         assert!(extract_mod_icon_from_jar(&path).is_none());
         let file = std::fs::File::create(&path).unwrap();
         let mut archive = zip::ZipWriter::new(file);
-        archive.start_file("icon.png", zip::write::FileOptions::default()).unwrap();
+        archive.start_file("icon.png", zip::write::SimpleFileOptions::default()).unwrap();
         let mut png = std::io::Cursor::new(Vec::new());
         image::DynamicImage::new_rgba8(64, 64).write_to(&mut png, image::ImageFormat::Png).unwrap();
         std::io::Write::write_all(&mut archive, &png.into_inner()).unwrap();
@@ -2976,9 +2976,9 @@ mod download_cancellation_tests {
         image::DynamicImage::new_rgba8(16,16).write_to(&mut bytes,image::ImageFormat::Png).unwrap();
         let png = bytes.into_inner();
         let mut archive = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-        archive.start_file("assets/dependency/logo.png",zip::write::FileOptions::default()).unwrap();
+        archive.start_file("assets/dependency/logo.png",zip::write::SimpleFileOptions::default()).unwrap();
         std::io::Write::write_all(&mut archive,&png).unwrap();
-        archive.start_file("pack.png",zip::write::FileOptions::default()).unwrap();
+        archive.start_file("pack.png",zip::write::SimpleFileOptions::default()).unwrap();
         std::io::Write::write_all(&mut archive,&png).unwrap();
         archive.finish().unwrap();
         assert!(extract_mod_icon_from_jar(&path).is_none());
@@ -2999,7 +2999,7 @@ mod download_cancellation_tests {
         assert!(extract_mod_icon_from_jar(&root).unwrap().starts_with("data:image/png;base64,"));
         let archive_path = root.join("resources.zip");
         let mut archive = zip::ZipWriter::new(std::fs::File::create(&archive_path).unwrap());
-        archive.start_file("pack.png", zip::write::FileOptions::default()).unwrap();
+        archive.start_file("pack.png", zip::write::SimpleFileOptions::default()).unwrap();
         std::io::Write::write_all(&mut archive, &bytes).unwrap();
         archive.finish().unwrap();
         let original = std::fs::read(&archive_path).unwrap();
@@ -3020,9 +3020,9 @@ mod download_cancellation_tests {
         let mut png = std::io::Cursor::new(Vec::new());
         image::DynamicImage::new_rgba8(256, 64).write_to(&mut png, image::ImageFormat::Png).unwrap();
         let mut archive = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-        archive.start_file("mcmod.info", zip::write::FileOptions::default()).unwrap();
+        archive.start_file("mcmod.info", zip::write::SimpleFileOptions::default()).unwrap();
         std::io::Write::write_all(&mut archive, br#"[{"modid":"codechickencore","name":"CodeChickenCore","logoFile":"assets\\CodeChickenCore\\textures\\gui\\logo.png",}]"#).unwrap();
-        archive.start_file("assets/codechickencore/textures/gui/Logo.PNG", zip::write::FileOptions::default()).unwrap();
+        archive.start_file("assets/codechickencore/textures/gui/Logo.PNG", zip::write::SimpleFileOptions::default()).unwrap();
         std::io::Write::write_all(&mut archive, &png.into_inner()).unwrap();
         archive.finish().unwrap();
         assert!(extract_mod_icon_from_jar(&path).unwrap().starts_with("data:image/png;base64,"));
@@ -3041,9 +3041,9 @@ mod download_cancellation_tests {
         let mut png = std::io::Cursor::new(Vec::new());
         image::DynamicImage::new_rgba8(128, 128).write_to(&mut png, image::ImageFormat::Png).unwrap();
         let mut archive = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-        archive.start_file("mcmod.info", zip::write::FileOptions::default()).unwrap();
+        archive.start_file("mcmod.info", zip::write::SimpleFileOptions::default()).unwrap();
         std::io::Write::write_all(&mut archive, br#"[{"modid":"NotEnoughItems","name":"NotEnoughItems","logoFile":""}]"#).unwrap();
-        archive.start_file("assets/notenoughitems/textures/gui/logo.png", zip::write::FileOptions::default()).unwrap();
+        archive.start_file("assets/notenoughitems/textures/gui/logo.png", zip::write::SimpleFileOptions::default()).unwrap();
         std::io::Write::write_all(&mut archive, &png.into_inner()).unwrap();
         archive.finish().unwrap();
         assert!(extract_mod_icon_from_jar(&path).is_some());

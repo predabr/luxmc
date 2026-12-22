@@ -969,7 +969,7 @@ mod tests {
             let path = dir.join(&name);
             let file = std::fs::File::create(&path).unwrap();
             let mut zip = zip::ZipWriter::new(file);
-            zip.start_file("fabric.mod.json", zip::write::FileOptions::default()).unwrap();
+            zip.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
             write!(zip, "{{\"id\":\"{id}\",\"version\":\"1.0\"}}").unwrap();
             zip.finish().unwrap();
             names.push(name);
