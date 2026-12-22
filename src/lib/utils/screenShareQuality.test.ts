@@ -136,12 +136,12 @@ describe("display refresh rate", () => {
 		expect(fpsOptionsForRefresh(null, 60)).toEqual([15, 30, 60, 120, 144, 165, 240]);
 	});
 
-	it("picks the competitive fps from the monitor refresh, floored at 120", () => {
+	it("picks the competitive fps from the monitor refresh", () => {
 		expect(competitiveScreenFps(240)).toBe(240);
 		expect(competitiveScreenFps(165)).toBe(165);
 		expect(competitiveScreenFps(144)).toBe(144);
 		expect(competitiveScreenFps(120)).toBe(120);
-		expect(competitiveScreenFps(60)).toBe(120);
+		expect(competitiveScreenFps(60)).toBe(60);
 		expect(competitiveScreenFps(null)).toBe(120);
 	});
 });

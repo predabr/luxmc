@@ -274,19 +274,34 @@ const LEGACY_RELAY_SAMPLE_RATE = 16000;
 const peerRelayAudioRates = new Map<string, number>();
 const peerReceivingP2PVideo = new Set<string>();
 const peerLastInboundVideoFrames = new Map<string, number>();
+const peerSendingP2PVideo = new Set<string>();
+const peerLastOutboundVideoFrames = new Map<string, number>();
+const peerRelayAudioLastRate = new Map<string, number>();
+let lastRelayScreenHeartbeatAt = 0;
 let relayPreRoll: Uint8Array | null = null;
 let lastHttpRelayScreenAt = 0;
 
 function negotiatedRelaySampleRate(): number {
 	let rate = RELAY_SAMPLE_RATE;
-	for (const peerId of relayPeers) {
+	const consumers = new Set<string>(relayPeers);
+	for (const participant of participants) {
+		if (!peerReceivingP2PAudio.has(participant.id) || !isPeerP2PConnected(participant.id)) {
+			consumers.add(participant.id);
+		}
+	}
+	for (const peerId of consumers) {
 		rate = Math.min(rate, peerRelayAudioRates.get(peerId) ?? LEGACY_RELAY_SAMPLE_RATE);
 	}
 	return rate;
 }
 
 function peerRelaySampleRate(peerId: string): number {
-	return peerRelayAudioRates.get(peerId) ?? LEGACY_RELAY_SAMPLE_RATE;
+	const rate = peerRelayAudioRates.get(peerId);
+	return rate === RELAY_SAMPLE_RATE ? RELAY_SAMPLE_RATE : LEGACY_RELAY_SAMPLE_RATE;
+}
+
+function allParticipantsSendingP2PVideo(): boolean {
+	return participants.length > 0 && participants.every((p) => peerSendingP2PVideo.has(p.id) && isPeerP2PConnected(p.id));
 }
 
 function hasRelayScreenAudience(): boolean {
@@ -443,6 +458,7 @@ function tryRelayScreenJpeg(jpegBytes: Uint8Array): boolean {
 	const wsOpen = relaySocket?.readyState === WebSocket.OPEN;
 	if (!wsOpen && !httpRelayActive) return false;
 	const now = performance.now();
+	if (allParticipantsSendingP2PVideo() && now - lastRelayScreenHeartbeatAt < 500) return false;
 	if (!relayScreenPacer.shouldSend(now, jpegBytes.byteLength, wsOpen ? relaySocket!.bufferedAmount : 0)) {
 		return false;
 	}
@@ -461,6 +477,7 @@ function tryRelayScreenJpeg(jpegBytes: Uint8Array): boolean {
 		httpRelayPendingScreen = bytesToBase64(jpegBytes);
 	}
 	relayScreenPacer.noteSent(now, jpegBytes.byteLength);
+	lastRelayScreenHeartbeatAt = now;
 	return true;
 }
 
@@ -978,6 +995,10 @@ function playRelayAudio(peerId: string, pcmBytes: Uint8Array) {
 	if (sampleCount <= 0) return;
 	const view = new DataView(pcmBytes.buffer, pcmBytes.byteOffset, sampleCount * 2);
 	const sourceRate = peerRelaySampleRate(peerId);
+	if (peerRelayAudioLastRate.get(peerId) !== sourceRate) {
+		peerRelayAudioLastRate.set(peerId, sourceRate);
+		relayPlaybackCursor.delete(peerId);
+	}
 	const audioBuffer = ctx.createBuffer(1, sampleCount, sourceRate);
 	const channel = audioBuffer.getChannelData(0);
 	let sumSq = 0;
@@ -2023,7 +2044,14 @@ function startStatsPolling() {
 							if (decoded > prevDecoded) { peerReceivingP2PVideo.add(peerId); clearRemoteScreenFrame(peerId); } else if (inboundVideoFps === 0) { peerReceivingP2PVideo.delete(peerId); }
 							peerLastInboundVideoFrames.set(peerId, decoded);
 						}
-						if (stat.type === "inbound-rtp" && (stat as { kind?: string; mediaType?: string }).kind === "audio") {
+						if (stat.type === "outbound-rtp" && (stat as { kind?: string; mediaType?: string }).kind === "video") {
+						const encoded = (stat as { framesEncoded?: number }).framesEncoded ?? 0;
+						const prevEncoded = peerLastOutboundVideoFrames.get(peerId) ?? 0;
+						if (encoded > prevEncoded) peerSendingP2PVideo.add(peerId);
+						else if (encoded === prevEncoded) peerSendingP2PVideo.delete(peerId);
+						peerLastOutboundVideoFrames.set(peerId, encoded);
+					}
+					if (stat.type === "inbound-rtp" && (stat as { kind?: string; mediaType?: string }).kind === "audio") {
 							const bytes = (stat as { bytesReceived?: number }).bytesReceived ?? 0;
 							if (bytes > 0) {
 								inboundAudioActive = true;
@@ -2512,6 +2540,9 @@ function cleanupPeer(peerId: string) {
 	peerIceRestarts.delete(peerId);
 	peerReceivingP2PAudio.delete(peerId);
 	peerReceivingP2PVideo.delete(peerId);
+	peerSendingP2PVideo.delete(peerId);
+	peerLastOutboundVideoFrames.delete(peerId);
+	peerRelayAudioLastRate.delete(peerId);
 	peerLastInboundVideoFrames.delete(peerId);
 	peerRelayAudioRates.delete(peerId);
 	peerLastInboundAudioBytes.delete(peerId);
@@ -4518,6 +4549,9 @@ export const voiceChat = {
 		}
 		peerReceivingP2PAudio.clear();
 	peerReceivingP2PVideo.clear();
+	peerSendingP2PVideo.clear();
+	peerLastOutboundVideoFrames.clear();
+	peerRelayAudioLastRate.clear();
 	peerLastInboundVideoFrames.clear();
 	peerRelayAudioRates.clear();
 		peerLastInboundAudioBytes.clear();

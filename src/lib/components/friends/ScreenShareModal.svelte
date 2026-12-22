@@ -63,7 +63,7 @@
 			deltas.push(now - last);
 			last = now;
 			if (deltas.length >= 45 || now - startedAt > 900) {
-				const hz = estimateRefreshRateHz(deltas.slice(1));
+				const hz = estimateRefreshRateHz(deltas.slice(5));
 				if (hz) refreshHz = hz;
 				return;
 			}
@@ -82,7 +82,14 @@
 
 	const windowCount = $derived(voiceChat.captureSources.filter((s) => s.kind === "window").length);
 	const monitorCount = $derived(voiceChat.captureSources.filter((s) => s.kind === "monitor").length);
-	const activePreset = $derived<ScreenQualityPreset>(detectScreenPreset(voiceChat.screenSettings));
+	const activePreset = $derived<ScreenQualityPreset>(
+		voiceChat.screenSettings.resolution === "720p" &&
+			voiceChat.screenSettings.bitrate === "auto" &&
+			voiceChat.screenSettings.contentHint === "motion" &&
+			voiceChat.screenSettings.fps === competitiveFps
+			? "ultra_120"
+			: detectScreenPreset(voiceChat.screenSettings)
+	);
 	const selectedSource = $derived(
 		voiceChat.captureSources.find((s) => s.id === voiceChat.selectedSourceId) || voiceChat.captureSources[0] || null
 	);

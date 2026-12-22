@@ -7,12 +7,12 @@ export const SCREEN_MAX_FPS = 240;
 const KNOWN_REFRESH_RATES = [30, 50, 60, 75, 90, 100, 120, 144, 165, 180, 200, 240];
 
 export function estimateRefreshRateHz(frameDeltasMs: readonly number[]): number | null {
-	const deltas = frameDeltasMs.filter((d) => Number.isFinite(d) && d >= 1 && d <= 100).sort((a, b) => a - b);
+	const deltas = frameDeltasMs.filter((d) => Number.isFinite(d) && d >= 2 && d <= 50).sort((a, b) => a - b);
 	if (deltas.length < 8) return null;
 	const mid = Math.floor(deltas.length / 2);
 	const median = deltas.length % 2 ? deltas[mid] : (deltas[mid - 1] + deltas[mid]) / 2;
 	const rawHz = 1000 / median;
-	const snapped = KNOWN_REFRESH_RATES.find((rate) => Math.abs(rate - rawHz) / rate <= 0.06);
+	const snapped = KNOWN_REFRESH_RATES.find((rate) => Math.abs(rate - rawHz) / rate <= 0.04);
 	return Math.min(SCREEN_MAX_FPS, snapped ?? Math.round(rawHz));
 }
 
@@ -26,7 +26,7 @@ export function competitiveScreenFps(refreshHz: number | null): ScreenShareFps {
 	if (!refreshHz || refreshHz <= 0) return 120;
 	const cap = Math.min(SCREEN_MAX_FPS, refreshHz);
 	const atOrBelow = [...SCREEN_FPS_OPTIONS].reverse().find((fps) => fps <= cap);
-	return Math.max(120, atOrBelow ?? 120) as ScreenShareFps;
+	return (atOrBelow ?? 60) as ScreenShareFps;
 }
 
 export interface ScreenShareQualitySettings {
