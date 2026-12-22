@@ -1063,6 +1063,144 @@ pub async fn get_mod_logos_batch(
     logos
 }
 
+pub fn curseforge_fingerprint(bytes: &[u8]) -> u32 {
+    let filtered: Vec<u8> = bytes.iter().copied().filter(|b| !matches!(b, 9 | 10 | 13 | 32)).collect();
+    curseforge_fingerprint_filtered(&filtered)
+}
+
+fn curseforge_fingerprint_filtered(data: &[u8]) -> u32 {
+    const M: u32 = 0x5bd1_e995;
+    let mut hash: u32 = 1 ^ data.len() as u32;
+    let mut chunks = data.chunks_exact(4);
+    for chunk in &mut chunks {
+        let mut k = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        k = k.wrapping_mul(M);
+        k ^= k >> 24;
+        k = k.wrapping_mul(M);
+        hash = hash.wrapping_mul(M);
+        hash ^= k;
+    }
+    let tail = chunks.remainder();
+    if tail.len() >= 3 {
+        hash ^= (tail[2] as u32) << 16;
+    }
+    if tail.len() >= 2 {
+        hash ^= (tail[1] as u32) << 8;
+    }
+    if !tail.is_empty() {
+        hash ^= tail[0] as u32;
+        hash = hash.wrapping_mul(M);
+    }
+    hash ^= hash >> 13;
+    hash = hash.wrapping_mul(M);
+    hash ^= hash >> 15;
+    hash
+}
+
+pub fn curseforge_fingerprint_file(path: &std::path::Path) -> std::io::Result<u32> {
+    use std::io::Read;
+    const M: u32 = 0x5bd1_e995;
+    let mut length: u64 = 0;
+    {
+        let mut file = std::fs::File::open(path)?;
+        let mut buffer = [0u8; 65536];
+        loop {
+            let count = file.read(&mut buffer)?;
+            if count == 0 { break; }
+            length += buffer[..count].iter().filter(|b| !matches!(b, 9 | 10 | 13 | 32)).count() as u64;
+        }
+    }
+    let mut hash: u32 = 1 ^ length as u32;
+    let mut pending: Vec<u8> = Vec::with_capacity(4);
+    let mut file = std::fs::File::open(path)?;
+    let mut buffer = [0u8; 65536];
+    loop {
+        let count = file.read(&mut buffer)?;
+        if count == 0 { break; }
+        for byte in buffer[..count].iter().copied().filter(|b| !matches!(b, 9 | 10 | 13 | 32)) {
+            pending.push(byte);
+            if pending.len() == 4 {
+                let mut k = u32::from_le_bytes([pending[0], pending[1], pending[2], pending[3]]);
+                k = k.wrapping_mul(M);
+                k ^= k >> 24;
+                k = k.wrapping_mul(M);
+                hash = hash.wrapping_mul(M);
+                hash ^= k;
+                pending.clear();
+            }
+        }
+    }
+    if pending.len() >= 3 { hash ^= (pending[2] as u32) << 16; }
+    if pending.len() >= 2 { hash ^= (pending[1] as u32) << 8; }
+    if !pending.is_empty() {
+        hash ^= pending[0] as u32;
+        hash = hash.wrapping_mul(M);
+    }
+    hash ^= hash >> 13;
+    hash = hash.wrapping_mul(M);
+    hash ^= hash >> 15;
+    Ok(hash)
+}
+
+fn parse_fingerprint_matches(body: &serde_json::Value) -> std::collections::HashMap<u32, u64> {
+    let mut matches = std::collections::HashMap::new();
+    if let Some(exact) = body.pointer("/data/exactMatches").and_then(|v| v.as_array()) {
+        for entry in exact {
+            let fingerprint = entry.pointer("/file/fileFingerprint").and_then(|v| v.as_u64());
+            let mod_id = entry.pointer("/file/modId").and_then(|v| v.as_u64());
+            if let (Some(fingerprint), Some(mod_id)) = (fingerprint, mod_id) {
+                if let Ok(fingerprint) = u32::try_from(fingerprint) {
+                    matches.insert(fingerprint, mod_id);
+                }
+            }
+        }
+    }
+    matches
+}
+
+pub async fn get_mod_ids_by_fingerprints(
+    http: &reqwest::Client,
+    fingerprints: &[u32],
+) -> Option<std::collections::HashMap<u32, u64>> {
+    let key = api_key()?;
+    let mut matches = std::collections::HashMap::new();
+    for chunk in fingerprints.chunks(40) {
+        let response = http
+            .post(format!("{CURSEFORGE_API}/fingerprints/432"))
+            .header("x-api-key", &key)
+            .json(&serde_json::json!({ "fingerprints": chunk }))
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await
+            .ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        let body = response.json::<serde_json::Value>().await.ok()?;
+        matches.extend(parse_fingerprint_matches(&body));
+    }
+    Some(matches)
+}
+
+#[cfg(test)]
+mod fingerprint_tests {
+    use super::{curseforge_fingerprint, parse_fingerprint_matches};
+
+    #[test]
+    fn fingerprint_ignores_whitespace_like_curseforge() {
+        assert_eq!(curseforge_fingerprint(b"hello"), 2788266382);
+        assert_eq!(curseforge_fingerprint(b"hello world\n"), curseforge_fingerprint(b"helloworld"));
+        assert_eq!(curseforge_fingerprint(b"CodeChickenCore"), 2751568808);
+    }
+
+    #[test]
+    fn fingerprint_matches_map_exact_files_to_projects() {
+        let body = serde_json::json!({"data":{"exactMatches":[{"file":{"modId":223794,"fileFingerprint":2751568808u64}}],"partialMatches":[]}});
+        assert_eq!(parse_fingerprint_matches(&body).get(&2751568808), Some(&223794));
+        assert!(parse_fingerprint_matches(&serde_json::json!({"data":{"exactMatches":[]}})).is_empty());
+    }
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CurseForgeFileInfo {

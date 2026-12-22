@@ -162,6 +162,7 @@ pub async fn changelog_get() -> AppResult<Vec<ChangelogEntry>> {
     		},
         ];
         for (version, notes) in [
+            ("4.3.4", include_str!("../../../docs/releases/v4.3.4.md")),
             ("4.3.3", include_str!("../../../docs/releases/v4.3.3.md")),
             ("4.3.2", include_str!("../../../docs/releases/v4.3.2.md")),
             ("4.3.1", include_str!("../../../docs/releases/v4.3.1.md")),

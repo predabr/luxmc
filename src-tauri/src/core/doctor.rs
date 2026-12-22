@@ -50,6 +50,9 @@ static RE_CAUGHT_FROM: LazyLock<Regex> = LazyLock::new(|| {
 static RE_CAUSE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^Caused by: ([^\n\r]+)").unwrap()
 });
+static RE_EXCEPTION_LINE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)^\s*(?:Caused by:\s*)?([a-zA-Z_$][\w$]*(?:\.[\w$]+)+(?:Exception|Error))(?::\s*([^\n\r]*))?").unwrap()
+});
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -304,25 +307,105 @@ pub fn analyze_crash_text(log: &str) -> CrashDiagnosis {
         };
     }
 
+    let legacy_fml_sort_crash = (trimmed.contains("ConcurrentModificationException")
+        || trimmed.contains("Comparison method violates its general contract"))
+        && (trimmed.contains("ForgeModLoader")
+            || trimmed.contains("cpw.mods.fml")
+            || trimmed.contains("[FML]"));
+    if legacy_fml_sort_crash {
+        return CrashDiagnosis {
+            has_error: true,
+            title: "Forge antigo incompatível com o Java 8 atual".to_string(),
+            message: "O Forge Mod Loader antigo (1.6.4/1.7.2 e builds iniciais do 1.7.10) quebra na ordenação de tweakers/coremods com Java 8 update 20 ou mais novo. Não é o modpack: é a combinação Forge antigo + Java 8 moderno.".to_string(),
+            solution: "Atualize o LuxMC: ele aplica o LegacyJavaFixer automaticamente nessas versões. Se continuar, coloque legacyjavafixer-1.0.jar na pasta mods da instância ou use Forge 1.6.4 build 1345.".to_string(),
+            category: "legacy_forge_java8".to_string(),
+            offending_mod: None,
+            recommended_action: Some("open_folder".to_string()),
+            log_snippet: extract_snippet(trimmed, "ConcurrentModificationException")
+                .or_else(|| extract_snippet(trimmed, "Comparison method violates")),
+        };
+    }
+
     if trimmed.contains("Exception") || trimmed.contains("Error") || trimmed.contains("FATAL") {
-        let cause = RE_CAUSE
+        let summary = stack_summary(trimmed);
+        let caught_from = RE_CAUGHT_FROM
             .captures(trimmed)
-            .and_then(|c| c.get(1).map(|m| m.as_str()))
-            .unwrap_or("O processo do Minecraft encerrou com código de erro não especificado.");
+            .and_then(|c| c.get(1).map(|m| m.as_str().trim().to_string()));
+        let (title, message, category) = match &summary {
+            Some((exception, detail, frame)) => {
+                let short = exception.rsplit('.').next().unwrap_or(exception.as_str());
+                let mut message = exception.clone();
+                if let Some(detail) = detail.as_ref().filter(|detail| !detail.trim().is_empty()) {
+                    message.push_str(": ");
+                    message.push_str(detail.trim());
+                }
+                if let Some(frame) = frame {
+                    message.push_str(&format!(" — em {frame}"));
+                }
+                if let Some(mod_name) = &caught_from {
+                    message.push_str(&format!(" (mod: {mod_name})"));
+                }
+                let category = if short == "NullPointerException" {
+                    "null_pointer"
+                } else {
+                    "unknown"
+                };
+                (format!("Erro de execução: {short}"), message, category)
+            }
+            None => (
+                "Erro de Execução no Minecraft".to_string(),
+                RE_CAUSE
+                    .captures_iter(trimmed)
+                    .last()
+                    .and_then(|c| c.get(1).map(|m| m.as_str().to_string()))
+                    .unwrap_or_else(|| {
+                        "O processo do Minecraft encerrou com código de erro não especificado."
+                            .to_string()
+                    }),
+                "unknown",
+            ),
+        };
+        let snippet_target = summary
+            .as_ref()
+            .map(|(exception, _, _)| exception.rsplit('.').next().unwrap_or(exception).to_string())
+            .unwrap_or_else(|| "Caused by".to_string());
 
         return CrashDiagnosis {
             has_error: true,
-            title: "Erro de Execução no Minecraft".to_string(),
-            message: cause.to_string(),
-            solution: "Analise o log completo ou desative mods adicionados recentemente para isolar o problema.".to_string(),
-            category: "unknown".to_string(),
-            offending_mod: None,
+            title,
+            message,
+            solution: "Confira o trecho do log abaixo: a primeira linha da pilha (at ...) mostra a classe que quebrou. Desative o mod dessa classe ou o mod citado e teste de novo; em Forge 1.6.4/1.7.2, confirme também que o Java é o 8 gerenciado pelo LuxMC.".to_string(),
+            category: category.to_string(),
+            offending_mod: caught_from,
             recommended_action: Some("open_folder".to_string()),
-            log_snippet: extract_snippet(trimmed, "Caused by"),
+            log_snippet: extract_snippet(trimmed, &snippet_target)
+                .or_else(|| extract_snippet(trimmed, "Caused by")),
         };
     }
 
     CrashDiagnosis::default()
+}
+
+fn stack_summary(log: &str) -> Option<(String, Option<String>, Option<String>)> {
+    let captures: Vec<_> = RE_EXCEPTION_LINE.captures_iter(log).collect();
+    let chosen = captures
+        .iter()
+        .rev()
+        .find(|caps| {
+            caps.get(0)
+                .is_some_and(|whole| whole.as_str().trim_start().starts_with("Caused by:"))
+        })
+        .or_else(|| captures.first())?;
+    let exception = chosen.get(1)?.as_str().to_string();
+    let detail = chosen.get(2).map(|m| m.as_str().trim().to_string());
+    let start = chosen.get(0)?.end();
+    let frame = log[start..]
+        .lines()
+        .take(12)
+        .map(str::trim)
+        .find(|line| line.starts_with("at "))
+        .map(|line| line.trim_start_matches("at ").trim().to_string());
+    Some((exception, detail, frame))
 }
 
 fn extract_snippet(log: &str, target: &str) -> Option<String> {
@@ -366,8 +449,16 @@ fn crash_log_candidates(game_dir: &Path) -> Vec<(SystemTime, PathBuf)> {
         }
     }
 
-    for rel in ["luxmc_game.log", "stderr_stream.log", "latest.log"] {
-        let path = game_dir.join("logs").join(rel);
+    for rel in [
+        "logs/luxmc_game.log",
+        "logs/stderr_stream.log",
+        "logs/latest.log",
+        "logs/fml-client-latest.log",
+        "logs/ForgeModLoader-client-0.log",
+        "fml-client-latest.log",
+        "ForgeModLoader-client-0.log",
+    ] {
+        let path = game_dir.join(rel);
         if let Ok(meta) = std::fs::metadata(&path) {
             if meta.is_file() {
                 let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
@@ -777,6 +868,42 @@ mod tests {
             assert_eq!(diagnosis.category, category);
             assert!(!diagnosis.solution.is_empty());
         }
+    }
+
+    #[test]
+    fn legacy_forge_java8_sort_crash_has_specific_diagnosis() {
+        let log = "[ForgeModLoader] Unable to launch\njava.util.ConcurrentModificationException\n\tat java.util.ArrayList$Itr.checkForComodification(ArrayList.java:911)\n\tat cpw.mods.fml.common.launcher.FMLInjectionAndSortingTweaker.injectIntoClassLoader(FMLInjectionAndSortingTweaker.java:72)";
+        let diag = analyze_crash_text(log);
+        assert!(diag.has_error);
+        assert_eq!(diag.category, "legacy_forge_java8");
+        assert!(diag.solution.contains("LegacyJavaFixer"));
+        assert!(diag.log_snippet.unwrap().contains("ConcurrentModificationException"));
+    }
+
+    #[test]
+    fn bare_null_pointer_report_shows_top_frame_and_mod() {
+        let log = "---- Minecraft Crash Report ----\nDescription: Initializing game\n\njava.lang.NullPointerException\n\tat codechicken.core.launch.DepLoader.load(DepLoader.java:42)\n\tat cpw.mods.fml.common.FMLModContainer.constructMod(FMLModContainer.java:462)\nCaught exception from CodeChicken Core (CodeChickenCore)";
+        let diag = analyze_crash_text(log);
+        assert!(diag.has_error);
+        assert_eq!(diag.category, "null_pointer");
+        assert!(diag.message.contains("codechicken.core.launch.DepLoader.load"), "{}", diag.message);
+        assert_eq!(diag.offending_mod.as_deref(), Some("CodeChicken Core"));
+        assert!(diag.log_snippet.unwrap().contains("NullPointerException"));
+    }
+
+    #[test]
+    fn diagnose_instance_reads_legacy_fml_log() {
+        let root = tempfile::tempdir().unwrap();
+        let logs = root.path().join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::write(
+            logs.join("fml-client-latest.log"),
+            "[ForgeModLoader] Unable to launch\njava.util.ConcurrentModificationException\n\tat cpw.mods.fml.common.launcher.FMLInjectionAndSortingTweaker.injectIntoClassLoader(FMLInjectionAndSortingTweaker.java:72)",
+        )
+        .unwrap();
+        let diag = diagnose_instance(root.path());
+        assert!(diag.has_error);
+        assert_eq!(diag.category, "legacy_forge_java8");
     }
 
     #[test]

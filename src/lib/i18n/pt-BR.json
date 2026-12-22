@@ -219,7 +219,7 @@
   "app": {
     "name": "Luxmc",
     "tagline": "Launcher de Minecraft para Windows e Linux",
-    "version": "v4.3.3",
+    "version": "v4.3.4",
     "pressForShortcuts": "Pressione {{key}} para ver atalhos do teclado",
     "systemOnline": "Sistema Online",
     "navigation": "Navegação",
@@ -3492,6 +3492,16 @@
         "title": "Erro de execução do Minecraft",
         "message": "O Minecraft encerrou inesperadamente. Os detalhes técnicos contêm a causa original.",
         "solution": "Abra o log completo e consulte a primeira exceção e as entradas Caused by."
+      },
+      "legacy_forge_java8": {
+        "title": "Forge antigo incompatível com o Java 8 atual",
+        "message": "O Forge Mod Loader antigo (1.6.4/1.7.2 e builds iniciais do 1.7.10) quebra na ordenação de tweakers/coremods com Java 8 update 20 ou mais novo. Não é o modpack: é a combinação Forge antigo + Java 8 moderno.",
+        "solution": "Atualize o LuxMC: ele aplica o LegacyJavaFixer automaticamente nessas versões. Se continuar, coloque legacyjavafixer-1.0.jar na pasta mods da instância ou use Forge 1.6.4 build 1345."
+      },
+      "null_pointer": {
+        "title": "Erro de execução: NullPointerException",
+        "message": "Um NullPointerException parou o Minecraft. O trecho do log mostra a primeira linha da pilha (at ...); mod identificado: {{mod}}.",
+        "solution": "Confira o trecho do log abaixo: a primeira linha da pilha (at ...) mostra a classe que quebrou. Desative o mod dessa classe ou o mod citado e teste de novo; em Forge 1.6.4/1.7.2, confirme também que o Java é o 8 gerenciado pelo LuxMC."
       }
     },
     "applying": "Aplicando...",

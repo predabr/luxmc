@@ -211,13 +211,13 @@ impl DownloadManager {
         tokio::fs::create_dir_all(&indexes_dir).await?;
 
         let index_path = indexes_dir.join(format!("{}.json", asset_index.id));
-        let cached_candidates = match tokio::fs::read(&index_path).await {
+        let cached_index = match tokio::fs::read(&index_path).await {
             Ok(bytes) if asset_index.size == 0 || bytes.len() as u64 == asset_index.size => {
                 parse_asset_index(&bytes).ok()
             }
             _ => None,
         };
-        if cached_candidates.is_none() {
+        if cached_index.is_none() {
             let _ = tokio::fs::remove_file(&index_path).await;
             Self::emit_log(
                 self,
@@ -266,17 +266,28 @@ impl DownloadManager {
         let objects_dir = assets_dir.join("objects");
         tokio::fs::create_dir_all(&objects_dir).await?;
 
-        let candidates = match cached_candidates {
-            Some(candidates) => candidates,
+        let index_data = match cached_index {
+            Some(index_data) => index_data,
             None => {
                 let index_content = tokio::fs::read(&index_path).await?;
                 parse_asset_index(&index_content)
                     .map_err(|_| AppError::InvalidInput("Invalid asset index".into()))?
             }
         };
+        let candidates = unique_asset_candidates(&index_data);
 
         let previously_verified = marker_path.exists();
         if previously_verified && Self::assets_present(&objects_dir, &candidates) {
+            if index_data.virtual_assets {
+                let assets_root = assets_dir.clone();
+                let index_id = asset_index.id.clone();
+                let virtual_index = index_data.clone();
+                tokio::task::spawn_blocking(move || {
+                    reconstruct_virtual_assets(&assets_root, &index_id, &virtual_index)
+                })
+                .await
+                .map_err(|error| AppError::Internal(error.to_string()))??;
+            }
             Self::emit_log(
                 self,
                 &format!("Asset index {} already verified and complete", asset_index.id),
@@ -466,6 +477,16 @@ impl DownloadManager {
                 speed: None,
             },
         );
+        if index_data.virtual_assets {
+            let assets_root = assets_dir.clone();
+            let index_id = asset_index.id.clone();
+            let virtual_index = index_data.clone();
+            tokio::task::spawn_blocking(move || {
+                reconstruct_virtual_assets(&assets_root, &index_id, &virtual_index)
+            })
+            .await
+            .map_err(|error| AppError::Internal(error.to_string()))??;
+        }
         let _ = tokio::fs::write(&marker_path, b"1").await;
         Ok(())
     }
@@ -865,8 +886,11 @@ impl DownloadManager {
             }
         };
         let started = std::time::Instant::now();
-        let present = Self::assets_present(&assets_dir.join("objects"), &candidates);
-        tracing::info!(target: "launch_timing", "[launch-timing] assets unique={} present={} ms={}", candidates.len(), present, started.elapsed().as_millis());
+        let unique = unique_asset_candidates(&candidates);
+        let present = Self::assets_present(&assets_dir.join("objects"), &unique)
+            && (!candidates.virtual_assets
+                || virtual_assets_present(assets_dir, &asset_index.id, &candidates));
+        tracing::info!(target: "launch_timing", "[launch-timing] assets unique={} present={} ms={}", unique.len(), present, started.elapsed().as_millis());
         present
     }
 
@@ -989,12 +1013,27 @@ impl DownloadManager {
     }
 }
 
-static ASSET_CANDIDATES: std::sync::LazyLock<Mutex<std::collections::HashMap<PathBuf, (String, Arc<Vec<(u64, String)>>)>>> =
+static ASSET_CANDIDATES: std::sync::LazyLock<Mutex<std::collections::HashMap<PathBuf, (String, Arc<AssetIndexData>)>>> =
     std::sync::LazyLock::new(Default::default);
 
-fn parse_asset_index(bytes: &[u8]) -> Result<Vec<(u64, String)>, ()> {
+#[derive(Debug, Clone)]
+struct AssetObject {
+    name: String,
+    size: u64,
+    hash: String,
+}
+
+#[derive(Debug, Clone)]
+struct AssetIndexData {
+    virtual_assets: bool,
+    objects: Vec<AssetObject>,
+}
+
+fn parse_asset_index(bytes: &[u8]) -> Result<AssetIndexData, ()> {
     #[derive(serde::Deserialize)]
     struct IndexFile {
+        #[serde(default, rename = "virtual")]
+        virtual_assets: bool,
         objects: std::collections::HashMap<String, IndexObject>,
     }
     #[derive(serde::Deserialize)]
@@ -1004,17 +1043,85 @@ fn parse_asset_index(bytes: &[u8]) -> Result<Vec<(u64, String)>, ()> {
         size: u64,
     }
     let index: IndexFile = serde_json::from_slice(bytes).map_err(|_| ())?;
-    let mut seen = std::collections::HashSet::with_capacity(index.objects.len());
-    let mut candidates = Vec::with_capacity(index.objects.len());
-    for object in index.objects.into_values() {
+    let mut objects = Vec::with_capacity(index.objects.len());
+    for (name, object) in index.objects {
         if object.hash.len() != 40 || !object.hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(());
         }
+        objects.push(AssetObject { name, size: object.size, hash: object.hash });
+    }
+    objects.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(AssetIndexData { virtual_assets: index.virtual_assets, objects })
+}
+
+fn unique_asset_candidates(index: &AssetIndexData) -> Vec<(u64, String)> {
+    let mut seen = std::collections::HashSet::with_capacity(index.objects.len());
+    let mut candidates = Vec::with_capacity(index.objects.len());
+    for object in &index.objects {
         if seen.insert(object.hash.to_ascii_lowercase()) {
-            candidates.push((object.size, object.hash));
+            candidates.push((object.size, object.hash.clone()));
         }
     }
-    Ok(candidates)
+    candidates
+}
+
+fn virtual_asset_path(assets_dir: &std::path::Path, index_id: &str, name: &str) -> Option<PathBuf> {
+    if index_id.is_empty()
+        || !index_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        || index_id.contains("..")
+        || name.is_empty()
+        || name.contains('\\')
+        || name.contains(':')
+    {
+        return None;
+    }
+    let relative = std::path::Path::new(name);
+    if !relative.components().all(|part| matches!(part, std::path::Component::Normal(_))) {
+        return None;
+    }
+    Some(assets_dir.join("virtual").join(index_id).join(relative))
+}
+
+fn virtual_assets_present(assets_dir: &std::path::Path, index_id: &str, index: &AssetIndexData) -> bool {
+    index.objects.iter().all(|object| {
+        let Some(destination) = virtual_asset_path(assets_dir, index_id, &object.name) else {
+            return false;
+        };
+        std::fs::metadata(&destination)
+            .is_ok_and(|metadata| metadata.is_file() && (object.size == 0 || metadata.len() == object.size))
+    })
+}
+
+fn reconstruct_virtual_assets(
+    assets_dir: &std::path::Path,
+    index_id: &str,
+    index: &AssetIndexData,
+) -> AppResult<()> {
+    for object in &index.objects {
+        let destination = virtual_asset_path(assets_dir, index_id, &object.name).ok_or_else(|| {
+            AppError::InvalidInput(format!("Caminho de asset legacy inválido: {}", object.name))
+        })?;
+        if std::fs::metadata(&destination)
+            .is_ok_and(|metadata| metadata.is_file() && object.size > 0 && metadata.len() == object.size)
+        {
+            continue;
+        }
+        let source = assets_dir.join("objects").join(&object.hash[..2]).join(&object.hash);
+        if !source.is_file() {
+            return Err(AppError::NotFound(format!(
+                "Asset legacy ausente no cache: {}",
+                object.name
+            )));
+        }
+        if let Some(parent) = destination.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        if destination.exists() {
+            std::fs::remove_file(&destination)?;
+        }
+        std::fs::copy(&source, &destination)?;
+    }
+    Ok(())
 }
 
 fn mirror_candidates(url: &str) -> Vec<String> {
@@ -1544,6 +1651,35 @@ mod tests {
             assert!(DownloadManager::fast_validate_assets_at(&manager.assets_dir(), &detail));
             println!("assets=6000 round={round} fast_validate_ms={:.2}", started.elapsed().as_secs_f64() * 1000.0);
         }
+    }
+
+    #[tokio::test]
+    async fn virtual_legacy_assets_are_reconstructed_and_gate_fast_validation() {
+        let root = tempfile::tempdir().unwrap();
+        let manager = DownloadManager::new(reqwest::Client::new(), root.path().to_owned());
+        let hash = format!("{:x}", Sha1::digest(b"lang"));
+        let index = serde_json::json!({
+            "virtual": true,
+            "objects": {"minecraft/lang/en_US.lang": {"hash": hash, "size": 4}}
+        })
+        .to_string();
+        let detail: VersionDetail = serde_json::from_value(serde_json::json!({
+            "id":"1.6.4", "type":"release", "libraries":[],
+            "assetIndex":{"id":"legacy","url":"https://example.invalid/index.json","size":index.len(),"totalSize":4}
+        }))
+        .unwrap();
+        let indexes = manager.assets_dir().join("indexes");
+        tokio::fs::create_dir_all(&indexes).await.unwrap();
+        tokio::fs::write(indexes.join("legacy.json"), &index).await.unwrap();
+        let object = manager.assets_dir().join("objects").join(&hash[..2]).join(&hash);
+        tokio::fs::create_dir_all(object.parent().unwrap()).await.unwrap();
+        tokio::fs::write(&object, b"lang").await.unwrap();
+        tokio::fs::write(manager.assets_dir().join(".complete_legacy"), b"1").await.unwrap();
+        assert!(!DownloadManager::fast_validate_assets_at(&manager.assets_dir(), &detail));
+        manager.download_version(&detail).await.unwrap();
+        let virtual_file = manager.assets_dir().join("virtual/legacy/minecraft/lang/en_US.lang");
+        assert_eq!(tokio::fs::read(&virtual_file).await.unwrap(), b"lang");
+        assert!(DownloadManager::fast_validate_assets_at(&manager.assets_dir(), &detail));
     }
 
     #[tokio::test]

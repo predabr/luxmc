@@ -450,6 +450,31 @@ fn forge_full_version(mc_version: &str, raw: &str) -> String {
     format!("{mc_version}-{}", clean_forge_loader_version(mc_version, raw))
 }
 
+fn legacy_java_fixer_needed(mc_version: &str, forge_version: &str) -> bool {
+    let mut parts = mc_version.split('.');
+    let (Some(1), Some(minor)) = (
+        parts.next().and_then(|part| part.parse::<u32>().ok()),
+        parts.next().and_then(|part| part.parse::<u32>().ok()),
+    ) else {
+        return false;
+    };
+    let patch = parts
+        .next()
+        .and_then(|part| part.parse::<u32>().ok())
+        .unwrap_or(0);
+    let build = forge_version
+        .rsplit('.')
+        .next()
+        .and_then(|part| part.parse::<u32>().ok());
+    match (minor, patch) {
+        (0..=5, _) => true,
+        (6, _) => build.is_none_or(|build| build < 1345),
+        (7, 0..=2) => true,
+        (7, 10) => build.is_none_or(|build| build < 1230),
+        _ => false,
+    }
+}
+
 pub async fn prepare_forge(
     http: &reqwest::Client,
     libraries_dir: &Path,
@@ -857,6 +882,34 @@ pub async fn prepare_forge(
         }
     }
 
+    if legacy_java_fixer_needed(mc_version, &chosen_version) {
+        if !jvm_args.iter().any(|arg| arg.starts_with("-Djava.util.Arrays.useLegacyMergeSort=")) {
+            jvm_args.push("-Djava.util.Arrays.useLegacyMergeSort=true".to_string());
+        }
+        let fixer_dest = libraries_dir.join(
+            "net/minecraftforge/lex/legacyjavafixer/1.0/legacyjavafixer-1.0.jar",
+        );
+        let fixer_urls = vec![
+            format!("{FORGE_MAVEN}/net/minecraftforge/lex/legacyjavafixer/1.0/legacyjavafixer-1.0.jar"),
+            "https://files.minecraftforge.net/maven/net/minecraftforge/lex/legacyjavafixer/1.0/legacyjavafixer-1.0.jar".to_string(),
+        ];
+        match crate::core::downloader::ensure_artifact_any(http, &fixer_dest, &fixer_urls, 0, "").await {
+            Ok(()) => {
+                if !classpath_entries.contains(&fixer_dest) {
+                    classpath_entries.push(fixer_dest);
+                }
+                let fixer_tweaker = "net.minecraftforge.lex.legacyjavafixer.LegacyJavaFixer";
+                if !game_args.iter().any(|arg| arg == fixer_tweaker) {
+                    game_args.push("--tweakClass".to_string());
+                    game_args.push(fixer_tweaker.to_string());
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "LegacyJavaFixer indisponível; Forge legacy pode falhar no Java 8 atual");
+            }
+        }
+    }
+
     Ok(PreparedLoader {
         native_archives: Vec::new(),
         main_class: version_data.main_class,
@@ -939,6 +992,17 @@ mod tests {
             let kept: Vec<&str> = data.libraries.iter().filter(|lib| super::forge_library_applies(lib, os)).map(|lib| lib.name.as_str()).collect();
             assert_eq!(kept, ["net.java.jinput:jinput:2.0.5", "net.minecraftforge:minecraftforge:9.11.1.965"], "{os}");
         }
+    }
+
+    #[test]
+    fn legacy_java_fixer_only_for_pre_fix_forge_builds() {
+        assert!(super::legacy_java_fixer_needed("1.6.4", "9.11.1.965"));
+        assert!(!super::legacy_java_fixer_needed("1.6.4", "9.11.1.1345"));
+        assert!(super::legacy_java_fixer_needed("1.7.2", "10.12.2.1121"));
+        assert!(super::legacy_java_fixer_needed("1.7.10", "10.13.0.1207"));
+        assert!(!super::legacy_java_fixer_needed("1.7.10", "10.13.4.1614"));
+        assert!(!super::legacy_java_fixer_needed("1.12.2", "14.23.5.2860"));
+        assert!(!super::legacy_java_fixer_needed("1.20.1", "47.4.10"));
     }
 
     #[test]

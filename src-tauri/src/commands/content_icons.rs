@@ -177,6 +177,7 @@ struct WorkOutcome {
     cache_resolved: bool,
     known_project: Option<(String, String)>,
     hash: Option<String>,
+    fingerprint: Option<u32>,
 }
 
 fn sha1_file(path: &std::path::Path) -> std::io::Result<String> {
@@ -256,9 +257,10 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
         if seen_keys.insert(item.key.clone()) {
             candidate_keys.push(item.key.clone());
         }
-        let v2_key = item.key.replacen("content:v3:", "content:v2:", 1);
-        if seen_keys.insert(v2_key.clone()) {
-            candidate_keys.push(v2_key);
+        for old_key in [item.key.replacen("content:v4:", "content:v3:", 1), item.key.replacen("content:v4:", "content:v2:", 1)] {
+            if seen_keys.insert(old_key.clone()) {
+                candidate_keys.push(old_key);
+            }
         }
         if let Some(record) = record {
             if seen_keys.insert(record.project_id.clone()) {
@@ -266,7 +268,7 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
             }
         }
         if sub_path != "mods" && !item.is_dir {
-            let legacy_key = item.key.replacen("content:v3:", "content:", 1);
+            let legacy_key = item.key.replacen("content:v4:", "content:", 1);
             if seen_keys.insert(legacy_key.clone()) {
                 candidate_keys.push(legacy_key);
             }
@@ -278,16 +280,19 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
     let mut results = Vec::with_capacity(inputs.len());
     let mut cache_updates = CacheUpdates::new();
     let mut hashes = HashMap::<String, Vec<usize>>::new();
+    let mut fingerprints = HashMap::<usize, u32>::new();
     let mut uncached_items = Vec::new();
 
     for (item, record) in inputs.into_iter().zip(matched_records.into_iter()) {
         let mut cached = cached_map.get(&item.key).cloned();
         if cached.is_none() {
-            let v2_key = item.key.replacen("content:v3:", "content:v2:", 1);
-            cached = cached_map
-                .get(&v2_key)
-                .filter(|value| value.starts_with("https://") || value.starts_with("data:image/"))
-                .cloned();
+            for old_key in [item.key.replacen("content:v4:", "content:v3:", 1), item.key.replacen("content:v4:", "content:v2:", 1)] {
+                cached = cached_map
+                    .get(&old_key)
+                    .filter(|value| value.starts_with("https://") || value.starts_with("data:image/"))
+                    .cloned();
+                if cached.is_some() { break; }
+            }
         }
         if cached.is_none() {
             if let Some(record) = record {
@@ -298,7 +303,7 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
             }
         }
         if cached.is_none() && sub_path != "mods" && !item.is_dir {
-            let legacy_key = item.key.replacen("content:v3:", "content:", 1);
+            let legacy_key = item.key.replacen("content:v4:", "content:", 1);
             if let Some(url) = cached_map
                 .get(&legacy_key)
                 .filter(|value| value.starts_with("https://"))
@@ -317,8 +322,6 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
             if lookup {
                 known.entry((record.source.clone(), record.project_id.clone())).or_default().push(results.len());
             }
-            results.push(ContentIcon { name: item.name, icon: None, icon_key: item.key, resolved: false });
-            continue;
         }
         let result_index = results.len();
         results.push(ContentIcon { name: item.name.clone(), icon: None, icon_key: item.key.clone(), resolved: false });
@@ -355,6 +358,7 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
                                     cache_resolved: true,
                                     known_project: None,
                                     hash: None,
+                                    fingerprint: None,
                                 });
                             } else if lookup && item.len <= 256 * 1024 * 1024 {
                                 let hash_target = if shader_directory {
@@ -367,6 +371,7 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
                                             cache_resolved: false,
                                             known_project: Some(("modrinth".into(), project)),
                                             hash: None,
+                                            fingerprint: None,
                                         });
                                         continue;
                                     }
@@ -381,6 +386,7 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
                                                 cache_resolved: false,
                                                 known_project: None,
                                                 hash: None,
+                                                fingerprint: None,
                                             });
                                             continue;
                                         }
@@ -389,6 +395,9 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
                                     item.path
                                 };
                                 let hash = sha1_file(&hash_target)?;
+                                let fingerprint = if sub_path_owned == "mods" && !item.is_dir {
+                                    crate::core::mods::curseforge::curseforge_fingerprint_file(&hash_target).ok()
+                                } else { None };
                                 outcomes.push(WorkOutcome {
                                     index,
                                     key: item.key,
@@ -397,6 +406,7 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
                                     cache_resolved: false,
                                     known_project: None,
                                     hash: Some(hash),
+                                    fingerprint,
                                 });
                             } else {
                                 outcomes.push(WorkOutcome {
@@ -407,6 +417,7 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
                                     cache_resolved: false,
                                     known_project: None,
                                     hash: None,
+                                    fingerprint: None,
                                 });
                             }
                         }
@@ -433,13 +444,22 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
                 if let Some(hash) = outcome.hash {
                     hashes.entry(hash).or_default().push(outcome.index);
                 }
-                results[outcome.index].icon = outcome.icon;
+                if let Some(fingerprint) = outcome.fingerprint {
+                    fingerprints.insert(outcome.index, fingerprint);
+                }
+                if outcome.icon.is_some() || results[outcome.index].icon.is_none() {
+                    results[outcome.index].icon = outcome.icon;
+                }
                 results[outcome.index].resolved = outcome.resolved;
             }
         }
     }
 
     save_icon_updates(db.pool(), &mut cache_updates).await?;
+    for indices in known.values_mut() {
+        indices.retain(|index| results[*index].icon.is_none());
+    }
+    known.retain(|_, indices| !indices.is_empty());
     if !known.is_empty() {
         let cf_ids: Vec<_> = known.keys().filter(|(source, _)| source == "curseforge").filter_map(|(_, id)| id.parse::<u64>().ok()).collect();
         let mr_ids: Vec<_> = known.keys().filter(|(source, _)| source != "curseforge").map(|(_, id)| id.clone()).collect();
@@ -461,11 +481,15 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
             };
             if let Some(url) = url.filter(|url| url.starts_with("https://")) {
                 for index in indices {
-                    let entry = &mut results[index]; entry.icon = Some(url.clone()); entry.resolved = true;
-                    cache_updates.push((entry.icon_key.clone(), url.clone(), true));
+                    let entry = &mut results[index];
+                    if entry.icon.is_none() {
+                        entry.icon = Some(url.clone()); entry.resolved = true;
+                        cache_updates.push((entry.icon_key.clone(), url.clone(), true));
+                    }
                 }
             } else if source == "curseforge" {
                 for index in indices {
+                    if results[index].icon.is_some() { continue; }
                     if let Some(record) = records.iter().find(|record| record.project_id == project && record.file_name.trim_end_matches(".disabled") == results[index].name.trim_end_matches(".disabled") && record.sha1.len() == 40 && record.sha1.bytes().all(|byte| byte.is_ascii_hexdigit())) {
                         hashes.entry(record.sha1.to_ascii_lowercase()).or_default().push(index);
                     }
@@ -482,8 +506,11 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
                     if let Some(url) = logos.get(&id).filter(|url| url.starts_with("https://")) {
                         if let Some(indices) = hashes.remove(&hash) {
                             for index in indices {
-                                let entry = &mut results[index]; entry.icon = Some(url.clone()); entry.resolved = true;
-                                cache_updates.push((entry.icon_key.clone(), url.clone(), true));
+                                let entry = &mut results[index];
+                                if entry.icon.is_none() {
+                                    entry.icon = Some(url.clone()); entry.resolved = true;
+                                    cache_updates.push((entry.icon_key.clone(), url.clone(), true));
+                                }
                             }
                         }
                     }
@@ -491,6 +518,7 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
             }
         }
     }
+    let mut modrinth_answered = false;
     if !hashes.is_empty() {
         let response = state.http.post("https://api.modrinth.com/v2/version_files").timeout(Duration::from_secs(10)).json(&serde_json::json!({"hashes": hashes.keys().collect::<Vec<_>>(), "algorithm": "sha1"})).send().await;
         if let Ok(response) = response {
@@ -504,18 +532,63 @@ pub async fn instance_content_icons_core(state: &AppState, profile_id: String, s
                         }
                     };
                     if let Some(projects) = projects {
-                        for (hash, indices) in hashes {
-                            let project = versions.get(&hash).and_then(|version| version["project_id"].as_str());
+                        modrinth_answered = true;
+                        for (hash, indices) in &hashes {
+                            let project = versions.get(hash).and_then(|version| version["project_id"].as_str());
                             let icon = projects.iter().find(|entry| entry["id"].as_str() == project).and_then(|entry| entry["icon_url"].as_str()).filter(|url| url.starts_with("https://")).map(String::from);
-                            if project.is_some() && icon.is_none() { continue; }
-                            for index in indices {
-                                let entry = &mut results[index];
-                                entry.icon = icon.clone();
-                                entry.resolved = true;
-                                cache_updates.push((entry.icon_key.clone(), entry.icon.clone().unwrap_or_else(|| format!("missing:{}", now())), true));
+                            if let Some(icon) = icon {
+                                for index in indices {
+                                    let entry = &mut results[*index];
+                                    if entry.icon.is_none() {
+                                        entry.icon = Some(icon.clone());
+                                        entry.resolved = true;
+                                        cache_updates.push((entry.icon_key.clone(), icon.clone(), true));
+                                    }
+                                }
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+    let mut curseforge_answered = false;
+    if lookup && sub_path == "mods" {
+        let pending: Vec<(usize, u32)> = fingerprints.iter()
+            .filter(|(index, _)| results[**index].icon.is_none() && !results[**index].resolved)
+            .map(|(index, fingerprint)| (*index, *fingerprint))
+            .collect();
+        if !pending.is_empty() {
+            let values: Vec<u32> = pending.iter().map(|(_, fingerprint)| *fingerprint).collect();
+            if let Ok(Some(matches)) = tokio::time::timeout(Duration::from_secs(10), crate::core::mods::curseforge::get_mod_ids_by_fingerprints(&state.http, &values)).await {
+                curseforge_answered = true;
+                let ids: Vec<u64> = matches.values().copied().collect();
+                if !ids.is_empty() {
+                    if let Ok(logos) = tokio::time::timeout(Duration::from_secs(10), crate::core::mods::curseforge::get_mod_logos_batch(&state.http, &ids)).await {
+                        for (index, fingerprint) in &pending {
+                            if let Some(url) = matches.get(fingerprint).and_then(|id| logos.get(id)).filter(|url| url.starts_with("https://")) {
+                                let entry = &mut results[*index];
+                                entry.icon = Some(url.clone());
+                                entry.resolved = true;
+                                cache_updates.push((entry.icon_key.clone(), url.clone(), true));
+                            }
+                        }
+                    } else {
+                        curseforge_answered = false;
+                    }
+                }
+            }
+        } else {
+            curseforge_answered = true;
+        }
+    }
+    if modrinth_answered && (sub_path != "mods" || curseforge_answered) {
+        for indices in hashes.values() {
+            for index in indices {
+                let entry = &mut results[*index];
+                if entry.icon.is_none() && !entry.resolved {
+                    entry.resolved = true;
+                    cache_updates.push((entry.icon_key.clone(), format!("missing:{}", now()), true));
                 }
             }
         }
