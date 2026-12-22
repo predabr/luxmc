@@ -930,7 +930,7 @@ function playRelayScreenAudio(peerId: string, pcmBytes: Uint8Array) {
 		const isGap = prevEnd <= now + 0.004 || prevEnd > now + 0.35;
 		const startAt = isGap ? now + 0.035 : prevEnd;
 		if (isGap && outCount > 64) {
-			const fadeLen = Math.min(Math.round(sourceRate * 0.003), outCount);
+			const fadeLen = Math.min(Math.round(targetRate * 0.003), outCount);
 			for (let i = 0; i < fadeLen; i++) {
 				const w = i / fadeLen;
 				chL[i] *= w;
@@ -1010,7 +1010,7 @@ function playRelayAudio(peerId: string, pcmBytes: Uint8Array) {
 		const isGap = prevEnd <= now + 0.004 || prevEnd > now + 0.22;
 		const startAt = isGap ? now + 0.04 : prevEnd;
 		if (isGap && outCount > 64) {
-			const fadeLen = Math.min(Math.round(targetRate * 0.003), outCount);
+			const fadeLen = Math.min(Math.round(sourceRate * 0.003), outCount);
 			for (let i = 0; i < fadeLen; i++) {
 				channel[i] *= i / fadeLen;
 			}
