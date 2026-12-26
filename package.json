@@ -50,7 +50,7 @@
     "gifuct-js": "^2.1.2",
     "idb-keyval": "^6.3.0",
     "jose": "6.2.13",
-    "lucide-svelte": "0.454.0",
+    "lucide-svelte": "1.0.1",
     "marked": "^18.0.12",
     "qrcode": "^1.5.4",
     "skinview3d": "^3.1.0",
