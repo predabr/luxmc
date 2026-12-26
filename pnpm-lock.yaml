@@ -100,8 +100,8 @@ importers:
         specifier: 6.2.13
         version: 6.2.13
       lucide-svelte:
-        specifier: 0.454.0
-        version: 0.454.0(svelte@5.57.2)
+        specifier: 1.0.1
+        version: 1.0.1(svelte@5.57.2)
       marked:
         specifier: ^18.0.12
         version: 18.0.12
@@ -1402,8 +1402,8 @@ packages:
     resolution: {integrity: sha512-4pfM1Ff0x50o0tQwb5ucw/RzNyD0/YJME6IVcStalZuMWxdt3sR3huStTtxz4PUmvZfRguvDejasvQ2kifR11g==}
     engines: {node: 20 || >=22}
 
-  lucide-svelte@0.454.0:
-    resolution: {integrity: sha512-TgW17HI7M8LeFZ3NpaDp1LwPGBGMVjx/x81TtK+AacEQvmJcqetqeJNeBT18NMEJP9+zi/Wt+Zc8mo44K5Uszw==}
+  lucide-svelte@1.0.1:
+    resolution: {integrity: sha512-WvzZgk0pqzgda+AErLvgWxHkfg/+GgUwqKMRHvzt0IqyMdmyEDzDCk3Z+Wo/3y753oIgx8u9Q4eUbWkghFa8Jg==}
     deprecated: Package deprecated. Please use @lucide/svelte instead.
     peerDependencies:
       svelte: ^3 || ^4 || ^5.0.0-next.42
@@ -2519,6 +2519,7 @@ snapshots:
   '@types/node@26.6.12':
     dependencies:
       undici-types: 8.9.0
+    optional: true
 
   '@types/pngjs@6.0.5':
     dependencies:
@@ -3034,7 +3035,7 @@ snapshots:
 
   lru-cache@11.5.2: {}
 
-  lucide-svelte@0.454.0(svelte@5.57.2):
+  lucide-svelte@1.0.1(svelte@5.57.2):
     dependencies:
       svelte: 5.57.2
 
@@ -3448,7 +3449,8 @@ snapshots:
 
   undici-types@7.18.2: {}
 
-  undici-types@8.9.0: {}
+  undici-types@8.9.0:
+    optional: true
 
   undici@8.12.2: {}
 
