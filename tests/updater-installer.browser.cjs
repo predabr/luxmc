@@ -31,7 +31,7 @@ const { setupLauncherDemo } = require('../scripts/launcher-video-fixture.cjs');
         let release = null;
         let updateRequests = 0;
         await page.route('https://**/*', route => {
-            if (/github\.com.*(?:releases|latest\.json)/.test(route.request().url())) updateRequests++;
+            if (new URL(route.request().url()).hostname === 'github.com' && /(?:releases|latest\.json)/.test(new URL(route.request().url()).pathname)) updateRequests++;
             if (route.request().url().includes('api.github.com/repos/predabr/luxmc/releases/latest') && release) return route.fulfill({ json: release });
             return route.fulfill({ status: 404, body: '{}' });
         });

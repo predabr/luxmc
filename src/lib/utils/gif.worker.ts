@@ -3,7 +3,9 @@ import {GIFEncoder, quantize, applyPalette} from 'gifenc';
 import { encodeAnimatedWebp } from './animatedWebp';
 
 self.onmessage = async (event: MessageEvent<{bytes: ArrayBuffer; quality: 'high' | 'balanced'}>) => {
+    if (event.origin && event.origin !== self.location.origin) return;
     try {
+        if (!(event.data?.bytes instanceof ArrayBuffer) || !['high', 'balanced'].includes(event.data.quality)) throw new Error('invalid');
         const parsed = parseGIF(event.data.bytes);
         const frames = parsed.frames.filter(frame => 'image' in frame);
         const {width, height} = parsed.lsd;

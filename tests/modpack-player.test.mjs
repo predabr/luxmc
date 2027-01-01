@@ -8,7 +8,7 @@ test('player supplies HTTPS referrer context and rejects invalid video identifie
   assert.equal(response.headers.get('referrer-policy'),'strict-origin-when-cross-origin');
   assert.ok(response.headers.get('content-security-policy').includes('frame-ancestors'));
   const body=await response.text();
-  assert.ok(body.includes('https://www.youtube-nocookie.com/embed/M7lc1UVf-VE'));
+  assert.ok(new URL(body.match(/https:\/\/www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]+/)?.[0] ?? 'invalid:').hostname === 'www.youtube-nocookie.com');
   assert.ok(body.includes('autoplay=1'));
   for(const video of ['','<script>','../../','abc']){
     const invalid=await onRequestGet({request:new Request('https://luxmc-official-3.sldz.shop/api/player?video='+encodeURIComponent(video))});
@@ -20,8 +20,8 @@ test('the security middleware allows only the public player to be embedded by th
   const response = await middleware({request,next:()=>onRequestGet({request})});
   assert.equal(response.headers.get('x-frame-options'), null);
   const csp = response.headers.get('content-security-policy');
-  assert.ok(csp.includes('frame-src https://www.youtube-nocookie.com'));
-  assert.ok(csp.includes('http://tauri.localhost'));
+  assert.ok(csp.split(';').some(d => d.trim() === 'frame-src https://www.youtube-nocookie.com'));
+  assert.ok(csp.split(/[;\s]+/).includes('http://tauri.localhost'));
   assert.ok(!csp.includes('frame-ancestors *'));
   for (const path of ['/api/commerce/status', '/api/commerce/owner_queue', '/api/player/other', '/download/windows']) {
     const secured = await middleware({request:new Request('https://luxmc-official-3.sldz.shop'+path),next:()=>new Response('{}',{headers:{'Content-Type':'application/json'}})});

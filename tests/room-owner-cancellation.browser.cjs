@@ -10,7 +10,7 @@ const base = process.env.LUXMC_BROWSER_BASE_URL || 'http://127.0.0.1:1420';
     fs.mkdirSync(output,{recursive:true});
     try {
         const page = await browser.newPage({viewport:{width:1600,height:1050}});
-        await page.route(/https:\/\/(mc-heads\.net|minotar\.net|crafatar\.com)\//,route => route.abort());
+        await page.route(url => url.protocol === 'https:' && ['mc-heads.net','minotar.net','crafatar.com'].includes(url.hostname),route => route.abort());
         await setupLauncherDemo(page);
         await page.addInitScript(() => {
             const state = window.launcherDemo.state;

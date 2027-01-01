@@ -408,11 +408,11 @@ export async function openAppPage(browser, options = {}) {
 
 	await page.route('https://**/*', async (routeReq) => {
 		const url = routeReq.request().url();
-		if (/\.(png|jpg|jpeg|webp|gif)(\?|$)/i.test(url) || /mc-heads\.net|minotar\.net|crafatar\.com|textures\.minecraft\.net|launchercontent\.mojang\.com/i.test(url)) {
+		const parsedUrl = new URL(url); if (/\.(?:png|jpg|jpeg|webp|gif)$/i.test(parsedUrl.pathname) || ['mc-heads.net','minotar.net','crafatar.com','textures.minecraft.net','launchercontent.mojang.com'].includes(parsedUrl.hostname)) {
 			await routeReq.fulfill({ status: 200, contentType: 'image/png', body: PNG_1X1 });
 			return;
 		}
-		if (/api\.github\.com/i.test(url)) {
+		if (parsedUrl.hostname === 'api.github.com') {
 			await routeReq.fulfill({
 				status: 200,
 				contentType: 'application/json',
@@ -420,7 +420,7 @@ export async function openAppPage(browser, options = {}) {
 			});
 			return;
 		}
-		if (/launchermeta\.mojang\.com/i.test(url)) {
+		if (parsedUrl.hostname === 'launchermeta.mojang.com') {
 			await routeReq.fulfill({
 				status: 200,
 				contentType: 'application/json',
