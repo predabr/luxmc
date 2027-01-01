@@ -42,7 +42,7 @@ jobs:
             const repository = `${context.repo.owner}/${context.repo.repo}`;
             if (run.head_sha !== sha || run.head_branch !== 'main' || run.event !== 'push' || run.head_repository?.full_name !== repository || run.path !== '.github/workflows/ci.yml') throw new Error('Artifact must come from the trusted main CI workflow');
             core.setOutput('build_id', `${run.id}.${run.run_attempt}`);
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: luxmc-validation-windows-${{ inputs.source_sha }}
           path: native-artifact
