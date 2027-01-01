@@ -85,7 +85,7 @@ jobs:
 
       - name: Create or Find GitHub Release
         id: create-release
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           RELEASE_TAG: ${{ steps.get-tag.outputs.tag }}
         with:
